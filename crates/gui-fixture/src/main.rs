@@ -64,6 +64,8 @@ struct Open {
     focusing: bool,
     /// Pictures drawn so far.
     draws: u32,
+    /// The grid's pixels for the size it was drawn at.
+    grid: Option<((u32, u32), Vec<u32>)>,
 }
 
 /// The app.
@@ -74,6 +76,8 @@ struct App {
     focus_delay: bool,
     /// `--decorations`: main windows ask for the window manager's frame.
     decorations: bool,
+    /// `--animate`: windows draw again as soon as the display lets them.
+    animate: bool,
     context: Option<Context<OwnedDisplayHandle>>,
     windows: HashMap<WindowId, Open>,
     next: usize,
@@ -230,6 +234,7 @@ impl App {
                 drag: false,
                 focusing: false,
                 draws: 0,
+                grid: None,
             },
         );
     }
@@ -248,14 +253,38 @@ impl App {
         let Some(surface) = open.surface.as_mut() else {
             return;
         };
-        let grid = draw_grid(Size::new(size.width, size.height));
+        // Kept per size, so an animating window does not draw the grid anew
+        // for every picture.
+        let wanted = (size.width, size.height);
+        if open.grid.as_ref().is_none_or(|(at, _)| *at != wanted) {
+            let grid = draw_grid(Size::new(size.width, size.height));
+            let (pixels, _) = grid.as_chunks::<4>();
+            let pixels = pixels
+                .iter()
+                .map(|[b, g, r, _]| u32::from(*r) << 16 | u32::from(*g) << 8 | u32::from(*b))
+                .collect();
+            open.grid = Some((wanted, pixels));
+        }
+        let Some((_, grid)) = open.grid.as_ref() else {
+            return;
+        };
+        let animate = self.animate;
         open.draws = open.draws.wrapping_add(1);
         let draws = open.draws;
+        let window = open.window.clone();
         let drawn = surface.resize(width, height).and_then(|()| {
             let mut buffer = surface.buffer_mut()?;
-            let (pixels, _) = grid.as_chunks::<4>();
-            for (pixel, [b, g, r, _]) in buffer.iter_mut().zip(pixels) {
-                *pixel = u32::from(*r) << 16 | u32::from(*g) << 8 | u32::from(*b);
+            buffer.copy_from_slice(grid);
+            if animate {
+                // A white band that moves a little with each picture, so
+                // every picture changes a sizeable part of the window.
+                let width = size.width as usize;
+                let start = (draws as usize * 8) % width;
+                for row in buffer.chunks_mut(width) {
+                    for pixel in row.iter_mut().skip(start).take(64) {
+                        *pixel = 0x00ff_ffff;
+                    }
+                }
             }
             // The draw count as bits along the bottom row, white for 1, so
             // every picture differs from the one before and a codec that
@@ -266,6 +295,9 @@ impl App {
                 let on = draws >> bit & 1 == 1;
                 buffer[bottom + bit] = if on { 0x00ff_ffff } else { 0 };
             }
+            // Asks for a frame callback with the picture, so the next redraw
+            // waits for the display, as a toolkit's does.
+            window.pre_present_notify();
             buffer.present()
         });
         if let Err(error) = drawn {
@@ -361,7 +393,9 @@ impl ApplicationHandler<Line> for App {
         let mut redraw = true;
         match event {
             WindowEvent::RedrawRequested => {
-                redraw = false;
+                // With --animate the next picture follows at the display's
+                // pace, as an animating app's does.
+                redraw = self.animate;
                 open.focusing = false;
                 self.draw(id);
             }
@@ -505,13 +539,15 @@ mod platform {
 }
 
 /// Starts the app: `--size WIDTHxHEIGHT` and `--title TEXT` set the first
-/// window, `--focus-delay` drops keys between a press and the next draw, and
-/// `--decorations` asks for the window manager's frame.
+/// window, `--focus-delay` drops keys between a press and the next draw,
+/// `--decorations` asks for the window manager's frame, and `--animate`
+/// draws continuously, for measuring a host.
 fn main() -> std::process::ExitCode {
     let mut first_size = DEFAULT_SIZE;
     let mut title = "devlanes fixture".to_owned();
     let mut focus_delay = false;
     let mut decorations = false;
+    let mut animate = false;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         if arg == "--focus-delay" {
@@ -520,6 +556,10 @@ fn main() -> std::process::ExitCode {
         }
         if arg == "--decorations" {
             decorations = true;
+            continue;
+        }
+        if arg == "--animate" {
+            animate = true;
             continue;
         }
         match (arg.as_str(), args.next()) {
@@ -533,7 +573,7 @@ fn main() -> std::process::ExitCode {
             ("--title", Some(text)) => title = text,
             _ => {
                 eprintln!(
-                    "devlanes-gui-fixture: usage: devlanes-gui-fixture [--size WIDTHxHEIGHT] [--title TEXT] [--focus-delay] [--decorations]"
+                    "devlanes-gui-fixture: usage: devlanes-gui-fixture [--size WIDTHxHEIGHT] [--title TEXT] [--focus-delay] [--decorations] [--animate]"
                 );
                 return std::process::ExitCode::from(2);
             }
@@ -562,6 +602,7 @@ fn main() -> std::process::ExitCode {
         title,
         focus_delay,
         decorations,
+        animate,
         context: None,
         windows: HashMap::new(),
         next: 1,

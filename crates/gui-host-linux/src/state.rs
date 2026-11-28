@@ -716,6 +716,7 @@ impl State {
         // Pixman's own copy is the safe way to the pixels: reading the
         // image's memory directly takes a raw pointer.
         let region = Rectangle::from_size((size.w, size.h).into());
+        let copying = Instant::now();
         let pixels = match self
             .renderer
             .copy_framebuffer(&framebuffer, region, Fourcc::Argb8888)
@@ -728,6 +729,14 @@ impl State {
             }
         };
         drop(framebuffer);
+        // The copy is the capture's cost the window's size sets; trace level
+        // keeps it out of the logs unless asked for.
+        tracing::trace!(
+            width = size.w,
+            height = size.h,
+            micros = copying.elapsed().as_micros() as u64,
+            "copied a window's pixels"
+        );
         target.age = 1;
         // A8R8G8B8 in native byte order is B, G, R, A in memory, which is
         // the frame's layout on every little-endian machine Linux runs on.

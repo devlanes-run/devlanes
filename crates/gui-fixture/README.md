@@ -9,7 +9,7 @@ devlanes-gui-fixture --size 320x200 --title "acme fixture"
 devlanes-gui-fixture --focus-delay --decorations
 ```
 
-`--size` and `--title` set the first window (titles end in the window's number). `--focus-delay` drops keys between a press and the window's next picture, printing `dropped` for each, as toolkits that move focus a frame after the click do. `--decorations` asks for the window manager's frame on main windows, where the default asks for none.
+`--size` and `--title` set the first window (titles end in the window's number). `--focus-delay` drops keys between a press and the window's next picture, printing `dropped` for each, as toolkits that move focus a frame after the click do. `--decorations` asks for the window manager's frame on main windows, where the default asks for none. `--animate` draws again at every frame the display allows, with a moving band, for measuring a host's cost.
 
 Lines it prints, one per event, windows numbered from 1:
 
