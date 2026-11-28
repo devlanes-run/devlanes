@@ -311,11 +311,14 @@ pub enum Method {
     /// kept, `name_ignored` when a `name` was given then, and
     /// `held_by_pairing` the name the box would have had when another box
     /// paired by ticket holds it and this one got a suffix (perhaps this box
-    /// before its key changed), else `null`; without `background` the first
-    /// `remote.state` event has `paired` too. Pairing by ticket fails with
+    /// before its key changed), spelled as that pairing stores it, else
+    /// `null`; without `background` the first `remote.state` event has
+    /// `paired` too. Pairing by ticket fails with
     /// `bad_ticket` (`{message}`) for text that is not a usable ticket,
-    /// `box_name_taken` (`{name, taken_by, message}`, `taken_by` one of
-    /// `p2p`, `ssh_or_command` and `user_config`, for the name asked for)
+    /// `box_name_taken` (`{name, taken_by, message, ticket_used?}`,
+    /// `taken_by` one of `p2p`, `ssh_or_command` and `user_config`, for the
+    /// name asked for; `ticket_used: true` when the box had already used the
+    /// ticket up, so pairing again needs a new one, absent otherwise)
     /// for a name another box has, compared without case,
     /// `pairing_refused` (`{message, retry_after_ms}`, the wait at most a
     /// day) with the box's own reason, `remote_failed` (`{host, message}`)
@@ -345,8 +348,9 @@ pub enum Method {
     /// a restart. Reply `{disconnected: [host]}`. With `forget: true` and a
     /// box paired by ticket as `host`, it also deletes that pairing, so
     /// connecting the box again needs a new ticket, and the reply has
-    /// `forgotten: [host]`; any other `host` fails with
-    /// `box_not_paired_by_ticket` (`{host, message}`).
+    /// `forgotten: [host]`; a `host` that differs only in case from such a
+    /// box fails with `box_name_ambiguous` (`{name, paired_name, message}`),
+    /// and any other with `box_not_paired_by_ticket` (`{host, message}`).
     #[serde(rename = "disconnect")]
     Disconnect,
     /// Client side, for `devlanes remote ls` and the TUI: every known box with
