@@ -534,14 +534,16 @@ pub fn rpc(error: &RpcError) -> Worded {
                     format!(
                         "If that was this box before its key changed, select {name} in the Boxes \
                      view, press f to forget it, then get a new ticket (p in the box's Boxes \
-                     view) and pair again. Otherwise pair again with a new ticket and another \
-                     name."
+                     view) and pair again with the name {name}. Otherwise pair again with a new \
+                     ticket and another name."
                     )
                 } else {
+                    // Forgetting closes this form and `n` opens an empty
+                    // one, so the name is said again.
                     format!(
                         "If that was this box before its key changed, select {name} in the Boxes \
-                     view, press f to forget it, and pair again with this ticket. Otherwise \
-                     pair again with another name."
+                     view, press f to forget it, and pair again with this ticket and the name \
+                     {name}. Otherwise pair again with another name."
                     )
                 },
             );
@@ -918,8 +920,8 @@ mod tests {
                 "the box name acme is taken by another box paired by ticket here",
                 [
                     "If that was this box before its key changed, select acme in the Boxes view, \
-                     press f to forget it, and pair again with this ticket. Otherwise pair again \
-                     with another name."
+                     press f to forget it, and pair again with this ticket and the name acme. \
+                     Otherwise pair again with another name."
                         .to_owned()
                 ]
                 .as_slice()
@@ -936,7 +938,8 @@ mod tests {
             [
                 "If that was this box before its key changed, select acme in the Boxes view, \
                  press f to forget it, then get a new ticket (p in the box's Boxes view) and \
-                 pair again. Otherwise pair again with a new ticket and another name."
+                 pair again with the name acme. Otherwise pair again with a new ticket and \
+                 another name."
             ]
         );
         let refused = worded(
