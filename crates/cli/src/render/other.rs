@@ -2314,7 +2314,8 @@ fn skipped_note(host: &str, skipped: &Value) -> String {
 
 /// `remote disconnect`: the boxes disconnected, and for each one forgotten
 /// what its name now means. A box's name comes from its host name, which
-/// often resolves on a LAN, so typing it again would try SSH.
+/// often resolves on a LAN, so typing it again would try SSH, or a
+/// `remote.boxes` entry of that name.
 pub(super) fn remote_disconnect(data: &Value, cx: &Ctx<'_>) -> Vec<String> {
     let names = |key: &str| -> Vec<&str> {
         data.get(key)
@@ -2335,7 +2336,8 @@ pub(super) fn remote_disconnect(data: &Value, cx: &Ctx<'_>) -> Vec<String> {
     lines.extend(forgotten.into_iter().map(|name| {
         format!(
             "forgot {}; connecting to it again needs a new ticket, and \
-             {tick}devlanes remote connect {}{tick} would now try it as an SSH host",
+             {tick}devlanes remote connect {}{tick} would now take it as an SSH host or a \
+             remote.boxes entry of that name",
             clean(name),
             crate::shell_quote(name)
         )
@@ -2444,11 +2446,15 @@ pub(super) fn paired_lines(paired: &Value, cx: &Ctx<'_>) -> Vec<String> {
         .and_then(Value::as_str)
         .filter(|held| !held.is_empty())
         .map(|held| {
+            // A re-pair of the same key keeps its name, so forgetting the
+            // holder alone leaves this box under the suffix.
             format!(
-                "{} is kept by an earlier pairing; if that was this box before its key changed, \
-                 forget it with {tick}devlanes remote disconnect {} --forget{tick}",
-                clean(held),
-                crate::shell_quote(held)
+                "{shown} is kept by an earlier pairing; if that was this box before its key \
+                 changed, forget it with {tick}devlanes remote disconnect {quoted} --forget{tick}. \
+                 This box stays {name}; to have it as {shown}, forget {name} too and pair again \
+                 with a new ticket.",
+                shown = clean(held),
+                quoted = crate::shell_quote(held),
             )
         });
     if cx.agent() {
