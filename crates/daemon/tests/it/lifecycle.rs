@@ -751,10 +751,22 @@ services:
   b: { run: "echo b@${{ lane.index }}; sleep", ready: { log: never } }
 "#;
 
-/// Two lanes started by a first daemon that then shut down; returns a second
-/// daemon on the same home (with `gate`) and both worktrees.
-async fn restarted(tmp: &crate::Temp, gate: Arc<FixedWindow>) -> (Harness, PathBuf, PathBuf) {
-    let main = repo(&tmp.path, "r", RESUMED);
+/// Two services per lane that are ready, and give their slot back, once they
+/// spawn.
+const RESUMED_READY: &str = r#"project: resumed
+services:
+  a: { run: "echo a@${{ lane.index }}; sleep", ready: started }
+  b: { run: "echo b@${{ lane.index }}; sleep", ready: started }
+"#;
+
+/// Two lanes on `config` started by a first daemon that then shut down;
+/// returns a second daemon on the same home (with `gate`) and both worktrees.
+async fn restarted(
+    tmp: &crate::Temp,
+    gate: Arc<FixedWindow>,
+    config: &str,
+) -> (Harness, PathBuf, PathBuf) {
+    let main = repo(&tmp.path, "r", config);
     let other = tmp.path.join("wt");
     worktree(&main, &other, "feat/other");
     let home = tmp.path.join("home");
@@ -785,42 +797,46 @@ async fn restarted(tmp: &crate::Temp, gate: Arc<FixedWindow>) -> (Harness, PathB
 async fn resume_starts_lanes_together_and_streams_each_start() {
     tokio::time::timeout(LIMIT, async {
         let tmp = temp();
-        let gate = gate(1, Duration::from_millis(300));
-        let (h, main, _other) = restarted(&tmp, gate.clone()).await;
-        let monitor = {
-            let gate = gate.clone();
-            tokio::spawn(async move {
-                let mut most = 0;
-                for _ in 0..1000 {
-                    let lanes: BTreeSet<String> = gate
-                        .snapshot()
-                        .queued
-                        .iter()
-                        .map(|entry| entry.request.lane.clone())
-                        .collect();
-                    most = most.max(lanes.len());
-                    tokio::time::sleep(Duration::from_millis(2)).await;
-                }
-                most
+        let gate = gate(1, Duration::from_secs(30));
+        let (h, main, _other) = restarted(&tmp, gate.clone(), RESUMED_READY).await;
+        // With the only slot taken, no unit of the resume spawns, so the first
+        // lane's start cannot end before its deadline. A resume that started
+        // the second lane only after the first could not queue both lanes
+        // within SETTLE, which is shorter than that deadline.
+        let holder = gate
+            .acquire(StartRequest {
+                lane: "elsewhere@0".into(),
+                unit: "holder".into(),
+                order: 0,
+                memory_need: 0,
             })
+            .await;
+        let (_session, mut frames, resuming) = spawn_call(
+            &h,
+            Method::Resume,
+            json!({"timeout_ms": 30_000, "events": true}),
+            cx(&main),
+        );
+        let queued_lanes = || {
+            gate.snapshot()
+                .queued
+                .iter()
+                .map(|entry| entry.request.lane.clone())
+                .collect::<BTreeSet<String>>()
         };
-        let (session, mut frames) = h.session();
-        let resumed = h
-            .call_on(
-                Method::Resume,
-                json!({"timeout_ms": 1500, "events": true}),
-                cx(&main),
-                &session,
-            )
-            .await
-            .expect("resume");
+        let together = eventually(SETTLE, || async {
+            (queued_lanes().len() == 2).then_some(())
+        })
+        .await;
+        assert!(
+            together.is_some(),
+            "both lanes queued together: {:?}",
+            queued_lanes()
+        );
+        drop(holder);
+        let resumed = resuming.await.expect("join").expect("resume");
         let items = resumed["items"].as_array().expect("items");
         assert_eq!(items.len(), 2, "{resumed}");
-        assert_eq!(
-            monitor.await.expect("monitor"),
-            2,
-            "both lanes queued together"
-        );
 
         let streamed = drain_events(&mut frames);
         let mut ids = BTreeSet::new();
@@ -849,7 +865,7 @@ async fn resume_all_at_once_bypasses_the_gate() {
     tokio::time::timeout(LIMIT, async {
         let tmp = temp();
         let gate = gate(1, Duration::from_secs(30));
-        let (h, main, _other) = restarted(&tmp, gate.clone()).await;
+        let (h, main, _other) = restarted(&tmp, gate.clone(), RESUMED).await;
         let no_env = h
             .call(
                 Method::Resume,
