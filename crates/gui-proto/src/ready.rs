@@ -65,10 +65,20 @@ pub struct Ready {
     /// at worst. Left out of the line when empty.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub codecs: Vec<CodecProblem>,
+    /// What a person should know about the display, one sentence each, such
+    /// as that X11 apps will not start; the daemon shows them on the unit.
+    /// Left out of the line when empty.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<String>,
 }
 
 /// The most [`CodecProblem`]s a ready line may carry.
 pub const MAX_CODEC_PROBLEMS: usize = 8;
+
+/// The most notes a ready line may carry, and the longest one in bytes.
+pub const MAX_NOTES: usize = 8;
+/// See [`MAX_NOTES`].
+pub const MAX_NOTE: usize = 1024;
 
 /// A codec a GUI host or viewer machine lacks, and why: in the host's ready
 /// line, and in `devlanes-gui codecs`, which `devlanes doctor` reads.
@@ -178,6 +188,9 @@ pub enum ReadyError {
     /// More than [`MAX_CODEC_PROBLEMS`] codec problems.
     #[error("the GUI host lists {0} codec problems, more than {MAX_CODEC_PROBLEMS}")]
     Codecs(usize),
+    /// More than [`MAX_NOTES`] notes, or one longer than [`MAX_NOTE`].
+    #[error("the GUI host's notes are more than {MAX_NOTES} or longer than {MAX_NOTE} bytes")]
+    Notes,
 }
 
 /// The line as it is read, before the checks of [`Ready::parse`]. Unknown
@@ -194,6 +207,9 @@ struct Wire {
     /// Added after the first release of the format, so a line without it reads.
     #[serde(default)]
     codecs: Vec<CodecProblem>,
+    /// Added later too.
+    #[serde(default)]
+    notes: Vec<String>,
 }
 
 /// Just the format version, read before anything else.
@@ -271,6 +287,7 @@ impl Ready {
             remove,
             real_desktop,
             codecs: Vec::new(),
+            notes: Vec::new(),
         }
     }
 
@@ -327,6 +344,9 @@ impl Ready {
         if wire.codecs.len() > MAX_CODEC_PROBLEMS {
             return Err(ReadyError::Codecs(wire.codecs.len()));
         }
+        if wire.notes.len() > MAX_NOTES || wire.notes.iter().any(|note| note.len() > MAX_NOTE) {
+            return Err(ReadyError::Notes);
+        }
         Ok(Self {
             ready: wire.ready,
             devlanes: wire.devlanes,
@@ -336,6 +356,7 @@ impl Ready {
             remove,
             real_desktop: wire.real_desktop,
             codecs: wire.codecs,
+            notes: wire.notes,
         })
     }
 }
@@ -548,6 +569,20 @@ mod tests {
             Ready::parse(&value.to_string()),
             Err(ReadyError::Codecs(_))
         ));
+    }
+
+    /// Notes read back, a line without them reads as one with none, and
+    /// too many or too long ones are refused.
+    #[test]
+    fn notes_read_back_within_their_caps() {
+        let mut ready = Ready::new(address(), "0.17.0", &[], false);
+        assert!(!ready.to_line().contains("notes"), "left out when empty");
+        ready.notes = vec!["X11 apps will not start".into()];
+        assert_eq!(Ready::parse(&ready.to_line()).expect("reads"), ready);
+        ready.notes = vec!["n".into(); MAX_NOTES + 1];
+        assert!(matches!(Ready::parse(&ready.to_line()), Err(ReadyError::Notes)));
+        ready.notes = vec!["n".repeat(MAX_NOTE + 1)];
+        assert!(matches!(Ready::parse(&ready.to_line()), Err(ReadyError::Notes)));
     }
 
     #[test]

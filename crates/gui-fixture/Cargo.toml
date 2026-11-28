@@ -1,0 +1,25 @@
+[package]
+name = "devlanes-gui-fixture"
+description = "A test app for the devlanes GUI hosts: a window with a known colour grid that prints what it receives"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "devlanes-gui-fixture"
+path = "src/main.rs"
+
+[dependencies]
+# The grid, so checks can tell its picture from a blank or garbled one.
+devlanes-gui-host = { path = "../gui-host" }
+devlanes-gui-proto = { path = "../gui-proto" }
+# Clipboard text where the app runs on X11 (through Xwayland on a Linux host).
+arboard = { version = "3.7", default-features = false }
+serde_json.workspace = true
+softbuffer.workspace = true
+winit.workspace = true

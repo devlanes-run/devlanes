@@ -50,6 +50,10 @@ tokio-util.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 
+# The headless compositor, which links libpixman-1 and libxkbcommon.
+[target.'cfg(target_os = "linux")'.dependencies]
+devlanes-gui-host-linux = { path = "../../crates/gui-host-linux" }
+
 [dev-dependencies]
 tempfile.workspace = true
 

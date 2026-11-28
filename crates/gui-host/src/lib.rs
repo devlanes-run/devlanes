@@ -275,9 +275,15 @@ pub struct RunningBackend {
     events: mpsc::UnboundedReceiver<Event>,
     env: Vec<(String, Option<String>)>,
     real_desktop: bool,
+    notes: Vec<String>,
 }
 
 impl RunningBackend {
+    /// What a person should know about the display, for the unit's notes.
+    pub fn notes(&self) -> &[String] {
+        &self.notes
+    }
+
     /// The variables the unit needs to reach the display; `None` removes one.
     /// The caller reports them, such as on the host's ready line, once it
     /// listens.
@@ -314,6 +320,7 @@ pub async fn start_backend<B: Backend>(backend: B) -> Result<RunningBackend, Ser
         events,
         env: started.env,
         real_desktop: started.real_desktop,
+        notes: started.notes,
     })
 }
 

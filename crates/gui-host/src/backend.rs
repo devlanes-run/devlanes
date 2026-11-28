@@ -32,14 +32,19 @@ pub struct Started {
     /// Whether the display is the machine's real desktop (a Windows host),
     /// for the welcome.
     pub real_desktop: bool,
+    /// What a person should know about this display, one sentence each,
+    /// such as that X11 apps will not start; the daemon shows them on the
+    /// unit.
+    pub notes: Vec<String>,
 }
 
 impl std::fmt::Debug for Started {
-    /// The variables and the flag; the control has nothing to show.
+    /// The variables, the flag and the notes; the control has nothing to show.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Started")
             .field("env", &self.env)
             .field("real_desktop", &self.real_desktop)
+            .field("notes", &self.notes)
             .finish_non_exhaustive()
     }
 }

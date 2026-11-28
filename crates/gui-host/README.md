@@ -56,6 +56,7 @@ impl Backend for Acme {
             control: Box::new(AcmeControl(tx)),
             env: vec![("WAYLAND_DISPLAY".into(), Some("devlanes-acme".into()))],
             real_desktop: false,
+            notes: Vec::new(),
         })
     }
 }

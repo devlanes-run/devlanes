@@ -1,0 +1,367 @@
+//! Typing text through a keyboard that has no text injection.
+//!
+//! Wayland apps get keys, not text: a client turns each key into a symbol
+//! with the keymap the compositor sent and the modifier state it last
+//! reported. So the host owns a US keymap and types `Text` with it:
+//!
+//! - A character of the main block (letters, digits, punctuation, space,
+//!   Enter, Tab) is its key on the US layout, with Shift for the upper level.
+//! - Any other character (accented letters, symbols, emoji) gets a spare key
+//!   whose only symbol is that character. Spare keys are key codes 203 to
+//!   255, which no viewer sends (their evdev codes have no HID usage); a
+//!   keymap with the new characters is sent before them, and characters stay
+//!   on their keys, least recently used ones replaced first, so repeated text
+//!   needs no new keymap. Up to 255 because Xwayland drops higher codes.
+//! - Around each character the client is told the modifiers that character
+//!   needs (none, or Shift) instead of the ones the viewer holds, so held
+//!   Shift, Control or AltGr (Control and Alt on a Windows viewer) never
+//!   combine with the text; the held state is told again after it.
+//!
+//! The host's own state of held keys is never changed by typing.
+
+use std::collections::{HashMap, HashSet};
+
+use smithay::input::keyboard::{ModifiersState, xkb};
+
+use crate::keys::XKB_OFFSET;
+
+/// The keymap the seat starts with and every typing keymap extends: what
+/// `evdev`, `pc105` and `us` give, spelled out so the spare keys can be
+/// overridden in the same text.
+const RULES: &str = r#"xkb_keycodes { include "evdev+aliases(qwerty)" };
+  xkb_types { include "complete" };
+  xkb_compat { include "complete" };"#;
+
+/// The symbols of the US layout.
+const SYMBOLS: &str = r#"include "pc+us+inet(evdev)""#;
+
+/// The evdev codes of the main block: the keys whose upper level is Shift.
+const MAIN_BLOCK: [u32; 48] = [
+    2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, // digits, minus, equal
+    16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, // q to ]
+    30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, // a to `
+    43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 57, // \ to /, space
+];
+
+/// Spare xkb key codes, as described above.
+const SPARE: std::ops::RangeInclusive<u32> = 203..=255;
+
+/// The evdev codes of Enter and Tab, which type a newline and a tab.
+const ENTER: u32 = 28;
+const TAB: u32 = 15;
+
+/// Why the keymap could not be built.
+#[derive(Debug, thiserror::Error)]
+#[error(
+    "the US keyboard layout of xkeyboard-config does not compile; install the xkb-data package (Debian, Ubuntu) or xkeyboard-config (Fedora, Arch, Alpine)"
+)]
+pub(crate) struct KeymapMissing;
+
+/// One key to tap, as the seat names it, and whether it needs Shift.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Tap {
+    /// The xkb key code.
+    pub code: u32,
+    /// Whether the character is on the Shift level.
+    pub shift: bool,
+}
+
+/// Text split where the keymap must change: send `keymap` (when set), then
+/// tap `taps` in order.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Step {
+    /// A new keymap to send first.
+    pub keymap: Option<String>,
+    /// The keys.
+    pub taps: Vec<Tap>,
+}
+
+/// The US layout's characters and the spare keys' characters.
+pub(crate) struct Typist {
+    /// Each US character's key.
+    base: HashMap<char, Tap>,
+    /// The xkb names of the spare keys, by code.
+    spare_names: Vec<(u32, String)>,
+    /// The character on each spare key, and when it was last used.
+    spare: Vec<Option<(char, u64)>>,
+    /// Counts taps, for least recently used.
+    clock: u64,
+    /// The Shift modifier's mask.
+    shift_mask: u32,
+}
+
+impl std::fmt::Debug for Typist {
+    /// The spare keys in use.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Typist")
+            .field("spare", &self.spare)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Typist {
+    /// Compiles the US keymap and reads its characters.
+    pub(crate) fn new() -> Result<Self, KeymapMissing> {
+        let context = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
+        let keymap = xkb::Keymap::new_from_string(
+            &context,
+            keymap_text(&[]),
+            xkb::KEYMAP_FORMAT_TEXT_V1,
+            xkb::KEYMAP_COMPILE_NO_FLAGS,
+        )
+        .ok_or(KeymapMissing)?;
+        let mut base = HashMap::new();
+        for evdev in MAIN_BLOCK {
+            let code = evdev + XKB_OFFSET;
+            for (level, shift) in [(0, false), (1, true)] {
+                let syms = keymap.key_get_syms_by_level(code.into(), 0, level);
+                let Some(c) = syms.first().and_then(|sym| char::from_u32(xkb::keysym_to_utf32(*sym)))
+                else {
+                    continue;
+                };
+                base.entry(c).or_insert(Tap { code, shift });
+            }
+        }
+        base.insert('\n', tap(ENTER));
+        base.insert('\r', tap(ENTER));
+        base.insert('\t', tap(TAB));
+        if !base.contains_key(&'a') {
+            return Err(KeymapMissing);
+        }
+        let spare_names = SPARE
+            .filter_map(|code| {
+                keymap
+                    .key_get_name(code.into())
+                    .map(|name| (code, name.to_owned()))
+            })
+            .collect::<Vec<_>>();
+        let spare = vec![None; spare_names.len()];
+        Ok(Self {
+            base,
+            spare_names,
+            spare,
+            clock: 0,
+            shift_mask: 1 << keymap.mod_get_index(xkb::MOD_NAME_SHIFT),
+        })
+    }
+
+    /// The keymap the seat starts with.
+    pub(crate) fn base_keymap() -> String {
+        keymap_text(&[])
+    }
+
+    /// The steps that type `text`, keeping off the keys in `held` (xkb
+    /// codes the viewer holds down, which a tap would release). Characters
+    /// no key can make, such as control characters, are left out.
+    pub(crate) fn plan(&mut self, text: &str, held: &HashSet<u32>) -> Vec<Step> {
+        let mut steps: Vec<Step> = Vec::new();
+        let mut taps = Vec::new();
+        // The spare keys this step needs; a step ends when they run out.
+        let mut pinned: HashSet<usize> = HashSet::new();
+        let mut changed = false;
+        for c in text.chars() {
+            if let Some(&key) = self.base.get(&c).filter(|key| !held.contains(&key.code)) {
+                taps.push(key);
+                continue;
+            }
+            let sym = xkb::utf32_to_keysym(c as u32);
+            if sym.raw() == 0 {
+                continue;
+            }
+            self.clock += 1;
+            let at = match self.spare_of(c) {
+                Some(at) => at,
+                None => {
+                    let Some(at) = self.free_spare(&pinned) else {
+                        // Every spare key holds a character of this step.
+                        steps.push(self.step(changed, std::mem::take(&mut taps)));
+                        pinned.clear();
+                        self.spare.iter_mut().for_each(|slot| *slot = None);
+                        let at = 0;
+                        self.spare[at] = Some((c, self.clock));
+                        changed = true;
+                        pinned.insert(at);
+                        taps.push(self.spare_tap(at));
+                        continue;
+                    };
+                    self.spare[at] = Some((c, self.clock));
+                    changed = true;
+                    at
+                }
+            };
+            if let Some(slot) = self.spare.get_mut(at).and_then(Option::as_mut) {
+                slot.1 = self.clock;
+            }
+            pinned.insert(at);
+            taps.push(self.spare_tap(at));
+        }
+        if !taps.is_empty() || changed {
+            steps.push(self.step(changed, taps));
+        }
+        steps
+    }
+
+    /// The modifiers a client must see for `tap`: Shift or nothing.
+    pub(crate) fn modifiers(&self, tap: Tap) -> ModifiersState {
+        let mut state = ModifiersState::default();
+        if tap.shift {
+            state.shift = true;
+            state.serialized.depressed = self.shift_mask;
+        }
+        state
+    }
+
+    /// A step of `taps`, with the current keymap when the spare keys changed.
+    fn step(&self, changed: bool, taps: Vec<Tap>) -> Step {
+        let keymap = changed.then(|| {
+            let keys: Vec<(&str, char)> = self
+                .spare
+                .iter()
+                .zip(&self.spare_names)
+                .filter_map(|(slot, (_, name))| slot.map(|(c, _)| (name.as_str(), c)))
+                .collect();
+            keymap_text(&keys)
+        });
+        Step { keymap, taps }
+    }
+
+    /// The spare key that holds `c`.
+    fn spare_of(&self, c: char) -> Option<usize> {
+        self.spare
+            .iter()
+            .position(|slot| slot.is_some_and(|(held, _)| held == c))
+    }
+
+    /// An empty spare key, else the least recently used one not `pinned`.
+    fn free_spare(&self, pinned: &HashSet<usize>) -> Option<usize> {
+        if let Some(at) = self.spare.iter().position(Option::is_none) {
+            return Some(at);
+        }
+        self.spare
+            .iter()
+            .enumerate()
+            .filter(|(at, _)| !pinned.contains(at))
+            .min_by_key(|(_, slot)| slot.map_or(0, |(_, used)| used))
+            .map(|(at, _)| at)
+    }
+
+    /// The tap of spare key `at`.
+    fn spare_tap(&self, at: usize) -> Tap {
+        Tap {
+            code: self.spare_names[at].0,
+            shift: false,
+        }
+    }
+}
+
+/// The tap of a key on its first level, by evdev code.
+fn tap(evdev: u32) -> Tap {
+    Tap {
+        code: evdev + XKB_OFFSET,
+        shift: false,
+    }
+}
+
+/// A keymap of the US layout with each named key replaced by one that types
+/// its character whatever modifiers are held.
+fn keymap_text(spare: &[(&str, char)]) -> String {
+    let mut symbols = String::from(SYMBOLS);
+    for (name, c) in spare {
+        let sym = xkb::keysym_get_name(xkb::utf32_to_keysym(*c as u32));
+        symbols.push_str(&format!(
+            "\n    override key <{name}> {{ type[Group1] = \"ONE_LEVEL\", symbols[Group1] = [ {sym} ] }};"
+        ));
+    }
+    format!("xkb_keymap {{\n  {RULES}\n  xkb_symbols {{ {symbols}\n  }};\n}};\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The keysym each tap of `steps` types under the keymap it is sent with.
+    fn typed(steps: &[Step]) -> String {
+        let context = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
+        let mut keymap = keymap_text(&[]);
+        let mut out = String::new();
+        for step in steps {
+            if let Some(next) = &step.keymap {
+                keymap = next.clone();
+            }
+            let compiled = xkb::Keymap::new_from_string(
+                &context,
+                keymap.clone(),
+                xkb::KEYMAP_FORMAT_TEXT_V1,
+                xkb::KEYMAP_COMPILE_NO_FLAGS,
+            )
+            .expect("keymap compiles");
+            for tap in &step.taps {
+                let level = u32::from(tap.shift);
+                let syms = compiled.key_get_syms_by_level(tap.code.into(), 0, level);
+                let c = char::from_u32(xkb::keysym_to_utf32(syms[0])).expect("a character");
+                out.push(c);
+            }
+        }
+        out
+    }
+
+    /// ASCII types on the US keys with Shift where needed and never changes
+    /// the keymap.
+    #[test]
+    fn ascii_needs_no_keymap() {
+        let Ok(mut typist) = Typist::new() else {
+            eprintln!("skipped: xkeyboard-config is not installed");
+            return;
+        };
+        let steps = typist.plan("Acme 42!\tok", &HashSet::new());
+        assert_eq!(steps.len(), 1);
+        assert_eq!(steps[0].keymap, None);
+        assert!(steps[0].taps[0].shift, "A is on the Shift level");
+        assert_eq!(typed(&steps), "Acme 42!\tok");
+    }
+
+    /// Other characters get spare keys with a new keymap once, and the same
+    /// characters again need none.
+    #[test]
+    fn other_characters_get_spare_keys_once() {
+        let Ok(mut typist) = Typist::new() else {
+            eprintln!("skipped: xkeyboard-config is not installed");
+            return;
+        };
+        let steps = typist.plan("café € 😀", &HashSet::new());
+        assert_eq!(steps.len(), 1);
+        assert!(steps[0].keymap.is_some());
+        assert_eq!(typed(&steps), "café € 😀");
+        let again = typist.plan("€é", &HashSet::new());
+        assert_eq!(again[0].keymap, None);
+    }
+
+    /// More distinct characters than spare keys split into steps, each with
+    /// its own keymap, and the text still comes out whole.
+    #[test]
+    fn long_text_splits_into_steps() {
+        let Ok(mut typist) = Typist::new() else {
+            eprintln!("skipped: xkeyboard-config is not installed");
+            return;
+        };
+        let text: String = (0..70).filter_map(|i| char::from_u32(0x4e00 + i)).collect();
+        let steps = typist.plan(&text, &HashSet::new());
+        assert!(steps.len() >= 2);
+        assert!(steps.iter().all(|step| step.keymap.is_some()));
+        assert_eq!(typed(&steps), text);
+    }
+
+    /// A character whose US key the viewer holds goes through a spare key,
+    /// so typing it never releases the held key.
+    #[test]
+    fn held_keys_are_never_tapped() {
+        let Ok(mut typist) = Typist::new() else {
+            eprintln!("skipped: xkeyboard-config is not installed");
+            return;
+        };
+        let a = 30 + XKB_OFFSET;
+        let steps = typist.plan("a", &HashSet::from([a]));
+        assert!(steps[0].taps.iter().all(|tap| tap.code != a));
+        assert_eq!(typed(&steps), "a");
+    }
+}
