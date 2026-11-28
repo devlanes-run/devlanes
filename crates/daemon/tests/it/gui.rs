@@ -27,7 +27,7 @@ const CONFIG: &str = "project: shop\nservices:\n  desktop: { run: printenv WAYLA
 /// What the fake runner journals for a GUI host spawn.
 const HOST: &str = " host --backend test-pattern ";
 
-/// An engine with GUI services on, `backend` as this machine's, and a
+/// An engine with `backend` as this machine's GUI backend, and a
 /// `devlanes-gui` file at `program` when `installed`, over port pool `range`.
 async fn gui_harness(
     tmp: &crate::Temp,
