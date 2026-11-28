@@ -13,7 +13,7 @@ use super::fit;
 use crate::app::App;
 use crate::connect::{
     ConnectDialog, Field, NoTicket, Offer, PairDialog, PairState, Prompt, Reach, Step, countdown,
-    ticket_shown,
+    row_shown, ticket_shown,
 };
 use crate::text::{self, clean};
 use crate::theme::{Glyph, Glyphs, Theme, Tone};
@@ -287,10 +287,12 @@ fn form(theme: &Theme, dialog: &ConnectDialog, width: usize) -> Parts {
         Reach::Ssh => "hetzner or me@203.0.113.4",
         Reach::Command => "a name for it, like acme",
     };
+    // A ticket typed into the other rows is masked there too.
+    let name_shown = row_shown(&form.name, false);
     body.push(input_row(
         theme,
         "Name",
-        &form.name,
+        &name_shown,
         name_hint,
         form.field == Field::Name,
         width,
@@ -299,7 +301,7 @@ fn form(theme: &Theme, dialog: &ConnectDialog, width: usize) -> Parts {
         body.push(input_row(
             theme,
             "Command",
-            &form.command,
+            &row_shown(&form.command, true),
             "docker exec -i acme devlanes tunnel --stdio",
             form.field == Field::Command,
             width,
@@ -307,7 +309,7 @@ fn form(theme: &Theme, dialog: &ConnectDialog, width: usize) -> Parts {
     }
     body.push(Line::from(""));
     let name = match clean(form.name.trim()) {
-        name if name.is_empty() => "<name>".to_owned(),
+        name if name.is_empty() || name_shown != form.name => "<name>".to_owned(),
         name => name,
     };
     let about = match form.reach {
@@ -342,6 +344,15 @@ fn form(theme: &Theme, dialog: &ConnectDialog, width: usize) -> Parts {
     if let Some(error) = &form.error {
         body.push(Line::from(""));
         body.extend(wrapped(error, width, theme.tone(Tone::Attention)));
+    }
+    if let Some(note) = form.ticket_note() {
+        let tone = if note == crate::connect::READY_TO_PAIR {
+            Tone::Ok
+        } else {
+            Tone::Attention
+        };
+        body.push(Line::from(""));
+        body.extend(wrapped(note, width, theme.tone(tone)));
     }
     let mut pairs = vec![("tab", "next field")];
     if focused {
@@ -492,14 +503,13 @@ fn no_ticket_lines(
     let mut lines = match no_ticket {
         NoTicket::OldDaemon => wrapped(
             "No ticket: the devlanes daemon running here is older than this devlanes and makes \
-             no tickets. Run devlanes daemon restart to start this release's daemon.",
+             no tickets. Close this, then press D, then R to restart it.",
             width,
             attention,
         ),
         // The daemon's own text names CLI commands; here `t` waits instead.
         NoTicket::NotReady => wrapped(
-            "No ticket yet: this machine is still reaching the network for peer-to-peer \
-             connections.",
+            "No ticket yet: this machine is still reaching its relay.",
             width,
             attention,
         ),
@@ -519,7 +529,7 @@ fn no_ticket_lines(
     };
     if can_fetch {
         lines.extend(wrapped(
-            "Press t to get the ticket alone.",
+            "Press t to wait for the ticket.",
             width,
             theme.quiet(),
         ));
@@ -537,8 +547,11 @@ fn offer(app: &App, dialog: &PairDialog, offer: &Offer, width: usize) -> Parts {
     let code = dialog.code();
     let mut body = Vec::new();
     if let Some(ticket) = ticket {
+        // A mouse copy of the wrapped ticket brings the modal's borders and
+        // line breaks, which the connect form drops; `y` copies it whole.
         body.extend(wrapped(
-            "On the other machine, press n in its Boxes view and paste this ticket:",
+            "Press y to copy this ticket. On the other machine, paste it into n in its Boxes \
+             view, or after devlanes remote connect:",
             width,
             Style::new(),
         ));
@@ -551,15 +564,15 @@ fn offer(app: &App, dialog: &PairDialog, offer: &Offer, width: usize) -> Parts {
         body.push(Line::from(""));
         body.extend(wrapped(
             &format!(
-                "It works once and expires in {}. It lets that machine pair with this one \
-                 without SSH.",
+                "It works once, within {}. That machine reaches this one only while the daemon \
+                 here runs.",
                 countdown(dialog.ticket_left(ticket))
             ),
             width,
             theme.quiet(),
         ));
         body.extend(wrapped(
-            "Or run devlanes remote connect <ticket> there.",
+            "If your terminal does not copy, run devlanes daemon pair --ticket in a shell here.",
             width,
             theme.quiet(),
         ));
@@ -629,7 +642,7 @@ fn offer(app: &App, dialog: &PairDialog, offer: &Offer, width: usize) -> Parts {
         (false, false) => {}
     }
     if dialog.may_fetch_ticket() {
-        pairs.push(("t", "get ticket"));
+        pairs.push(("t", "wait for ticket"));
     }
     let new = if ticket.is_some() || offer.no_ticket != Some(NoTicket::OldDaemon) {
         "new ticket"

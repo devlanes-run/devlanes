@@ -115,6 +115,27 @@ fn click(column: u16, row: u16) -> Msg {
     })
 }
 
+/// The open pairing modal's generation, 0 without one.
+fn pair_generation(app: &App) -> u64 {
+    match &app.dialog {
+        Some(Dialog::Pair(dialog)) => dialog.generation,
+        _ => 0,
+    }
+}
+
+/// The answer to the open pairing modal's `remote.pair`.
+fn paired(app: &App, result: Result<Value, ApiError>) -> Msg {
+    Msg::Paired {
+        generation: pair_generation(app),
+        result,
+    }
+}
+
+/// Moves the app's clock past the wait after a pairing answer.
+fn after_a_while(app: &mut App) {
+    app.clock = Some(app.now() + devlanes_tui::connect::PAIR_AGAIN_AFTER);
+}
+
 /// The notice's text, empty without one.
 fn notice(app: &App) -> String {
     app.notice
@@ -148,7 +169,16 @@ async fn the_header_always_shows_boxes() -> TestResult {
 
 /// A ticket-shaped test string, `dlp1` and 98 base32 letters and digits.
 fn test_ticket() -> String {
-    format!("dlp1{}", "abcdefgh234567".repeat(7))
+    devlanes_transport::Ticket {
+        addr: devlanes_transport::PeerAddr {
+            id: devlanes_transport::PeerId([7; 32]),
+            relay: Some("https://relay.example.invalid".into()),
+            direct: vec![std::net::SocketAddr::from(([192, 0, 2, 4], 4242))],
+        },
+        secret: devlanes_transport::TicketSecret([9; 16]),
+        ephemeral: false,
+    }
+    .encode()
 }
 
 /// The ticket the connect form sends, with the name: `None` when nothing
@@ -196,9 +226,15 @@ async fn the_form_sends_a_pasted_ticket() -> TestResult {
         assert!(!text.contains("dlp1"), "{text}");
     }
     let cut = &ticket[..50];
+    let other = if ticket.ends_with('a') { 'b' } else { 'a' };
+    let changed = format!("{}{other}", &ticket[..ticket.len() - 1]);
     for (typed, refusal) in [
-        (cut, "cut short"),
-        ("hetzner", "This is not a pairing ticket."),
+        (cut, "This ticket is incomplete or damaged."),
+        (changed.as_str(), "This ticket is incomplete or damaged."),
+        (
+            "dlp1box",
+            "This starts like a pairing ticket but is too short for one.",
+        ),
     ] {
         let mut app = boxes_app(100, 30, json!([])).await;
         app.update(key(KeyCode::Char('n')));
@@ -207,8 +243,27 @@ async fn the_form_sends_a_pasted_ticket() -> TestResult {
         assert_eq!(sent_ticket(&effects), None, "{effects:?}");
         let text = screen(&render(&app)?);
         assert!(text.contains(refusal), "{text}");
-        assert!(!text.contains(&typed[4..]), "{text}");
+        assert!(
+            !text.contains(&typed[4..20.min(typed.len())]) || typed.len() < 20,
+            "{text}"
+        );
     }
+    // A typed SSH name moves to its row, and Enter then connects over SSH.
+    let mut app = boxes_app(100, 30, json!([])).await;
+    app.update(key(KeyCode::Char('n')));
+    type_text(&mut app, "hetzner");
+    let effects = app.update(key(KeyCode::Enter));
+    assert!(effects.is_empty(), "{effects:?}");
+    assert!(
+        screen(&render(&app)?).contains("That is not a ticket, so it is now the SSH name."),
+        "{}",
+        screen(&render(&app)?)
+    );
+    let effects = app.update(key(KeyCode::Enter));
+    assert_eq!(
+        opened(&effects).map(|(_, host)| host).as_deref(),
+        Some("hetzner")
+    );
     // A name the daemon would refuse is refused here, before the ticket goes.
     let mut app = boxes_app(100, 30, json!([])).await;
     app.update(key(KeyCode::Char('n')));
@@ -218,6 +273,290 @@ async fn the_form_sends_a_pasted_ticket() -> TestResult {
     let effects = app.update(key(KeyCode::Enter));
     assert_eq!(sent_ticket(&effects), None, "{effects:?}");
     assert!(screen(&render(&app)?).contains("A box name is 1 to 63 letters"));
+    Ok(())
+}
+
+/// The keys of a ticket as Windows delivers a paste: the first as a key, the
+/// rest as keys of the paste. Copied with `y` it is the ticket alone, which
+/// starts with `d`; copied with the mouse from the pair dialog it is three
+/// bordered lines, each line break an Enter.
+fn pasted_keys(ticket: &str, bordered: bool) -> Vec<Msg> {
+    let third = ticket.len() / 3;
+    let text = if bordered {
+        [
+            &ticket[..third],
+            &ticket[third..2 * third],
+            &ticket[2 * third..],
+        ]
+        .map(|line| format!("│ {line} │"))
+        .join("\r")
+    } else {
+        format!("{ticket}\r")
+    };
+    text.chars()
+        .enumerate()
+        .map(|(index, c)| {
+            let code = if c == '\r' {
+                KeyCode::Enter
+            } else {
+                KeyCode::Char(c)
+            };
+            let key = KeyEvent::new(code, KeyModifiers::NONE);
+            if index == 0 {
+                Msg::Key(key)
+            } else {
+                Msg::PastedKey(key)
+            }
+        })
+        .collect()
+}
+
+/// Effects that act on a box, a client or pairing, which a paste must
+/// never produce.
+fn acts(effects: &[Effect]) -> Vec<&Effect> {
+    effects
+        .iter()
+        .filter(|e| {
+            matches!(
+                e,
+                Effect::Disconnect { .. }
+                    | Effect::Forget { .. }
+                    | Effect::RevokeClient { .. }
+                    | Effect::Pair { .. }
+                    | Effect::MintTicket { .. }
+                    | Effect::Connect { .. }
+                    | Effect::ConnectTicket { .. }
+            )
+        })
+        .collect()
+}
+
+/// A ticket pasted as key presses into the bare Boxes view, with a connected
+/// box selected and a box paired by ticket listed, opens at most what its
+/// first letter opens, the disconnect question for `d`, and its other
+/// letters (`y`, `n`, `p`, `f`, `x` and digits among them) answer nothing
+/// and run no binding. The same paste into an open question confirms
+/// nothing.
+#[tokio::test]
+async fn a_paste_as_key_presses_runs_no_bindings() -> TestResult {
+    let hosts = json!([
+        {"host": "hetzner", "state": "connected", "transport": "ssh"},
+        {"host": "studio", "state": "failed", "transport": "p2p"},
+    ]);
+    let ticket = test_ticket();
+    let mut app = boxes_app(100, 30, hosts.clone()).await;
+    let mut effects = Vec::new();
+    for msg in pasted_keys(&ticket, false) {
+        effects.extend(app.update(msg));
+    }
+    assert!(acts(&effects).is_empty(), "{effects:?}");
+    // The question its `d` opened closes again, and the notice says why.
+    assert!(app.dialog.is_none(), "{:?}", app.dialog);
+    assert_eq!(
+        notice(&app),
+        "Pasted text goes only into a text field. To pair with a ticket, press n, then paste it."
+    );
+    assert_eq!(app.view, View::Boxes);
+    // A key typed afterwards works as before.
+    app.update(key(KeyCode::Char('d')));
+    assert!(
+        matches!(&app.dialog, Some(Dialog::Confirm { prompt, .. }) if prompt == "Disconnect hetzner?"),
+        "{:?}",
+        app.dialog
+    );
+    app.update(key(KeyCode::Char('n')));
+
+    let mut app = boxes_app(100, 30, hosts).await;
+    app.update(key(KeyCode::Char('j')));
+    app.update(key(KeyCode::Char('f')));
+    let mut effects = Vec::new();
+    for msg in pasted_keys(&ticket, false) {
+        effects.extend(app.update(msg));
+    }
+    assert!(acts(&effects).is_empty(), "{effects:?}");
+    assert!(
+        matches!(&app.dialog, Some(Dialog::Confirm { prompt, .. }) if prompt == "Forget studio?")
+    );
+    // Keys pressed one by one still answer it.
+    let effects = app.update(key(KeyCode::Char('y')));
+    assert!(
+        effects
+            .iter()
+            .any(|e| matches!(e, Effect::Forget { host } if host == "studio")),
+        "{effects:?}"
+    );
+    Ok(())
+}
+
+/// Where pastes arrive as keys, a question takes `y` only once it has been
+/// on screen a third of a second and the key before came that long before,
+/// since a paste read in pieces starts each piece with a key that reads as
+/// typed: a `y` 50 ms after the `d`, `f` or `x` that opened the question
+/// leaves it open, a `y` after the wait answers it. Where pastes are paste
+/// events, the first `y` answers.
+#[tokio::test]
+async fn a_question_waits_before_it_takes_an_answer() -> TestResult {
+    let hosts = json!([
+        {"host": "hetzner", "state": "connected", "transport": "ssh"},
+        {"host": "studio", "state": "connected", "transport": "p2p"},
+    ]);
+    let client = json!({"items": [{
+        "id": format!("dl_cid_{}", "3f".repeat(32)), "name": "laptop", "paired": true,
+        "pairings": 1, "connections": [],
+    }], "now_ms": 0});
+    let wait = |app: &mut App, ms: u64| {
+        app.clock = Some(app.now() + std::time::Duration::from_millis(ms));
+    };
+    for pastes_are_keys in [true, false] {
+        // The key that opens each question, after the moves that select its row.
+        for (moves, opener, answered) in [
+            (0, 'd', "disconnect"),
+            (1, 'f', "forget"),
+            (2, 'x', "revoke"),
+        ] {
+            let mut app = boxes_app(100, 30, hosts.clone()).await;
+            app.update(Msg::Clients(Ok(client.clone())));
+            app.clock = Some(app.now());
+            app.paste.on = pastes_are_keys;
+            for _ in 0..moves {
+                app.update(key(KeyCode::Char('j')));
+                wait(&mut app, 500);
+            }
+            app.update(key(KeyCode::Char(opener)));
+            assert!(
+                matches!(app.dialog, Some(Dialog::Confirm { .. })),
+                "{opener}: {:?}",
+                app.dialog
+            );
+            render(&app)?;
+            wait(&mut app, 50);
+            let first = app.update(key(KeyCode::Char('y')));
+            let acted = |effects: &[Effect]| {
+                effects.iter().any(|e| match e {
+                    Effect::Disconnect { .. } => answered == "disconnect",
+                    Effect::Forget { .. } => answered == "forget",
+                    Effect::RevokeClient { .. } => answered == "revoke",
+                    _ => false,
+                })
+            };
+            if pastes_are_keys {
+                assert!(!acted(&first), "{opener}: {first:?}");
+                assert!(matches!(app.dialog, Some(Dialog::Confirm { .. })));
+                wait(&mut app, 400);
+                let second = app.update(key(KeyCode::Char('y')));
+                assert!(acted(&second), "{opener}: {second:?}");
+            } else {
+                assert!(acted(&first), "{opener}: {first:?}");
+            }
+        }
+    }
+    // A question that replaces one already settled waits as long again.
+    let mut app = boxes_app(100, 30, hosts).await;
+    app.clock = Some(app.now());
+    app.paste.on = true;
+    app.update(key(KeyCode::Char('d')));
+    render(&app)?;
+    wait(&mut app, 500);
+    app.dialog = Some(Dialog::Confirm {
+        prompt: "Forget studio?".into(),
+        detail: Vec::new(),
+        action: "forget",
+        strict: true,
+        effect: Box::new(Effect::Forget {
+            host: "studio".into(),
+        }),
+    });
+    app.update(Msg::Tick);
+    render(&app)?;
+    let early = app.update(key(KeyCode::Char('y')));
+    assert!(
+        !early.iter().any(|e| matches!(e, Effect::Forget { .. })),
+        "{early:?}"
+    );
+    wait(&mut app, 400);
+    let settled = app.update(key(KeyCode::Char('y')));
+    assert!(
+        settled.iter().any(|e| matches!(e, Effect::Forget { .. })),
+        "{settled:?}"
+    );
+    Ok(())
+}
+
+/// The same paste into the ticket row is one text: its line breaks are
+/// dropped instead of submitting, the row is masked and says the ticket is
+/// whole, and only an Enter pressed afterwards sends it, once.
+#[tokio::test]
+async fn a_ticket_pasted_as_key_presses_waits_for_enter() -> TestResult {
+    let ticket = test_ticket();
+    let mut app = boxes_app(100, 30, json!([])).await;
+    app.update(key(KeyCode::Char('n')));
+    let mut effects = Vec::new();
+    for msg in pasted_keys(&ticket, true) {
+        effects.extend(app.update(msg));
+    }
+    assert!(acts(&effects).is_empty(), "{effects:?}");
+    assert!(matches!(step(&app), Some(Step::Form)));
+    let text = screen(&render(&app)?);
+    assert!(text.contains("Press enter to pair."), "{text}");
+    assert!(!text.contains(&ticket[..20]), "{text}");
+    let effects = app.update(key(KeyCode::Enter));
+    assert_eq!(sent_ticket(&effects), Some((ticket.clone(), None)));
+
+    // Half of one, as a person may press Enter on, says it is not whole.
+    let mut app = boxes_app(100, 30, json!([])).await;
+    app.update(key(KeyCode::Char('n')));
+    type_text(&mut app, &ticket[..ticket.len() / 2]);
+    assert!(screen(&render(&app)?).contains("This ticket is incomplete or damaged."));
+    let effects = app.update(key(KeyCode::Enter));
+    assert_eq!(sent_ticket(&effects), None, "{effects:?}");
+
+    let lines = [&ticket[..40], &ticket[40..80], &ticket[80..]];
+    let mut app = boxes_app(100, 30, json!([])).await;
+    app.update(key(KeyCode::Char('n')));
+    let bordered: Vec<String> = lines.iter().map(|line| format!("│ {line} │")).collect();
+    app.update(Msg::Paste(bordered.join("\n")));
+    let effects = app.update(key(KeyCode::Enter));
+    assert_eq!(sent_ticket(&effects), Some((ticket.clone(), None)));
+    Ok(())
+}
+
+/// A ticket typed into the SSH name or the command row is masked there,
+/// never in the title, and Enter moves it to the ticket row instead of
+/// sending it as a host.
+#[tokio::test]
+async fn a_ticket_in_another_row_moves_to_the_ticket_row() -> TestResult {
+    let ticket = test_ticket();
+    for command in [false, true] {
+        let mut app = boxes_app(100, 30, json!([])).await;
+        new_ssh_box(&mut app);
+        if command {
+            type_text(&mut app, "acme");
+            app.update(Msg::Key(KeyEvent::new(
+                KeyCode::BackTab,
+                KeyModifiers::SHIFT,
+            )));
+            app.update(key(KeyCode::Char(' ')));
+            app.update(key(KeyCode::Tab));
+            app.update(key(KeyCode::Tab));
+        }
+        type_text(&mut app, &ticket);
+        let text = screen(&render(&app)?);
+        assert!(!text.contains(&ticket[..20]), "{text}");
+        let effects = app.update(key(KeyCode::Enter));
+        assert!(opened(&effects).is_none(), "{effects:?}");
+        assert!(
+            !effects
+                .iter()
+                .any(|e| matches!(e, Effect::SaveBoxCommand { .. })),
+            "{effects:?}"
+        );
+        let text = screen(&render(&app)?);
+        assert!(text.contains("it is now in the Ticket row"), "{text}");
+        assert!(!text.contains(&ticket[..20]), "{text}");
+        let effects = app.update(key(KeyCode::Enter));
+        let name = command.then(|| "acme".to_owned());
+        assert_eq!(sent_ticket(&effects), Some((ticket.clone(), name)));
+    }
     Ok(())
 }
 
@@ -616,10 +955,10 @@ async fn the_pairing_code_modal() -> TestResult {
     let mut app = boxes_app(100, 30, json!([])).await;
     let effects = app.update(key(KeyCode::Char('p')));
     assert!(
-        effects.iter().any(|e| matches!(e, Effect::Pair)),
+        effects.iter().any(|e| matches!(e, Effect::Pair { .. })),
         "{effects:?}"
     );
-    app.update(Msg::Paired(Ok(pair_reply("K7QM-3XWD"))));
+    app.update(paired(&app, Ok(pair_reply("K7QM-3XWD"))));
     let buffer = render(&app)?;
     assert_clean(&buffer, "the pairing code");
     // The code stands alone on its row, centered in the dialog, bold and in
@@ -686,8 +1025,9 @@ async fn the_pairing_code_modal() -> TestResult {
         "{effects:?}"
     );
     // A reply without `valid_ms` still counts down from 10 minutes.
+    after_a_while(&mut app);
     app.update(key(KeyCode::Char('p')));
-    app.update(Msg::Paired(Ok(json!({"code": "K7QM-3XWD"}))));
+    app.update(paired(&app, Ok(json!({"code": "K7QM-3XWD"}))));
     app.update(Msg::Tick);
     assert!(screen(&render(&app)?).contains("expires in 9m 59s"));
 
@@ -696,8 +1036,9 @@ async fn the_pairing_code_modal() -> TestResult {
         json!({"message": "the box paused pairing", "retry_after_ms": 252_000}),
         4,
     );
+    after_a_while(&mut app);
     app.update(key(KeyCode::Char('p')));
-    app.update(Msg::Paired(Err(ApiError::Rpc(paused))));
+    app.update(paired(&app, Err(ApiError::Rpc(paused))));
     assert!(matches!(
         &app.dialog,
         Some(Dialog::Pair(dialog)) if matches!(dialog.state, PairState::Paused { .. })
@@ -710,8 +1051,9 @@ async fn the_pairing_code_modal() -> TestResult {
     assert!(text.contains("again in 4m 12s"), "{text}");
 
     let off = RpcError::new("connections_off", json!({"invalid": false}), 4);
+    after_a_while(&mut app);
     app.update(key(KeyCode::Char('p')));
-    app.update(Msg::Paired(Err(ApiError::Rpc(off))));
+    app.update(paired(&app, Err(ApiError::Rpc(off))));
     let text = screen(&render(&app)?);
     assert!(
         text.contains("Connections to this machine are off."),
@@ -737,18 +1079,26 @@ async fn the_pairing_modal_asks_for_a_ticket_only_when_told() -> TestResult {
     let asks = |effects: &[Effect]| {
         effects
             .iter()
-            .filter(|e| matches!(e, Effect::Pair | Effect::MintTicket))
+            .filter(|e| matches!(e, Effect::Pair { .. } | Effect::MintTicket { .. }))
             .count()
     };
     assert_eq!(asks(&app.update(key(KeyCode::Char('p')))), 1);
+    // A held or repeated p while the answer is out asks nothing more.
+    let held = Msg::Key(KeyEvent {
+        kind: crossterm::event::KeyEventKind::Repeat,
+        ..KeyEvent::new(KeyCode::Char('p'), KeyModifiers::NONE)
+    });
+    assert_eq!(asks(&app.update(held)), 0);
+    assert_eq!(asks(&app.update(key(KeyCode::Char('p')))), 0);
+    let first = pair_generation(&app);
     let mut reply = pair_reply("K7QM-3XWD");
     reply["ticket"] = json!(test_ticket());
-    app.update(Msg::Paired(Ok(reply)));
+    app.update(paired(&app, Ok(reply)));
     let text = screen(&render(&app)?);
     let ticket_at = text.find(&test_ticket()[..40]).ok_or("no ticket")?;
     let code_at = text.find("--code K7QM-3XWD").ok_or("no code")?;
     assert!(ticket_at < code_at, "{text}");
-    assert!(text.contains("without SSH"), "{text}");
+    assert!(text.contains("or after devlanes remote connect"), "{text}");
     let effects = app.update(key(KeyCode::Char('y')));
     assert!(
         effects
@@ -757,11 +1107,26 @@ async fn the_pairing_modal_asks_for_a_ticket_only_when_told() -> TestResult {
         "{effects:?}"
     );
 
-    app.update(key(KeyCode::Char('p')));
+    // Within a second of the answer, p asks nothing: a held p on Windows
+    // comes as presses, not repeats.
+    assert_eq!(asks(&app.update(key(KeyCode::Char('p')))), 0);
+    after_a_while(&mut app);
+    assert_eq!(asks(&app.update(key(KeyCode::Char('p')))), 1);
+    // A late answer to the replaced modal's request is not shown.
+    let mut stale = pair_reply("STAL-E000");
+    stale["ticket"] = json!(test_ticket());
+    app.update(Msg::Paired {
+        generation: first,
+        result: Ok(stale),
+    });
+    assert!(matches!(
+        &app.dialog,
+        Some(Dialog::Pair(dialog)) if dialog.state == PairState::Loading
+    ));
     let mut reply = pair_reply("K7QM-3XWD");
     reply["ticket_error"] = json!({"code": "ticket_not_ready",
         "message": "this machine was still reaching its relay; run devlanes daemon pair again"});
-    app.update(Msg::Paired(Ok(reply)));
+    app.update(paired(&app, Ok(reply)));
     for _ in 0..3 {
         assert_eq!(asks(&app.update(Msg::Tick)), 0);
         render(&app)?;
@@ -778,9 +1143,10 @@ async fn the_pairing_modal_asks_for_a_ticket_only_when_told() -> TestResult {
         "one at a time"
     );
     assert!(screen(&render(&app)?).contains("K7QM-3XWD"));
-    app.update(Msg::TicketMinted(Ok(
-        json!({"ticket": test_ticket(), "valid_ms": 600_000}),
-    )));
+    app.update(Msg::TicketMinted {
+        generation: pair_generation(&app),
+        result: Ok(json!({"ticket": test_ticket(), "valid_ms": 600_000})),
+    });
     let text = screen(&render(&app)?);
     assert!(text.contains(&test_ticket()[..40]), "{text}");
     assert!(text.contains("--code K7QM-3XWD"), "{text}");
@@ -803,7 +1169,7 @@ async fn o_opens_the_options_on_allow_connections() -> TestResult {
     assert!(row(&render(&app)?, 29).contains("o options"), "the footer");
     app.update(key(KeyCode::Char('p')));
     let off = RpcError::new("connections_off", json!({"invalid": false}), 4);
-    app.update(Msg::Paired(Err(ApiError::Rpc(off))));
+    app.update(paired(&app, Err(ApiError::Rpc(off))));
     assert!(screen(&render(&app)?).contains("o options"));
     app.update(key(KeyCode::Char('o')));
     match &app.dialog {
