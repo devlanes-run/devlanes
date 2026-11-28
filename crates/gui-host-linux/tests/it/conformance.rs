@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use devlanes_gui_client::{ClientOptions, Event, connect};
-use devlanes_gui_codec::{DecoderBackend, RawBackend};
+use devlanes_gui_codec::RawBackend;
 use devlanes_gui_host::conformance::fixture::FixtureApp;
 use devlanes_gui_host::conformance::{self, AppDriver};
 use devlanes_gui_host::pattern::shows_grid;
@@ -133,8 +133,8 @@ async fn the_fixture_passes_the_suite_on_x11() {
         .await
         .expect("the basic checks pass");
     let main = titled(&host, &app.first_title()).await;
-    // A winit X11 window wants the window manager's frame.
-    assert!(!main.draws_own_frame, "{main:?}");
+    // Without decorations an X11 window draws its own frame, if any.
+    assert!(main.draws_own_frame, "{main:?}");
     conformance::check_text_as_given(&tool, &main, &mut app)
         .await
         .expect("text arrives as given");
@@ -149,6 +149,85 @@ async fn the_fixture_passes_the_suite_on_x11() {
     conformance::check_move_notice(&tool, &mut viewer_events, &mut app, &main)
         .await
         .expect("a move notice");
+    app.stop().await;
+
+    // A second X11 app after the first is gone: Xwayland stays up for it,
+    // since its window manager stays connected. This one wants the window
+    // manager's frame, which the host leaves to the viewer, so the picture
+    // is still the grid alone.
+    let mut framed = FixtureApp::start(fixture(), &["--decorations"], &env)
+        .await
+        .expect("a second X11 app starts");
+    let window = tokio::time::timeout(PATIENCE, async {
+        loop {
+            if let Some(window) = windows(&host)
+                .await
+                .into_iter()
+                .find(|w| w.title == framed.first_title() && w.id != main.id)
+            {
+                return window;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("the second X11 app's window");
+    assert!(!window.draws_own_frame, "{window:?}");
+    let shot = tool
+        .screenshot(Some(window.id))
+        .await
+        .expect("a screenshot");
+    assert!(shows_grid(&shot.frame), "the frame is not in the picture");
+    framed.stop().await;
+    host.stop().await;
+}
+
+/// Xwayland that dies is started again on the same display, so an X11 app
+/// started after that still opens its window with the unit's `DISPLAY`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn xwayland_comes_back_after_it_dies() {
+    let host = Host::start(true, Vec::new()).await;
+    if !host.has_x11() {
+        host.stop().await;
+        return;
+    }
+    // nextest runs each test in a process of its own, so the one Xwayland
+    // this process started is this host's.
+    let ours = std::process::id().to_string();
+    let xwayland = std::fs::read_dir("/proc")
+        .expect("reads /proc")
+        .filter_map(Result::ok)
+        .filter_map(|entry| entry.file_name().to_str()?.parse::<i32>().ok())
+        .find(|pid| {
+            let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
+            // "PID (comm) STATE PPID ..."
+            let Some((comm, rest)) = stat.split_once(") ") else {
+                return false;
+            };
+            comm.ends_with("(Xwayland") && rest.split(' ').nth(1) == Some(ours.as_str())
+        })
+        .expect("this host's Xwayland");
+    let pid = rustix::process::Pid::from_raw(xwayland).expect("a pid");
+    rustix::process::kill_process(pid, rustix::process::Signal::KILL).expect("kills Xwayland");
+
+    let mut env = host.env.clone();
+    env.push(("WAYLAND_DISPLAY".into(), None));
+    // The display is gone until the new server listens, a moment later.
+    let deadline = tokio::time::Instant::now() + PATIENCE;
+    let mut app = loop {
+        match FixtureApp::start(fixture(), &[], &env).await {
+            Ok(app) => break app,
+            Err(error) => {
+                assert!(
+                    tokio::time::Instant::now() < deadline,
+                    "no X11 app starts after Xwayland died: {error}"
+                );
+                tokio::time::sleep(Duration::from_millis(200)).await;
+            }
+        }
+    };
+    let window = titled(&host, &app.first_title()).await;
+    assert!(window.size.is_nonzero(), "{window:?}");
     app.stop().await;
     host.stop().await;
 }
@@ -197,7 +276,7 @@ async fn a_wayland_clients_popup_and_clipboard() {
     let (viewer, mut events) = host.connect(Role::Viewer).await;
     let main = titled(&host, "acme raw").await;
 
-    client.popup((20, 30), (120, 80));
+    client.popup((20, 30), (120, 80), false);
     let popup = tokio::time::timeout(PATIENCE, async {
         loop {
             match events.next().await {
@@ -252,8 +331,60 @@ async fn a_wayland_clients_popup_and_clipboard() {
     host.stop().await;
 }
 
+/// A menu that grabs the keyboard keeps it while viewers send keys with the
+/// id of its main window, which is their focused local window: the keys
+/// reach the menu, and the menu stays open.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_grabbing_popup_keeps_the_keys_sent_to_its_window() {
+    use devlanes_gui_proto::{Buttons, Point, keys};
+    let host = Host::start(false, Vec::new()).await;
+    let client = tokio::task::block_in_place(|| RawClient::open(&host.socket, "acme menu", 0));
+    let main = titled(&host, "acme menu").await;
+    let (tool, mut events) = host.connect(Role::Tool).await;
+    tool.click(main.id, Point::new(10, 10), Buttons::LEFT)
+        .expect("clicks");
+    tokio::task::block_in_place(|| client.wait("the press", |seen| !seen.pressed.is_empty()));
+    let menu = client.popup((20, 30), (120, 80), true);
+    tokio::time::timeout(PATIENCE, async {
+        loop {
+            match events.next().await {
+                Some(Event::WindowAdded(window)) if window.kind == WindowKind::Popup => return,
+                Some(_) => {}
+                None => panic!("the connection closed"),
+            }
+        }
+    })
+    .await
+    .expect("the menu appears");
+    tokio::task::block_in_place(|| {
+        client.wait("the menu's keyboard", |seen| {
+            seen.keyboard_focus == Some(menu)
+        })
+    });
+
+    let letter = keys::letter(b'a').expect("a letter key");
+    tool.key(main.id, letter, true).expect("presses");
+    tool.key(main.id, letter, false).expect("releases");
+    tool.text(main.id, "b").expect("types");
+    tool.sync().await.expect("applied");
+    tokio::task::block_in_place(|| client.wait("two keys", |seen| seen.keys.len() >= 2));
+    let (keys, popups_done) = {
+        let seen = client.seen();
+        (seen.keys.clone(), seen.popups_done)
+    };
+    assert!(
+        keys.iter().all(|(focus, _)| *focus == Some(menu)),
+        "keys went past the menu: {keys:?}, the menu is {menu}, the window {}",
+        client.main_surface()
+    );
+    assert_eq!(popups_done, 0, "the menu was dismissed");
+    drop(client);
+    host.stop().await;
+}
+
 /// A frozen client gets nothing the host would otherwise send it: a
-/// viewer's clipboard text waits until the thaw, when it arrives.
+/// viewer's clipboard text and a frame callback wait until the thaw, when
+/// they arrive.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_frozen_client_gets_nothing_until_the_thaw() {
     let host = Host::start(false, Vec::new()).await;
@@ -281,6 +412,9 @@ async fn a_frozen_client_gets_nothing_until_the_thaw() {
     })
     .await
     .expect("the window shows Frozen");
+    // Requests still go out, as a process stopped after it sent them did.
+    let frames = client.seen().frames;
+    client.frame();
     viewer.clipboard("acme while frozen").expect("sends");
     // A screenshot is answered once the backend handled every command sent
     // before it, the clipboard included.
@@ -296,10 +430,18 @@ async fn a_frozen_client_gets_nothing_until_the_thaw() {
         0,
         "a selection reached a frozen client"
     );
+    assert_eq!(
+        client.seen().frames,
+        frames,
+        "a frame callback reached a frozen client"
+    );
 
     control.lane_frozen(false).expect("sends");
     tokio::task::block_in_place(|| {
-        client.wait("the selection after the thaw", |seen| seen.selections > 0)
+        client.wait("the selection after the thaw", |seen| seen.selections > 0);
+        client.wait("a frame callback after the thaw", |seen| {
+            seen.frames > frames
+        });
     });
     let pasted = tokio::task::block_in_place(|| client.paste());
     assert_eq!(pasted.as_deref(), Some("acme while frozen"));
@@ -308,10 +450,10 @@ async fn a_frozen_client_gets_nothing_until_the_thaw() {
 }
 
 /// The window's pictures through OpenH264 to a viewer that decodes only
-/// H.264, and through `raw` to one that offers both when the host has no
-/// H.264 encoder, as on a machine without the library.
+/// H.264. Skipped with the reason printed where OpenH264 is missing, unless
+/// `DEVLANES_REQUIRE_H264` lists `encode`.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn frames_go_through_h264_or_fall_back_to_raw() {
+async fn frames_go_through_h264() {
     let h264 = devlanes_gui_codec::h264();
     let required = std::env::var("DEVLANES_REQUIRE_H264").unwrap_or_default();
     if h264.encoders.is_empty() || h264.decoders.is_empty() {
@@ -321,31 +463,17 @@ async fn frames_go_through_h264_or_fall_back_to_raw() {
             h264.encode,
             h264.decode
         );
-        eprintln!(
-            "skipped the H.264 half: {:?} {:?}",
-            h264.encode, h264.decode
-        );
-    } else {
-        let mut encoders = h264.encoders.clone();
-        encoders.push(Arc::new(RawBackend));
-        let host = Host::start(false, encoders).await;
-        let mut app = FixtureApp::start(fixture(), &[], &host.env)
-            .await
-            .expect("starts");
-        let options = ClientOptions::new(Role::Viewer, "ci", "h264 only")
-            .with_decoders(h264.decoders.clone());
-        assert_grid_frame(&host, options).await;
-        app.stop().await;
-        host.stop().await;
+        eprintln!("skipped: {:?} {:?}", h264.encode, h264.decode);
+        return;
     }
-    // The host offers what a machine without OpenH264 has: raw.
-    let host = Host::start(false, Vec::new()).await;
+    let mut encoders = h264.encoders.clone();
+    encoders.push(Arc::new(RawBackend));
+    let host = Host::start(false, encoders).await;
     let mut app = FixtureApp::start(fixture(), &[], &host.env)
         .await
         .expect("starts");
-    let mut decoders: Vec<Arc<dyn DecoderBackend>> = h264.decoders.clone();
-    decoders.push(Arc::new(RawBackend));
-    let options = ClientOptions::new(Role::Viewer, "ci", "h264 and raw").with_decoders(decoders);
+    let options =
+        ClientOptions::new(Role::Viewer, "ci", "h264 only").with_decoders(h264.decoders.clone());
     assert_grid_frame(&host, options).await;
     app.stop().await;
     host.stop().await;

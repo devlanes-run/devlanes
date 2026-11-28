@@ -66,7 +66,7 @@ pub(crate) struct Tap {
     pub shift: bool,
 }
 
-/// Text split where the keymap must change: send `keymap` (when set), then
+/// A part of a text that one keymap types: send `keymap` (when set), then
 /// tap `taps` in order.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Step {
@@ -74,6 +74,8 @@ pub(crate) struct Step {
     pub keymap: Option<String>,
     /// The keys.
     pub taps: Vec<Tap>,
+    /// The bytes of the text this step covers, from its start.
+    pub consumed: usize,
 }
 
 /// The US layout's characters and the spare keys' characters.
@@ -152,16 +154,18 @@ impl Typist {
         keymap_text(&[])
     }
 
-    /// The steps that type `text`, keeping off the keys in `held` (xkb
-    /// codes the viewer holds down, which a tap would release). Characters
-    /// no key can make, such as control characters, are left out.
-    pub(crate) fn plan(&mut self, text: &str, held: &HashSet<u32>) -> Vec<Step> {
-        let mut steps: Vec<Step> = Vec::new();
+    /// The first step of typing `text`, keeping off the keys in `held` (xkb
+    /// codes the viewer holds down, which a tap would release): it ends
+    /// where the spare keys run out, and `consumed` says how many bytes of
+    /// `text` it covers, so the caller plans the rest later, after this
+    /// step's keymap went out. Characters no key can make, such as control
+    /// characters, are left out.
+    pub(crate) fn plan(&mut self, text: &str, held: &HashSet<u32>) -> Step {
         let mut taps = Vec::new();
-        // The spare keys this step needs; a step ends when they run out.
+        // The spare keys this step uses, which stay put until it ends.
         let mut pinned: HashSet<usize> = HashSet::new();
         let mut changed = false;
-        for c in text.chars() {
+        for (at_byte, c) in text.char_indices() {
             if let Some(&key) = self.base.get(&c).filter(|key| !held.contains(&key.code)) {
                 taps.push(key);
                 continue;
@@ -170,37 +174,37 @@ impl Typist {
             if sym.raw() == 0 {
                 continue;
             }
-            self.clock += 1;
             let at = match self.spare_of(c) {
                 Some(at) => at,
                 None => {
                     let Some(at) = self.free_spare(&pinned) else {
                         // Every spare key holds a character of this step.
-                        steps.push(self.step(changed, std::mem::take(&mut taps)));
-                        pinned.clear();
-                        self.spare.iter_mut().for_each(|slot| *slot = None);
-                        let at = 0;
-                        self.spare[at] = Some((c, self.clock));
-                        changed = true;
-                        pinned.insert(at);
-                        taps.push(self.spare_tap(at));
-                        continue;
+                        return self.step(changed, taps, at_byte);
                     };
                     self.spare[at] = Some((c, self.clock));
                     changed = true;
                     at
                 }
             };
+            self.clock += 1;
             if let Some(slot) = self.spare.get_mut(at).and_then(Option::as_mut) {
                 slot.1 = self.clock;
             }
             pinned.insert(at);
             taps.push(self.spare_tap(at));
         }
-        if !taps.is_empty() || changed {
-            steps.push(self.step(changed, taps));
-        }
-        steps
+        self.step(changed, taps, text.len())
+    }
+
+    /// The spare keys as they are, for [`Typist::restore`].
+    pub(crate) fn snapshot(&self) -> (Vec<Option<(char, u64)>>, u64) {
+        (self.spare.clone(), self.clock)
+    }
+
+    /// Puts the spare keys back as a [`Typist::snapshot`] had them, when the
+    /// keymap of a step did not go out.
+    pub(crate) fn restore(&mut self, snapshot: (Vec<Option<(char, u64)>>, u64)) {
+        (self.spare, self.clock) = snapshot;
     }
 
     /// The modifiers a client must see for `tap`: Shift or nothing.
@@ -213,8 +217,9 @@ impl Typist {
         state
     }
 
-    /// A step of `taps`, with the current keymap when the spare keys changed.
-    fn step(&self, changed: bool, taps: Vec<Tap>) -> Step {
+    /// A step of `taps` covering `consumed` bytes, with the current keymap
+    /// when the spare keys changed.
+    fn step(&self, changed: bool, taps: Vec<Tap>, consumed: usize) -> Step {
         let keymap = changed.then(|| {
             let keys: Vec<(&str, char)> = self
                 .spare
@@ -224,7 +229,11 @@ impl Typist {
                 .collect();
             keymap_text(&keys)
         });
-        Step { keymap, taps }
+        Step {
+            keymap,
+            taps,
+            consumed,
+        }
     }
 
     /// The spare key that holds `c`.
@@ -307,15 +316,41 @@ mod tests {
         out
     }
 
+    /// A typist, or `None` with the reason printed where the keymap data is
+    /// missing; where `DEVLANES_REQUIRE_X11` is set (the Linux CI job, which
+    /// installs the keymap data with Xwayland) that fails.
+    fn typist() -> Option<Typist> {
+        match Typist::new() {
+            Ok(typist) => Some(typist),
+            Err(error) => {
+                assert!(
+                    std::env::var_os("DEVLANES_REQUIRE_X11").is_none_or(|v| v.is_empty()),
+                    "the keymap is required here: {error}"
+                );
+                eprintln!("skipped: {error}");
+                None
+            }
+        }
+    }
+
+    /// Every step of `text`, planned one after the other as the compositor does.
+    fn plan_all(typist: &mut Typist, text: &str, held: &HashSet<u32>) -> Vec<Step> {
+        let mut steps = Vec::new();
+        let mut rest = text;
+        while !rest.is_empty() {
+            let step = typist.plan(rest, held);
+            rest = &rest[step.consumed..];
+            steps.push(step);
+        }
+        steps
+    }
+
     /// ASCII types on the US keys with Shift where needed and never changes
     /// the keymap.
     #[test]
     fn ascii_needs_no_keymap() {
-        let Ok(mut typist) = Typist::new() else {
-            eprintln!("skipped: xkeyboard-config is not installed");
-            return;
-        };
-        let steps = typist.plan("Acme 42!\tok", &HashSet::new());
+        let Some(mut typist) = typist() else { return };
+        let steps = plan_all(&mut typist, "Acme 42!\tok", &HashSet::new());
         assert_eq!(steps.len(), 1);
         assert_eq!(steps[0].keymap, None);
         assert!(steps[0].taps[0].shift, "A is on the Shift level");
@@ -326,43 +361,50 @@ mod tests {
     /// characters again need none.
     #[test]
     fn other_characters_get_spare_keys_once() {
-        let Ok(mut typist) = Typist::new() else {
-            eprintln!("skipped: xkeyboard-config is not installed");
-            return;
-        };
-        let steps = typist.plan("café € 😀", &HashSet::new());
+        let Some(mut typist) = typist() else { return };
+        let steps = plan_all(&mut typist, "café € 😀", &HashSet::new());
         assert_eq!(steps.len(), 1);
         assert!(steps[0].keymap.is_some());
         assert_eq!(typed(&steps), "café € 😀");
-        let again = typist.plan("€é", &HashSet::new());
+        let again = plan_all(&mut typist, "€é", &HashSet::new());
         assert_eq!(again[0].keymap, None);
     }
 
-    /// More distinct characters than spare keys split into steps, each with
-    /// its own keymap, and the text still comes out whole.
+    /// More distinct characters than spare keys take one step per keymap,
+    /// and the text still comes out whole.
     #[test]
     fn long_text_splits_into_steps() {
-        let Ok(mut typist) = Typist::new() else {
-            eprintln!("skipped: xkeyboard-config is not installed");
-            return;
-        };
+        let Some(mut typist) = typist() else { return };
         let text: String = (0..70).filter_map(|i| char::from_u32(0x4e00 + i)).collect();
-        let steps = typist.plan(&text, &HashSet::new());
+        let steps = plan_all(&mut typist, &text, &HashSet::new());
         assert!(steps.len() >= 2);
         assert!(steps.iter().all(|step| step.keymap.is_some()));
         assert_eq!(typed(&steps), text);
+    }
+
+    /// A step whose keymap did not go out is undone, so the next plan does
+    /// not count on spare keys the clients never got.
+    #[test]
+    fn a_restored_snapshot_forgets_the_step() {
+        let Some(mut typist) = typist() else { return };
+        let before = typist.snapshot();
+        let step = typist.plan("é", &HashSet::new());
+        assert!(step.keymap.is_some());
+        typist.restore(before);
+        let again = typist.plan("é", &HashSet::new());
+        assert!(
+            again.keymap.is_some(),
+            "the character needs its keymap again"
+        );
     }
 
     /// A character whose US key the viewer holds goes through a spare key,
     /// so typing it never releases the held key.
     #[test]
     fn held_keys_are_never_tapped() {
-        let Ok(mut typist) = Typist::new() else {
-            eprintln!("skipped: xkeyboard-config is not installed");
-            return;
-        };
+        let Some(mut typist) = typist() else { return };
         let a = 30 + XKB_OFFSET;
-        let steps = typist.plan("a", &HashSet::from([a]));
+        let steps = plan_all(&mut typist, "a", &HashSet::from([a]));
         assert!(steps[0].taps.iter().all(|tap| tap.code != a));
         assert_eq!(typed(&steps), "a");
     }

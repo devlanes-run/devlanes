@@ -109,7 +109,10 @@ delegate_compositor!(State);
 delegate_shm!(State);
 
 impl State {
-    /// Positions `popup` inside the output, relative to its main window.
+    /// Positions `popup` inside the output or its main window, whichever
+    /// reaches further: each window is streamed by itself, so a window larger
+    /// than the output keeps its menus over it instead of pushed onto the
+    /// output's part.
     fn unconstrain(&self, popup: &PopupSurface) {
         let kind = PopupKind::Xdg(popup.clone());
         let Ok(root) = find_popup_root_surface(&kind) else {
@@ -125,13 +128,17 @@ impl State {
         let Some(output) = self.space.output_geometry(&self.output) else {
             return;
         };
+        let parent = get_popup_toplevel_coords(&kind);
         let mut target = output;
-        target.loc -= get_popup_toplevel_coords(&kind);
+        target.loc -= parent;
         target.loc -= self
             .space
             .element_geometry(window)
             .map(|g| g.loc)
             .unwrap_or_default();
+        let mut own = Rectangle::from_size(window.geometry().size);
+        own.loc -= parent;
+        let target = target.merge(own);
         popup.with_pending_state(|state| {
             state.geometry = state.positioner.get_unconstrained_geometry(target);
         });
@@ -336,7 +343,7 @@ impl SelectionHandler for State {
                 }
             };
             match request_data_device_client_selection(&seat, mime, fd) {
-                Ok(()) => clipboard::report(reader, state.sink.clone()),
+                Ok(()) => clipboard::report(reader, state.clipboard.clone()),
                 Err(error) => tracing::debug!(?error, "cannot read an app's clipboard"),
             }
         });
@@ -415,10 +422,23 @@ impl State {
 
 impl XwmHandler for State {
     /// The window manager; only called while it runs.
-    fn xwm_state(&mut self, _xwm: XwmId) -> &mut X11Wm {
-        match self.xwm.as_mut() {
-            Some(xwm) => xwm,
-            None => unreachable!("an X11 window manager event without one"),
+    fn xwm_state(&mut self, xwm: XwmId) -> &mut X11Wm {
+        // The running one, or one whose server exited and that Smithay still
+        // finishes a transfer with; window managers are retired, never dropped.
+        let running = self.xwm.as_ref().is_some_and(|wm| wm.id() == xwm);
+        if running && let Some(wm) = self.xwm.as_mut() {
+            return wm;
+        }
+        match self.xwayland.retired.iter_mut().find(|wm| wm.id() == xwm) {
+            Some(wm) => wm,
+            None => unreachable!("an X11 window manager event for one never started"),
+        }
+    }
+
+    /// Xwayland exited: its windows go and it starts again.
+    fn disconnected(&mut self, xwm: XwmId) {
+        if self.xwm.as_ref().is_some_and(|wm| wm.id() == xwm) {
+            self.xwayland_exited();
         }
     }
 
@@ -502,7 +522,8 @@ impl XwmHandler for State {
         }
     }
 
-    /// A popup moved or a window changed size: the viewers hear of it.
+    /// A popup moved or a window changed size: the viewers hear of it, and
+    /// the resizes sent before are applied.
     fn configure_notify(
         &mut self,
         _xwm: XwmId,
@@ -511,6 +532,9 @@ impl XwmHandler for State {
         _above: Option<u32>,
     ) {
         if let Some(index) = self.index_of_x11(&window) {
+            for resize in &mut self.windows[index].resizes {
+                resize.notified = true;
+            }
             self.refresh(index);
         }
     }
@@ -569,7 +593,7 @@ impl XwmHandler for State {
             return;
         };
         match xwm.send_selection(selection, mime, fd, handle) {
-            Ok(()) => clipboard::report(reader, self.sink.clone()),
+            Ok(()) => clipboard::report(reader, self.clipboard.clone()),
             Err(error) => tracing::debug!(?error, "cannot read an X11 app's clipboard"),
         }
     }

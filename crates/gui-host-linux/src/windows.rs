@@ -41,9 +41,11 @@ pub(crate) enum Shell {
 pub(crate) struct PendingResize {
     /// The host's id, echoed in `Resized`.
     pub id: u64,
-    /// The configure that carries it; `None` for X11, applied with the next
-    /// commit.
+    /// The configure that carries it; `None` for X11, applied once the X
+    /// server reports the window configured.
     pub serial: Option<Serial>,
+    /// For X11: the X server reported the window configured since.
+    pub notified: bool,
     /// When it is answered anyway, for an app that never commits.
     pub deadline: Instant,
 }
@@ -92,6 +94,8 @@ pub(crate) struct Tracked {
     pub requests: Vec<(u64, Instant)>,
     /// When input or a configure last went to it.
     pub touched: Option<Instant>,
+    /// When its surfaces last got frame callbacks.
+    pub last_callbacks: Option<Instant>,
 }
 
 impl Tracked {
@@ -108,6 +112,7 @@ impl Tracked {
             resizes: Vec::new(),
             requests: Vec::new(),
             touched: None,
+            last_callbacks: None,
         }
     }
 
@@ -233,8 +238,15 @@ impl Tracked {
                     )
                 }
                 (None, Some(x11)) => {
+                    // Some apps mark a dialog by its type alone, without
+                    // saying which window it belongs to.
+                    let dialog = matches!(
+                        x11.window_type(),
+                        Some(smithay::xwayland::xwm::WmWindowType::Dialog)
+                    );
                     let kind = match parent {
                         Some(_) => WindowKind::Dialog,
+                        None if dialog => WindowKind::Dialog,
                         None => WindowKind::Toplevel,
                     };
                     (

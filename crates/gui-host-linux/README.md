@@ -23,17 +23,25 @@ async fn host(port: u16) -> Result<(), Box<dyn std::error::Error>> {
 
 ## The display
 
-The compositor offers `wl_compositor`, `wl_shm`, a seat with a pointer and a keyboard, the data device for clipboard text, `wl_output` with xdg-output, xdg-shell with popups, the cursor-shape protocol and xwayland-shell. It does not offer xdg-decoration, so every Wayland toolkit draws its own frame and asks to be moved, which the host forwards to viewers; X11 windows keep the viewer's frame unless their Motif hints turn the frame off. Each window and each popup is its own stream, cropped to the window geometry, and is drawn only when something in it committed and someone watches it.
+The compositor offers `wl_compositor`, `wl_shm`, a seat with a pointer and a keyboard, the data device for clipboard text, `wl_output` with xdg-output, xdg-shell with popups, the cursor-shape protocol and xwayland-shell. It does not offer xdg-decoration, so every Wayland toolkit draws its own frame and asks to be moved, which the host forwards to viewers; X11 windows keep the viewer's frame unless their Motif hints turn the frame off. Each window and each popup is its own stream, cropped to the window geometry, and is drawn only when something in it committed and someone watches it. A window nobody watches gets frame callbacks about once a second, and every frame again while a frame request waits or for 2 seconds after input reached it, so an animation nobody sees costs little. Popups are kept inside the output or their window, whichever reaches further. Clipboard text moves as UTF-8 only (`text/plain;charset=utf-8`, `UTF8_STRING`).
 
-The unit gets `WAYLAND_DISPLAY` (the socket `devlanes-gui-PORT` in `XDG_RUNTIME_DIR`, or in `devlanes-gui-UID` under the temporary directory when that is unset or not private), `XDG_SESSION_TYPE=wayland`, `WEBKIT_DISABLE_DMABUF_RENDERER=1`, and `DISPLAY` for the host's own Xwayland. It loses an inherited `WAYLAND_SOCKET`, `GDK_BACKEND`, `QT_QPA_PLATFORM`, `XDG_CURRENT_DESKTOP` and `XDG_SESSION_DESKTOP`, and `DISPLAY` when Xwayland does not run.
+The unit gets `WAYLAND_DISPLAY` (the socket `devlanes-gui-PORT` in `XDG_RUNTIME_DIR`, or in `devlanes-gui-UID` under the temporary directory when that is unset or not private), `XDG_SESSION_TYPE=wayland`, `WEBKIT_DISABLE_DMABUF_RENDERER=1`, and `DISPLAY` for the host's own Xwayland. It loses an inherited `WAYLAND_SOCKET`, `GDK_BACKEND`, `QT_QPA_PLATFORM`, `XDG_CURRENT_DESKTOP`, `XDG_SESSION_DESKTOP` and the input method choices (`GTK_IM_MODULE`, `QT_IM_MODULE`, `XMODIFIERS`, `SDL_IM_MODULE`, `CLUTTER_IM_MODULE`), and `DISPLAY` when Xwayland does not run.
+
+## Xwayland
+
+Xwayland starts with the host, listening on a filesystem socket only, and stays up while its window manager is connected, also when the unit's last X11 app exits. When it crashes it is started again on the same display, so `DISPLAY` stays valid; after 3 exits within a minute the host gives X11 up. Why X11 apps cannot start is a typed fact, `Started::x11`: Xwayland not installed, `/tmp/.X11-unix` read-only or missing and not creatable, a start that took over 10 seconds, a server that kept exiting, or a window manager that failed. A host that announced a display and loses it tells its control connection with `X11Lost`.
 
 ## Typing
 
-The keyboard has a US layout the host owns. `Text` is typed with it as if no modifier were held: around each character the app is told only the modifiers that character needs, and characters the layout lacks get spare keys 203 to 255 through a keymap sent before them. Keys typed right after a click wait until the clicked app drew once, at most 150 ms, because some toolkits move focus one frame after the click.
+The keyboard has a US layout the host owns. `Text` is typed with it as if no modifier were held: around each character the app is told only the modifiers that character needs, and characters the layout lacks get spare keys 203 to 255 through a keymap sent before them. A text that needs more than one keymap sends one per turn of the compositor's loop, so it never holds up other clients. Keys typed right after a click wait until the clicked app drew once, at most 150 ms, because some toolkits move focus one frame after the click. A menu that holds the keyboard keeps it while viewers type into its window.
 
 ## Requires
 
-`libpixman-1` and `libxkbcommon` at run time, with the US layout of `xkb-data` (`xkeyboard-config`), and the `Xwayland` binary for X11 apps. Without Xwayland, or where `/tmp/.X11-unix` is read-only (WSLg), the host runs without X11 and says so in its notes. A frozen lane gets no events or frame callbacks until it thaws.
+`libpixman-1` and `libxkbcommon` at run time, with the US layout of `xkb-data` (`xkeyboard-config`), and the `Xwayland` binary for X11 apps. Without Xwayland, or where `/tmp/.X11-unix` is read-only (WSLg), the host runs without X11 and reports why. A frozen lane gets no events or frame callbacks until it thaws; it then gets the releases of what was held, the newest clipboard text and the last focus change.
+
+## Limits
+
+Xwayland runs without an Xauthority cookie, since passing one with Smithay 0.7 takes `unsafe` code, which this crate does not have. Who can connect to the unit's X server is then limited only by the permissions of its socket in `/tmp/.X11-unix`, not by a secret the unit holds.
 
 ## License
 

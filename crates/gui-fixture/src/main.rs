@@ -72,6 +72,8 @@ struct App {
     title: String,
     /// `--focus-delay`: see [`Open::focusing`].
     focus_delay: bool,
+    /// `--decorations`: main windows ask for the window manager's frame.
+    decorations: bool,
     context: Option<Context<OwnedDisplayHandle>>,
     windows: HashMap<WindowId, Open>,
     next: usize,
@@ -176,12 +178,14 @@ impl App {
         popup: Option<(usize, i32, i32)>,
     ) {
         let number = self.next;
-        // No decorations: a title bar the toolkit draws would be part of the
-        // window the host reports, and the grid must cover all of it.
+        // No decorations by default: a title bar the toolkit draws would be
+        // part of the window the host reports, and the grid must cover all
+        // of it. `--decorations` asks for them, for an X11 window that wants
+        // the window manager's frame, which lies outside the window.
         let mut attributes = WindowAttributes::default()
             .with_title(format!("{} {number}", self.title))
             .with_inner_size(PhysicalSize::new(size.0, size.1))
-            .with_decorations(false);
+            .with_decorations(self.decorations && popup.is_none());
         attributes = platform::app_id(attributes);
         if let Some((parent, x, y)) = popup {
             let Some(parent) = self.windows.values().find(|w| w.number == parent) else {
@@ -501,15 +505,21 @@ mod platform {
 }
 
 /// Starts the app: `--size WIDTHxHEIGHT` and `--title TEXT` set the first
-/// window, and `--focus-delay` drops keys between a press and the next draw.
+/// window, `--focus-delay` drops keys between a press and the next draw, and
+/// `--decorations` asks for the window manager's frame.
 fn main() -> std::process::ExitCode {
     let mut first_size = DEFAULT_SIZE;
     let mut title = "devlanes fixture".to_owned();
     let mut focus_delay = false;
+    let mut decorations = false;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         if arg == "--focus-delay" {
             focus_delay = true;
+            continue;
+        }
+        if arg == "--decorations" {
+            decorations = true;
             continue;
         }
         match (arg.as_str(), args.next()) {
@@ -523,7 +533,7 @@ fn main() -> std::process::ExitCode {
             ("--title", Some(text)) => title = text,
             _ => {
                 eprintln!(
-                    "devlanes-gui-fixture: usage: devlanes-gui-fixture [--size WIDTHxHEIGHT] [--title TEXT] [--focus-delay]"
+                    "devlanes-gui-fixture: usage: devlanes-gui-fixture [--size WIDTHxHEIGHT] [--title TEXT] [--focus-delay] [--decorations]"
                 );
                 return std::process::ExitCode::from(2);
             }
@@ -551,6 +561,7 @@ fn main() -> std::process::ExitCode {
         first_size,
         title,
         focus_delay,
+        decorations,
         context: None,
         windows: HashMap::new(),
         next: 1,

@@ -19,7 +19,7 @@ use devlanes_gui_client::{Client, ClientOptions, Events, connect};
 use devlanes_gui_codec::EncoderBackend;
 use devlanes_gui_host::{RunningBackend, ServeError, ServeOptions, serve, start_backend};
 use devlanes_gui_host_linux::{LinuxBackend, LinuxOptions};
-use devlanes_gui_proto::{Role, Token};
+use devlanes_gui_proto::{Role, Token, X11Problem};
 use tokio::net::TcpListener;
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
@@ -36,8 +36,8 @@ pub struct Host {
     pub address: std::net::SocketAddr,
     /// The variables the unit gets, `None` removing one.
     pub env: Vec<(String, Option<String>)>,
-    /// What the backend says about its display.
-    pub notes: Vec<String>,
+    /// Why X11 apps cannot start, when they cannot.
+    pub x11: Option<X11Problem>,
     /// The Wayland socket.
     pub socket: PathBuf,
     served: JoinHandle<Result<(), ServeError>>,
@@ -67,7 +67,7 @@ impl Host {
             .await
             .expect("the compositor starts");
         let env = running.env().to_vec();
-        let notes = running.notes().to_vec();
+        let x11 = running.x11().cloned();
         let socket = env
             .iter()
             .find(|(name, _)| name == "WAYLAND_DISPLAY")
@@ -86,7 +86,7 @@ impl Host {
         Self {
             address,
             env,
-            notes,
+            x11,
             socket,
             served,
             shutdown,
@@ -94,14 +94,23 @@ impl Host {
         }
     }
 
-    /// Whether X11 apps run here; prints why not when they do not.
+    /// Whether X11 apps run here; prints why not when they do not. Where
+    /// `DEVLANES_REQUIRE_X11` is set (the Linux CI job), they must.
     pub fn has_x11(&self) -> bool {
         let display = self
             .env
             .iter()
             .any(|(name, value)| name == "DISPLAY" && value.is_some());
         if !display {
-            eprintln!("skipped the X11 part: {}", self.notes.join("; "));
+            let why = self
+                .x11
+                .as_ref()
+                .map_or_else(|| "no reason given".to_owned(), |p| format!("{p:?}"));
+            assert!(
+                std::env::var_os("DEVLANES_REQUIRE_X11").is_none_or(|v| v.is_empty()),
+                "X11 is required here: {why}"
+            );
+            eprintln!("skipped the X11 part: {why}");
         }
         display
     }
@@ -156,4 +165,29 @@ pub fn fixture() -> &'static Path {
         );
         dir.join("devlanes-gui-fixture")
     })
+}
+
+/// A host that stops leaves none of its files: the Wayland socket and its
+/// lock, and Xwayland's socket and lock where it ran.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_stopped_host_leaves_no_files() {
+    let host = Host::start(true, Vec::new()).await;
+    let socket = host.socket.clone();
+    let lock = PathBuf::from(format!("{}.lock", socket.display()));
+    let mut files = vec![socket.clone(), lock];
+    if host.has_x11() {
+        let display = host
+            .env
+            .iter()
+            .find(|(name, _)| name == "DISPLAY")
+            .and_then(|(_, value)| value.clone())
+            .expect("a display");
+        let number = display.trim_start_matches(':');
+        files.push(PathBuf::from(format!("/tmp/.X11-unix/X{number}")));
+        files.push(PathBuf::from(format!("/tmp/.X{number}-lock")));
+    }
+    assert!(socket.exists(), "the socket is there while the host runs");
+    host.stop().await;
+    let left: Vec<&PathBuf> = files.iter().filter(|file| file.exists()).collect();
+    assert!(left.is_empty(), "left behind: {left:?}");
 }

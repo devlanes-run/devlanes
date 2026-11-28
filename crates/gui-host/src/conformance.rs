@@ -154,11 +154,18 @@ pub trait AppDriver: Probe {
 
 /// The text the held-modifier checks type, with the keys held: none, Shift
 /// (a viewer typing "A"), and Control with right Alt (AltGr on a Windows
-/// viewer). Each must arrive exactly as given.
-pub const TYPED_AS_GIVEN: [(&[KeyCode], &str); 3] = [
+/// viewer). Each must arrive exactly as given. The last has more distinct
+/// characters than a backend may have spare keys for, so one that types
+/// through spare keys changes its keymap in the middle while the modifiers
+/// are held.
+pub const TYPED_AS_GIVEN: [(&[KeyCode], &str); 4] = [
     (&[], "café ü € 😀"),
     (&[keys::SHIFT_LEFT], "acme"),
     (&[keys::CONTROL_LEFT, keys::ALT_RIGHT], "€ @ {"),
+    (
+        &[keys::CONTROL_LEFT, keys::ALT_RIGHT],
+        "αβγδεζηθικλμνξοπρστυφχψωΑΒΓΔΕΖΗΘΙΚΛΜΝΞΟΠΡΣΤΥΦΧΨΩабвгдежзийкл",
+    ),
 ];
 
 /// Physical keys go down and up in order, and Shift held over a letter key

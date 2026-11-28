@@ -49,6 +49,16 @@ pub struct Seen {
     pub pressed: Vec<(f64, f64)>,
     /// Where the pointer is on the surface it is over.
     pointer: (f64, f64),
+    /// The serial of the last button press, for a popup's grab.
+    button_serial: Option<u32>,
+    /// The surface that has the keyboard, by protocol id.
+    pub keyboard_focus: Option<u32>,
+    /// Keys pressed, with the surface that had the keyboard then.
+    pub keys: Vec<(Option<u32>, u32)>,
+    /// Popups the compositor dismissed.
+    pub popups_done: usize,
+    /// Frame callbacks answered.
+    pub frames: usize,
 }
 
 /// One surface the client shows: the size of its window geometry, and the
@@ -81,6 +91,8 @@ pub struct RawClient {
     wm_base: xdg_wm_base::XdgWmBase,
     data_device_manager: wl_data_device_manager::WlDataDeviceManager,
     data_device: wl_data_device::WlDataDevice,
+    seat: wl_seat::WlSeat,
+    main: wl_surface::WlSurface,
     main_xdg: xdg_surface::XdgSurface,
 }
 
@@ -173,6 +185,8 @@ impl RawClient {
             wm_base,
             data_device_manager,
             data_device,
+            seat,
+            main: surface,
             main_xdg,
         }
     }
@@ -182,8 +196,10 @@ impl RawClient {
         lock(&self.seen)
     }
 
-    /// Opens a popup of the main window of `size` at `offset` from it.
-    pub fn popup(&self, offset: (i32, i32), size: (i32, i32)) {
+    /// Opens a popup of the main window of `size` at `offset` from it, which
+    /// takes the keyboard with a grab when `grab` (as a menu does, after the
+    /// press that opened it), and returns its surface's protocol id.
+    pub fn popup(&self, offset: (i32, i32), size: (i32, i32), grab: bool) -> u32 {
         let surface = self.compositor.create_surface(&self.qh, ());
         let xdg = self.wm_base.get_xdg_surface(&surface, &self.qh, ());
         let positioner = self.wm_base.create_positioner(&self.qh, ());
@@ -195,8 +211,28 @@ impl RawClient {
         lock(&self.seen)
             .popups
             .push((xdg.id().protocol_id(), surface.clone(), size));
-        let _popup = xdg.get_popup(Some(&self.main_xdg), &positioner, &self.qh, ());
+        let popup = xdg.get_popup(Some(&self.main_xdg), &positioner, &self.qh, ());
+        if grab {
+            let serial = lock(&self.seen)
+                .button_serial
+                .expect("a press before a grabbing popup");
+            popup.grab(&self.seat, serial);
+        }
         surface.commit();
+        let _ = self.conn.flush();
+        surface.id().protocol_id()
+    }
+
+    /// The main surface's protocol id.
+    pub fn main_surface(&self) -> u32 {
+        self.main.id().protocol_id()
+    }
+
+    /// Asks for a frame callback on the main surface and commits; the
+    /// callback's answer counts in [`Seen::frames`].
+    pub fn frame(&self) {
+        let _callback = self.main.frame(&self.qh, Arc::clone(&self.seen));
+        self.main.commit();
         let _ = self.conn.flush();
     }
 
@@ -408,7 +444,8 @@ impl Dispatch<wl_seat::WlSeat, ()> for State {
 }
 
 impl Dispatch<wl_keyboard::WlKeyboard, ()> for State {
-    /// Records the enter serial.
+    /// Records the enter serial, which surface has the keyboard, and the
+    /// keys pressed.
     fn event(
         state: &mut Self,
         _: &wl_keyboard::WlKeyboard,
@@ -417,8 +454,24 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for State {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        if let wl_keyboard::Event::Enter { serial, .. } = event {
-            lock(&state.seen).keyboard_serial = Some(serial);
+        let mut seen = lock(&state.seen);
+        match event {
+            wl_keyboard::Event::Enter {
+                serial, surface, ..
+            } => {
+                seen.keyboard_serial = Some(serial);
+                seen.keyboard_focus = Some(surface.id().protocol_id());
+            }
+            wl_keyboard::Event::Leave { .. } => seen.keyboard_focus = None,
+            wl_keyboard::Event::Key {
+                key,
+                state: WEnum::Value(wl_keyboard::KeyState::Pressed),
+                ..
+            } => {
+                let focus = seen.keyboard_focus;
+                seen.keys.push((focus, key));
+            }
+            _ => {}
         }
     }
 }
@@ -446,11 +499,13 @@ impl Dispatch<wl_pointer::WlPointer, ()> for State {
                 ..
             } => seen.pointer = (surface_x, surface_y),
             wl_pointer::Event::Button {
+                serial,
                 state: WEnum::Value(wl_pointer::ButtonState::Pressed),
                 ..
             } => {
                 let at = seen.pointer;
                 seen.pressed.push(at);
+                seen.button_serial = Some(serial);
             }
             _ => {}
         }
@@ -539,6 +594,38 @@ impl Dispatch<wl_callback::WlCallback, Arc<AtomicBool>> for State {
     }
 }
 
+impl Dispatch<wl_callback::WlCallback, Arc<Mutex<Seen>>> for State {
+    /// A frame callback's answer.
+    fn event(
+        _: &mut Self,
+        _: &wl_callback::WlCallback,
+        event: wl_callback::Event,
+        seen: &Arc<Mutex<Seen>>,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let wl_callback::Event::Done { .. } = event {
+            lock(seen).frames += 1;
+        }
+    }
+}
+
+impl Dispatch<xdg_popup::XdgPopup, ()> for State {
+    /// Counts popups the compositor dismissed.
+    fn event(
+        state: &mut Self,
+        _: &xdg_popup::XdgPopup,
+        event: xdg_popup::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let xdg_popup::Event::PopupDone = event {
+            lock(&state.seen).popups_done += 1;
+        }
+    }
+}
+
 impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for State {
     /// Globals are bound once at the start.
     fn event(
@@ -559,4 +646,3 @@ delegate_noop!(State: ignore wl_shm_pool::WlShmPool);
 delegate_noop!(State: ignore wl_buffer::WlBuffer);
 delegate_noop!(State: ignore wl_data_device_manager::WlDataDeviceManager);
 delegate_noop!(State: ignore xdg_positioner::XdgPositioner);
-delegate_noop!(State: ignore xdg_popup::XdgPopup);
