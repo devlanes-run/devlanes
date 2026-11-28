@@ -181,15 +181,14 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           "TMP=$dir" >> $env:GITHUB_ENV
           "TEMP=$dir" >> $env:GITHUB_ENV
-      # The H.264 tests of devlanes-gui-codec load the system's OpenH264, as
-      # devlanes-gui does on a user's Linux machine, and skip with the reason
-      # printed where it is missing. The development package depends on the
-      # release's library, whatever its soname (libopenh264-8, 2.6, on the
-      # 26.04 runners). Nothing links it, so the release builds in build.yml
-      # do not need it. One retry rides out a mirror's hiccup.
-      # The Linux GUI host links Pixman and xkbcommon; its tests run X11
-      # apps through Xwayland, and the fixture app on X11 loads
-      # libxkbcommon-x11 at run time, as winit does.
+      # OpenH264: the H.264 tests of devlanes-gui-codec load the system's
+      # library, as devlanes-gui does on a user's Linux machine. Its
+      # development package depends on the release's library, whatever its
+      # soname (libopenh264-8, 2.6, on the 26.04 runners), and nothing links
+      # it, so the release builds in build.yml do without it.
+      # The Linux GUI host links Pixman and xkbcommon and runs X11 apps
+      # through Xwayland; the fixture app on X11 loads libxkbcommon-x11 at run
+      # time, as winit does. One retry rides out a mirror's hiccup.
       - name: Install OpenH264 and the GUI host's libraries
         if: runner.os == 'Linux'
         run: |
@@ -219,11 +218,14 @@ jobs:
       # decodes, the Windows runners have Microsoft's software transforms,
       # and every Mac decodes with VideoToolbox. devlanes never ships, bundles
       # or downloads OpenH264 for users, and neither does CI.
+      # DEVLANES_REQUIRE_X11 does the same for the Linux GUI host's tests that
+      # skip without Xwayland or the keymap data, which this runner installs.
       - name: Tests
         shell: bash
         env:
           TESTS: ${{ needs.changes.outputs.tests }}
           DEVLANES_REQUIRE_H264: ${{ runner.os == 'macOS' && 'decode' || 'encode,decode' }}
+          DEVLANES_REQUIRE_X11: ${{ runner.os == 'Linux' && '1' || '' }}
         run: cargo nextest run --workspace --all-features --locked --no-fail-fast --failure-output immediate-final ${TESTS:+--no-tests=pass -E "$TESTS"}
       # Which H.264 this runner has, or why it has none: nextest shows no
       # output of a passing test.
