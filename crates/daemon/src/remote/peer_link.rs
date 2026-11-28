@@ -431,9 +431,12 @@ impl Transport for PeerAttempts {
         // links. The box is not unreachable then and the link has nothing
         // to retry or fail for, so the attempt waits until the link is
         // stopped, which ends it, and the link keeps showing `connecting`;
-        // the link's connect timeout bounds the wait if no stop comes. A
-        // `Closed` outside shutdown, from a dial whose connection ended
-        // without a reason, is an ordinary failed attempt.
+        // the link's connect timeout bounds the wait if no stop comes. The
+        // endpoint answers `Closed` only once its `close` ran, which this
+        // daemon does only in shutdown; a `Closed` without the shutdown
+        // token, as from a close the daemon did not start or iroh's lookup
+        // handles failing on an endpoint closed under it, is an ordinary
+        // failed attempt, retried, rather than a wait that may never end.
         if self.shutdown.is_cancelled() && matches!(error.downcast_ref(), Some(PeerError::Closed)) {
             tracing::debug!(host = %self.name, "not dialing a box: the daemon is stopping");
             std::future::pending::<()>().await;
@@ -1488,8 +1491,9 @@ mod tests {
 
     /// A dial on an endpoint closed for shutdown neither fails nor counts
     /// against the box: it waits for the link to stop, even past the
-    /// deadline, and gives nothing up. Without a shutdown the same error is
-    /// an ordinary failed attempt.
+    /// deadline, and gives nothing up. Without a shutdown, where this daemon
+    /// never closes the endpoint but a close it did not start would, the
+    /// same error is an ordinary failed attempt.
     #[tokio::test(start_paused = true)]
     async fn a_closed_endpoint_neither_fails_nor_gives_up() {
         let closed = || -> TransportError { PeerError::Closed.into() };
