@@ -16,7 +16,9 @@ use tokio::io::{AsyncRead, AsyncWrite, DuplexStream, ReadBuf};
 use tokio::sync::mpsc;
 
 use crate::mux::{mux_client, mux_server};
-use crate::peer::{Admission, Alpn, PeerAddr, PeerEndpoint, PeerError, PeerId, PeerIncoming};
+use crate::peer::{
+    Admission, Alpn, NetworkReport, PeerAddr, PeerEndpoint, PeerError, PeerId, PeerIncoming,
+};
 use crate::transport::{BoxConnection, BoxServerConnection, Transport, TransportError};
 
 /// Buffer per direction; large enough that yamux frames rarely block.
@@ -325,6 +327,7 @@ impl MemoryPeers {
                 admission: None,
                 incoming: Some(incoming_tx),
                 links: Vec::new(),
+                report: None,
             }),
             incoming: tokio::sync::Mutex::new(incoming),
         });
@@ -361,6 +364,8 @@ struct PeerState {
     /// Where admitted connections queue for `accept`; `None` once closed.
     incoming: Option<mpsc::UnboundedSender<PeerIncoming>>,
     links: Vec<PeerLink>,
+    /// What `report` answers, as [`MemoryPeer::set_report`] left it.
+    report: Option<NetworkReport>,
 }
 
 /// One link a memory endpoint is part of. Weak, so a link both ends dropped
@@ -378,6 +383,12 @@ impl MemoryPeer {
     /// Whether the endpoint has an admission, as after `listen(Some(..))`.
     pub fn is_listening(&self) -> bool {
         self.state().admission.is_some()
+    }
+
+    /// Makes `report` answer `report`, as an iroh endpoint does once it
+    /// checked the network; `None`, the start, is an endpoint not bound.
+    pub fn set_report(&self, report: Option<NetworkReport>) {
+        self.state().report = report;
     }
 
     /// Locks the endpoint's state.
@@ -490,6 +501,11 @@ impl PeerEndpoint for MemoryPeer {
                 locked(&gate).set(Mode::Refused);
             }
         }
+    }
+
+    /// The report [`MemoryPeer::set_report`] gave it.
+    async fn report(&self) -> Option<NetworkReport> {
+        self.state().report.clone()
     }
 
     /// Ends every link cleanly, refuses new dials either way and ends

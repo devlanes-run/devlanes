@@ -11,8 +11,8 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use devlanes_transport::{
-    Admission, Alpn, BoxConnection, PAIR_ALPN, PeerAddr, PeerEndpoint, PeerError, PeerId,
-    PeerIncoming, TUNNEL_ALPN, TransportError,
+    Admission, Alpn, BoxConnection, NetworkReport, PAIR_ALPN, PeerAddr, PeerEndpoint, PeerError,
+    PeerId, PeerIncoming, TUNNEL_ALPN, TransportError,
 };
 use futures_util::{FutureExt, Stream, StreamExt};
 use iroh::address_lookup::{
@@ -1353,6 +1353,11 @@ impl PeerEndpoint for IrohEndpoint {
     /// Closes `peer`'s session connections with the refused-key code.
     fn close_peer(&self, peer: &PeerId) {
         self.inner.close_peer(peer);
+    }
+
+    /// Nothing is measured yet.
+    async fn report(&self) -> Option<NetworkReport> {
+        None
     }
 
     /// Closes the endpoint and its connections, after a bind in progress.

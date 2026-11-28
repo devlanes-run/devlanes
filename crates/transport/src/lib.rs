@@ -68,8 +68,9 @@ pub use pair::{
 };
 pub use pairing::{NoPairing, PairingCheck, PairingClaim, PairingClient, PairingGate};
 pub use peer::{
-    Admission, Alpn, PAIR_ALPN, PeerAddr, PeerEndpoint, PeerError, PeerId, PeerIdError,
-    PeerIncoming, TUNNEL_ALPN, Ticket, TicketError, TicketSecret,
+    Admission, Alpn, NetworkReport, Obstacle, Outlook, PAIR_ALPN, PeerAddr, PeerEndpoint,
+    PeerError, PeerId, PeerIdError, PeerIncoming, TUNNEL_ALPN, Ticket, TicketError, TicketSecret,
+    Unchecked,
 };
 pub use preamble::{PREAMBLE_LIMIT, Preamble, PreambleError, TUNNEL_PREAMBLE, read_preamble};
 pub use reconnect::{Backoff, Link, LinkError, LinkState};

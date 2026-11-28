@@ -1156,6 +1156,11 @@ impl PeerEndpoint for HeldAddress {
         self.inner.close_peer(peer);
     }
 
+    /// The inner endpoint's report.
+    async fn report(&self) -> Option<devlanes_transport::NetworkReport> {
+        self.inner.report().await
+    }
+
     /// Closes the inner endpoint.
     async fn close(&self) {
         self.inner.close().await;
@@ -1232,6 +1237,11 @@ impl PeerEndpoint for Recording {
     /// Closes the peer's sessions on the inner endpoint.
     fn close_peer(&self, peer: &devlanes_transport::PeerId) {
         self.inner.close_peer(peer);
+    }
+
+    /// The inner endpoint's report.
+    async fn report(&self) -> Option<devlanes_transport::NetworkReport> {
+        self.inner.report().await
     }
 
     /// Closes the inner endpoint.

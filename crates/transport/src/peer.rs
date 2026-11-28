@@ -141,6 +141,126 @@ pub struct PeerIncoming {
     pub connection: BoxServerConnection,
 }
 
+/// What this machine's network allows for direct connections, as the
+/// endpoint measured it since it last bound: QUIC probes to the relays, the
+/// relays' view of this machine's address, and a probe of the router's port
+/// mapping. Holds no address, so it can go into `devlanes doctor` output.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize)]
+pub struct NetworkReport {
+    /// Relays the endpoint uses. With none, only `port_mapping` is measured.
+    pub relays: usize,
+    /// Whether the first check since the bind finished: the relay probes
+    /// (with relays) and the router probe (with port mapping on).
+    pub checked: bool,
+    /// Relays that answered any probe, over UDP or HTTPS.
+    pub relays_answered: usize,
+    /// A relay answered a QUIC probe over IPv4.
+    pub udp_v4: bool,
+    /// A relay answered a QUIC probe over IPv6.
+    pub udp_v6: bool,
+    /// Whether two relays saw this machine on different ports, as behind a
+    /// router that changes the port for each destination. `None` until two
+    /// relays answered over the same IP version.
+    pub varies_by_destination: Option<bool>,
+    /// Whether the router offers a port mapping (UPnP, NAT-PMP or PCP);
+    /// `None` with port mapping off or when the probe failed.
+    pub port_mapping: Option<bool>,
+    /// Whether the endpoint holds a connection to a relay; `None` without relays.
+    pub relay_connected: Option<bool>,
+    /// The round trip to the nearest relay that answered.
+    pub relay_latency_ms: Option<u64>,
+    /// Whether web requests to a relay were answered by something else, as
+    /// on a network with a sign-in page.
+    pub captive_portal: Option<bool>,
+}
+
+/// Whether direct connections are likely to form from this machine, as a
+/// [`NetworkReport`] tells.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Outlook {
+    /// Nothing measured stands in the way.
+    Likely,
+    /// Something measured stops direct connections.
+    Blocked(Obstacle),
+    /// The network could not be checked.
+    Unknown(Unchecked),
+}
+
+/// What stops direct connections on this machine's network.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Obstacle {
+    /// Web requests are answered by a sign-in page.
+    CaptivePortal,
+    /// Relays answered over HTTPS but no UDP probe came back.
+    NoUdp,
+    /// The router changes the port for each destination and offers no port
+    /// mapping, so the box cannot reach the port this machine was seen on.
+    VariesByDestination,
+}
+
+/// Why the network could not be checked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Unchecked {
+    /// The check has not finished.
+    NotFinished,
+    /// No relay is configured, so there is nothing to probe.
+    NoRelays,
+    /// No relay answered, so nothing was measured.
+    NoRelayAnswered,
+}
+
+impl NetworkReport {
+    /// What the report says about direct connections. A sign-in page is
+    /// looked at before the relays' answers, since it makes those fail too.
+    pub fn outlook(&self) -> Outlook {
+        if !self.checked {
+            return Outlook::Unknown(Unchecked::NotFinished);
+        }
+        if self.relays == 0 {
+            return Outlook::Unknown(Unchecked::NoRelays);
+        }
+        if self.captive_portal == Some(true) {
+            return Outlook::Blocked(Obstacle::CaptivePortal);
+        }
+        if self.relays_answered == 0 {
+            return Outlook::Unknown(Unchecked::NoRelayAnswered);
+        }
+        if !self.udp_v4 && !self.udp_v6 {
+            return Outlook::Blocked(Obstacle::NoUdp);
+        }
+        // A mapped port stays the same for every destination, so a router
+        // that offers one gets around the changing ports.
+        if self.varies_by_destination == Some(true) && self.port_mapping != Some(true) {
+            return Outlook::Blocked(Obstacle::VariesByDestination);
+        }
+        Outlook::Likely
+    }
+}
+
+impl Outlook {
+    /// The outlook's name in `devlanes doctor`'s JSON.
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Likely => "likely",
+            Self::Blocked(_) => "blocked",
+            Self::Unknown(_) => "unknown",
+        }
+    }
+
+    /// The obstacle or the reason it is unknown, in `devlanes doctor`'s JSON.
+    pub fn reason(self) -> Option<&'static str> {
+        match self {
+            Self::Likely => None,
+            Self::Blocked(Obstacle::CaptivePortal) => Some("captive_portal"),
+            Self::Blocked(Obstacle::NoUdp) => Some("no_udp"),
+            Self::Blocked(Obstacle::VariesByDestination) => Some("varies_by_destination"),
+            Self::Unknown(Unchecked::NotFinished) => Some("not_finished"),
+            Self::Unknown(Unchecked::NoRelays) => Some("no_relays"),
+            Self::Unknown(Unchecked::NoRelayAnswered) => Some("no_relay_answered"),
+        }
+    }
+}
+
 /// This machine's peer-to-peer endpoint, one per daemon, for dialing and
 /// listening. Nothing binds a socket or contacts a relay until `addr`,
 /// `connect` or `listen(Some(..))` needs it.
@@ -188,6 +308,12 @@ pub trait PeerEndpoint: Send + Sync {
     /// endpoint keeps listening, its next dial is refused as a permanent
     /// error, and a connection in the middle of its handshake is closed too.
     fn close_peer(&self, peer: &PeerId);
+
+    /// What the endpoint found out about the network since it last bound;
+    /// `None` while it is not bound, also after an idle release. Never
+    /// binds, contacts anything or counts as a use that keeps the endpoint
+    /// bound, so it may be polled.
+    async fn report(&self) -> Option<NetworkReport>;
 
     /// Closes the endpoint and its connections gracefully, for daemon
     /// shutdown: clients see a clean close, with no failure reason.
@@ -509,6 +635,114 @@ mod tests {
         ];
         for bad in &wrong {
             assert_eq!(bad.parse::<PeerId>(), Err(PeerIdError), "{bad}");
+        }
+    }
+
+    /// Each report gets the outlook its findings call for: a sign-in page
+    /// and an unchecked network are never read as a working one, UDP that
+    /// never came back blocks, and changing ports block only without a
+    /// router mapping.
+    #[test]
+    fn reports_give_the_outlook_their_findings_call_for() {
+        let working = NetworkReport {
+            relays: 2,
+            checked: true,
+            relays_answered: 2,
+            udp_v4: true,
+            udp_v6: false,
+            varies_by_destination: Some(false),
+            port_mapping: Some(false),
+            relay_connected: Some(true),
+            relay_latency_ms: Some(20),
+            captive_portal: Some(false),
+        };
+        let with = |change: fn(&mut NetworkReport)| {
+            let mut report = working.clone();
+            change(&mut report);
+            report
+        };
+        let cases = [
+            ("working", working.clone(), Outlook::Likely),
+            (
+                "not finished",
+                with(|r| r.checked = false),
+                Outlook::Unknown(Unchecked::NotFinished),
+            ),
+            (
+                "no relays",
+                NetworkReport {
+                    checked: true,
+                    port_mapping: Some(true),
+                    ..NetworkReport::default()
+                },
+                Outlook::Unknown(Unchecked::NoRelays),
+            ),
+            (
+                "no relay answered",
+                with(|r| {
+                    r.relays_answered = 0;
+                    r.udp_v4 = false;
+                    r.varies_by_destination = None;
+                }),
+                Outlook::Unknown(Unchecked::NoRelayAnswered),
+            ),
+            (
+                "sign-in page, nothing answered",
+                with(|r| {
+                    r.relays_answered = 0;
+                    r.udp_v4 = false;
+                    r.captive_portal = Some(true);
+                }),
+                Outlook::Blocked(Obstacle::CaptivePortal),
+            ),
+            (
+                "HTTPS only",
+                with(|r| {
+                    r.udp_v4 = false;
+                    r.varies_by_destination = None;
+                }),
+                Outlook::Blocked(Obstacle::NoUdp),
+            ),
+            (
+                "IPv6 only",
+                with(|r| {
+                    r.udp_v4 = false;
+                    r.udp_v6 = true;
+                }),
+                Outlook::Likely,
+            ),
+            (
+                "ports vary",
+                with(|r| r.varies_by_destination = Some(true)),
+                Outlook::Blocked(Obstacle::VariesByDestination),
+            ),
+            (
+                "ports vary, port mapping unknown",
+                with(|r| {
+                    r.varies_by_destination = Some(true);
+                    r.port_mapping = None;
+                }),
+                Outlook::Blocked(Obstacle::VariesByDestination),
+            ),
+            (
+                "ports vary, router maps one",
+                with(|r| {
+                    r.varies_by_destination = Some(true);
+                    r.port_mapping = Some(true);
+                }),
+                Outlook::Likely,
+            ),
+            (
+                "one relay answered",
+                with(|r| {
+                    r.relays_answered = 1;
+                    r.varies_by_destination = None;
+                }),
+                Outlook::Likely,
+            ),
+        ];
+        for (name, report, outlook) in cases {
+            assert_eq!(report.outlook(), outlook, "{name}");
         }
     }
 
