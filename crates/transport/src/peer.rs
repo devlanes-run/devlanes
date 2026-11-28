@@ -342,7 +342,7 @@ pub enum PeerError {
     /// network blocks when its last check found it.
     #[error(
         "no direct connection to the box formed within {} seconds{}, and devlanes does not \
-         relay data; connect over SSH or Tailscale instead",
+         keep a connection going through a relay; connect over SSH or Tailscale instead",
         .waited.as_secs(),
         explained(.obstacle)
     )]

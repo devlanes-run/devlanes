@@ -1450,7 +1450,7 @@ fn doctor_words_each_p2p_state() {
         ),
         (
             "failed load",
-            with(json!({"load_failed": true, "listening": true})),
+            with(json!({"load_failed": true})),
             "fail",
             "the daemon could not read which machines are paired with it by ticket",
             Some("devlanes daemon restart once the state database is readable"),
@@ -3406,7 +3406,7 @@ fn ticket_connects_show_the_daemons_text_as_it_is() {
     let direct = error(
         "remote_failed",
         json!({"host": "p2p:1a2b3c4d",
-               "message": "no direct connection to the box formed within 15 seconds, and devlanes does not relay data; connect over SSH or Tailscale instead"}),
+               "message": "no direct connection to the box formed within 15 seconds, and devlanes does not keep a connection going through a relay; connect over SSH or Tailscale instead"}),
     );
     assert!(direct.contains("connect over SSH or Tailscale"), "{direct}");
     assert!(!direct.contains("remote ls"), "{direct}");
@@ -3444,7 +3444,7 @@ fn ticket_connects_show_the_daemons_text_as_it_is() {
     let named = error(
         "remote_failed",
         json!({"host": "acme", "pairing": true,
-               "message": "no direct connection to the box formed within 15 seconds, and devlanes does not relay data; connect over SSH or Tailscale instead"}),
+               "message": "no direct connection to the box formed within 15 seconds, and devlanes does not keep a connection going through a relay; connect over SSH or Tailscale instead"}),
     );
     assert!(
         named.starts_with("error: no direct connection to the box formed"),
