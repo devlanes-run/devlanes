@@ -1497,7 +1497,11 @@ impl Inner {
         let opening = match args.ticket.take() {
             Some(ticket) if args.host.is_empty() && args.code.is_none() => {
                 let paired = self.pair_by_ticket(&ticket, args.name.take()).await?;
-                paired_as = Some(json!({"name": paired.name, "kept": paired.kept}));
+                paired_as = Some(json!({
+                    "name": paired.name,
+                    "kept": paired.kept,
+                    "held_by_pairing": paired.held_by_pairing,
+                }));
                 args.host = paired.name;
                 held = Some(paired.connecting);
                 Opening::Paired

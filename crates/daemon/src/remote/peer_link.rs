@@ -668,6 +668,10 @@ pub(super) struct Paired {
     pub(super) name: String,
     /// The box was paired with before, so it kept that pairing's name.
     pub(super) kept: bool,
+    /// The name the box would have had, when another pairing by ticket
+    /// holds it and this one got a suffix: maybe this box before its key
+    /// changed.
+    pub(super) held_by_pairing: Option<String>,
     /// [`Remotes::connecting`](super::Remotes), held from writing the row
     /// until the caller opened the link, so no forget or restore runs in
     /// between.
@@ -746,14 +750,22 @@ impl Inner {
                 return Err(bad_name(name));
             }
             if let Some(holder) = self.name_holder(name, &key).await? {
-                return Err(name_taken(
-                    name,
-                    holder,
+                let message = if holder == Holder::Paired {
+                    // A box whose key file was replaced pairs as a new key,
+                    // so its old pairing still holds the name.
+                    format!(
+                        "the box name {name} is taken by {}. If that was this box before its key \
+                         changed, run `devlanes remote disconnect {name} --forget` and pair \
+                         again with this ticket; otherwise choose another name with `--name`",
+                        holder.text()
+                    )
+                } else {
                     format!(
                         "the box name {name} is taken by {}; choose another with `--name`",
                         holder.text()
-                    ),
-                ));
+                    )
+                };
+                return Err(name_taken(name, holder, message));
             }
         }
         let identity = self.client_identity().await?;
@@ -819,24 +831,44 @@ impl Inner {
         // Looked up again under the lock: a pairing or a forget since the
         // first look decides which name rule applies.
         let stored = self.paired_key(&key).await?;
+        let mut held_by_pairing = None;
         let name = match (&stored, given) {
             (Some(stored), _) => stored.name.clone(),
             (None, Some(name)) => match self.name_holder(&name, &key).await? {
                 None => name,
                 Some(holder) => {
+                    let other = if holder == Holder::Paired {
+                        format!(
+                            "If the other box was this one before its key changed, run `devlanes \
+                             remote disconnect {name} --forget` first; otherwise choose another \
+                             name with `--name`"
+                        )
+                    } else {
+                        "Then choose another name with `--name`".to_owned()
+                    };
                     return Err(name_taken(
                         &name,
                         holder,
                         format!(
                             "the box name {name} was taken by {} while this machine paired with \
                              the box, which used the ticket. Get a new ticket with `devlanes \
-                             daemon pair` on the box and choose another name with `--name`",
+                             daemon pair` on the box. {other}",
                             holder.text()
                         ),
                     ));
                 }
             },
-            (None, None) => self.free_name(&derived_name(&answered), &key).await?,
+            (None, None) => {
+                let base = derived_name(&answered);
+                let (name, holder) = self.free_name(&base, &key).await?;
+                // A box whose key file was replaced pairs as a new key, and
+                // its old pairing holds the plain name: the answer says so,
+                // so a client can offer to forget it.
+                if holder == Some(Holder::Paired) {
+                    held_by_pairing = Some(base);
+                }
+                name
+            }
         };
         let paired = P2pBox {
             name,
@@ -855,6 +887,7 @@ impl Inner {
         Ok(Paired {
             name: row.name,
             kept: stored.is_some(),
+            held_by_pairing,
             connecting,
         })
     }
@@ -971,18 +1004,26 @@ impl Inner {
     }
 
     /// `base`, or the first of `base-2` to `base-9` no other box here has,
-    /// for the box with key `key`. When all are taken, `box_name_taken`
-    /// with `taken_by` the holder of `base` itself, the name the box asked
-    /// for.
-    async fn free_name(&self, base: &str, key: &str) -> Result<String, RpcError> {
+    /// for the box with key `key`, with what holds `base` when a suffix was
+    /// needed. When all are taken, `box_name_taken` with `taken_by` the
+    /// holder of `base` itself, the name the box asked for.
+    async fn free_name(&self, base: &str, key: &str) -> Result<(String, Option<Holder>), RpcError> {
         let Some(holder) = self.name_holder(base, key).await? else {
-            return Ok(base.to_owned());
+            return Ok((base.to_owned(), None));
         };
         for candidate in (2..=9).map(|n| format!("{base}-{n}")) {
             if self.name_holder(&candidate, key).await?.is_none() {
-                return Ok(candidate);
+                return Ok((candidate, Some(holder)));
             }
         }
+        let forget = if holder == Holder::Paired {
+            format!(
+                " If {base} was this box before its key changed, run `devlanes remote disconnect \
+                 {base} --forget` first, and the new ticket pairs it as {base}."
+            )
+        } else {
+            String::new()
+        };
         Err(name_taken(
             base,
             holder,
@@ -990,7 +1031,7 @@ impl Inner {
                 "this machine would keep the box as {base}, but {base} and {base}-2 to {base}-9 \
                  are all taken here, so it did not keep the pairing, and the ticket is used up. \
                  Get a new ticket with `devlanes daemon pair` on the box, then run `devlanes \
-                 remote connect <ticket> --name NAME` with a free name."
+                 remote connect <ticket> --name NAME` with a free name.{forget}"
             ),
         ))
     }

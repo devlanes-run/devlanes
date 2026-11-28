@@ -162,7 +162,7 @@ async fn a_ticket_pairs_and_connects_until_the_box_refuses_the_key() {
         assert_eq!(repaired["host"], name.as_str(), "{repaired}");
         assert_eq!(
             repaired["paired"],
-            json!({"name": name, "kept": true}),
+            json!({"name": name, "kept": true, "held_by_pairing": null}),
             "{repaired}"
         );
         assert_eq!(repaired["state"], "connected", "{repaired}");
@@ -558,6 +558,11 @@ async fn a_taken_name_fails_and_stores_nothing() {
             if let Some(taken_by) = taken_by {
                 assert_eq!(refused.data["taken_by"], taken_by, "{name:?}: {refused:?}");
             }
+            // Only another pairing by ticket may be this box with an old key.
+            let forget = refused.data["message"]
+                .as_str()
+                .is_some_and(|message| message.contains("--forget"));
+            assert_eq!(forget, taken_by == Some("p2p"), "{name:?}: {refused:?}");
         }
         assert_eq!(
             desk.answered.load(Ordering::SeqCst),
@@ -573,6 +578,28 @@ async fn a_taken_name_fails_and_stores_nothing() {
             .map(|paired| paired.name)
             .collect();
         assert_eq!(names, ["acme"], "no pairing was kept");
+
+        // An earlier pairing holds the plain name, as when the box's key
+        // changed: the box pairs under a suffix and the answer says which
+        // pairing holds the name.
+        for name in ["mesa", "mesa-2"] {
+            store
+                .delete_remote_host(name.into(), "ssh".into())
+                .await
+                .expect("free the name");
+        }
+        store
+            .add_p2p_box(paired_box("mesa", 'c', false, 1))
+            .await
+            .expect("an earlier pairing");
+        let suffixed = connect_unattended(&client, json!({"ticket": ticket}))
+            .await
+            .expect("paired under a suffix");
+        assert_eq!(
+            suffixed["paired"],
+            json!({"name": "mesa-2", "kept": false, "held_by_pairing": "mesa"}),
+            "{suffixed}"
+        );
         store.close().await.expect("close");
         answering.abort();
         client.stop().await;

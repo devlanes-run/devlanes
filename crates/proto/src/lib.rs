@@ -306,8 +306,11 @@ pub enum Method {
     /// the name it already has here when it was paired before (`name` is
     /// then ignored), else under `name` or its own host name made safe
     /// (with `-2` to `-9` when that is taken), with a new link, and the
-    /// answer has `host` and `paired: {name, kept}`, `kept` true when an
-    /// earlier pairing's name was kept. Pairing by ticket fails with
+    /// answer has `host` and `paired: {name, kept, held_by_pairing}`, `kept`
+    /// true when an earlier pairing's name was kept, and `held_by_pairing`
+    /// the name the box would have had when another box paired by ticket
+    /// holds it and this one got a suffix (perhaps this box before its key
+    /// changed), else `null`. Pairing by ticket fails with
     /// `bad_ticket` (`{message}`) for text that is not a usable ticket,
     /// `box_name_taken` (`{name, taken_by, message}`, `taken_by` one of
     /// `p2p`, `ssh_or_command` and `user_config`, for the name asked for)
