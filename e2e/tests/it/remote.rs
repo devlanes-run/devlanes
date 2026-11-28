@@ -259,6 +259,26 @@ fn two_daemons_pair_by_ticket() -> Result<()> {
     })?;
     assert_eq!(mirrored["transport"], "p2p", "{mirrored}");
 
+    // The keys the CLI renders the doctor's peer-to-peer section from, as
+    // the daemon writes them: without a relay the check has nothing to ask.
+    let doctor = boxed
+        .devlanes(boxed.repo(), &["doctor", "--p2p", "--json"])?
+        .json()?;
+    let p2p = &doctor["p2p"];
+    let expected = json!({
+        "checked_now": true, "outlook": "unknown", "reason": "no_relays",
+        "clients": 1, "listening": true, "listen_error": null, "load_failed": false,
+    });
+    for (key, value) in expected.as_object().into_iter().flatten() {
+        assert_eq!(&p2p[key], value, "doctor's p2p.{key}: {p2p}");
+    }
+    assert_eq!(
+        (&p2p["report"]["relays"], &p2p["report"]["checked"]),
+        (&json!(0), &json!(true)),
+        "{p2p}"
+    );
+    assert!(p2p.get("check_error").is_none(), "{p2p}");
+
     if devlanes_e2e::curl()
         .arg("--version")
         .stdout(std::process::Stdio::null())
