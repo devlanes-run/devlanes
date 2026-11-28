@@ -1689,6 +1689,7 @@
         "--json",
         "--lane",
         "--output",
+        "--p2p",
         "--project",
         "--quiet",
         "--timeout",

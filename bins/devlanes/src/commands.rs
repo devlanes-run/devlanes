@@ -551,6 +551,10 @@ async fn rpc_start(
                 data["service"] = crate::daemon::service_report().await;
                 data["browser"] = crate::setup::browser_report().await;
                 crate::local_doctor::add_wsl(&mut data).await;
+                // Only the daemon's endpoint can check the network.
+                if request.params["p2p"] == true {
+                    data["p2p"] = json!({"no_daemon": true});
+                }
                 return render_result(runtime, Method::Doctor, &data, None)
                     .map(|code| (code, None));
             }

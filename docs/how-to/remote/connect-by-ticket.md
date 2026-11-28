@@ -42,6 +42,12 @@ $ devlanes remote disconnect my-vps --forget
 
 devlanes connects only over a direct path between the two machines and does not keep a connection going through a relay. When the networks in between allow no direct path, the connect fails and says so: connect over SSH, as [Connect to a box](connect.md) shows, or over [Tailscale](tailscale.md).
 
+To see whether your machine's network allows direct connections, and what blocks them when it does not, run the doctor with `--p2p` on each machine:
+
+```console
+$ devlanes doctor --p2p
+```
+
 ## If you host your own relay
 
 A box on a relay you host yourself, from the [devlanes relay](https://github.com/devlanes-run/relay) repository, is reached by machines that list the same relay in [`remote.relays`](/docs/reference/config/user/remote/#remote-relays).

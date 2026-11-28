@@ -85,6 +85,15 @@ struct EnvParams {
     lane_env: bool,
 }
 
+/// `doctor` parameters.
+#[derive(Debug, Default, Deserialize)]
+struct DoctorParams {
+    /// Check the network for peer-to-peer connections now, binding the
+    /// endpoint if needed (`devlanes doctor --p2p`).
+    #[serde(default)]
+    p2p: bool,
+}
+
 /// `subscribe` parameters.
 #[derive(Debug, Deserialize)]
 struct SubscribeParams {
@@ -1321,8 +1330,10 @@ impl Inner {
         Ok(json!({}))
     }
 
-    /// `doctor`: daemon, state, sandbox, Docker, proxy and CA facts.
-    pub(crate) async fn doctor(self: &Arc<Self>) -> Result<Value, RpcError> {
+    /// `doctor`: daemon, state, sandbox, Docker, proxy, CA and peer-to-peer
+    /// facts. The peer-to-peer check binds only with `p2p`.
+    pub(crate) async fn doctor(self: &Arc<Self>, value: Value) -> Result<Value, RpcError> {
+        let args: DoctorParams = params(value)?;
         let schema = self.store.schema_version().await.ok();
         let sandbox = json!({
             "codex_sandbox": std::env::var_os("CODEX_SANDBOX").is_some(),
@@ -1364,6 +1375,9 @@ impl Inner {
         // Inside WSL only: worktrees on Windows drives, where file watching misses edits.
         if let Some(worktrees) = self.windows_drive_doctor().await {
             doctor["windows_drive_worktrees"] = worktrees;
+        }
+        if let Some(p2p) = self.p2p_doctor(args.p2p).await {
+            doctor["p2p"] = p2p;
         }
         Ok(doctor)
     }

@@ -32,6 +32,7 @@ use devlanes_transport::{
     PairRequest, PairingCheck, PairingClaim, PairingGate, PairingReason, PeerEndpoint, PeerError,
     PeerId, PeerIncoming, ServeOptions, Timing, answer_pairing,
 };
+use serde_json::{Value, json};
 use tokio::{
     sync::Semaphore,
     task::{AbortHandle, JoinHandle},
@@ -76,6 +77,33 @@ const BUSY: &str = "the box took too long to answer; try again with the same tic
 /// the pairing.
 const STORE_FAILED: &str = "the box could not store the pairing; get a new ticket with `devlanes \
                             daemon pair` on the box and try again";
+
+/// How long `devlanes doctor --p2p` waits for the bind and the first check
+/// of the network: the relay wait of the bind is 5 s and a relay probe that
+/// gets no answer gives up after 3 s.
+const P2P_CHECK_WAIT: Duration = Duration::from_secs(10);
+
+/// How often `devlanes doctor --p2p` looks whether the check finished.
+const P2P_CHECK_POLL: Duration = Duration::from_millis(100);
+
+/// `text` with every word that is an IP address or a socket address, such
+/// as a port a failed bind names, replaced by `[address]`.
+fn without_addresses(text: &str) -> String {
+    let address = |word: &str| {
+        let word = word
+            .trim_matches(|c: char| ",;()'\"`".contains(c))
+            .trim_end_matches([':', '.', ',', ';']);
+        word.parse::<std::net::SocketAddr>().is_ok()
+            || word
+                .trim_matches(['[', ']'])
+                .parse::<std::net::IpAddr>()
+                .is_ok()
+    };
+    text.split(' ')
+        .map(|word| if address(word) { "[address]" } else { word })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
 
 /// Least time between two lines about pairing connections dropped for
 /// lack of a free slot.
@@ -167,6 +195,10 @@ pub(crate) struct PeerState {
     /// that `pinned` does not know, so the endpoint never stops listening
     /// and its kept ports are never removed until the daemon restarts.
     load_failed: AtomicBool,
+    /// Why the last `listen(Some)` failed, for `devlanes doctor`; cleared
+    /// once the rule is applied without that failure. Nothing retries a
+    /// failed listen until a ticket, a revoke, a reset or a restart.
+    listen_error: Mutex<Option<String>>,
     /// Held while the listening rule is applied and while the pinned keys
     /// change, so a change and the listening state it implies are applied
     /// in the order they happened.
@@ -193,6 +225,7 @@ impl Default for PeerState {
             pinned: Pinned::default(),
             listening: AtomicBool::new(false),
             load_failed: AtomicBool::new(false),
+            listen_error: Mutex::new(None),
             rule: tokio::sync::Mutex::new(()),
             accept: Mutex::new(None),
             load: Mutex::new(None),
@@ -450,7 +483,10 @@ impl Inner {
                 pinned: state.pinned.clone(),
                 codes: self.remote.codes.clone(),
             });
-            endpoint.listen(Some(admission)).await?;
+            if let Err(error) = endpoint.listen(Some(admission)).await {
+                *lock(&state.listen_error) = Some(error.to_string());
+                return Err(error);
+            }
             state.listening.store(true, Ordering::SeqCst);
             self.start_accepting(endpoint);
             tracing::info!(
@@ -471,6 +507,7 @@ impl Inner {
                  and no ticket is outstanding"
             );
         }
+        *lock(&state.listen_error) = None;
         self.schedule_expiry(until);
         Ok(())
     }
@@ -828,6 +865,48 @@ impl Inner {
         }
     }
 
+    /// `doctor`'s `p2p`: what the endpoint found out about the network and
+    /// the outlook that gives, and this box's listener: `clients` paired by
+    /// ticket, whether it is `listening`, why its last listen failed and
+    /// whether loading the paired clients failed. With `check` (`devlanes
+    /// doctor --p2p`) it binds the endpoint first and waits, bounded, for
+    /// the first check of the network; otherwise it reads only a report the
+    /// endpoint already has, so a plain `doctor` and the TUI's polls bind
+    /// nothing and contact nothing. `None` on a daemon without an endpoint.
+    /// Error texts lose their IP addresses: the answer goes into bug bundles.
+    pub(crate) async fn p2p_doctor(&self, check: bool) -> Option<Value> {
+        let endpoint = self.integ.peer.clone()?;
+        let mut facts = json!({});
+        if check {
+            // `addr` binds and waits for the relay, once per bind, and counts
+            // as a use, so the endpoint is released again after the idle time.
+            let checked = tokio::time::timeout(P2P_CHECK_WAIT, async {
+                endpoint.addr().await?;
+                while !endpoint.report().await.is_some_and(|report| report.checked) {
+                    tokio::time::sleep(P2P_CHECK_POLL).await;
+                }
+                Ok::<(), PeerError>(())
+            })
+            .await;
+            facts["checked_now"] = json!(true);
+            if let Ok(Err(error)) = checked {
+                facts["check_error"] = json!(without_addresses(&error.to_string()));
+            }
+        }
+        if let Some(report) = endpoint.report().await {
+            let outlook = report.outlook();
+            facts["outlook"] = json!(outlook.code());
+            facts["reason"] = json!(outlook.reason());
+            facts["report"] = json!(report);
+        }
+        let state = &self.remote.peer;
+        facts["clients"] = json!(lock(&state.pinned).len());
+        facts["listening"] = json!(state.is_listening());
+        facts["listen_error"] = json!(lock(&state.listen_error).as_deref().map(without_addresses));
+        facts["load_failed"] = json!(state.load_failed.load(Ordering::SeqCst));
+        Some(facts)
+    }
+
     /// On daemon shutdown: closes the endpoint, so clients see a clean
     /// close, and ends every task serving a peer.
     pub(super) async fn peer_shutdown(&self) {
@@ -899,6 +978,32 @@ mod tests {
         let mut busy = BusyLog::default();
         for (after, reported) in rows {
             assert_eq!(busy.note(start + after), reported, "{after:?}");
+        }
+    }
+
+    /// Error texts that go into `devlanes doctor` lose every address in the
+    /// forms a bind error writes them, and keep everything else.
+    #[test]
+    fn doctor_errors_lose_their_addresses() {
+        let rows = [
+            (
+                "Failed to bind sockets: 0.0.0.0:62871: address in use (os error 10048)",
+                "Failed to bind sockets: [address] address in use (os error 10048)",
+            ),
+            ("binding [::]:4433 failed", "binding [address] failed"),
+            (
+                "no route to 192.0.2.7, giving up",
+                "no route to [address] giving up",
+            ),
+            ("from (fe80::1)", "from [address]"),
+            (
+                "peer-to-peer key C:\\Users\\acme\\.devlanes\\p2p-key: denied",
+                "peer-to-peer key C:\\Users\\acme\\.devlanes\\p2p-key: denied",
+            ),
+            ("version 1.5.0 at 10:30", "version 1.5.0 at 10:30"),
+        ];
+        for (text, shown) in rows {
+            assert_eq!(without_addresses(text), shown, "{text}");
         }
     }
 

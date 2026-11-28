@@ -139,6 +139,14 @@ pub enum Method {
     DaemonShutdown,
     #[serde(rename = "daemon.reset-state")]
     DaemonResetState,
+    /// The daemon's facts for `devlanes doctor`. Params: `{p2p}` (default
+    /// false). The answer's `p2p`, present on a daemon that pairs by ticket,
+    /// holds `report` and its `outlook` and `reason` (only while the
+    /// endpoint is bound, so absent after an idle release), `clients` paired
+    /// by ticket, `listening`, `listen_error` and `load_failed`. With `p2p:
+    /// true` the daemon first binds the endpoint and waits up to 10 s for its
+    /// first check of the network, which contacts the relays and the router,
+    /// and adds `checked_now` and, when binding failed, `check_error`.
     #[serde(rename = "doctor")]
     Doctor,
     #[serde(rename = "config.check")]

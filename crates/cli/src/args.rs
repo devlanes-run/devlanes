@@ -293,7 +293,7 @@ without the daemon.",
         command: DaemonCommand,
     },
     /// Check the daemon, Docker, proxy, CA, hosts file and output mode, each with a fix; never starts the daemon
-    Doctor,
+    Doctor(DoctorArgs),
     /// Print shell completions; lane and unit names come from the running daemon
     Completions {
         /// Shell to generate completions for
@@ -757,6 +757,13 @@ Examples:
   devlanes uninstall --dry-run         show what would be removed
   devlanes uninstall                   remove devlanes, asking first and again before deleting data
   devlanes uninstall --yes --keep-data";
+
+#[derive(Debug, Args)]
+pub struct DoctorArgs {
+    /// Also check whether this network allows direct peer-to-peer connections to boxes paired by ticket. This starts the daemon's peer-to-peer networking if it is off (creating its key on first use), which contacts the relays in remote.relays and asks the router for a port mapping when remote.port_mapping is on, and waits up to 10 seconds. Without it, doctor shows only what an earlier check found and contacts nothing
+    #[arg(long)]
+    pub p2p: bool,
+}
 
 #[derive(Debug, Args)]
 pub struct UninstallArgs {
@@ -1559,7 +1566,8 @@ impl Cli {
                 }
                 ConfigCommand::Unset { key } => return Ok(Action::ConfigUnset(key.clone())),
             },
-            Some(Command::Doctor) => (Method::Doctor, json!({})),
+            Some(Command::Doctor(args)) if args.p2p => (Method::Doctor, json!({"p2p": true})),
+            Some(Command::Doctor(_)) => (Method::Doctor, json!({})),
             Some(Command::Setup(args)) => {
                 return Ok(Action::Setup(if args.remove {
                     SetupAction::Remove {
@@ -1960,7 +1968,7 @@ impl Cli {
             | Command::With(_)
             | Command::Run(_)
             | Command::Exec(_)
-            | Command::Doctor
+            | Command::Doctor(_)
             | Command::Remote { .. }
             | Command::Lane { .. }
             | Command::Url { .. }
@@ -2047,7 +2055,9 @@ impl Command {
     /// command is listed, so a new one does not compile until it is classified.
     pub fn is_read_only(&self) -> bool {
         match self {
-            Self::Status(_) | Self::Logs(_) | Self::Wait { .. } | Self::Doctor => true,
+            // `--p2p` contacts the relays and the router but leaves nothing a
+            // later command sees changed: the networking stops again when idle.
+            Self::Status(_) | Self::Logs(_) | Self::Wait { .. } | Self::Doctor(_) => true,
             Self::Run(args) => args.list,
             Self::Start(_)
             | Self::Stop(_)

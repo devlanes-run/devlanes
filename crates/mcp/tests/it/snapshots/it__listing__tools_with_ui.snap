@@ -769,6 +769,10 @@ expression: tools
     "inputSchema": {
       "type": "object",
       "properties": {
+        "p2p": {
+          "type": "boolean",
+          "description": "Also check whether this network allows direct peer-to-peer connections to boxes paired by ticket. This starts the daemon's peer-to-peer networking if it is off (creating its key on first use), which contacts the relays in remote.relays and asks the router for a port mapping when remote.port_mapping is on, and waits up to 10 seconds. Without it, doctor shows only what an earlier check found and contacts nothing"
+        },
         "cwd": {
           "type": "string",
           "description": "Worktree directory to run in, which picks the project and lane [default: the agent's project]"

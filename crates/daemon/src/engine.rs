@@ -555,7 +555,7 @@ impl Inner {
             }))),
             Method::DaemonShutdown => Ok(json!({"stopping": true})),
             Method::DaemonResetState => self.reset_state(&context).await,
-            Method::Doctor => self.doctor().await,
+            Method::Doctor => self.doctor(params).await,
             Method::ConfigCheck => self.config_check(&context).await,
             Method::ConfigShow => self.config_show(&context).await,
             Method::Start => self.start_method(params, &context, &session).await,

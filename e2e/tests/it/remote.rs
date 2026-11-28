@@ -147,7 +147,16 @@ fn a_command_box_mirrors_its_lane() -> Result<()> {
     assert_eq!(revoked["ended"], 1, "{revoked}");
     // Pairing, listing and revoking by code never touched the peer-to-peer
     // endpoint, which creates its key the first time anything needs it and
-    // records its ports once it binds.
+    // records its ports once it binds. A plain doctor does not either: it
+    // reads only a report the endpoint already has, and has none to show.
+    for lab in [&boxed, &client] {
+        let doctor = lab.devlanes(lab.repo(), &["doctor", "--json"])?.json()?;
+        let p2p = &doctor["p2p"];
+        assert!(
+            p2p.is_object() && p2p.get("report").is_none(),
+            "doctor's p2p: {p2p}"
+        );
+    }
     for lab in [&boxed, &client] {
         for name in ["p2p-key", "p2p-port"] {
             let file = lab.home().join(name);

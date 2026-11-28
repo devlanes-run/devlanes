@@ -189,8 +189,6 @@ pub enum Outlook {
 /// What stops direct connections on this machine's network.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Obstacle {
-    /// Web requests are answered by a sign-in page.
-    CaptivePortal,
     /// Relays answered over HTTPS but no UDP probe came back.
     NoUdp,
     /// The router changes the port for each destination and offers no port
@@ -210,17 +208,17 @@ pub enum Unchecked {
 }
 
 impl NetworkReport {
-    /// What the report says about direct connections. A sign-in page is
-    /// looked at before the relays' answers, since it makes those fail too.
+    /// What the report says about direct connections. A sign-in page
+    /// (`captive_portal`) decides nothing: iroh reports one whenever a
+    /// relay's host answers its web request with anything but a relay's
+    /// answer, as a host that serves no relay does too, and a sign-in page
+    /// also keeps every relay from answering.
     pub fn outlook(&self) -> Outlook {
         if !self.checked {
             return Outlook::Unknown(Unchecked::NotFinished);
         }
         if self.relays == 0 {
             return Outlook::Unknown(Unchecked::NoRelays);
-        }
-        if self.captive_portal == Some(true) {
-            return Outlook::Blocked(Obstacle::CaptivePortal);
         }
         if self.relays_answered == 0 {
             return Outlook::Unknown(Unchecked::NoRelayAnswered);
@@ -251,7 +249,6 @@ impl Outlook {
     pub fn reason(self) -> Option<&'static str> {
         match self {
             Self::Likely => None,
-            Self::Blocked(Obstacle::CaptivePortal) => Some("captive_portal"),
             Self::Blocked(Obstacle::NoUdp) => Some("no_udp"),
             Self::Blocked(Obstacle::VariesByDestination) => Some("varies_by_destination"),
             Self::Unknown(Unchecked::NotFinished) => Some("not_finished"),
@@ -638,10 +635,10 @@ mod tests {
         }
     }
 
-    /// Each report gets the outlook its findings call for: a sign-in page
-    /// and an unchecked network are never read as a working one, UDP that
-    /// never came back blocks, and changing ports block only without a
-    /// router mapping.
+    /// Each report gets the outlook its findings call for: an unchecked
+    /// network is never read as a working or a blocked one, UDP that never
+    /// came back blocks, and changing ports block only without a router
+    /// mapping.
     #[test]
     fn reports_give_the_outlook_their_findings_call_for() {
         let working = NetworkReport {
@@ -687,13 +684,13 @@ mod tests {
                 Outlook::Unknown(Unchecked::NoRelayAnswered),
             ),
             (
-                "sign-in page, nothing answered",
+                "sign-in page or no relay there, nothing answered",
                 with(|r| {
                     r.relays_answered = 0;
                     r.udp_v4 = false;
                     r.captive_portal = Some(true);
                 }),
-                Outlook::Blocked(Obstacle::CaptivePortal),
+                Outlook::Unknown(Unchecked::NoRelayAnswered),
             ),
             (
                 "HTTPS only",
