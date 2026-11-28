@@ -23,6 +23,7 @@ use iroh::endpoint::{
     self, AfterHandshakeOutcome, EndpointHooks, PortmapperConfig, QuicTransportConfig, Side,
     VarInt, WeakConnectionHandle, presets,
 };
+use iroh::unstable_net_report::NetReport;
 use iroh::{
     Endpoint, EndpointAddr, PublicKey, RelayMode, RelayUrl, SecretKey, TransportAddr, Watcher,
 };
@@ -198,6 +199,78 @@ struct Bound {
     /// Set when the bind made it, and after that written only under
     /// `Inner::phase`.
     last_use: Mutex<tokio::time::Instant>,
+    /// What the network checks of this bind found, for `report`.
+    network: Arc<Network>,
+    /// The tasks that fill `network`, which go with the bind.
+    checking: Vec<tokio::task::JoinHandle<()>>,
+}
+
+/// What the checks of one bind found beyond iroh's latest net report.
+#[derive(Default)]
+struct Network {
+    /// Whether two relays saw this machine on different ports, over IPv4 and
+    /// over IPv6, from the last report that could tell. iroh's later
+    /// reports are mostly incremental: they ask one relay per IP version,
+    /// which cannot tell, and would turn a finding back into "unknown".
+    varies: Mutex<(Option<bool>, Option<bool>)>,
+    /// Whether the router offers a port mapping, once its probe ended:
+    /// `None` inside when the probe failed.
+    port_mapping: std::sync::OnceLock<Option<bool>>,
+}
+
+impl Network {
+    /// Keeps what `report` could tell about changing ports.
+    fn note(&self, report: &NetReport) {
+        let mut varies = self.varies.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(v4) = report.mapping_varies_by_dest_ipv4 {
+            varies.0 = Some(v4);
+        }
+        if let Some(v6) = report.mapping_varies_by_dest_ipv6 {
+            varies.1 = Some(v6);
+        }
+    }
+
+    /// Whether ports change per destination over either IP version, as far
+    /// as any report could tell.
+    fn varies(&self) -> Option<bool> {
+        match *self.varies.lock().unwrap_or_else(PoisonError::into_inner) {
+            (Some(v4), Some(v6)) => Some(v4 || v6),
+            (one, None) | (None, one) => one,
+        }
+    }
+}
+
+/// How long the router's port mapping probe may take; UPnP's own search
+/// gives up after 1 s and NAT-PMP and PCP after 500 ms.
+const PORT_MAPPING_PROBE_WAIT: Duration = Duration::from_secs(5);
+
+/// Follows `endpoint`'s net reports into `network` until the bind is gone.
+async fn follow_reports(endpoint: Endpoint, network: Arc<Network>) {
+    let mut reports = endpoint.net_report();
+    loop {
+        if let Some(report) = reports.get() {
+            network.note(&report);
+        }
+        if reports.updated().await.is_err() {
+            return;
+        }
+    }
+}
+
+/// Asks the router once whether it offers a port mapping, over UPnP,
+/// NAT-PMP and PCP. iroh's own port mapper does not say, so this client
+/// asks the same router the bind already asked for a mapping.
+async fn probe_port_mapping(network: Arc<Network>) {
+    let client = portmapper::Client::default();
+    let found = match tokio::time::timeout(PORT_MAPPING_PROBE_WAIT, client.probe()).await {
+        Ok(Ok(Ok(found))) => Some(found.upnp || found.nat_pmp || found.pcp),
+        Ok(Ok(Err(error))) => {
+            tracing::debug!(%error, "the router's port mapping could not be probed");
+            None
+        }
+        Ok(Err(_)) | Err(_) => None,
+    };
+    let _ = network.port_mapping.set(found);
 }
 
 impl Bound {
@@ -359,9 +432,13 @@ impl SharedBindError {
 }
 
 impl Drop for Bound {
-    /// Stops the accept task, which holds a clone of the endpoint.
+    /// Stops the accept task and the network checks, which hold a clone of
+    /// the endpoint or ask the router.
     fn drop(&mut self) {
         self.accepting.abort();
+        for task in &self.checking {
+            task.abort();
+        }
     }
 }
 
@@ -898,12 +975,23 @@ impl Inner {
             return Err(PeerError::Closed);
         };
         let accepting = tokio::spawn(accept_loop(endpoint.clone(), self.shared.clone(), queues));
+        let network = Arc::new(Network::default());
+        let mut checking = vec![tokio::spawn(follow_reports(
+            endpoint.clone(),
+            network.clone(),
+        ))];
+        // Only where the bind itself already asks the router for a mapping.
+        if self.options.port_mapping {
+            checking.push(tokio::spawn(probe_port_mapping(network.clone())));
+        }
         Ok(Bound {
             endpoint,
             accepting,
             settled_by: tokio::time::Instant::now() + ONLINE_WAIT,
             ports_unread,
             last_use: Mutex::new(tokio::time::Instant::now()),
+            network,
+            checking,
         })
     }
 
@@ -1355,9 +1443,10 @@ impl PeerEndpoint for IrohEndpoint {
         self.inner.close_peer(peer);
     }
 
-    /// Nothing is measured yet.
+    /// The findings of the bound endpoint's net report and router probe;
+    /// `None` while not bound.
     async fn report(&self) -> Option<NetworkReport> {
-        None
+        self.inner.report()
     }
 
     /// Closes the endpoint and its connections, after a bind in progress.
@@ -1561,6 +1650,63 @@ impl Inner {
         for connection in sessions.values().filter_map(WeakConnectionHandle::upgrade) {
             connection.close(VarInt::from_u32(REFUSED), b"refused");
         }
+    }
+
+    /// The bound endpoint's findings so far, `None` while not bound. Reads
+    /// the phase without marking a use, so polling it never keeps the
+    /// endpoint from an idle release.
+    fn report(&self) -> Option<NetworkReport> {
+        let bound = match &*self.phase() {
+            Phase::Bound(bound) => bound.clone(),
+            _ => return None,
+        };
+        Some(self.report_of(&bound))
+    }
+
+    /// What `bound`'s checks found. Without relays iroh runs no net report,
+    /// so only the router probe is waited for.
+    fn report_of(&self, bound: &Bound) -> NetworkReport {
+        let relays = self.options.relays.len();
+        let port_mapping = bound.network.port_mapping.get().copied();
+        let net = bound.endpoint.net_report().get();
+        // The follower may not have seen this report yet.
+        if let Some(net) = &net {
+            bound.network.note(net);
+        }
+        let checked = (relays == 0 || net.is_some())
+            && (!self.options.port_mapping || port_mapping.is_some());
+        let mut report = NetworkReport {
+            relays,
+            checked,
+            port_mapping: port_mapping.flatten(),
+            relay_connected: (relays > 0).then(|| {
+                bound
+                    .endpoint
+                    .home_relay_status()
+                    .get()
+                    .iter()
+                    .any(|relay| relay.is_connected())
+            }),
+            varies_by_destination: bound.network.varies(),
+            ..NetworkReport::default()
+        };
+        if let Some(net) = net {
+            let mut answered: Vec<&RelayUrl> = Vec::new();
+            let mut nearest: Option<Duration> = None;
+            for (_, url, latency) in net.relay_latency.iter() {
+                if !answered.contains(&url) {
+                    answered.push(url);
+                }
+                nearest = Some(nearest.map_or(latency, |nearest| nearest.min(latency)));
+            }
+            report.relays_answered = answered.len();
+            report.relay_latency_ms =
+                nearest.map(|latency| u64::try_from(latency.as_millis()).unwrap_or(u64::MAX));
+            report.udp_v4 = net.udp_v4;
+            report.udp_v6 = net.udp_v6;
+            report.captive_portal = net.captive_portal;
+        }
+        report
     }
 
     /// Closes the iroh endpoint for good, unlike an idle release: it closes
@@ -1833,14 +1979,21 @@ mod tests {
 
     /// An endpoint that only dialed is released once unused: its socket can
     /// be bound by another program again, and the next call binds a new one
-    /// that works.
+    /// that works. Reading its report all along, as the TUI's polls of
+    /// `devlanes doctor` do, does not keep it bound, and the report goes
+    /// with the release.
     #[tokio::test]
     async fn an_unused_endpoint_is_released_and_binds_again() -> TestResult {
         bounded(async {
             let home = tempfile::tempdir()?;
             let inner = short_lived(&home, "client");
             let port = v4_port(&inner).await?;
-            until("the release", || released(&inner) && port_free(port)).await?;
+            let report = inner.report().ok_or("no report while bound")?;
+            assert!(report.checked && report.relays == 0, "{report:?}");
+            until("the release", || {
+                inner.report().is_none() && released(&inner) && port_free(port)
+            })
+            .await?;
             v4_port(&inner).await?;
             assert!(matches!(*inner.phase(), Phase::Bound(_)));
             inner.close().await;

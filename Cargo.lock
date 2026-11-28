@@ -2510,6 +2510,7 @@ dependencies = [
  "futures-util",
  "iroh",
  "iroh-relay",
+ "portmapper",
  "rustls",
  "tempfile",
  "tokio",

@@ -15,8 +15,12 @@ async-trait.workspace = true
 devlanes-transport = { path = "../transport" }
 futures-util.workspace = true
 # Default features: ring for TLS, the port mapper, metrics and the faster macOS
-# datapath.
-iroh.workspace = true
+# datapath. `unstable-net-report` is the only way to read the net report for
+# `devlanes doctor`; it is outside iroh's semver promise, which the exact pin
+# in the workspace covers.
+iroh = { workspace = true, features = ["unstable-net-report"] }
+# Asks the router whether it offers a port mapping, which iroh does not report.
+portmapper.workspace = true
 # The crypto provider handed to iroh explicitly, as crates/pki and crates/proxy do,
 # so nothing depends on a process-wide default.
 rustls.workspace = true
