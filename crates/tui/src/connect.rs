@@ -567,10 +567,15 @@ impl Paired {
     /// was this box under an older key: the TUI's `f` on that box, which is
     /// listed as long as it is paired.
     pub fn held_words(&self) -> Option<String> {
+        // A re-pair of the same key keeps its name, so the suffix stays
+        // until this pairing is forgotten too.
+        let name = &self.name;
         self.held_by_pairing.as_ref().map(|held| {
             format!(
                 "{held} is kept by an earlier pairing. If that was this box before its key \
-                 changed, select {held} in the Boxes view and press f to forget it."
+                 changed, select {held} in the Boxes view and press f to forget it. This box \
+                 stays {name}; to have it as {held}, forget {name} too and pair again with a \
+                 new ticket."
             )
         })
     }
@@ -1064,6 +1069,11 @@ fn no_ticket(code: &str, message: &str) -> NoTicket {
     if code == "p2p_unavailable"
         && let Some((reason, when)) = message.split_once("; run devlanes daemon restart")
     {
+        // "No ticket:" already says what a ", so ..." clause would; a
+        // reason without one is kept whole.
+        let reason = reason
+            .split_once(", so ")
+            .map_or(reason, |(cause, _)| cause);
         return NoTicket::NeedsRestart {
             reason: reason.to_owned(),
             when: when.trim_end_matches('.').to_owned(),
@@ -1541,7 +1551,9 @@ mod tests {
             held.held_words().as_deref(),
             Some(
                 "acme is kept by an earlier pairing. If that was this box before its key \
-                 changed, select acme in the Boxes view and press f to forget it."
+                 changed, select acme in the Boxes view and press f to forget it. This box \
+                 stays acme-2; to have it as acme, forget acme-2 too and pair again with a \
+                 new ticket."
             )
         );
         for absent in [json!({}), json!({"held_by_pairing": null})] {
@@ -1641,8 +1653,7 @@ mod tests {
         assert!(matches!(
             &dialog.state,
             PairState::Offer(Offer { no_ticket: Some(NoTicket::NeedsRestart { reason, when }), .. })
-                if reason == "this machine cannot read the clients paired with it by ticket, \
-                              so it hands out no ticket"
+                if reason == "this machine cannot read the clients paired with it by ticket"
                     && when == " once the state database is readable"
         ));
         assert!(!dialog.may_fetch_ticket());
