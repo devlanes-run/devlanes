@@ -1273,8 +1273,8 @@ fn p2p_findings(report: &Value) -> Option<String> {
         } else if answers[1] == Some(false) {
             // The verdict rests on IPv6 alone.
             Some(
-                "the same port for every destination over IPv6 only; direct connections need \
-                 the box to have IPv6 too"
+                "over IPv6 the router keeps one port for every destination, so direct \
+                 connections work when the box has IPv6 too"
                     .to_owned(),
             )
         } else if answers.contains(&Some(true)) {
@@ -1296,19 +1296,23 @@ fn p2p_findings(report: &Value) -> Option<String> {
         parts.extend(ports);
     }
     match flag("port_mapping") {
+        // The router is probed once per bind, and a listening box never
+        // releases, so this part says when.
         Some(true) => parts.push(
-            "the router offers a port mapping, which helps unless another router, such as the \
-             internet provider's, sits in front of it"
+            "when peer-to-peer networking started, the router offered a port mapping, which \
+             helps unless another router, such as the internet provider's, sits in front of it"
                 .to_owned(),
         ),
-        Some(false) => parts.push("the router offers no port mapping".to_owned()),
+        Some(false) => parts.push(
+            "when peer-to-peer networking started, the router offered no port mapping".to_owned(),
+        ),
         None => {}
     }
     // `captive_portal` stays in the JSON only: iroh also reports one when a
     // relay's host is a server that is no relay, so it decides nothing.
     // The relays' answers are as fresh as iroh's last report, but the port
-    // findings and the router probe can be older, and `--p2p` on a bound
-    // endpoint cannot make iroh check again.
+    // findings can be older, and `--p2p` on a bound endpoint cannot make
+    // iroh check again.
     (!parts.is_empty()).then(|| format!("as of the last check: {}", parts.join("; ")))
 }
 
