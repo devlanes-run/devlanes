@@ -571,10 +571,17 @@ impl Paired {
         // until this pairing is forgotten too.
         let name = &self.name;
         self.held_by_pairing.as_ref().map(|held| {
+            // The name this pairing asked for is the stored one without the
+            // daemon's `-2` to `-9`, which may differ in case from the
+            // holder's; without a suffix, the holder's spelling.
+            let wanted = name
+                .rsplit_once('-')
+                .filter(|(_, n)| matches!(n.as_bytes(), [b'2'..=b'9']))
+                .map_or(held.as_str(), |(base, _)| base);
             format!(
                 "{held} is kept by an earlier pairing. If that was this box before its key \
                  changed, select {held} in the Boxes view and press f to forget it. This box \
-                 stays {name}; to have it as {held}, forget {name} too and pair again with a \
+                 stays {name}; to have it as {wanted}, forget {name} too and pair again with a \
                  new ticket."
             )
         })
@@ -1555,6 +1562,28 @@ mod tests {
                  stays acme-2; to have it as acme, forget acme-2 too and pair again with a \
                  new ticket."
             )
+        );
+        // The holder's spelling names the holder; the name to get back is
+        // this pairing's own, without the suffix.
+        let other_case = paired(json!({"held_by_pairing": "Acme"}));
+        assert_eq!(
+            other_case.held_words().as_deref(),
+            Some(
+                "Acme is kept by an earlier pairing. If that was this box before its key \
+                 changed, select Acme in the Boxes view and press f to forget it. This box \
+                 stays acme-2; to have it as acme, forget acme-2 too and pair again with a \
+                 new ticket."
+            )
+        );
+        // Without the daemon's suffix, the holder's spelling is the one.
+        let unsuffixed = Paired::of(&json!({"paired": {"name": "studio",
+            "held_by_pairing": "Acme"}}))
+        .expect("paired");
+        assert!(
+            unsuffixed
+                .held_words()
+                .is_some_and(|words| words.contains("to have it as Acme,")),
+            "{unsuffixed:?}"
         );
         for absent in [json!({}), json!({"held_by_pairing": null})] {
             assert_eq!(paired(absent).held_words(), None);
