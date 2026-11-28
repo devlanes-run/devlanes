@@ -989,7 +989,12 @@ impl Inner {
             .await;
             facts["checked_now"] = json!(true);
             if let Ok(Err(error)) = checked {
-                facts["check_error"] = json!(without_addresses(&error.to_string()));
+                let error = without_addresses(&error.to_string());
+                // At warn in the daemon's own words, which `daemon.log` keeps
+                // while it leaves out the peer-to-peer crates: the doctor's
+                // fix for this line points there.
+                tracing::warn!(%error, "devlanes doctor --p2p could not start peer-to-peer networking");
+                facts["check_error"] = json!(error);
             }
         }
         if let Some(report) = endpoint.report().await {
