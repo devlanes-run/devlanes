@@ -105,7 +105,7 @@ A machine that waits in `needs_pairing` needs a new code the same way.
 | `is both a box paired by ticket and an entry of remote.boxes`, or `differs only in case from` | A name is both a box paired by ticket and a `remote.boxes` entry, or differs from one only in case | Follow the message: rename the `remote.boxes` entry, or `devlanes remote disconnect NAME --forget` and pair again with `--name`. |
 | `NAME is not a box paired by ticket here` (`box_not_paired_by_ticket`) | `--forget` was given a box reached over SSH or a command | `devlanes remote disconnect NAME` without `--forget`. |
 | `the pairing ticket is damaged` | Part of the ticket was lost when copying | Copy the whole ticket again. |
-| `no direct connection to the box formed` | No direct path between the machines | Connect over SSH or Tailscale instead. |
+| `no direct connection to the box formed` | No direct path between the machines; the message names it when this machine's network blocks UDP or changes ports per destination | Connect over SSH or Tailscale instead. `devlanes doctor --p2p` on each machine shows what its network allows. |
 | `failed`, `box my-vps no longer accepts this machine` | The box revoked this machine's ticket pairing | A new ticket from `devlanes daemon pair` on the box, then `devlanes remote connect <ticket>`. |
 | `failed`, `box my-vps has not been reachable for 24 hours` | The box stayed offline; devlanes stopped trying | `devlanes remote connect my-vps` once the box is back. |
 | A warning that the releases differ, or a protocol error | The machines run different releases | Install the same release on both, then `devlanes daemon restart` on the box. |

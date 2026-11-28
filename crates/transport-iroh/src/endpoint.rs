@@ -1561,10 +1561,8 @@ impl Inner {
                 .into()),
             Err(_) => {
                 connection.close(VarInt::from_u32(NO_DIRECT_PATH), b"no direct path");
-                Err(PeerError::NoDirectPath {
-                    waited: DIRECT_PATH_WAIT,
-                }
-                .into())
+                let report = self.report_of(&bound);
+                Err(PeerError::no_direct_path(DIRECT_PATH_WAIT, Some(&report)).into())
             }
         }
     }

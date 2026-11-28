@@ -386,7 +386,8 @@ impl MemoryPeer {
     }
 
     /// Makes `report` answer `report`, as an iroh endpoint does once it
-    /// checked the network; `None`, the start, is an endpoint not bound.
+    /// checked the network, and a dial without a direct path name what it
+    /// blocks; `None`, the start, is an endpoint not bound.
     pub fn set_report(&self, report: Option<NetworkReport>) {
         self.state().report = report;
     }
@@ -456,10 +457,8 @@ impl PeerEndpoint for MemoryPeer {
             return Err(PeerError::Refused.into());
         }
         if !direct {
-            return Err(PeerError::NoDirectPath {
-                waited: Duration::ZERO,
-            }
-            .into());
+            let report = self.state().report.clone();
+            return Err(PeerError::no_direct_path(Duration::ZERO, report.as_ref()).into());
         }
         let (client, server, gate) = link();
         let arrived = PeerIncoming {

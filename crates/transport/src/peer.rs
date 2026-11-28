@@ -321,15 +321,22 @@ pub trait PeerEndpoint: Send + Sync {
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum PeerError {
-    /// Connected, but no direct path was selected within the wait.
+    /// Connected, but no direct path was selected within the wait. Built
+    /// with [`PeerError::no_direct_path`], which names what this machine's
+    /// network blocks when its last check found it.
     #[error(
-        "no direct connection to the box formed within {} seconds, and devlanes does not \
+        "no direct connection to the box formed within {} seconds{}, and devlanes does not \
          relay data; connect over SSH or Tailscale instead",
-        .waited.as_secs()
+        .waited.as_secs(),
+        explained(.obstacle)
     )]
     NoDirectPath {
         /// How long the dial waited for a direct path.
         waited: Duration,
+        /// What the dialing machine's network blocks, as its last check of
+        /// the network found; `None` when nothing was found or it was not
+        /// checked, which leaves the box's network as the likely cause.
+        obstacle: Option<Obstacle>,
     },
     /// The box could not be reached at all: offline, or no relay or address works.
     #[error("the box is not reachable ({0}); check that its devlanes daemon is running")]
@@ -357,6 +364,33 @@ pub enum PeerError {
     /// The endpoint was closed.
     #[error("peer-to-peer networking was stopped")]
     Closed,
+}
+
+impl PeerError {
+    /// [`PeerError::NoDirectPath`] after waiting `waited`, naming the
+    /// obstacle `report`, the dialing endpoint's last check, found.
+    pub fn no_direct_path(waited: Duration, report: Option<&NetworkReport>) -> Self {
+        let obstacle = match report.map(NetworkReport::outlook) {
+            Some(Outlook::Blocked(obstacle)) => Some(obstacle),
+            _ => None,
+        };
+        Self::NoDirectPath { waited, obstacle }
+    }
+}
+
+/// What [`PeerError::NoDirectPath`]'s message says about `obstacle`, in
+/// parentheses after the wait; nothing without one.
+fn explained(obstacle: &Option<Obstacle>) -> &'static str {
+    match obstacle {
+        None => "",
+        Some(Obstacle::NoUdp) => {
+            " (this machine's network lets no UDP through, which a direct connection needs)"
+        }
+        Some(Obstacle::VariesByDestination) => {
+            " (this machine's router gives each destination a different port and offers no \
+             port mapping, so the box cannot reach the port it learned)"
+        }
+    }
 }
 
 /// The secret a ticket carries: 16 random bytes the box keeps in memory
@@ -740,7 +774,23 @@ mod tests {
         ];
         for (name, report, outlook) in cases {
             assert_eq!(report.outlook(), outlook, "{name}");
+            // The error keeps the words the docs and the skill match on, and
+            // explains itself only with what blocks this machine's network.
+            let error = PeerError::no_direct_path(Duration::from_secs(15), Some(&report));
+            let text = error.to_string();
+            assert!(
+                text.starts_with("no direct connection to the box formed within 15 seconds"),
+                "{name}: {text}"
+            );
+            let blames = text.contains("this machine's");
+            assert_eq!(
+                blames,
+                matches!(outlook, Outlook::Blocked(_)),
+                "{name}: {text}"
+            );
         }
+        let unchecked = PeerError::no_direct_path(Duration::from_secs(15), None).to_string();
+        assert!(!unchecked.contains("this machine's"), "{unchecked}");
     }
 
     /// A ticket with the given relay, addresses and flag.
