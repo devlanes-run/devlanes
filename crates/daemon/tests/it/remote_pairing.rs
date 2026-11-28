@@ -1357,6 +1357,18 @@ async fn a_box_that_cannot_read_its_paired_clients_hands_out_no_ticket() {
             .await
             .expect("a code");
         assert!(code["code"].as_str().is_some(), "{code}");
+        // Doctor is where the owner sees it, with nothing that contradicts it.
+        let doctor = side
+            .h
+            .call(Method::Doctor, json!({}), Context::default())
+            .await
+            .expect("doctor");
+        let p2p = &doctor["p2p"];
+        assert_eq!(
+            (&p2p["load_failed"], &p2p["listening"], &p2p["clients"]),
+            (&json!(true), &json!(false), &json!(0)),
+            "{p2p}"
+        );
         side.stop().await;
         assert_eq!(
             broken.listens(),
