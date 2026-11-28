@@ -154,24 +154,16 @@ async fn the_fixture_passes_the_suite_on_x11() {
     // A second X11 app after the first is gone: Xwayland stays up for it,
     // since its window manager stays connected. This one wants the window
     // manager's frame, which the host leaves to the viewer, so the picture
-    // is still the grid alone.
-    let mut framed = FixtureApp::start(fixture(), &["--decorations"], &env)
-        .await
-        .expect("a second X11 app starts");
-    let window = tokio::time::timeout(PATIENCE, async {
-        loop {
-            if let Some(window) = windows(&host)
-                .await
-                .into_iter()
-                .find(|w| w.title == framed.first_title() && w.id != main.id)
-            {
-                return window;
-            }
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        }
-    })
+    // is still the grid alone. Its own title tells its window from the
+    // first app's, whose id it may take over as a restarted app does.
+    let mut framed = FixtureApp::start(
+        fixture(),
+        &["--decorations", "--title", "acme framed"],
+        &env,
+    )
     .await
-    .expect("the second X11 app's window");
+    .expect("a second X11 app starts");
+    let window = titled(&host, "acme framed 1").await;
     assert!(!window.draws_own_frame, "{window:?}");
     let shot = tool
         .screenshot(Some(window.id))
