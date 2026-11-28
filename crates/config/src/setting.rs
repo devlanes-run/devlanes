@@ -33,10 +33,9 @@ pub fn applies(key: &str) -> Applies {
 }
 
 /// Every section and setting of the user config as a dotted key (`proxy`,
-/// `proxy.https_port`), in schema order. The settings of GUI services
-/// (`gui`) are there only when the caller says `gui_services` are on.
-pub fn user_keys(gui_services: bool) -> Vec<String> {
-    let schema = crate::user_schema_for(gui_services);
+/// `proxy.https_port`), in schema order.
+pub fn user_keys() -> Vec<String> {
+    let schema = crate::user_schema();
     let mut keys = Vec::new();
     collect(&schema, &schema, "", &mut keys);
     keys
@@ -45,9 +44,9 @@ pub fn user_keys(gui_services: bool) -> Vec<String> {
 /// Fails unless `key` names a section or setting of the user config, with
 /// the closest known key when it looks like a typo. Under a section keyed by
 /// name (`remote.boxes`) any name counts, so `remote.boxes.acme.command` is a
-/// setting. The `gui` settings count only with `gui_services`.
-pub fn check_user_key(key: &str, gui_services: bool) -> Result<(), ConfigError> {
-    let keys = user_keys(gui_services);
+/// setting.
+pub fn check_user_key(key: &str) -> Result<(), ConfigError> {
+    let keys = user_keys();
     if keys.iter().any(|known| known == key) || in_named_section(key) {
         return Ok(());
     }
@@ -66,9 +65,8 @@ pub fn check_user_key(key: &str, gui_services: bool) -> Result<(), ConfigError> 
 /// The effective user config as plain data, every default included. An unset
 /// `terminal`, or the app name older versions used, reads as its default
 /// settings, since that is what devlanes uses. Durations and sizes use their
-/// largest exact unit (`7d`, `5GiB`). The `gui` settings are left out, as
-/// from the schema, unless `gui_services`.
-pub fn effective_user_value(config: &UserConfig, gui_services: bool) -> Value {
+/// largest exact unit (`7d`, `5GiB`).
+pub fn effective_user_value(config: &UserConfig) -> Value {
     let mut value = serde_json::to_value(config).unwrap_or_default();
     let terminal = config
         .terminal
@@ -80,9 +78,6 @@ pub fn effective_user_value(config: &UserConfig, gui_services: bool) -> Value {
             "terminal".into(),
             serde_json::to_value(terminal).unwrap_or_default(),
         );
-        if !gui_services {
-            map.remove("gui");
-        }
     }
     shorten(&mut value);
     value
@@ -159,15 +154,10 @@ fn digits(text: &str) -> Option<u64> {
 
 /// The effective value of the dotted `key` in `config`, defaults included.
 /// Null for a setting that is unset and has no default (`startup.max`).
-/// Fails like [`check_user_key`] for an unknown key, the `gui` settings
-/// included unless `gui_services`.
-pub fn user_setting(
-    config: &UserConfig,
-    key: &str,
-    gui_services: bool,
-) -> Result<Value, ConfigError> {
-    check_user_key(key, gui_services)?;
-    let effective = effective_user_value(config, gui_services);
+/// Fails like [`check_user_key`] for an unknown key.
+pub fn user_setting(config: &UserConfig, key: &str) -> Result<Value, ConfigError> {
+    check_user_key(key)?;
+    let effective = effective_user_value(config);
     Ok(key
         .split('.')
         .try_fold(&effective, |node, segment| node.get(segment))
@@ -279,7 +269,7 @@ mod tests {
 
     #[test]
     fn keys_cover_sections_settings_and_both_terminal_forms() {
-        let keys = user_keys(false);
+        let keys = user_keys();
         for key in [
             "tui",
             "tui.theme",
@@ -291,7 +281,7 @@ mod tests {
         ] {
             assert!(keys.iter().any(|k| k == key), "{key}: {keys:?}");
         }
-        let check = |key: &str| check_user_key(key, false);
+        let check = |key: &str| check_user_key(key);
         assert!(check("proxy.https_port").is_ok());
         assert_eq!(
             check("proxy.htps_port").expect_err("typo").message,
@@ -317,26 +307,9 @@ mod tests {
         );
     }
 
-    /// The settings of GUI services exist only when the caller says GUI
-    /// services are on: listed, known, read and in the effective config.
-    #[test]
-    fn gui_settings_exist_only_with_gui_services() {
-        let config = UserConfig::default();
-        for on in [false, true] {
-            assert_eq!(user_keys(on).iter().any(|key| key == "gui.auto_open"), on);
-            assert_eq!(check_user_key("gui.auto_open", on).is_ok(), on);
-            assert_eq!(user_setting(&config, "gui.auto_open", on).is_ok(), on);
-            assert_eq!(effective_user_value(&config, on).get("gui").is_some(), on);
-        }
-        assert_eq!(
-            user_setting(&config, "gui.auto_open", true).expect("known"),
-            json!(true)
-        );
-    }
-
     #[test]
     fn durations_and_sizes_read_in_their_largest_unit() {
-        let whole = effective_user_value(&UserConfig::default(), false);
+        let whole = effective_user_value(&UserConfig::default());
         assert_eq!(whole["metrics"]["retention"], "7d");
         assert_eq!(whole["startup"]["slot_timeout"], "20s");
         assert_eq!(whole["lanes"]["throttle_after"], "5m");
@@ -351,7 +324,7 @@ mod tests {
         // What `get` prints, `set` takes back.
         let config = crate::parse_user("metrics:\n  retention: 7d\nstate:\n  max_size: 5GB\n")
             .expect("valid");
-        let value = effective_user_value(&config, false);
+        let value = effective_user_value(&config);
         assert_eq!(
             (&value["metrics"]["retention"], &value["state"]["max_size"]),
             (&json!("7d"), &json!("5GB"))
@@ -361,7 +334,7 @@ mod tests {
     #[test]
     fn effective_values_include_defaults() {
         let config = crate::parse_user("tui:\n  theme: dark\nterminal: ghostty\n").expect("valid");
-        let setting = |config: &UserConfig, key: &str| user_setting(config, key, false);
+        let setting = |config: &UserConfig, key: &str| user_setting(config, key);
         assert_eq!(setting(&config, "tui.theme").expect("known"), "dark");
         assert_eq!(setting(&config, "tui.glyphs").expect("known"), "auto");
         assert_eq!(
@@ -380,7 +353,7 @@ mod tests {
             setting(&boxes, "remote.boxes.other").expect("known"),
             Value::Null
         );
-        let whole = effective_user_value(&UserConfig::default(), false);
+        let whole = effective_user_value(&UserConfig::default());
         assert_eq!(whole["proxy"]["https_port"], json!(443));
         assert!(whole["terminal"].is_object());
     }

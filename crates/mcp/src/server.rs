@@ -82,7 +82,7 @@ impl Server {
         let shell_env =
             shell_env::Cache::new(config.shell_env, config.exe.clone(), config.env.clone());
         Self {
-            catalog: Arc::new(Catalog::new(config.read_only, config.gui)),
+            catalog: Arc::new(Catalog::new(config.read_only)),
             config: Arc::new(config),
             calls: Calls::default(),
             shell_env,

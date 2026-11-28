@@ -116,6 +116,29 @@
       ],
       "type": "object"
     },
+    "GuiUserConfig": {
+      "additionalProperties": false,
+      "description": "How the windows of GUI services open on this machine. Changes apply after `devlanes daemon restart`.",
+      "examples": [
+        {
+          "auto_open": false
+        }
+      ],
+      "markdownDescription": "How the windows of GUI services open on this machine. Changes apply after `devlanes daemon restart`.",
+      "properties": {
+        "auto_open": {
+          "default": true,
+          "description": "Open the windows of a running GUI service here by themselves when they are not already on this machine's desktop: the GUI services of the box lanes this machine mirrors, and this machine's own that run headless. A window you close stays closed until `devlanes gui open`, which also works when this is false. On Linux the daemon needs `DISPLAY` or `WAYLAND_DISPLAY` from the desktop terminal that started it, not from an SSH session. Defaults to true.",
+          "examples": [
+            true,
+            false
+          ],
+          "markdownDescription": "Open the windows of a running GUI service here by themselves when they are not already on this machine's desktop: the GUI services of the box lanes this machine mirrors, and this machine's own that run headless. A window you close stays closed until `devlanes gui open`, which also works when this is false. On Linux the daemon needs `DISPLAY` or `WAYLAND_DISPLAY` from the desktop terminal that started it, not from an SSH session. Defaults to true.",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
     "HistoryConfig": {
       "additionalProperties": false,
       "description": "How long the daemon's database keeps records of finished runs and of remote boxes. An hourly cleanup deletes what is older.",
@@ -1421,6 +1444,19 @@
         }
       ],
       "markdownDescription": "The daemon's lifetime: whether it stops on its own once nothing runs and no TUI is open."
+    },
+    "gui": {
+      "$ref": "#/$defs/GuiUserConfig",
+      "default": {
+        "auto_open": true
+      },
+      "description": "How the windows of GUI services (`gui: true`) open on this machine.",
+      "examples": [
+        {
+          "auto_open": false
+        }
+      ],
+      "markdownDescription": "How the windows of GUI services (`gui: true`) open on this machine."
     },
     "history": {
       "$ref": "#/$defs/HistoryConfig",

@@ -310,10 +310,9 @@ impl AutoOpen {
 }
 
 impl Inner {
-    /// Runs auto-open until shutdown, when GUI services and `gui.auto_open`
-    /// are on.
+    /// Runs auto-open until shutdown, when `gui.auto_open` is on.
     pub(crate) async fn auto_open_loop(self: Arc<Self>) {
-        if !self.opts.gui.enabled || !self.opts.user.gui.auto_open {
+        if !self.opts.user.gui.auto_open {
             return;
         }
         let mut tick = tokio::time::interval(POLL);
@@ -324,7 +323,13 @@ impl Inner {
                 _ = tick.tick() => {}
             }
             let restoring = self.remote.restoring();
-            let (candidates, away) = self.gui_candidates().await;
+            let tracking = self.viewers_tracked();
+            let (candidates, away) = self.gui_candidates(tracking).await;
+            // Most machines have no GUI service: with nothing to open and no
+            // viewer to look after, a pass would change nothing.
+            if candidates.is_empty() && !tracking {
+                continue;
+            }
             let engine = self.clone();
             let step = tokio::task::spawn_blocking(move || {
                 engine.auto_open_step(&candidates, away, restoring)
@@ -340,11 +345,19 @@ impl Inner {
         }
     }
 
+    /// Whether auto-open looks after a viewer, or has yet to take on the
+    /// ones an earlier daemon left, which its first pass does.
+    fn viewers_tracked(&self) -> bool {
+        let state = crate::model::lock(&self.gui_viewers);
+        !state.adopted || !state.planner.opened.is_empty() || !state.children.is_empty()
+    }
+
     /// The GUI services of this machine's lanes and of the boxes it mirrors,
     /// and the boxes with a connection that is not up. Cheap, since it runs
     /// every [`POLL`]: lane summaries without metrics, and the box
-    /// connections from memory, read only when there are some.
-    async fn gui_candidates(self: &Arc<Self>) -> (Vec<Candidate>, HashSet<String>) {
+    /// connections from memory, read only when a box lists a GUI service or
+    /// auto-open is `tracking` viewers, whose boxes may be reconnecting.
+    async fn gui_candidates(self: &Arc<Self>, tracking: bool) -> (Vec<Candidate>, HashSet<String>) {
         let mut candidates = Vec::new();
         for (project, lane) in self.all_lanes() {
             let summary = {
@@ -377,6 +390,7 @@ impl Inner {
         }
         let mut away = HashSet::new();
         if self.remote.has_boxes()
+            && (tracking || self.remote.boxes_have_gui())
             && let Ok(boxes) = self.live_host_list().await
         {
             for found in lookup::box_lanes(&boxes) {

@@ -23,7 +23,7 @@ fn names(tools: &Value) -> Vec<String> {
 }
 
 /// The tools of every curated command, in `tools/list` order.
-const CURATED: [&str; 20] = [
+const CURATED: [&str; 27] = [
     "status",
     "start",
     "exec",
@@ -44,10 +44,17 @@ const CURATED: [&str; 20] = [
     "lane_clean",
     "daemon_pair",
     "doctor",
+    "gui_ls",
+    "gui_screenshot",
+    "gui_click",
+    "gui_type",
+    "gui_key",
+    "gui_scroll",
+    "gui_resize",
 ];
 
 /// The curated tools that change nothing.
-const READ_ONLY: [&str; 11] = [
+const READ_ONLY: [&str; 13] = [
     "status",
     "logs",
     "wait",
@@ -59,6 +66,8 @@ const READ_ONLY: [&str; 11] = [
     "env_show",
     "lane_ls",
     "doctor",
+    "gui_ls",
+    "gui_screenshot",
 ];
 
 #[tokio::test]

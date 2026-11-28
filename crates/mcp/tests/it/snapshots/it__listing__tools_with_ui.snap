@@ -775,6 +775,311 @@ expression: tools
     }
   },
   {
+    "name": "gui_ls",
+    "description": "List the lane's GUI services, whether their windows can be reached, and the windows. Call it first for a service with gui: true, to see its windows and their ids. To show the windows to the user, ask them to run devlanes gui open; no tool opens windows.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "units": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "GUI services to list ([lane:]unit, such as desktop or acme@2:desktop) [default: every GUI service of the lane]"
+        },
+        "lane": {
+          "type": "string",
+          "description": "Use this lane ([project@]lane, such as 2, feat/checkout or acme@2) instead of the current worktree's"
+        },
+        "cwd": {
+          "type": "string",
+          "description": "Worktree directory to run in, which picks the project and lane [default: the agent's project]"
+        }
+      },
+      "additionalProperties": false
+    },
+    "annotations": {
+      "title": "devlanes gui ls",
+      "readOnlyHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "gui_screenshot",
+    "description": "Save a PNG of a GUI service's window and print where it went. Look at the image to find what to click: its pixels are the window pixels gui_click and gui_scroll take. Take a new one after input to check the result, since the app may need a moment to redraw.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "unit": {
+          "type": "string",
+          "description": "GUI service ([lane:]unit, such as desktop, 2:desktop or desktop.2 for a replica)"
+        },
+        "window": {
+          "type": "string",
+          "description": "Window id or title, as gui ls prints them [default: the first main window]"
+        },
+        "to": {
+          "type": "string",
+          "description": "Write the PNG here, replacing the file [default: screenshots/LANE-UNIT-WINDOW.png in the devlanes home]"
+        },
+        "lane": {
+          "type": "string",
+          "description": "Use this lane ([project@]lane, such as 2, feat/checkout or acme@2) instead of the current worktree's"
+        },
+        "cwd": {
+          "type": "string",
+          "description": "Worktree directory to run in, which picks the project and lane [default: the agent's project]"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "unit"
+      ]
+    },
+    "annotations": {
+      "title": "devlanes gui screenshot",
+      "readOnlyHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "gui_click",
+    "description": "Click in a GUI service's window at X Y, in window pixels.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "unit": {
+          "type": "string",
+          "description": "GUI service ([lane:]unit, such as desktop or 2:desktop)"
+        },
+        "x": {
+          "type": "integer",
+          "description": "Pixels from the window's left edge"
+        },
+        "y": {
+          "type": "integer",
+          "description": "Pixels from the window's top edge"
+        },
+        "button": {
+          "type": "string",
+          "enum": [
+            "left",
+            "right",
+            "middle"
+          ],
+          "default": "left",
+          "description": "Mouse button to click"
+        },
+        "double": {
+          "type": "boolean",
+          "description": "Click twice"
+        },
+        "window": {
+          "type": "string",
+          "description": "Window id or title, as gui ls prints them [default: the first main window]"
+        },
+        "lane": {
+          "type": "string",
+          "description": "Use this lane ([project@]lane, such as 2, feat/checkout or acme@2) instead of the current worktree's"
+        },
+        "cwd": {
+          "type": "string",
+          "description": "Worktree directory to run in, which picks the project and lane [default: the agent's project]"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "unit",
+        "x",
+        "y"
+      ]
+    },
+    "annotations": {
+      "title": "devlanes gui click",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "gui_type",
+    "description": "Type text into a GUI service's window, as a keyboard would. The text goes to the field that has focus, so click the field with gui_click first.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "unit": {
+          "type": "string",
+          "description": "GUI service ([lane:]unit, such as desktop or 2:desktop)"
+        },
+        "text": {
+          "type": "string",
+          "description": "Text to type; it goes to the field that has focus, so click it first"
+        },
+        "window": {
+          "type": "string",
+          "description": "Window id or title, as gui ls prints them [default: the first main window]"
+        },
+        "lane": {
+          "type": "string",
+          "description": "Use this lane ([project@]lane, such as 2, feat/checkout or acme@2) instead of the current worktree's"
+        },
+        "cwd": {
+          "type": "string",
+          "description": "Worktree directory to run in, which picks the project and lane [default: the agent's project]"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "unit",
+        "text"
+      ]
+    },
+    "annotations": {
+      "title": "devlanes gui type",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "gui_key",
+    "description": "Press keys and chords in a GUI service's window, such as enter or ctrl+s. Use it for enter, tab, arrows and shortcuts such as ctrl+s; use gui_type for text.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "unit": {
+          "type": "string",
+          "description": "GUI service ([lane:]unit, such as desktop or 2:desktop)"
+        },
+        "keys": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Keys or chords to press in order, such as enter, ctrl+s or ctrl+shift+t"
+        },
+        "window": {
+          "type": "string",
+          "description": "Window id or title, as gui ls prints them [default: the first main window]"
+        },
+        "lane": {
+          "type": "string",
+          "description": "Use this lane ([project@]lane, such as 2, feat/checkout or acme@2) instead of the current worktree's"
+        },
+        "cwd": {
+          "type": "string",
+          "description": "Worktree directory to run in, which picks the project and lane [default: the agent's project]"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "unit",
+        "keys"
+      ]
+    },
+    "annotations": {
+      "title": "devlanes gui key",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "gui_scroll",
+    "description": "Scroll a GUI service's window by DX DY lines; positive DY scrolls down.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "unit": {
+          "type": "string",
+          "description": "GUI service ([lane:]unit, such as desktop or 2:desktop)"
+        },
+        "dx": {
+          "type": "integer",
+          "description": "Lines to scroll right; negative scrolls left"
+        },
+        "dy": {
+          "type": "integer",
+          "description": "Lines to scroll down; negative scrolls up"
+        },
+        "at": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "Where the pointer is while it scrolls, as X Y in window pixels [default: the window's middle]"
+        },
+        "window": {
+          "type": "string",
+          "description": "Window id or title, as gui ls prints them [default: the first main window]"
+        },
+        "lane": {
+          "type": "string",
+          "description": "Use this lane ([project@]lane, such as 2, feat/checkout or acme@2) instead of the current worktree's"
+        },
+        "cwd": {
+          "type": "string",
+          "description": "Worktree directory to run in, which picks the project and lane [default: the agent's project]"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "unit",
+        "dx",
+        "dy"
+      ]
+    },
+    "annotations": {
+      "title": "devlanes gui scroll",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "gui_resize",
+    "description": "Ask a GUI service's window for a new size, such as 1280x800; prints the size it took.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "unit": {
+          "type": "string",
+          "description": "GUI service ([lane:]unit, such as desktop or 2:desktop)"
+        },
+        "size": {
+          "type": "string",
+          "description": "New size as WIDTHxHEIGHT in pixels, such as 1280x800"
+        },
+        "window": {
+          "type": "string",
+          "description": "Window id or title, as gui ls prints them [default: the first main window]"
+        },
+        "lane": {
+          "type": "string",
+          "description": "Use this lane ([project@]lane, such as 2, feat/checkout or acme@2) instead of the current worktree's"
+        },
+        "cwd": {
+          "type": "string",
+          "description": "Worktree directory to run in, which picks the project and lane [default: the agent's project]"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "unit",
+        "size"
+      ]
+    },
+    "annotations": {
+      "title": "devlanes gui resize",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
     "name": "devlanes",
     "description": "Run a devlanes command that has no tool of its own, such as infra status, remote ls, config get, debug config or lane new, or the --help of any command. Use a typed tool when there is one. Returns the command's agent output, with its JSON in structuredContent.",
     "inputSchema": {

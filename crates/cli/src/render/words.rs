@@ -2349,7 +2349,7 @@ fn gui_command_error(code: &str, data: &Value) -> (String, Option<Hint>) {
             None,
         ),
         "gui_off_in_daemon" => (
-            "GUI services are off in the running daemon; restart it from a shell that has them on"
+            "the running daemon is of an older release without GUI services; restart it to run this one"
                 .into(),
             Some(Hint::command(["daemon", "restart"])),
         ),

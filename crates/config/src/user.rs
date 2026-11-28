@@ -76,8 +76,6 @@ pub struct UserConfig {
     /// Settings for `devlanes remote connect`: boxes reached by a command, and how this
     /// machine serves clients when it is a box.
     pub remote: RemoteConfig,
-    // Left out of the published schema while GUI services are off for users;
-    // see `user_schema`.
     /// How the windows of GUI services (`gui: true`) open on this machine.
     pub gui: GuiUserConfig,
 }

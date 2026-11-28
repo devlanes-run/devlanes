@@ -97,15 +97,11 @@ const GUI_VERSION_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(
 const GUI_CODECS_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// Adds `gui` (`{path, installed, version, expected, error, backend, fix,
-/// codecs}`) to doctor `data` while GUI services are on, by running
-/// `devlanes-gui version` and `devlanes-gui codecs`; otherwise `data` is
-/// left as it is, since users cannot reach the feature yet. `fix` is the
-/// command that installs `devlanes-gui` again the way devlanes was installed.
+/// codecs}`) to doctor `data`, by running `devlanes-gui version` and
+/// `devlanes-gui codecs`. `fix` is the command that installs `devlanes-gui`
+/// again the way devlanes was installed.
 pub async fn add_gui(data: &mut Value) {
     let options = crate::gui::options().await;
-    if !options.enabled {
-        return;
-    }
     let path = options.program.clone();
     let (installed, fix) = {
         let path = path.clone();

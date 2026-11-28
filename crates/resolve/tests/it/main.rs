@@ -386,15 +386,7 @@ async fn gui_replicas_get_their_own_gui_port() {
             "project: demo\nservices:\n  api: {{ run: a }}\n  desktop: {{ run: d, replicas: 2, gui: {gui} }}\n"
         )
     };
-    let options = devlanes_config::ProjectOptions { gui_services: true };
-    let load = |gui| {
-        devlanes_config::parse_project_with_options::<devlanes_config::OpaqueExtensions>(
-            &yaml(gui),
-            None,
-            options,
-        )
-        .expect("valid config")
-    };
+    let load = |gui| devlanes_config::parse_project(&yaml(gui), None).expect("valid config");
     let (before, with) = (load(false), load(true));
     let block = PortBlock::new(21_000, 16).expect("block");
     let plan = |config: &devlanes_config::ProjectConfig, previous: &BTreeMap<PortName, u16>| {

@@ -353,6 +353,70 @@ expression: tools(&harness).await
     }
   },
   {
+    "name": "gui_ls",
+    "description": "List the lane's GUI services, whether their windows can be reached, and the windows. Call it first for a service with gui: true, to see its windows and their ids. To show the windows to the user, ask them to run devlanes gui open; no tool opens windows.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "units": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "GUI services to list ([lane:]unit, such as desktop or acme@2:desktop) [default: every GUI service of the lane]"
+        },
+        "lane": {
+          "type": "string",
+          "description": "Use this lane ([project@]lane, such as 2, feat/checkout or acme@2) instead of the current worktree's"
+        },
+        "cwd": {
+          "type": "string",
+          "description": "Worktree directory to run in, which picks the project and lane [default: the agent's project]"
+        }
+      },
+      "additionalProperties": false
+    },
+    "annotations": {
+      "title": "devlanes gui ls",
+      "readOnlyHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "gui_screenshot",
+    "description": "Save a PNG of a GUI service's window and print where it went. Look at the image to find what to click: its pixels are the window pixels gui_click and gui_scroll take. Take a new one after input to check the result, since the app may need a moment to redraw.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "unit": {
+          "type": "string",
+          "description": "GUI service ([lane:]unit, such as desktop, 2:desktop or desktop.2 for a replica)"
+        },
+        "window": {
+          "type": "string",
+          "description": "Window id or title, as gui ls prints them [default: the first main window]"
+        },
+        "lane": {
+          "type": "string",
+          "description": "Use this lane ([project@]lane, such as 2, feat/checkout or acme@2) instead of the current worktree's"
+        },
+        "cwd": {
+          "type": "string",
+          "description": "Worktree directory to run in, which picks the project and lane [default: the agent's project]"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "unit"
+      ]
+    },
+    "annotations": {
+      "title": "devlanes gui screenshot",
+      "readOnlyHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
     "name": "devlanes",
     "description": "Run a devlanes command that changes nothing and has no tool of its own, such as infra status, remote ls, config get, run --list or lane clean --dry-run, or the --help of any command. Use a typed tool when there is one; commands that change something are refused.",
     "inputSchema": {

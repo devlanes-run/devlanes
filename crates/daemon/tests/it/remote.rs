@@ -214,7 +214,6 @@ impl BoxSide {
     /// in-process (the fake runner's).
     async fn start_gui(tmp: &Temp, name: &str, ports: &str) -> Self {
         let gui = devlanes_daemon::gui::GuiOptions {
-            enabled: true,
             backend: Some("test-pattern".into()),
             program: tmp.path.join("bin").join("devlanes-gui"),
         };

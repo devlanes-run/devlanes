@@ -1,7 +1,8 @@
-//! A GUI service on the Linux host: the fixture app under the real
-//! `devlanes` and `devlanes-gui` with the `linux` backend, the headless
-//! compositor, driven by the `devlanes gui` commands. The fixture prints
-//! what it receives, which ends up in the unit's logs.
+//! A GUI service on the Linux host as a release runs it: the fixture app
+//! under the real `devlanes` and `devlanes-gui`, with no switch set, so the
+//! daemon picks the backend a Linux machine has, the headless compositor.
+//! Driven by the `devlanes gui` commands. The fixture prints what it
+//! receives, which ends up in the unit's logs.
 
 use std::time::Duration;
 
@@ -11,11 +12,10 @@ use devlanes_gui_proto::Size;
 
 use crate::{BUDGET, need};
 
-/// `devlanes <args>` in `lab`'s repository with GUI services on and the
-/// Linux backend; the daemon the first command spawns keeps the variable.
+/// `devlanes <args>` in `lab`'s repository; the lab clears the environment,
+/// so no `DEVLANES_GUI_BACKEND` reaches the daemon.
 fn devlanes(lab: &Lab, args: &[&str]) -> Result<Output> {
-    let mut command = lab.command(lab.repo(), args)?;
-    command.env("DEVLANES_GUI_BACKEND", "linux");
+    let command = lab.command(lab.repo(), args)?;
     lab.run(command, Duration::from_secs(60))
 }
 

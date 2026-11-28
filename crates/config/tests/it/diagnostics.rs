@@ -278,44 +278,30 @@ fn replicas_rejects_expressions() {
     );
 }
 
-/// `gui` is reserved only on services; elsewhere it is a plain unknown key.
+/// `gui` is a key of services only; on a task it is a plain unknown key.
 #[test]
-fn gui_is_reserved_only_on_services() {
-    let message = parse_project(
-        "project: demo\nservices:\n  api:\n    run: server\n    gui: {}\n",
-        None,
-    )
-    .expect_err("service gui")
-    .message;
-    assert!(message.contains("`gui` is not supported yet"), "{message}");
+fn gui_is_a_key_of_services_only() {
     let message = parse_project(
         "project: demo\ntasks:\n  t:\n    run: x\n    gui: true\n",
         None,
     )
     .expect_err("task gui")
     .message;
-    assert!(!message.contains("not supported yet"), "{message}");
     assert!(message.contains("unknown"), "{message}");
 }
 
-/// `gui` loads only when the composition root enables GUI services, and then
-/// only as a plain boolean, since it reserves a port in every lane's block.
+/// `gui` loads only as a plain boolean, since it reserves a port in every
+/// lane's block.
 #[test]
-fn gui_needs_the_option_and_a_plain_boolean() {
-    let enabled = ProjectOptions { gui_services: true };
-    let parse = |gui: &str, options| {
-        parse_project_with_options::<OpaqueExtensions>(
+fn gui_takes_a_plain_boolean() {
+    let parse = |gui: &str| {
+        parse_project(
             &format!("project: demo\nservices:\n  desktop:\n    run: app\n    gui: {gui}\n"),
             None,
-            options,
         )
     };
-    let config = parse("true", enabled).expect("enabled");
+    let config = parse("true").expect("plain true");
     assert_eq!(config.services["desktop"].gui, Some(true));
-    let message = parse("true", ProjectOptions::default())
-        .expect_err("disabled")
-        .message;
-    assert_eq!(message, "`gui` is not supported yet");
     for (gui, expected) in [
         (
             "'${{ lane.index == 0 }}'",
@@ -323,24 +309,22 @@ fn gui_needs_the_option_and_a_plain_boolean() {
         ),
         ("{}", "services.desktop.gui: expected true or false"),
     ] {
-        let message = parse(gui, enabled).expect_err(gui).message;
+        let message = parse(gui).expect_err(gui).message;
         assert!(message.starts_with(expected), "{gui}: {message}");
     }
     // A template's `gui` follows the same rules, and its services inherit it.
-    let config = parse_project_with_options::<OpaqueExtensions>(
+    let config = parse_project(
         "project: demo\ntemplates:\n  app: { gui: true }\nservices:\n  desktop: { extends: app, run: app }\n",
         None,
-        enabled,
     )
     .expect("inherited");
     assert_eq!(config.services["desktop"].gui, Some(true));
 }
 
-/// With GUI services on, port names starting with `devlanes_` belong to
-/// devlanes, wherever a project would name one; with them off such a name
-/// stays the project's, as it was.
+/// Port names starting with `devlanes_` belong to devlanes, wherever a
+/// project would name one.
 #[test]
-fn devlanes_port_names_are_reserved_with_gui_services() {
+fn devlanes_port_names_are_reserved() {
     for (service, key) in [
         (
             "env: { GUI: '${{ self.ports.devlanes_gui }}' }",
@@ -357,20 +341,12 @@ fn devlanes_port_names_are_reserved_with_gui_services() {
         ("ready: { tcp: devlanes_gui }", "services.api.ready.tcp"),
     ] {
         let source = format!("project: demo\nservices:\n  api:\n    run: server\n    {service}\n");
-        let message = parse_project_with_options::<OpaqueExtensions>(
-            &source,
-            None,
-            ProjectOptions { gui_services: true },
-        )
-        .expect_err(service)
-        .message;
+        let message = parse_project(&source, None).expect_err(service).message;
         assert!(
             message.starts_with(&format!("{key}: port `devlanes_")),
             "{service}: {message}"
         );
         assert!(message.contains("reserved for devlanes"), "{message}");
-        parse_project_with_options::<OpaqueExtensions>(&source, None, ProjectOptions::default())
-            .unwrap_or_else(|error| panic!("{service}: {}", error.message));
     }
     // A name that only looks alike stays the project's.
     parse_project(
@@ -389,9 +365,8 @@ fn gui_ports_count_against_a_fixed_block() {
             "project: demo\nlanes: {{ block_size: {block} }}\nservices:\n  desktop: {{ run: app, gui: true }}\n  api: {{ run: server }}\n"
         )
     };
-    let enabled = ProjectOptions { gui_services: true };
-    parse_project_with_options::<OpaqueExtensions>(&source(3), None, enabled).expect("fits");
-    let message = parse_project_with_options::<OpaqueExtensions>(&source(2), None, enabled)
+    parse_project(&source(3), None).expect("fits");
+    let message = parse_project(&source(2), None)
         .expect_err("too small")
         .message;
     assert!(
@@ -649,7 +624,7 @@ fn missing_compose_file_is_an_error() {
     )
     .expect("config");
     std::fs::write(dir.path().join("compose.yaml"), "services: {}\n").expect("compose");
-    let error = check(dir.path(), ProjectOptions::default()).expect_err("second file missing");
+    let error = check(dir.path()).expect_err("second file missing");
     assert!(
         error
             .message
@@ -664,12 +639,7 @@ fn missing_compose_file_is_an_error() {
     );
     assert_eq!(error.location.line, 3);
     std::fs::write(dir.path().join("compose.dev.yaml"), "services: {}\n").expect("compose");
-    assert!(
-        check(dir.path(), ProjectOptions::default())
-            .expect("both present")
-            .warnings
-            .is_empty()
-    );
+    assert!(check(dir.path()).expect("both present").warnings.is_empty());
 }
 
 /// A script runs in its file's directory, so `cwd` next to `run_script` is refused, also

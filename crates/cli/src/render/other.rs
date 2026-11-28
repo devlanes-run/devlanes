@@ -1041,7 +1041,10 @@ fn fact_checks(data: &Value) -> Vec<Check> {
     checks.extend(elevation_checks(data));
     checks.extend(shell_checks(&data["shell"]));
     checks.extend(wsl_checks(data));
-    checks.extend(gui_checks(&data["gui"]));
+    checks.extend(gui_checks(
+        &data["gui"],
+        data.get("gui_services").and_then(Value::as_bool) == Some(true),
+    ));
     // Docker is the daemon's to ask; without one there is nothing to say.
     if data.get("infra").is_some() {
         checks.extend(docker_checks(data));
@@ -1220,13 +1223,15 @@ fn wsl_checks(data: &Value) -> Vec<Check> {
 }
 
 /// GUI services (`gui`: `{path, installed, version, expected, error,
-/// missing_library, backend, fix}`, added by the CLI only while GUI services
-/// are on): whether `devlanes-gui` is next to `devlanes`, runs (or which
-/// system library it lacks) and is the same release, and which GUI backend
-/// this machine has. `fix` is the install method's own
-/// command. Another release is a warning: GUI hosts of another release that
-/// speak the same GUI protocol still work.
-fn gui_checks(gui: &Value) -> Vec<Check> {
+/// missing_library, backend, fix}`, added by the CLI): whether `devlanes-gui`
+/// is next to `devlanes`, runs (or which system library it lacks) and is the
+/// same release, and which GUI backend this machine has. `fix` is the install
+/// method's own command. A `devlanes-gui` that is missing or does not run
+/// fails the check only when the daemon knows a `gui: true` service
+/// (`needed`); otherwise it is a warning, as Docker is without containers.
+/// Another release is a warning: GUI hosts of another release that speak the
+/// same GUI protocol still work.
+fn gui_checks(gui: &Value, needed: bool) -> Vec<Check> {
     if !gui.is_object() {
         return Vec::new();
     }
@@ -1236,30 +1241,35 @@ fn gui_checks(gui: &Value) -> Vec<Check> {
         fix if fix.is_empty() => "devlanes update".to_owned(),
         fix => clean(&fix),
     };
+    let (broken, only) = if needed {
+        (Outcome::Fail, "")
+    } else {
+        (Outcome::Skip, "; only gui: true services need devlanes-gui")
+    };
     let binary = if gui.get("installed").and_then(Value::as_bool) != Some(true) {
         Check::new(
             "gui",
-            Outcome::Fail,
+            broken,
             format!("devlanes-gui is not installed at {path}"),
         )
-        .fix(fix)
+        .fix(format!("{fix}{only}"))
     } else if let Some(library) = gui.get("missing_library").and_then(Value::as_str) {
         Check::new(
             "gui",
-            Outcome::Fail,
+            broken,
             format!(
                 "devlanes-gui at {path} cannot start: the system library {} is missing, so GUI services cannot run here",
                 clean(library)
             ),
         )
-        .fix(words::GUI_LIBRARIES_INSTALL)
+        .fix(format!("{}{only}", words::GUI_LIBRARIES_INSTALL))
     } else if let Some(error) = gui.get("error").and_then(Value::as_str) {
         Check::new(
             "gui",
-            Outcome::Fail,
+            broken,
             format!("devlanes-gui at {path} does not run: {}", clean(error)),
         )
-        .fix(fix)
+        .fix(format!("{fix}{only}"))
     } else {
         match gui.get("version").and_then(Value::as_str) {
             Some(version) if version == ours => Check::new(
@@ -1284,10 +1294,12 @@ fn gui_checks(gui: &Value) -> Vec<Check> {
             Outcome::Ok,
             format!("GUI backend {}", clean(backend)),
         ),
+        // Not a problem to fix: this OS has no GUI host yet, and its GUI
+        // services run as plain services.
         None => Check::new(
             "gui",
-            Outcome::Skip,
-            "this machine has no GUI backend: GUI services run without a host, with their windows on this desktop",
+            Outcome::Ok,
+            "no GUI host on this OS: gui: true services open their windows on this desktop",
         ),
     };
     let mut checks = vec![binary, backend];

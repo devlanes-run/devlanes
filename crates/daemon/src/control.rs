@@ -1612,11 +1612,8 @@ impl Inner {
         let known = crate::platforms::known(&self.integ.contributors);
         let path = file.clone();
         let (config, report, unknown) = tokio::task::spawn_blocking(move || {
-            let config = devlanes_config::load_lane_project_with::<OpaqueExtensions>(
-                &path,
-                &primary_dir,
-                checks.options,
-            )?;
+            let config =
+                devlanes_config::load_lane_project_with::<OpaqueExtensions>(&path, &primary_dir)?;
             let report = crate::registry::check_config(&config, &checks)?;
             let unknown = crate::platforms::unknown(&config, &known);
             Ok::<_, devlanes_config::ConfigError>((config, report, unknown))

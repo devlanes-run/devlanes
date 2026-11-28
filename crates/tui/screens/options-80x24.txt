@@ -14,11 +14,11 @@
 │ │   terminal.marks                   auto│ whatever this says.             │ │
 │ │   updates.mode                     auto│                                 │a│
 │ │   updates.highlights               true│  auto   Use the true-color dark │ │
-│ │   lanes.data_dir                default│         or light palette when   │a│
-│ │   lanes.throttle_after               5m│         the terminal reports    │ │
-│ │   lanes.freeze_after                15m│         true color              │a│
-│ │   daemon.exit_when_idle            true│         (`COLORTERM`) and its   │ │
-│ │                                                                          │a│
+│ │   gui.auto_open                    true│         or light palette when   │a│
+│ │   lanes.data_dir                default│         the terminal reports    │ │
+│ │   lanes.throttle_after               5m│         true color              │a│
+│ │   lanes.freeze_after                15m│         (`COLORTERM`) and its   │ │
+│ │                                                             ◂ page 1/2 ▸ │a│
 │ └ ↑↓ select  ←→ section  enter edit  d default  s save ─────────────[save] ┘ │
 └──────────────────────────────┘└──────────────────────────────────────────────┘
  r restart   n next problem   pgup scroll back            ? all keys   q quit
@@ -40,11 +40,11 @@
 13: 0 darkgray, 2 bold yellow, 4 bold yellow, 39-42 dim, 43 darkgray, 77 bold yellow, 79 darkgray
 14: 0 darkgray, 2 bold yellow, 4 bold yellow, 39-42 dim, 43 darkgray, 77 bold yellow, 79 darkgray
 15: 0 darkgray, 2 bold yellow, 4 bold yellow, 39-42 dim, 43 darkgray, 45 bold yellow, 53-75 dim, 77 bold yellow, 79 darkgray
-16: 0 darkgray, 2 bold yellow, 4 bold yellow, 36-42 dim, 43 darkgray, 53-73 dim, 77 bold yellow, 79 darkgray
-17: 0 darkgray, 2 bold yellow, 4 bold yellow, 41-42 dim, 43 darkgray, 53-72 dim, 77 bold yellow, 79 darkgray
-18: 0 darkgray, 2 bold yellow, 4 bold yellow, 40-42 dim, 43 darkgray, 53-62 dim, 77 bold yellow, 79 darkgray
-19: 0 darkgray, 2 bold yellow, 4 bold yellow, 39-42 dim, 43 darkgray, 53-73 dim, 77 bold yellow, 79 darkgray
-20: 0 darkgray, 2 bold yellow, 77 bold yellow, 79 darkgray
+16: 0 darkgray, 2 bold yellow, 4 bold yellow, 39-42 dim, 43 darkgray, 53-73 dim, 77 bold yellow, 79 darkgray
+17: 0 darkgray, 2 bold yellow, 4 bold yellow, 36-42 dim, 43 darkgray, 53-72 dim, 77 bold yellow, 79 darkgray
+18: 0 darkgray, 2 bold yellow, 4 bold yellow, 41-42 dim, 43 darkgray, 53-62 dim, 77 bold yellow, 79 darkgray
+19: 0 darkgray, 2 bold yellow, 4 bold yellow, 40-42 dim, 43 darkgray, 53-73 dim, 77 bold yellow, 79 darkgray
+20: 0 darkgray, 2 bold yellow, 64-75 dim, 77 bold yellow, 79 darkgray
 21: 0 darkgray, 1 reversed, 2-5 bold yellow, 6-12 bold dim yellow, 13-16 bold yellow, 17-24 bold dim yellow, 25-31 bold yellow, 32-36 bold dim yellow, 37-39 bold yellow, 40-47 bold dim yellow, 48-50 bold yellow, 51-55 bold dim yellow, 56-69 bold yellow, 70-75 bold dim yellow, 76-77 bold yellow, 79 darkgray
 22: 0-79 darkgray
 23: 1 bold, 2-12 dim, 13 bold, 14-29 dim, 30-33 bold, 34-48 dim, 58 bold, 59-70 dim, 71 bold, 72-79 dim

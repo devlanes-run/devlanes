@@ -206,7 +206,6 @@ fn gui_results_in_every_output_mode() {
 fn gui_errors_are_worded() {
     let windows = json!([{"id": 1, "title": "Test pattern 1"}, {"id": 2, "title": "Settings"}]);
     let errors = [
-        RpcError::new("not_supported_yet", json!({"feature": "devlanes gui"}), 1),
         RpcError::new(
             "gui_not_gui_service",
             json!({"lane": "acme@2", "unit": "api", "box": null, "services": ["desktop"]}),

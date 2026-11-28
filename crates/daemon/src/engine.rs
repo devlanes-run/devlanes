@@ -71,7 +71,8 @@ pub struct EngineOptions {
     /// other moves onto it, so a job's lane numbers never shift under it.
     /// Off in [`EngineOptions::new`] so tests behave the same in and out of CI.
     pub ci: bool,
-    /// GUI services (`gui: true`); off in [`EngineOptions::new`].
+    /// How GUI services (`gui: true`) get their GUI hosts; no backend in
+    /// [`EngineOptions::new`], so they run without one.
     pub gui: crate::gui::GuiOptions,
 }
 
@@ -291,7 +292,7 @@ impl Handler for Engine {
         // A stop for good ends the viewers auto-open started first: a box's
         // would otherwise reconnect to a mirror that is gone with this
         // daemon. A restart leaves them to the next daemon.
-        if !request.restart && self.inner.opts.gui.enabled {
+        if !request.restart {
             let inner = self.inner.clone();
             let _ = tokio::task::spawn_blocking(move || inner.end_viewers()).await;
         }

@@ -34,9 +34,6 @@ pub struct Spec {
     /// Whether its results can carry an MCP Apps card, so the tool names the
     /// cards resource.
     pub card: bool,
-    /// A `devlanes gui` command, offered only while GUI services are on
-    /// ([`crate::Config::gui`]), as the command itself is hidden until then.
-    pub gui: bool,
 }
 
 impl Spec {
@@ -47,13 +44,11 @@ impl Spec {
         globals: &[],
         idempotent: false,
         card: false,
-        gui: false,
     };
 
     /// A `devlanes gui` command's spec: it takes `--lane` and has no card.
     const GUI: Self = Self {
         globals: &["lane"],
-        gui: true,
         ..Self::NONE
     };
 }
@@ -82,7 +77,6 @@ pub const CURATED: &[Spec] = &[
         globals: &["lane", "timeout", "env"],
         idempotent: true,
         card: true,
-        gui: false,
     },
     Spec {
         path: &["exec"],
@@ -114,7 +108,6 @@ pub const CURATED: &[Spec] = &[
         globals: &["lane", "timeout"],
         idempotent: true,
         card: true,
-        gui: false,
     },
     Spec {
         path: &["wait"],
@@ -285,16 +278,15 @@ pub struct Catalog {
 }
 
 impl Catalog {
-    /// The tools of every curated command, or only of the read-only ones,
-    /// and the `gui_*` tools only with `gui`. A spec whose command is gone
-    /// from the CLI is left out with a warning; a test makes sure none is.
-    pub fn new(read_only: bool, gui: bool) -> Self {
+    /// The tools of every curated command, or only of the read-only ones. A
+    /// spec whose command is gone from the CLI is left out with a warning; a
+    /// test makes sure none is.
+    pub fn new(read_only: bool) -> Self {
         let mut root = Cli::command();
         // Propagates the global options and fills in each argument's num_args.
         root.build();
         let tools = CURATED
             .iter()
-            .filter(|spec| gui || !spec.gui)
             .filter_map(
                 |spec| match generate(&root, spec, is_read_only, read_only) {
                     Ok(generated) => Some(generated),
@@ -791,7 +783,7 @@ mod tests {
     fn tools_cover_every_argument() {
         let mut root = Cli::command();
         root.build();
-        let catalog = Catalog::new(false, true);
+        let catalog = Catalog::new(false);
         for spec in CURATED {
             let name = spec.path.join("_");
             let tool = catalog
@@ -840,7 +832,7 @@ mod tests {
     /// lose its guidance without notice.
     #[test]
     fn guidance_names_real_tools() {
-        let catalog = Catalog::new(false, true);
+        let catalog = Catalog::new(false);
         for (tool, _) in text::GUIDANCE {
             assert!(
                 catalog.get(tool).is_some(),
@@ -916,7 +908,7 @@ mod tests {
     /// global options and the command after `--`.
     #[test]
     fn arguments_become_command_lines() {
-        let catalog = Catalog::new(false, true);
+        let catalog = Catalog::new(false);
         let cases = [
             ("status", json!({}), "status"),
             (
@@ -1052,7 +1044,7 @@ mod tests {
     /// runs.
     #[test]
     fn wrong_arguments_are_refused() {
-        let catalog = Catalog::new(false, true);
+        let catalog = Catalog::new(false);
         let refused = |tool: &str, arguments: Value| {
             catalog
                 .get(tool)
@@ -1113,18 +1105,19 @@ mod tests {
     }
 
     /// Read-only tools come from `Command::is_read_only`, and `--read-only`
-    /// keeps only those. The `gui_*` tools are there only with GUI services
-    /// on, where listing and screenshots count as reading.
+    /// keeps only those. Listing GUI services and taking screenshots count
+    /// as reading.
     #[test]
     fn annotations_follow_the_classification() {
-        for gui in [false, true] {
-            let catalog = Catalog::new(false, gui);
-            let read_only: Vec<&str> = catalog
-                .iter()
-                .filter(|tool| tool.read_only)
-                .map(|tool| tool.name.as_str())
-                .collect();
-            let mut expected = vec![
+        let catalog = Catalog::new(false);
+        let read_only: Vec<&str> = catalog
+            .iter()
+            .filter(|tool| tool.read_only)
+            .map(|tool| tool.name.as_str())
+            .collect();
+        assert_eq!(
+            read_only,
+            [
                 "status",
                 "logs",
                 "wait",
@@ -1136,45 +1129,36 @@ mod tests {
                 "env_show",
                 "lane_ls",
                 "doctor",
-            ];
-            if gui {
-                expected.extend(["gui_ls", "gui_screenshot"]);
-            }
-            assert_eq!(read_only, expected);
+                "gui_ls",
+                "gui_screenshot",
+            ]
+        );
+        for tool in catalog.iter() {
+            let annotations = tool.tool.annotations.as_ref().expect("annotations");
+            assert_eq!(annotations.read_only_hint, Some(tool.read_only));
             assert_eq!(
-                catalog.iter().any(|tool| tool.name == "gui_click"),
-                gui,
-                "gui_click with gui: {gui}"
+                annotations.destructive_hint,
+                (!tool.read_only).then_some(true),
+                "{}",
+                tool.name
             );
-            for tool in catalog.iter() {
-                let annotations = tool.tool.annotations.as_ref().expect("annotations");
-                assert_eq!(annotations.read_only_hint, Some(tool.read_only));
-                assert_eq!(
-                    annotations.destructive_hint,
-                    (!tool.read_only).then_some(true),
-                    "{}",
-                    tool.name
-                );
-            }
-            let reading = Catalog::new(true, gui);
-            let names: Vec<String> = reading.iter().map(|tool| tool.name.clone()).collect();
-            assert_eq!(names, read_only);
-            // `--to` replaces a file, so a read-only server does not offer it.
-            if gui {
-                assert!(
-                    catalog
-                        .get("gui_screenshot")
-                        .is_some_and(|tool| tool.takes("to"))
-                );
-                let screenshot = reading.get("gui_screenshot").expect("gui_screenshot");
-                assert!(!screenshot.takes("to") && screenshot.takes("window"));
-                assert!(
-                    screenshot.tool.input_schema["properties"]
-                        .get("to")
-                        .is_none()
-                );
-            }
         }
+        let reading = Catalog::new(true);
+        let names: Vec<String> = reading.iter().map(|tool| tool.name.clone()).collect();
+        assert_eq!(names, read_only);
+        // `--to` replaces a file, so a read-only server does not offer it.
+        assert!(
+            catalog
+                .get("gui_screenshot")
+                .is_some_and(|tool| tool.takes("to"))
+        );
+        let screenshot = reading.get("gui_screenshot").expect("gui_screenshot");
+        assert!(!screenshot.takes("to") && screenshot.takes("window"));
+        assert!(
+            screenshot.tool.input_schema["properties"]
+                .get("to")
+                .is_none()
+        );
     }
 
     /// The command line of every `TOOL {json}` call between backticks in
@@ -1212,10 +1196,10 @@ mod tests {
     /// and the args arrays of the `devlanes` tool's texts parse too.
     #[test]
     fn quoted_calls_parse() {
-        let catalog = Catalog::new(false, true);
+        let catalog = Catalog::new(false);
         let mut lines = quoted_calls(&catalog, text::INSTRUCTIONS);
         lines.extend(quoted_calls(
-            &Catalog::new(true, true),
+            &Catalog::new(true),
             text::READ_ONLY_INSTRUCTIONS,
         ));
         for tool in catalog.iter() {

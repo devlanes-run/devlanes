@@ -31,10 +31,10 @@ pub struct StopConfig {
     pub timeout: Option<Templated<ConfigDuration>>,
 }
 
-/// The error for `gui` when the loader does not enable GUI services. Clients
-/// match this exact wording in a `config_error` message to tell that the
-/// daemon runs with GUI services off, and daemons already released say it,
-/// so it must not change.
+/// The error that daemons released before GUI services gave for `gui`. This
+/// loader never says it; clients match this exact wording in a
+/// `config_error` message to tell that the daemon is one of those, so it must
+/// not change.
 pub const GUI_UNSUPPORTED: &str = "`gui` is not supported yet";
 /// The error for a `gui` value that is not a plain boolean.
 pub(crate) const GUI_NOT_BOOL: &str = "expected true or false";
@@ -60,16 +60,17 @@ macro_rules! service_fields {
             #[schemars(skip)]
             /// Options under the selected preset's name, validated by that integration.
             pub preset_options: IndexMap<String, E::Options>,
-            /// Set true for a service that opens windows, such as a desktop app, an
-            /// emulator or a simulator: devlanes serves the windows of each replica on a
-            /// `devlanes_gui` port of its own, so they can be seen and driven from
-            /// another machine as well as this one. A plain `true` or `false`,
-            /// the same in every lane, because the port is reserved in every lane's
-            /// block; `${{ ... }}` expressions are not allowed. Defaults to false.
-            // Loads only when the composition root's `ProjectOptions` enable GUI
-            // services, and stays out of the published schema until they ship; the
-            // skip and a missing example are the only differences then.
-            #[schemars(skip)]
+            /// Set true for a service that opens windows, such as a desktop app or an
+            /// emulator. On a Linux machine, devlanes runs each replica on a display of
+            /// its own and serves its windows on a `devlanes_gui` port, so you can see and
+            /// drive them from this machine or from another one (`devlanes gui open`). The
+            /// service fails before its command runs when `devlanes-gui` is missing next to
+            /// `devlanes` or cannot start that display. On macOS and Windows the windows
+            /// open on that machine's desktop, as without this key, and cannot be viewed
+            /// from another machine. A plain `true` or `false`, the same in every lane,
+            /// because the port is reserved in every lane's block; `${{ ... }}` expressions
+            /// are not allowed. Defaults to false.
+            #[schemars(extend("examples" = [true]))]
             pub gui: Option<bool>,
         }
 
@@ -78,8 +79,8 @@ macro_rules! service_fields {
         pub(crate) struct PartialService<E: Extensions> {
             $(pub $field: Option<Spanned<$ty>>,)*
             pub env: Option<Spanned<Env>>,
-            /// `gui` as written: whether it may be used and what it may hold is
-            /// decided per document, where the loader knows its options.
+            /// `gui` as written: what it may hold is checked per document, where the
+            /// loader can point at the value.
             pub gui: Option<Spanned<serde_json::Value>>,
             // An option key cannot be classified until the preset has been inherited.
             pub preset_candidates: IndexMap<String, Spanned<serde_json::Value>>,

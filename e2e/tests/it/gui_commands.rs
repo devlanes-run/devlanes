@@ -32,13 +32,13 @@ services:
     run: [fixture-server, --log-line, api-ready]
 ";
 
-/// `command` with GUI services on and the test-pattern backend.
+/// `command` with the test-pattern backend.
 fn with_gui(mut command: Command) -> Command {
     command.env("DEVLANES_GUI_BACKEND", "test-pattern");
     command
 }
 
-/// `devlanes <args>` in `lab`'s repository with GUI services on.
+/// `devlanes <args>` in `lab`'s repository with the test-pattern backend.
 fn devlanes(lab: &Lab, args: &[&str]) -> Result<Output> {
     let command = with_gui(lab.command(lab.repo(), args)?);
     lab.run(command, Duration::from_secs(60))
@@ -111,8 +111,7 @@ fn screenshot(lab: &Lab, dir: &Path, unit: &str, name: &str) -> Result<(Value, P
 
 /// `gui ls` lists the window; a screenshot is a PNG of the grid at the
 /// window's size; a click, typed text and a chord arrive; a resize applies
-/// and the next screenshot has the new size. Errors keep their exit codes,
-/// and with GUI services off the commands say they are not supported yet.
+/// and the next screenshot has the new size. Errors keep their exit codes.
 #[test]
 fn gui_commands_drive_the_test_pattern() -> Result<()> {
     let lab = Lab::with_config(CONFIG, BUDGET)?;
@@ -211,42 +210,12 @@ fn gui_commands_drive_the_test_pattern() -> Result<()> {
         "{refused}"
     );
     devlanes(&lab, &["gui", "key", "desktop", "hyper+a"])?.expect_code(2)?;
-    // The CLI without the switch, against the same daemon.
-    let off = lab.run(
-        lab.command(lab.repo(), &["gui", "ls"])?,
-        Duration::from_secs(60),
-    )?;
-    assert!(
-        off.expect_code(1)?
-            .stderr
-            .contains("devlanes gui is not supported yet"),
-        "{off}"
-    );
 
     devlanes(&lab, &["stop", "desktop"])?.expect_code(0)?;
     let stopped = devlanes(&lab, &["gui", "type", "desktop", "x"])?;
     assert!(
         stopped.expect_code(1)?.stderr.contains("is not running"),
         "{stopped}"
-    );
-    Ok(())
-}
-
-/// A CLI with GUI services on against a daemon started without them says
-/// so, instead of failing to find the GUI service.
-#[test]
-fn gui_commands_name_a_daemon_with_gui_services_off() -> Result<()> {
-    let lab = Lab::with_config(CONFIG, BUDGET)?;
-    // Spawns the daemon without the switch.
-    lab.devlanes(lab.repo(), &["daemon", "start"])?
-        .expect_code(0)?;
-    let refused = devlanes(&lab, &["gui", "ls"])?;
-    assert!(
-        refused
-            .expect_code(1)?
-            .stderr
-            .contains("GUI services are off in the running daemon"),
-        "{refused}"
     );
     Ok(())
 }

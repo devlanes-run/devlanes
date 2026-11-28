@@ -1,5 +1,5 @@
-//! The `gui_*` tools, which a server offers only while GUI services are on:
-//! a screenshot comes back as image content, only when its file is a PNG.
+//! The `gui_*` tools: a screenshot comes back as image content, only when
+//! its file is a PNG.
 
 use base64::Engine as _;
 use rmcp::model::{CallToolResult, ContentBlock};
@@ -34,7 +34,6 @@ async fn a_screenshot_returns_the_image() {
             let data =
                 json!({"lane": "acme@1", "unit": "desktop", "path": path, "width": 1, "height": 1});
             let harness = connect(TestClient::new(), Lifecycle::Initialize, |config| {
-                config.gui = true;
                 config.env.insert("FAKE_DATA".into(), data.to_string());
             })
             .await;

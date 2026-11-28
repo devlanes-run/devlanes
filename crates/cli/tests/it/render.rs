@@ -966,6 +966,39 @@ fn doctor_without_a_daemon() {
     );
 }
 
+/// A `devlanes-gui` that is missing, or lacks a system library, fails
+/// doctor only when the daemon knows a `gui: true` service; without one it
+/// is a warning, so a machine that never uses GUI services passes.
+#[test]
+fn a_missing_devlanes_gui_fails_doctor_only_for_gui_services() {
+    let doctor = |gui: Value, services: Option<bool>| {
+        let mut data = json!({
+            "running": false, "version": "0.3.0", "home": "/home/u/.devlanes",
+            "socket": "/home/u/.devlanes/run/daemon.sock", "db_path": "/home/u/.devlanes/state.db",
+            "home_check": {"path": "/home/u/.devlanes", "exists": true, "mode": "700", "problem": null},
+            "sandbox": {"codex_sandbox": false, "app_sandbox": false},
+            "gui": gui,
+        });
+        if let Some(services) = services {
+            data["gui_services"] = json!(services);
+        }
+        render_text(Method::Doctor, &data)
+    };
+    let missing = json!({"path": "/opt/devlanes/devlanes-gui", "installed": false,
+                         "expected": "0.3.0", "backend": "linux", "fix": "devlanes update"});
+    let library = json!({"path": "/opt/devlanes/devlanes-gui", "installed": true,
+                         "missing_library": "libpixman-1.so.0", "expected": "0.3.0",
+                         "backend": "linux", "fix": "devlanes update"});
+    for gui in [missing, library] {
+        for services in [None, Some(false)] {
+            let text = doctor(gui.clone(), services);
+            assert!(text.contains("--- plain (exit 0)"), "{text}");
+        }
+        let text = doctor(gui, Some(true));
+        assert!(text.contains("--- plain (exit 1)"), "{text}");
+    }
+}
+
 /// A GUI host that cannot encode H.264 is noted on its unit in status;
 /// doctor names the H.264 library a machine has and the sides it works for,
 /// warns (exit 0) without OpenH264 with the install lines of the common

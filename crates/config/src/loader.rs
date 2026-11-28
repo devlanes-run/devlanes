@@ -681,16 +681,6 @@ pub(crate) fn locate(error: ConfigError, file: &str, source: &str) -> ConfigErro
     locate_in(error, std::slice::from_ref(&source), 0)
 }
 
-/// What the composition root accepts in project files beyond the published keys.
-/// The default accepts none; the loader never reads the process environment to
-/// decide.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct ProjectOptions {
-    /// Accept `services.<name>.gui`, a plain `true` or `false`. When off, the key
-    /// fails with "`gui` is not supported yet".
-    pub gui_services: bool,
-}
-
 /// Parse and validate an in-memory project plus an optional local overlay.
 pub fn parse_project(source: &str, local: Option<&str>) -> Result<ProjectConfig, ConfigError> {
     parse_project_with::<OpaqueExtensions>(source, local)
@@ -702,16 +692,7 @@ pub fn parse_project_with<E: Extensions>(
     source: &str,
     local: Option<&str>,
 ) -> Result<ProjectConfig<E>, ConfigError> {
-    parse_project_with_options(source, local, ProjectOptions::default())
-}
-
-/// [`parse_project_with`] with the keys `options` accept.
-pub fn parse_project_with_options<E: Extensions>(
-    source: &str,
-    local: Option<&str>,
-    options: ProjectOptions,
-) -> Result<ProjectConfig<E>, ConfigError> {
-    let entry = parse_document::<E>("devlanes.yaml", source, false, options)?;
+    let entry = parse_document::<E>("devlanes.yaml", source, false)?;
     if entry.partial.extends.is_some() {
         return Err(locate(
             ConfigError::plain("extends: needs the project files on disk; load the file instead"),
@@ -721,9 +702,9 @@ pub fn parse_project_with_options<E: Extensions>(
     }
     let mut documents = vec![entry];
     if let Some(local) = local {
-        documents.push(parse_document("devlanes.local.yaml", local, true, options)?);
+        documents.push(parse_document("devlanes.local.yaml", local, true)?);
     }
-    merge_documents(documents, 0, options).map(|(config, _)| config)
+    merge_documents(documents, 0).map(|(config, _)| config)
 }
 
 /// A parsed document waiting to be merged, with the source it came from.
@@ -737,7 +718,6 @@ fn parse_document<E: Extensions>(
     file: &str,
     text: &str,
     local: bool,
-    options: ProjectOptions,
 ) -> Result<Document<E>, ConfigError> {
     let partial: PartialProject<E> = parse_yaml(file, text)?;
     let entries = partial
@@ -751,7 +731,7 @@ fn parse_document<E: Extensions>(
                 .map(|(name, service)| (format!("templates.{name}"), service)),
         );
     for (path, service) in entries {
-        check_gui(file, text, &path, service, options)?;
+        check_gui(file, text, &path, service)?;
     }
     Ok(Document {
         partial,
@@ -763,15 +743,13 @@ fn parse_document<E: Extensions>(
     })
 }
 
-/// Fails, at the value, for a `gui` the options do not accept, and when accepted
-/// for anything but a plain boolean: it reserves a port in every lane's block,
-/// so like `replicas` it cannot depend on the lane.
+/// Fails, at the value, for a `gui` that is not a plain boolean: it reserves a
+/// port in every lane's block, so like `replicas` it cannot depend on the lane.
 fn check_gui<E: Extensions>(
     file: &str,
     text: &str,
     path: &str,
     service: &PartialService<E>,
-    options: ProjectOptions,
 ) -> Result<(), ConfigError> {
     let Some(gui) = &service.gui else {
         return Ok(());
@@ -784,9 +762,6 @@ fn check_gui<E: Extensions>(
         );
         ConfigError::at(file, text, offset, message)
     };
-    if !options.gui_services {
-        return Err(at(crate::service::GUI_UNSUPPORTED.to_owned()));
-    }
     match &gui.value {
         serde_json::Value::Bool(_) => Ok(()),
         serde_json::Value::String(value) if value.contains("${{") => Err(at(format!(
@@ -804,11 +779,10 @@ fn short_name(file: &str) -> &str {
 
 /// Merge documents in order into one validated project. `entry` is the document the
 /// project was loaded from: it names the project, local overlays must not, and the
-/// names in extended files are ignored. `options` add their own checks.
+/// names in extended files are ignored.
 fn merge_documents<E: Extensions>(
     documents: Vec<Document<E>>,
     entry: usize,
-    options: ProjectOptions,
 ) -> Result<(ProjectConfig<E>, CheckReport), ConfigError> {
     let sources: Vec<Source> = documents.iter().map(|doc| doc.source.clone()).collect();
     let entry_source = &sources[entry];
@@ -893,10 +867,8 @@ fn merge_documents<E: Extensions>(
         }
     }
     let report = crate::validate(&config).map_err(|error| config.sources.locate(error))?;
-    if options.gui_services {
-        crate::validation::reserved_port_names(&config)
-            .map_err(|error| config.sources.locate(error))?;
-    }
+    crate::validation::reserved_port_names(&config)
+        .map_err(|error| config.sources.locate(error))?;
     Ok((config, report))
 }
 
@@ -946,7 +918,6 @@ pub fn is_local_overlay(file: &Path) -> bool {
 pub fn load_project_files<E: Extensions>(
     entry: &Path,
     fallback: Option<LocalFallback<'_>>,
-    options: ProjectOptions,
 ) -> ProjectLoad<E> {
     let mut files = Vec::new();
     let mut documents = Vec::new();
@@ -960,14 +931,14 @@ pub fn load_project_files<E: Extensions>(
     } else {
         collect(
             entry,
-            Walk { fallback, options },
+            Walk { fallback },
             &mut Vec::new(),
             &mut Vec::new(),
             &mut documents,
             &mut files,
             None,
         )
-        .and_then(|index| merge_documents(documents, index, options))
+        .and_then(|index| merge_documents(documents, index))
     };
     ProjectLoad { result, files }
 }
@@ -1002,7 +973,7 @@ fn collect<E: Extensions>(
             });
         }
     };
-    let document = parse_document::<E>(&name, &text, false, walk.options)?;
+    let document = parse_document::<E>(&name, &text, false)?;
     let key = std::fs::canonicalize(file).unwrap_or_else(|_| file.to_owned());
     if let Some(start) = stack.iter().position(|(known, _)| *known == key) {
         let chain: Vec<&str> = stack[start..]
@@ -1052,12 +1023,10 @@ fn collect<E: Extensions>(
     Ok(index)
 }
 
-/// What every file of one load shares: where missing overlays come from and
-/// the keys the composition root accepts.
+/// What every file of one load shares: where missing overlays come from.
 #[derive(Debug, Clone, Copy)]
 struct Walk<'a> {
     fallback: Option<LocalFallback<'a>>,
-    options: ProjectOptions,
 }
 
 /// The local overlay of `file`, or of the same file in the primary worktree when the lane
@@ -1080,8 +1049,7 @@ fn read_local<E: Extensions>(
         files.push(path.clone());
         match std::fs::read_to_string(&path) {
             Ok(text) => {
-                return parse_document(&path.display().to_string(), &text, true, walk.options)
-                    .map(Some);
+                return parse_document(&path.display().to_string(), &text, true).map(Some);
             }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
             Err(error) => return Err(ConfigError::io(&path, error)),
@@ -1100,25 +1068,23 @@ pub fn load_project(path: impl AsRef<Path>) -> Result<ProjectConfig, ConfigError
 pub fn load_project_with<E: Extensions>(
     path: impl AsRef<Path>,
 ) -> Result<ProjectConfig<E>, ConfigError> {
-    load_named(path.as_ref(), None, ProjectOptions::default()).map(|(config, _)| config)
+    load_named(path.as_ref(), None).map(|(config, _)| config)
 }
 
 /// Like [`load_project_with`] for a lane's worktree: a local overlay the lane does not
 /// have is read from `primary_dir` (the primary worktree's directory of the project
-/// file) instead, as lanes do. `options` are the keys the composition root accepts.
+/// file) instead, as lanes do.
 pub fn load_lane_project_with<E: Extensions>(
     path: impl AsRef<Path>,
     primary_dir: &Path,
-    options: ProjectOptions,
 ) -> Result<ProjectConfig<E>, ConfigError> {
-    load_named(path.as_ref(), Some(primary_dir), options).map(|(config, _)| config)
+    load_named(path.as_ref(), Some(primary_dir)).map(|(config, _)| config)
 }
 
 /// Load a project file and check its Compose files, returning the validation report too.
 fn load_named<E: Extensions>(
     path: &Path,
     primary_dir: Option<&Path>,
-    options: ProjectOptions,
 ) -> Result<(ProjectConfig<E>, CheckReport), ConfigError> {
     let file = if path.is_dir() {
         path.join("devlanes.yaml")
@@ -1130,7 +1096,7 @@ fn load_named<E: Extensions>(
         lane_dir: dir,
         primary_dir,
     });
-    let (config, report) = load_project_files::<E>(&file, fallback, options).result?;
+    let (config, report) = load_project_files::<E>(&file, fallback).result?;
     check_compose_files(&config, dir)?;
     Ok((config, report))
 }
@@ -1163,10 +1129,9 @@ pub fn check_compose_files<E: Extensions>(
     Ok(())
 }
 
-/// Load and return warnings for `config check`, with the keys `options`
-/// accept; validation failures are errors.
-pub fn check(path: impl AsRef<Path>, options: ProjectOptions) -> Result<CheckReport, ConfigError> {
-    load_named::<OpaqueExtensions>(path.as_ref(), None, options).map(|(_, report)| report)
+/// Load and return warnings for `config check`; validation failures are errors.
+pub fn check(path: impl AsRef<Path>) -> Result<CheckReport, ConfigError> {
+    load_named::<OpaqueExtensions>(path.as_ref(), None).map(|(_, report)| report)
 }
 
 /// Determine all transitively referenced templates for unused-template warnings.

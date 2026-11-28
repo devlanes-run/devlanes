@@ -34,15 +34,6 @@ pub(crate) async fn run(
     command: GuiCommand,
     context: Context,
 ) -> Result<u8, RpcError> {
-    // Release builds and debug builds without the switch have no GUI
-    // services; that is said instead of failing to find one.
-    if !crate::gui::enabled() {
-        return Err(RpcError::new(
-            "not_supported_yet",
-            json!({"feature": "devlanes gui"}),
-            exit::FAILED,
-        ));
-    }
     // Windows on the desktop are for a person: an agent cannot use them, and
     // they would take focus and send the local clipboard to the app. Decided
     // on who runs the command, whatever output it asked for.
@@ -331,16 +322,16 @@ fn note_boxes_away(error: &mut RpcError, boxes: &Value) {
 }
 
 /// Whether an error or a lane's reason is the daemon refusing `gui` keys,
-/// which means GUI services are off in the daemon though this CLI has them
-/// on. Its message has the loader's [`devlanes_config::GUI_UNSUPPORTED`]: the
-/// only sign of that switch in what a daemon answers, released ones included.
+/// which a daemon released before GUI services does, for example one left
+/// running by an update. Its message has [`devlanes_config::GUI_UNSUPPORTED`],
+/// the only sign of that in what such a daemon answers.
 fn gui_off_in_daemon(error: &RpcError) -> bool {
     error.data["message"]
         .as_str()
         .is_some_and(|message| message.contains(devlanes_config::GUI_UNSUPPORTED))
 }
 
-/// `gui_off_in_daemon`: the daemon runs with GUI services off.
+/// `gui_off_in_daemon`: the daemon is of a release without GUI services.
 fn daemon_off() -> RpcError {
     RpcError::new("gui_off_in_daemon", json!({}), exit::FAILED)
 }
@@ -792,30 +783,21 @@ mod tests {
         assert!(error.data.get("boxes_not_connected").is_none());
     }
 
-    /// The loader's error for a `gui: true` service with GUI services off, as
-    /// the daemon sends it (`config_error`, the file's text in `message`'s
-    /// neighbours), tells that the daemon has them off; another config error
-    /// in a file that mentions `gui` does not.
+    /// The error a daemon released before GUI services sends for a
+    /// `gui: true` service, word for word, tells that the daemon is one of
+    /// those; another config error does not.
     #[test]
-    fn a_daemon_with_gui_services_off_is_recognised() {
-        let dir = tempfile::tempdir().expect("dir");
-        let load = |yaml: &str| {
-            let file = dir.path().join("devlanes.yaml");
-            std::fs::write(&file, yaml).expect("write");
-            let error = devlanes_config::check(&file, devlanes_config::ProjectOptions::default())
-                .expect_err("refused");
+    fn a_daemon_without_gui_services_is_recognised() {
+        let error = |message: &str| {
             RpcError::new(
                 "config_error",
-                json!({"message": error.message, "file": error.location.file, "line": error.location.line}),
+                json!({"message": message, "file": "devlanes.yaml", "line": 5}),
                 1,
             )
         };
-        let off = load("project: acme\nservices:\n  desktop:\n    run: [app]\n    gui: true\n");
-        assert!(gui_off_in_daemon(&off), "{off:?}");
-        let other = load(&format!(
-            "project: acme\n# {}\nservices:\n  desktop:\n    runn: [app]\n",
-            devlanes_config::GUI_UNSUPPORTED
-        ));
+        let released = error("`gui` is not supported yet");
+        assert!(gui_off_in_daemon(&released), "{released:?}");
+        let other = error("services.desktop.runn: unknown key `runn`");
         assert!(!gui_off_in_daemon(&other), "{other:?}");
     }
 

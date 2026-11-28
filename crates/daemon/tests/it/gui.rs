@@ -63,7 +63,6 @@ async fn gui_harness_at(
         Setup {
             user: crate::pool(range),
             gui: Some(GuiOptions {
-                enabled: true,
                 backend: backend.map(str::to_owned),
                 program,
             }),

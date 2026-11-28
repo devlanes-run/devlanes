@@ -368,6 +368,9 @@ services:
       name: dev
     # Instances of this service per lane.
     replicas: 2
+    # On a Linux machine, each instance's windows can be seen and driven from
+    # this machine or another one, with devlanes gui open and the gui commands.
+    gui: true
     autostart: false
     tags: [desktop]
   desktop-web:

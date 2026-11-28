@@ -1,56 +1,51 @@
-//! GUI services (`gui: true`), as this build sets them up. They stay off for
-//! users until a real GUI host exists: only a debug build with
-//! [`BACKEND_ENV`] set accepts the key, and that variable also picks the
-//! backend `devlanes-gui host` runs.
+//! GUI services (`gui: true`), as this build sets them up: on in every
+//! build, with the GUI backend of this OS (`linux` on Linux, none on macOS
+//! and Windows, where a GUI service runs without a GUI host and its windows
+//! stay on this machine's desktop).
 
 use std::path::PathBuf;
 
 use devlanes_daemon::gui::GuiOptions;
 
-/// Turns GUI services on in a debug build and names the backend, as
-/// `devlanes-gui host --backend` takes it: `test-pattern`, or `linux` on
-/// Linux. Release builds never read it.
+/// In a debug build, replaces this OS's backend, as `devlanes-gui host
+/// --backend` takes it: `test-pattern`, `linux` on Linux, or any other value
+/// for none, as on an OS without a backend. Tests use it; release builds
+/// never read it.
 pub(crate) const BACKEND_ENV: &str = "DEVLANES_GUI_BACKEND";
 
-/// GUI services for the daemon: on only in a debug build with
-/// [`BACKEND_ENV`] set, with [`backend`] and `devlanes-gui` next to the
-/// running executable. Off, nothing is looked up.
+/// The backend of a Linux machine, the headless compositor.
+const LINUX: &str = "linux";
+
+/// GUI services for the daemon: [`backend`], and `devlanes-gui` next to the
+/// running executable.
 pub(crate) async fn options() -> GuiOptions {
-    let Some(requested) = requested() else {
-        return GuiOptions::default();
-    };
     let program = tokio::task::spawn_blocking(program)
         .await
         .unwrap_or_else(|_| PathBuf::from(devlanes_update::install::GUI_BINARY));
     GuiOptions {
-        enabled: true,
-        backend: backend(requested),
+        backend: backend(),
         program,
     }
 }
 
-/// Whether GUI services are on in this build and environment: the switch the
-/// daemon reads, which the `devlanes gui` commands and the MCP tools follow.
-pub(crate) fn enabled() -> bool {
-    requested().is_some()
-}
-
-/// [`BACKEND_ENV`] in a debug build; `None` in release builds.
-fn requested() -> Option<String> {
-    if !cfg!(debug_assertions) {
-        return None;
+/// The backend GUI hosts run on this machine, or `None` when this OS has
+/// none and GUI services run without a host: [`BACKEND_ENV`] in a debug
+/// build that sets it, otherwise this OS's.
+fn backend() -> Option<String> {
+    let requested = cfg!(debug_assertions)
+        .then(|| std::env::var(BACKEND_ENV).ok())
+        .flatten()
+        .filter(|backend| !backend.is_empty());
+    match requested {
+        Some(requested) => chosen(requested),
+        None => cfg!(target_os = "linux").then(|| LINUX.to_owned()),
     }
-    std::env::var(BACKEND_ENV)
-        .ok()
-        .filter(|backend| !backend.is_empty())
 }
 
-/// The backend GUI hosts run on this machine for the `requested` one, or
-/// `None` when this OS has none and GUI services run without a host. The
-/// test pattern runs everywhere and `linux`, the headless compositor, on
-/// Linux; any other name runs GUI services without a host.
-fn backend(requested: String) -> Option<String> {
-    let os_backend = cfg!(target_os = "linux") && requested == "linux";
+/// The backend for the `requested` one: the test pattern runs everywhere
+/// and `linux` on Linux; any other name means none.
+fn chosen(requested: String) -> Option<String> {
+    let os_backend = cfg!(target_os = "linux") && requested == LINUX;
     (requested == "test-pattern" || os_backend).then_some(requested)
 }
 

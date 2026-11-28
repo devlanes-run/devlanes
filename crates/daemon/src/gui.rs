@@ -84,9 +84,6 @@ const EXIT_GRACE: Duration = Duration::from_secs(3);
 /// GUI services as the composition root sets them up.
 #[derive(Debug, Clone, Default)]
 pub struct GuiOptions {
-    /// Project files may set `services.<name>.gui`; otherwise the key fails
-    /// to load as "not supported yet".
-    pub enabled: bool,
     /// The backend `devlanes-gui host --backend` runs on this machine. `None`
     /// when this OS has none: GUI services then run without a host, their
     /// windows on this machine's desktop, with a note.

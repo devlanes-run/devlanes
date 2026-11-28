@@ -34,6 +34,7 @@ devlanes [OPTIONS] [COMMAND]
 - [`devlanes debug`](debug.md): Explain failures: why a unit is not up, errors, events and resource use.
 - [`devlanes env`](env.md): Show, export or enter the environment of a lane or unit.
 - [`devlanes url`](url.md): Print, open and list service URLs and routed hostnames.
+- [`devlanes gui`](gui.md): Open, list, screenshot and drive the windows of GUI services: click, type, press keys, scroll and resize.
 - [`devlanes infra`](infra.md): Start, stop and inspect the project's containers.
 - [`devlanes config`](config.md): Validate devlanes.yaml, or read and change the user config.yaml.
 - [`devlanes setup`](setup.md): Trust the devlanes CA and set up hostnames for this machine; asks once.

@@ -197,7 +197,7 @@ pub struct Setup {
     pub resolver_files: Option<Arc<dyn devlanes_daemon::integrations::ResolverFiles>>,
     /// CA trust variables (`DEVLANES_CA_CERT`, `DEVLANES_CA_BUNDLE`); none by default.
     pub ca_env: BTreeMap<String, String>,
-    /// `EngineOptions::gui`; off by default.
+    /// `EngineOptions::gui`; no GUI backend by default.
     pub gui: Option<devlanes_daemon::gui::GuiOptions>,
     /// `gui.auto_open`; off unless a test of auto-open sets it, so no test
     /// starts a viewer.
