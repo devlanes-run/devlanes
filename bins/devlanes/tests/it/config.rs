@@ -15,11 +15,22 @@ struct Run {
     stderr: String,
 }
 
-/// `devlanes <args>` with `home` as its devlanes home and plain output. The
-/// child is killed if it outlives the deadline.
+/// `devlanes <args>` with `home` as its devlanes home and working directory,
+/// plain output, no agent detection and none of the runner's devlanes
+/// variables, so neither the checkout nor the agent running the tests
+/// shapes the run. The child is killed if it outlives the deadline.
 fn devlanes(home: &Path, args: &[&str]) -> Run {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_devlanes"))
+    let mut command = Command::new(env!("CARGO_BIN_EXE_devlanes"));
+    for (name, _) in std::env::vars_os() {
+        if name.to_string_lossy().starts_with("DEVLANES_") {
+            command.env_remove(name);
+        }
+    }
+    let mut child = command
         .args(args)
+        .current_dir(home)
+        .env_remove("GITHUB_STEP_SUMMARY")
+        .env("DEVLANES_AGENT", "0")
         .env("DEVLANES_HOME", home)
         .env("DEVLANES_OUTPUT", "plain")
         .stdin(Stdio::null())
