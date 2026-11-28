@@ -212,6 +212,8 @@ struct Network {
     /// over IPv6, from the last report that could tell. iroh's later
     /// reports are mostly incremental: they ask one relay per IP version,
     /// which cannot tell, and would turn a finding back into "unknown".
+    /// A report without UDP over a version clears that version's answer,
+    /// since the network it came from may be gone.
     varies: Mutex<(Option<bool>, Option<bool>)>,
     /// Whether the router offers a port mapping, once its probe ended:
     /// `None` inside when the probe failed.
@@ -222,22 +224,27 @@ impl Network {
     /// Keeps what `report` could tell about changing ports.
     fn note(&self, report: &NetReport) {
         let mut varies = self.varies.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(v4) = report.mapping_varies_by_dest_ipv4 {
-            varies.0 = Some(v4);
-        }
-        if let Some(v6) = report.mapping_varies_by_dest_ipv6 {
-            varies.1 = Some(v6);
-        }
+        *varies = noted(*varies, report);
     }
 
-    /// Whether ports change per destination over either IP version, as far
-    /// as any report could tell.
-    fn varies(&self) -> Option<bool> {
-        match *self.varies.lock().unwrap_or_else(PoisonError::into_inner) {
-            (Some(v4), Some(v6)) => Some(v4 || v6),
-            (one, None) | (None, one) => one,
-        }
+    /// Whether ports change per destination over IPv4 and over IPv6, as far
+    /// as the reports could tell.
+    fn varies(&self) -> (Option<bool>, Option<bool>) {
+        *self.varies.lock().unwrap_or_else(PoisonError::into_inner)
     }
+}
+
+/// `kept`, the answers on changing ports over IPv4 and IPv6, after
+/// `report`: a new answer replaces the kept one, a report without one keeps
+/// it, and a report without UDP over a version drops that version's.
+fn noted(kept: (Option<bool>, Option<bool>), report: &NetReport) -> (Option<bool>, Option<bool>) {
+    let one = |kept: Option<bool>, udp: bool, new: Option<bool>| {
+        if udp { new.or(kept) } else { None }
+    };
+    (
+        one(kept.0, report.udp_v4, report.mapping_varies_by_dest_ipv4),
+        one(kept.1, report.udp_v6, report.mapping_varies_by_dest_ipv6),
+    )
 }
 
 /// How long the router's port mapping probe may take; UPnP's own search
@@ -1685,9 +1692,12 @@ impl Inner {
                     .iter()
                     .any(|relay| relay.is_connected())
             }),
-            varies_by_destination: bound.network.varies(),
             ..NetworkReport::default()
         };
+        (
+            report.varies_by_destination_v4,
+            report.varies_by_destination_v6,
+        ) = bound.network.varies();
         if let Some(net) = net {
             let mut answered: Vec<&RelayUrl> = Vec::new();
             let mut nearest: Option<Duration> = None;
@@ -1824,6 +1834,45 @@ mod tests {
                 step,
                 "{name}"
             );
+        }
+    }
+
+    /// An answer on changing ports survives iroh's incremental reports,
+    /// which cannot tell, gives way to a newer answer, and goes once a
+    /// report has no UDP over its IP version, as after a move to a network
+    /// without IPv6.
+    #[test]
+    fn answers_on_changing_ports_last_while_their_ip_version_works() {
+        let report = |udp: (bool, bool), varies: (Option<bool>, Option<bool>)| {
+            let mut report = NetReport::default();
+            (report.udp_v4, report.udp_v6) = udp;
+            (
+                report.mapping_varies_by_dest_ipv4,
+                report.mapping_varies_by_dest_ipv6,
+            ) = varies;
+            report
+        };
+        // (report, answers kept after it), in order.
+        let steps = [
+            (
+                report((true, true), (Some(false), Some(true))),
+                (Some(false), Some(true)),
+            ),
+            (
+                report((true, true), (None, None)),
+                (Some(false), Some(true)),
+            ),
+            (
+                report((true, true), (Some(true), None)),
+                (Some(true), Some(true)),
+            ),
+            (report((true, false), (None, None)), (Some(true), None)),
+            (report((false, false), (None, None)), (None, None)),
+        ];
+        let mut kept = (None, None);
+        for (index, (report, after)) in steps.iter().enumerate() {
+            kept = noted(kept, report);
+            assert_eq!(kept, *after, "step {index}");
         }
     }
 

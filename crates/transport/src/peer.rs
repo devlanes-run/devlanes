@@ -152,20 +152,24 @@ pub struct NetworkReport {
     /// Whether the first check since the bind finished: the relay probes
     /// (with relays) and the router probe (with port mapping on).
     pub checked: bool,
-    /// Relays that answered any probe, over UDP or HTTPS.
+    /// Relays whose web endpoint or QUIC probe answered. A web answer can
+    /// come from a server that is no relay, so it proves nothing alone.
     pub relays_answered: usize,
     /// A relay answered a QUIC probe over IPv4.
     pub udp_v4: bool,
     /// A relay answered a QUIC probe over IPv6.
     pub udp_v6: bool,
-    /// Whether two relays saw this machine on different ports, as behind a
-    /// router that changes the port for each destination. `None` until two
-    /// relays answered over the same IP version.
-    pub varies_by_destination: Option<bool>,
+    /// Whether two relays saw this machine on different IPv4 ports, as
+    /// behind a router that changes the port for each destination. `None`
+    /// until two relays answered over IPv4.
+    pub varies_by_destination_v4: Option<bool>,
+    /// The same over IPv6.
+    pub varies_by_destination_v6: Option<bool>,
     /// Whether the router offers a port mapping (UPnP, NAT-PMP or PCP);
     /// `None` with port mapping off or when the probe failed.
     pub port_mapping: Option<bool>,
-    /// Whether the endpoint holds a connection to a relay; `None` without relays.
+    /// Whether the endpoint holds a connection to a relay, the proof that a
+    /// real relay answered; `None` without relays.
     pub relay_connected: Option<bool>,
     /// The round trip to the nearest relay that answered.
     pub relay_latency_ms: Option<u64>,
@@ -180,19 +184,23 @@ pub struct NetworkReport {
 pub enum Outlook {
     /// Nothing measured stands in the way.
     Likely,
+    /// Something measured stops direct connections unless the box's side
+    /// makes up for it.
+    Limited(Obstacle),
     /// Something measured stops direct connections.
     Blocked(Obstacle),
     /// The network could not be checked.
     Unknown(Unchecked),
 }
 
-/// What stops direct connections on this machine's network.
+/// What stands in the way of direct connections on this machine's network.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Obstacle {
-    /// Relays answered over HTTPS but no UDP probe came back.
+    /// A relay is connected, but no UDP probe came back. Blocks.
     NoUdp,
     /// The router changes the port for each destination and offers no port
-    /// mapping, so the box cannot reach the port this machine was seen on.
+    /// mapping, and no IP version has stable ports. Limits: a box with a
+    /// public address, a port mapping or an open router is still reached.
     VariesByDestination,
 }
 
@@ -208,11 +216,11 @@ pub enum Unchecked {
 }
 
 impl NetworkReport {
-    /// What the report says about direct connections. A sign-in page
-    /// (`captive_portal`) decides nothing: iroh reports one whenever a
-    /// relay's host answers its web request with anything but a relay's
-    /// answer, as a host that serves no relay does too, and a sign-in page
-    /// also keeps every relay from answering.
+    /// What the report says about direct connections. Only a connected
+    /// relay counts as an answer: a web answer may come from a server that
+    /// is no relay, and then no UDP probe can come back either. A sign-in
+    /// page (`captive_portal`) decides nothing, since iroh reports one
+    /// whenever a relay's host gives its web request another answer.
     pub fn outlook(&self) -> Outlook {
         if !self.checked {
             return Outlook::Unknown(Unchecked::NotFinished);
@@ -220,16 +228,20 @@ impl NetworkReport {
         if self.relays == 0 {
             return Outlook::Unknown(Unchecked::NoRelays);
         }
-        if self.relays_answered == 0 {
+        if self.relay_connected != Some(true) {
             return Outlook::Unknown(Unchecked::NoRelayAnswered);
         }
         if !self.udp_v4 && !self.udp_v6 {
             return Outlook::Blocked(Obstacle::NoUdp);
         }
-        // A mapped port stays the same for every destination, so a router
-        // that offers one gets around the changing ports.
-        if self.varies_by_destination == Some(true) && self.port_mapping != Some(true) {
-            return Outlook::Blocked(Obstacle::VariesByDestination);
+        // One IP version with stable ports is enough for a direct path, and
+        // a mapped port stays the same for every destination.
+        let stable = (self.udp_v4 && self.varies_by_destination_v4 == Some(false))
+            || (self.udp_v6 && self.varies_by_destination_v6 == Some(false));
+        let varies = (self.udp_v4 && self.varies_by_destination_v4 == Some(true))
+            || (self.udp_v6 && self.varies_by_destination_v6 == Some(true));
+        if varies && !stable && self.port_mapping != Some(true) {
+            return Outlook::Limited(Obstacle::VariesByDestination);
         }
         Outlook::Likely
     }
@@ -240,6 +252,7 @@ impl Outlook {
     pub fn code(self) -> &'static str {
         match self {
             Self::Likely => "likely",
+            Self::Limited(_) => "limited",
             Self::Blocked(_) => "blocked",
             Self::Unknown(_) => "unknown",
         }
@@ -249,8 +262,9 @@ impl Outlook {
     pub fn reason(self) -> Option<&'static str> {
         match self {
             Self::Likely => None,
-            Self::Blocked(Obstacle::NoUdp) => Some("no_udp"),
-            Self::Blocked(Obstacle::VariesByDestination) => Some("varies_by_destination"),
+            Self::Limited(Obstacle::NoUdp) | Self::Blocked(Obstacle::NoUdp) => Some("no_udp"),
+            Self::Limited(Obstacle::VariesByDestination)
+            | Self::Blocked(Obstacle::VariesByDestination) => Some("varies_by_destination"),
             Self::Unknown(Unchecked::NotFinished) => Some("not_finished"),
             Self::Unknown(Unchecked::NoRelays) => Some("no_relays"),
             Self::Unknown(Unchecked::NoRelayAnswered) => Some("no_relay_answered"),
@@ -371,7 +385,7 @@ impl PeerError {
     /// obstacle `report`, the dialing endpoint's last check, found.
     pub fn no_direct_path(waited: Duration, report: Option<&NetworkReport>) -> Self {
         let obstacle = match report.map(NetworkReport::outlook) {
-            Some(Outlook::Blocked(obstacle)) => Some(obstacle),
+            Some(Outlook::Blocked(obstacle) | Outlook::Limited(obstacle)) => Some(obstacle),
             _ => None,
         };
         Self::NoDirectPath { waited, obstacle }
@@ -384,11 +398,11 @@ fn explained(obstacle: &Option<Obstacle>) -> &'static str {
     match obstacle {
         None => "",
         Some(Obstacle::NoUdp) => {
-            " (this machine's network lets no UDP through, which a direct connection needs)"
+            " (this machine's network seems to block UDP, which a direct connection needs)"
         }
         Some(Obstacle::VariesByDestination) => {
             " (this machine's router gives each destination a different port and offers no \
-             port mapping, so the box cannot reach the port it learned)"
+             port mapping, which may be the reason)"
         }
     }
 }
@@ -670,9 +684,10 @@ mod tests {
     }
 
     /// Each report gets the outlook its findings call for: an unchecked
-    /// network is never read as a working or a blocked one, UDP that never
-    /// came back blocks, and changing ports block only without a router
-    /// mapping.
+    /// network, or one where only a server that is no relay answered, is
+    /// never read as working or blocked; UDP that never came back blocks;
+    /// changing ports only limit, and only when no IP version with UDP has
+    /// stable ports and the router maps none.
     #[test]
     fn reports_give_the_outlook_their_findings_call_for() {
         let working = NetworkReport {
@@ -681,12 +696,14 @@ mod tests {
             relays_answered: 2,
             udp_v4: true,
             udp_v6: false,
-            varies_by_destination: Some(false),
+            varies_by_destination_v4: Some(false),
+            varies_by_destination_v6: None,
             port_mapping: Some(false),
             relay_connected: Some(true),
             relay_latency_ms: Some(20),
             captive_portal: Some(false),
         };
+        let limited = Outlook::Limited(Obstacle::VariesByDestination);
         let with = |change: fn(&mut NetworkReport)| {
             let mut report = working.clone();
             change(&mut report);
@@ -709,57 +726,107 @@ mod tests {
                 Outlook::Unknown(Unchecked::NoRelays),
             ),
             (
-                "no relay answered",
+                "nothing answered",
                 with(|r| {
                     r.relays_answered = 0;
                     r.udp_v4 = false;
-                    r.varies_by_destination = None;
+                    r.varies_by_destination_v4 = None;
+                    r.relay_connected = Some(false);
                 }),
                 Outlook::Unknown(Unchecked::NoRelayAnswered),
             ),
             (
-                "sign-in page or no relay there, nothing answered",
+                "a web answer from a server that is no relay",
                 with(|r| {
-                    r.relays_answered = 0;
+                    r.relays_answered = 1;
                     r.udp_v4 = false;
+                    r.varies_by_destination_v4 = None;
+                    r.relay_connected = Some(false);
                     r.captive_portal = Some(true);
                 }),
                 Outlook::Unknown(Unchecked::NoRelayAnswered),
             ),
             (
-                "HTTPS only",
+                "relay connected, no UDP",
                 with(|r| {
                     r.udp_v4 = false;
-                    r.varies_by_destination = None;
+                    r.varies_by_destination_v4 = None;
                 }),
                 Outlook::Blocked(Obstacle::NoUdp),
             ),
             (
-                "IPv6 only",
+                "IPv6 only, stable",
                 with(|r| {
                     r.udp_v4 = false;
                     r.udp_v6 = true;
+                    r.varies_by_destination_v4 = None;
+                    r.varies_by_destination_v6 = Some(false);
                 }),
                 Outlook::Likely,
             ),
             (
-                "ports vary",
-                with(|r| r.varies_by_destination = Some(true)),
-                Outlook::Blocked(Obstacle::VariesByDestination),
+                "IPv4 varies",
+                with(|r| r.varies_by_destination_v4 = Some(true)),
+                limited,
             ),
             (
-                "ports vary, port mapping unknown",
+                "IPv4 varies, port mapping unknown",
                 with(|r| {
-                    r.varies_by_destination = Some(true);
+                    r.varies_by_destination_v4 = Some(true);
                     r.port_mapping = None;
                 }),
-                Outlook::Blocked(Obstacle::VariesByDestination),
+                limited,
             ),
             (
-                "ports vary, router maps one",
+                "IPv4 varies, router maps one",
                 with(|r| {
-                    r.varies_by_destination = Some(true);
+                    r.varies_by_destination_v4 = Some(true);
                     r.port_mapping = Some(true);
+                }),
+                Outlook::Likely,
+            ),
+            (
+                "IPv4 varies, IPv6 stable",
+                with(|r| {
+                    r.varies_by_destination_v4 = Some(true);
+                    r.udp_v6 = true;
+                    r.varies_by_destination_v6 = Some(false);
+                }),
+                Outlook::Likely,
+            ),
+            (
+                "IPv4 varies, IPv6 with UDP but unknown",
+                with(|r| {
+                    r.varies_by_destination_v4 = Some(true);
+                    r.udp_v6 = true;
+                }),
+                limited,
+            ),
+            (
+                "IPv4 stable, IPv6 varies",
+                with(|r| {
+                    r.udp_v6 = true;
+                    r.varies_by_destination_v6 = Some(true);
+                }),
+                Outlook::Likely,
+            ),
+            (
+                "IPv6 varies, no UDP over IPv4",
+                with(|r| {
+                    r.udp_v4 = false;
+                    r.varies_by_destination_v4 = None;
+                    r.udp_v6 = true;
+                    r.varies_by_destination_v6 = Some(true);
+                }),
+                limited,
+            ),
+            (
+                "IPv4 varies but its UDP is gone, IPv6 stable",
+                with(|r| {
+                    r.udp_v4 = false;
+                    r.varies_by_destination_v4 = Some(true);
+                    r.udp_v6 = true;
+                    r.varies_by_destination_v6 = Some(false);
                 }),
                 Outlook::Likely,
             ),
@@ -767,7 +834,7 @@ mod tests {
                 "one relay answered",
                 with(|r| {
                     r.relays_answered = 1;
-                    r.varies_by_destination = None;
+                    r.varies_by_destination_v4 = None;
                 }),
                 Outlook::Likely,
             ),
@@ -775,7 +842,8 @@ mod tests {
         for (name, report, outlook) in cases {
             assert_eq!(report.outlook(), outlook, "{name}");
             // The error keeps the words the docs and the skill match on, and
-            // explains itself only with what blocks this machine's network.
+            // explains itself only with what blocks or limits this machine's
+            // network.
             let error = PeerError::no_direct_path(Duration::from_secs(15), Some(&report));
             let text = error.to_string();
             assert!(
@@ -785,7 +853,7 @@ mod tests {
             let blames = text.contains("this machine's");
             assert_eq!(
                 blames,
-                matches!(outlook, Outlook::Blocked(_)),
+                matches!(outlook, Outlook::Blocked(_) | Outlook::Limited(_)),
                 "{name}: {text}"
             );
         }
