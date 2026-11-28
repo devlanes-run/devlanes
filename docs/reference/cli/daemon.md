@@ -85,7 +85,7 @@ The other machine runs `devlanes remote connect <ticket>` to reach this one peer
 
 While a ticket is open, this machine's daemon listens for the other machine. Afterwards it listens only for the machines it paired with, and only while it runs, so install it with `devlanes daemon install`.
 
-Without a terminal, as in `ssh box devlanes daemon pair`, it prints only the code, for scripts, and makes no ticket.
+In plain output, as without a terminal in `ssh box devlanes daemon pair`, it prints only the code, for scripts, and makes no ticket.
 
 ```text
 devlanes daemon pair [OPTIONS]

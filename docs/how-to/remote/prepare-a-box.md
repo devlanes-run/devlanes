@@ -48,10 +48,24 @@ See [`ports.range`](/docs/reference/config/user/ports/#ports-range) for the sett
 
 On a Linux box, turn on linger so the daemon outlives your SSH session, and install it as a service so it comes back after a reboot. A box paired by ticket is reachable only while its daemon runs, so install the service on macOS and Windows boxes too.
 
+::::tabs{sync="os"}
+:::tab[macOS]
+```console title="on the box"
+$ devlanes daemon install
+```
+:::
+:::tab[Linux]
 ```console title="on the box"
 $ sudo loginctl enable-linger "$USER"
 $ devlanes daemon install
 ```
+:::
+:::tab[Windows]
+```console title="on the box"
+PS> devlanes daemon install
+```
+:::
+::::
 
 ## Start the project on the box
 
@@ -67,7 +81,7 @@ The box is ready; [Connect to a box with a ticket](connect-by-ticket.md) or, ove
 
 ## If the box runs Windows
 
-Install the OpenSSH Server that ships with Windows, then install devlanes with the PowerShell installer from [Install devlanes](../../install.md), as the account you log in with over SSH.
+Install devlanes with the PowerShell installer from [Install devlanes](../../install.md). For a box you reach over SSH, install the OpenSSH Server that ships with Windows first, and install devlanes as the account you log in with over SSH.
 
 ## If the box daemon cannot find Docker or a tool
 

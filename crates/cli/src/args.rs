@@ -1036,8 +1036,8 @@ pub enum DaemonCommand {
     /// machine. Afterwards it listens only for the machines it paired with, and
     /// only while it runs, so install it with `devlanes daemon install`.
     ///
-    /// Without a terminal, as in `ssh box devlanes daemon pair`, it prints only
-    /// the code, for scripts, and makes no ticket.
+    /// In plain output, as without a terminal in `ssh box devlanes daemon pair`, it
+    /// prints only the code, for scripts, and makes no ticket.
     Pair {
         /// Print only the ticket, with or without a terminal, and make no code
         #[arg(long)]
@@ -1637,7 +1637,7 @@ impl Cli {
                 RemoteCommand::Connect { host, .. } if cut_ticket(pasted(host)) => {
                     return Err(Error::Usage(
                         "this looks like a pairing ticket cut short; copy the whole ticket again \
-                         from devlanes daemon pair on the box"
+                         from `devlanes daemon pair` on the box"
                             .into(),
                     ));
                 }
@@ -1666,7 +1666,7 @@ impl Cli {
                         (false, _, Some(_)) => {
                             return Err(Error::Usage(
                                 "--name applies only when pairing by ticket; pass it with the \
-                                 ticket from devlanes daemon pair on the box"
+                                 ticket from `devlanes daemon pair` on the box"
                                     .into(),
                             ));
                         }
