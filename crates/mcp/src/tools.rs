@@ -34,6 +34,9 @@ pub struct Spec {
     /// Whether its results can carry an MCP Apps card, so the tool names the
     /// cards resource.
     pub card: bool,
+    /// Ids of arguments and global options that make a read-only command
+    /// change or contact something, left out of a read-only server's tool.
+    pub writes: &'static [&'static str],
 }
 
 impl Spec {
@@ -44,6 +47,7 @@ impl Spec {
         globals: &[],
         idempotent: false,
         card: false,
+        writes: &[],
     };
 }
 
@@ -71,6 +75,7 @@ pub const CURATED: &[Spec] = &[
         globals: &["lane", "timeout", "env"],
         idempotent: true,
         card: true,
+        writes: &[],
     },
     Spec {
         path: &["exec"],
@@ -102,6 +107,7 @@ pub const CURATED: &[Spec] = &[
         globals: &["lane", "timeout"],
         idempotent: true,
         card: true,
+        writes: &[],
     },
     Spec {
         path: &["wait"],
@@ -167,8 +173,9 @@ pub const CURATED: &[Spec] = &[
     },
     Spec {
         path: &["doctor"],
-        // `--p2p` asks first.
+        // `--p2p` asks first, and a read-only server offers neither.
         globals: &["yes"],
+        writes: &["p2p", "yes"],
         ..Spec::NONE
     },
 ];
@@ -238,13 +245,15 @@ impl Catalog {
         root.build();
         let tools = CURATED
             .iter()
-            .filter_map(|spec| match generate(&root, spec, is_read_only) {
-                Ok(generated) => Some(generated),
-                Err(error) => {
-                    tracing::warn!(%error, "no MCP tool");
-                    None
-                }
-            })
+            .filter_map(
+                |spec| match generate(&root, spec, is_read_only, read_only) {
+                    Ok(generated) => Some(generated),
+                    Err(error) => {
+                        tracing::warn!(%error, "no MCP tool");
+                        None
+                    }
+                },
+            )
             .filter(|generated| !read_only || generated.read_only)
             .collect();
         Self { tools }
@@ -270,12 +279,15 @@ fn is_read_only(args: &[String]) -> bool {
 }
 
 /// The tool of `spec` from the built command tree `root`. `read_only` tells
-/// from the command's shortest valid line whether it only reads.
+/// from the command's shortest valid line whether it only reads; a
+/// `read_only_server` leaves out the arguments in [`Spec::writes`].
 fn generate(
     root: &clap::Command,
     spec: &'static Spec,
     read_only: impl Fn(&[String]) -> bool,
+    read_only_server: bool,
 ) -> Result<Generated, String> {
+    let offered = |id: &str| !(read_only_server && spec.writes.contains(&id));
     let name = spec.path.join("_");
     let mut command = root;
     for part in spec.path {
@@ -294,6 +306,7 @@ fn generate(
                 ArgAction::Help | ArgAction::HelpShort | ArgAction::HelpLong | ArgAction::Version
             )
             && !spec.skip.contains(&arg.get_id().as_str())
+            && offered(arg.get_id().as_str())
     });
     for arg in own {
         let param = param(arg, last);
@@ -304,7 +317,7 @@ fn generate(
         return Err(format!("{name} names the global option {unknown}"));
     }
     for id in GLOBALS {
-        if !spec.globals.contains(&id) {
+        if !spec.globals.contains(&id) || !offered(id) {
             continue;
         }
         if properties.contains_key(id) {
@@ -748,7 +761,7 @@ mod tests {
                     ),
             );
         root.build();
-        let generated = generate(&root, &SPEC, |_| true).expect("tool");
+        let generated = generate(&root, &SPEC, |_| true, false).expect("tool");
         let properties = &generated.tool.input_schema["properties"];
         assert_eq!(
             properties["mode"],
