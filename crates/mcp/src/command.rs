@@ -55,8 +55,8 @@ impl Call {
         let path = path_of(&args);
         if tool == Tool::ReadOnly && !cli.command.as_ref().is_none_or(Command::is_read_only) {
             return Err(Rejected::Error(format!(
-                "devlanes {path} changes something or contacts other machines, and devlanes mcp \
-                 runs with --read-only here, so ask the user to run it"
+                "devlanes {path} is not allowed while devlanes mcp runs with --read-only, so ask \
+                 the user to run it"
             )));
         }
         if let Some(reason) = cli.terminal_only() {

@@ -371,8 +371,11 @@ fn generate(
         }
     }
     .open_world(false);
-    let tool =
-        Tool::new(name.clone(), description(command, &name), input).with_annotations(annotations);
+    let mut about = description(command, &name);
+    if let Some(guidance) = text::writes_guidance(&name).filter(|_| !read_only_server) {
+        about = format!("{about} {guidance}");
+    }
+    let tool = Tool::new(name.clone(), about, input).with_annotations(annotations);
     Ok(Generated {
         name,
         tool,

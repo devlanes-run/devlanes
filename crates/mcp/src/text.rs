@@ -165,6 +165,23 @@ debugging a single unit.",
     ),
 ];
 
+/// Guidance about the arguments in a tool's `Spec::writes`, added only where
+/// the server offers them, which a read-only one does not.
+const WRITES_GUIDANCE: &[(&str, &str)] = &[(
+    "doctor",
+    "With p2p it checks the network for a box paired by ticket that does not connect; the server \
+asks the user first.",
+)];
+
+/// The guidance of the tool `name` about the arguments only a server that
+/// is not read-only offers, from [`WRITES_GUIDANCE`].
+pub fn writes_guidance(name: &str) -> Option<&'static str> {
+    WRITES_GUIDANCE
+        .iter()
+        .find(|(tool, _)| *tool == name)
+        .map(|(_, guidance)| *guidance)
+}
+
 /// The guidance of the tool `name`, from [`GUIDANCE`].
 pub fn guidance(name: &str) -> Option<&'static str> {
     GUIDANCE
