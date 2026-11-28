@@ -1316,7 +1316,8 @@ fn doctor_in(mode: OutputMode, data: &Value) -> String {
 
 #[test]
 /// Each state of the peer-to-peer section gets its mark, its opening words
-/// and its fix in human and agent output, and only a box whose paired
+/// and its fix in human and agent output (a router that offers a mapping
+/// gets no advice to turn one on), and only a box whose paired
 /// machines cannot connect fails doctor. A network nobody checked, or one
 /// without relays, reads as a plain statement, never a fault.
 fn doctor_words_each_p2p_state() {
@@ -1383,7 +1384,7 @@ fn doctor_words_each_p2p_state() {
                 json!({"relays": 0, "relay_connected": null}),
             ),
             "ok",
-            "network not checked: remote.relays is empty",
+            "not checked: remote.relays is empty",
             None,
         ),
         (
@@ -1395,7 +1396,10 @@ fn doctor_words_each_p2p_state() {
             ),
             "warn",
             "no relay answered, so whether direct connections work across networks is unknown",
-            Some("check that this network allows UDP, or connect over SSH or Tailscale"),
+            Some(
+                "check this machine's internet connection and that the relays in remote.relays \
+                 are up, or connect over SSH or Tailscale",
+            ),
         ),
         (
             "nothing found",
@@ -1423,6 +1427,17 @@ fn doctor_words_each_p2p_state() {
             "warn",
             "direct connections may fail: the router gives each destination a different port",
             Some("turn on UPnP or NAT-PMP on the router, or connect over SSH or Tailscale"),
+        ),
+        (
+            "changing ports behind a router that offers a mapping",
+            report(
+                "limited",
+                json!("varies_by_destination"),
+                json!({"varies_by_destination_v4": true, "port_mapping": true}),
+            ),
+            "warn",
+            "direct connections may fail: the router gives each destination a different port",
+            Some("if connecting fails, connect over SSH or Tailscale"),
         ),
         (
             "listener failure",

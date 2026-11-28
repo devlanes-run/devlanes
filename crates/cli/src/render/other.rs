@@ -1184,11 +1184,15 @@ fn p2p_network_check(p2p: &Value) -> Check {
         ("limited", "varies_by_destination") => Check::new(
             "p2p",
             Outcome::Skip,
-            "direct connections may fail: the router gives each destination a different port and \
-             offers no port mapping, so they form only when the box has a public address, a port \
-             mapping or an open router",
+            "direct connections may fail: the router gives each destination a different port, so \
+             they form only when the box has a public address or its router forwards a port to it",
         )
-        .fix("turn on UPnP or NAT-PMP on the router, or connect over SSH or Tailscale"),
+        // A router that offers a mapping already has the advice's setting on.
+        .fix(if report["port_mapping"] == true {
+            "if connecting fails, connect over SSH or Tailscale"
+        } else {
+            "turn on UPnP or NAT-PMP on the router, or connect over SSH or Tailscale"
+        }),
         ("blocked" | "limited", _) => Check::new(
             "p2p",
             Outcome::Skip,
@@ -1199,9 +1203,9 @@ fn p2p_network_check(p2p: &Value) -> Check {
             "p2p",
             Outcome::Ok,
             format!(
-                "network not checked: remote.relays is empty, so there is no relay to check \
-                 with; {same_network}, and machines on different networks usually need a relay \
-                 to find a direct path"
+                "not checked: remote.relays is empty, so there is no relay to check with; \
+                 {same_network}, and machines on different networks usually need a relay to find \
+                 a direct path"
             ),
         ),
         (_, "no_relay_answered") => Check::new(
@@ -1212,7 +1216,10 @@ fn p2p_network_check(p2p: &Value) -> Check {
                  unknown; {same_network}"
             ),
         )
-        .fix("check that this network allows UDP, or connect over SSH or Tailscale"),
+        .fix(
+            "check this machine's internet connection and that the relays in remote.relays are \
+             up, or connect over SSH or Tailscale",
+        ),
         _ if checked_now => Check::new(
             "p2p",
             Outcome::Skip,
@@ -1261,8 +1268,15 @@ fn p2p_findings(report: &Value) -> Option<String> {
             varies(v6, "varies_by_destination_v6"),
         ];
         let unknown = "whether the router changes ports per destination is unknown";
-        let ports = if answers.contains(&Some(false)) {
+        let ports = if answers[0] == Some(false) {
             Some("the same port for every destination".to_owned())
+        } else if answers[1] == Some(false) {
+            // The verdict rests on IPv6 alone.
+            Some(
+                "the same port for every destination over IPv6 only; direct connections need \
+                 the box to have IPv6 too"
+                    .to_owned(),
+            )
         } else if answers.contains(&Some(true)) {
             Some("a different port for each destination".to_owned())
         } else if !v4 && !v6 {
@@ -1282,13 +1296,20 @@ fn p2p_findings(report: &Value) -> Option<String> {
         parts.extend(ports);
     }
     match flag("port_mapping") {
-        Some(true) => parts.push("the router offers a port mapping".to_owned()),
+        Some(true) => parts.push(
+            "the router offers a port mapping, which helps unless another router, such as the \
+             internet provider's, sits in front of it"
+                .to_owned(),
+        ),
         Some(false) => parts.push("the router offers no port mapping".to_owned()),
         None => {}
     }
     // `captive_portal` stays in the JSON only: iroh also reports one when a
     // relay's host is a server that is no relay, so it decides nothing.
-    (!parts.is_empty()).then(|| parts.join("; "))
+    // The relays' answers are as fresh as iroh's last report, but the port
+    // findings and the router probe can be older, and `--p2p` on a bound
+    // endpoint cannot make iroh check again.
+    (!parts.is_empty()).then(|| format!("as of the last check: {}", parts.join("; ")))
 }
 
 /// The browser extension's host (`browser`: `{registered, stale, found}`,
