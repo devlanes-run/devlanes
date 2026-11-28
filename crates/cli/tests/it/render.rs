@@ -3246,6 +3246,14 @@ fn ticket_connects_show_the_daemons_text_as_it_is() {
                "message": "acme is already the name of a remote.boxes entry in the user config; choose another with `--name`"}),
     );
     assert!(!taken.contains("hint:"), "{taken}");
+    // Held by a pairing by ticket, the daemon names `--forget` itself; its
+    // text is shown whole, with nothing added.
+    let held = "acme is the name of another box paired by ticket; forget it with `devlanes remote disconnect acme --forget`, or choose another name with `--name`";
+    let taken = error(
+        "box_name_taken",
+        json!({"name": "acme", "taken_by": "pairing", "message": held}),
+    );
+    assert_eq!(taken, format!("error: {held}\n"));
 
     // A pairing that failed for a box with a name here is shown as it is:
     // `remote ls` may not list it.
@@ -3287,6 +3295,37 @@ fn ticket_connects_show_the_daemons_text_as_it_is() {
         ),
         "{new}"
     );
+    assert!(!new.contains("earlier pairing"), "{new}");
+    // The name the box would have had is held by an earlier pairing by
+    // ticket, so this one got a suffix; `null` is an answer without one.
+    let suffixed = |held: Value, mode: OutputMode| {
+        let data = json!({"host": "acme-2", "state": "connected",
+                          "paired": {"name": "acme-2", "kept": false, "name_ignored": false,
+                                     "held_by_pairing": held}});
+        runtime(mode)
+            .reporter()
+            .result(&Report::new(Method::Connect, &data))
+            .expect("render")
+            .stdout
+    };
+    assert!(
+        suffixed(json!("acme"), OutputMode::Human).starts_with(
+            "paired; this machine keeps the box as acme-2\nacme is kept by an earlier pairing; if that was this box before its key changed, forget it with devlanes remote disconnect acme --forget\nto connect to it again: devlanes remote connect acme-2\n"
+        ),
+        "{}",
+        suffixed(json!("acme"), OutputMode::Human)
+    );
+    assert!(
+        suffixed(json!("acme"), OutputMode::Agent).starts_with(
+            "paired box=acme-2 kept=false: `devlanes remote connect acme-2` connects to it again without a ticket\nacme is kept by an earlier pairing; if that was this box before its key changed, forget it with `devlanes remote disconnect acme --forget`\n"
+        ),
+        "{}",
+        suffixed(json!("acme"), OutputMode::Agent)
+    );
+    let json: Value =
+        serde_json::from_str(&suffixed(json!("acme"), OutputMode::Json)).expect("json");
+    assert_eq!(json["paired"]["held_by_pairing"], "acme", "{json}");
+    assert!(!suffixed(Value::Null, OutputMode::Human).contains("earlier pairing"));
     assert!(
         paired(true, true, OutputMode::Human)
             .contains("already paired with the box and keeps its name acme; --name was ignored")
