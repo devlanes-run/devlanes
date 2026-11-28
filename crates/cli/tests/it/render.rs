@@ -3326,6 +3326,15 @@ fn ticket_connects_show_the_daemons_text_as_it_is() {
         serde_json::from_str(&suffixed(json!("acme"), OutputMode::Json)).expect("json");
     assert_eq!(json["paired"]["held_by_pairing"], "acme", "{json}");
     assert!(!suffixed(Value::Null, OutputMode::Human).contains("earlier pairing"));
+    // The holder keeps its stored spelling; the name to get back is the one
+    // this pairing was given before its suffix.
+    let spelled = suffixed(json!("Acme"), OutputMode::Agent);
+    assert!(
+        spelled.contains(
+            "\nAcme is kept by an earlier pairing; if that was this box before its key changed, forget it with `devlanes remote disconnect Acme --forget`. This box stays acme-2; to have it as acme, forget acme-2 too and pair again with a new ticket.\n"
+        ),
+        "{spelled}"
+    );
     assert!(
         paired(true, true, OutputMode::Human)
             .contains("already paired with the box and keeps its name acme; --name was ignored")
