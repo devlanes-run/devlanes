@@ -387,6 +387,9 @@ fn waiting(app: &App, dialog: &ConnectDialog, width: usize) -> Parts {
     ])];
     if let Some(paired) = &dialog.paired {
         body.extend(wrapped(&paired.words(), width, Style::new()));
+        if let Some(held) = paired.held_words() {
+            body.extend(wrapped(&held, width, theme.quiet()));
+        }
     }
     if let Some(error) = &link.error {
         body.extend(wrapped(error, width, theme.tone(Tone::Attention)));

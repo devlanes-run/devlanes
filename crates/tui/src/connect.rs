@@ -541,6 +541,9 @@ pub struct Paired {
     pub kept: bool,
     /// A typed name was ignored for the kept one.
     pub name_ignored: bool,
+    /// The name the box would have had, which an earlier pairing by ticket
+    /// holds, so this one got a suffix; `None` from older daemons too.
+    pub held_by_pairing: Option<String>,
 }
 
 impl Paired {
@@ -552,6 +555,23 @@ impl Paired {
             name: text::clean(paired.get("name")?.as_str()?),
             kept: flag("kept"),
             name_ignored: flag("name_ignored"),
+            held_by_pairing: paired
+                .get("held_by_pairing")
+                .and_then(Value::as_str)
+                .map(text::clean)
+                .filter(|held| !held.is_empty()),
+        })
+    }
+
+    /// Why the box got a suffix, and the way out when the earlier pairing
+    /// was this box under an older key: the TUI's `f` on that box, which is
+    /// listed as long as it is paired.
+    pub fn held_words(&self) -> Option<String> {
+        self.held_by_pairing.as_ref().map(|held| {
+            format!(
+                "{held} is kept by an earlier pairing. If that was this box before its key \
+                 changed, select {held} in the Boxes view and press f to forget it."
+            )
         })
     }
 
@@ -1483,6 +1503,35 @@ mod tests {
             }
         );
         assert!(!format!("{answer:?}").contains("hi"), "{answer:?}");
+    }
+
+    /// A name with a suffix says which name an earlier pairing by ticket
+    /// holds and how to forget it; without the field, from an older daemon
+    /// or for a free name, nothing more is said.
+    #[test]
+    fn a_suffixed_name_says_which_pairing_holds_it() {
+        let paired = |extra: Value| {
+            let mut data = json!({"name": "acme-2", "kept": false, "name_ignored": false});
+            if let (Some(data), Some(extra)) = (data.as_object_mut(), extra.as_object()) {
+                data.extend(extra.clone());
+            }
+            Paired::of(&json!({"paired": data})).expect("paired")
+        };
+        let held = paired(json!({"held_by_pairing": "acme"}));
+        assert_eq!(
+            held.words(),
+            "Paired. This machine keeps the box as acme-2."
+        );
+        assert_eq!(
+            held.held_words().as_deref(),
+            Some(
+                "acme is kept by an earlier pairing. If that was this box before its key \
+                 changed, select acme in the Boxes view and press f to forget it."
+            )
+        );
+        for absent in [json!({}), json!({"held_by_pairing": null})] {
+            assert_eq!(paired(absent).held_words(), None);
+        }
     }
 
     /// A state of the attempt that asked keeps the question open; a state of

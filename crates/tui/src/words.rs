@@ -522,6 +522,16 @@ pub fn rpc(error: &RpcError) -> Worded {
         {
             (message.replace('`', ""), rest, None)
         }
+        // A name an earlier pairing by ticket holds: the daemon names the
+        // CLI's forget, and the TUI's way is `f` on that box.
+        "box_name_taken" if !message.is_empty() && field(data, "taken_by") == "p2p" => {
+            let mut detail = rest;
+            detail.push(format!(
+                "In the Boxes view, select {} and press f to forget it.",
+                field(data, "name")
+            ));
+            (message.replace('`', ""), detail, None)
+        }
         // Pairing by ticket and boxes paired by ticket: each text says what
         // to run, so none gets a hint.
         "bad_ticket"
@@ -876,6 +886,16 @@ mod tests {
         assert_eq!(
             taken.summary,
             "acme is a box in remote.boxes already; pass another name"
+        );
+        // Held by an earlier pairing by ticket: the TUI's way out follows.
+        let held = worded(
+            "box_name_taken",
+            json!({"name": "acme", "taken_by": "p2p",
+                   "message": "acme is a box paired by ticket already; run `devlanes remote disconnect acme --forget`, or pass another name"}),
+        );
+        assert_eq!(
+            held.detail,
+            ["In the Boxes view, select acme and press f to forget it."]
         );
         let refused = worded(
             "bad_request",
