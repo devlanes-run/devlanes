@@ -1504,6 +1504,24 @@ fn doctor_words_each_p2p_state() {
             .exit_code;
         assert_eq!(exit, u8::from(mark == "fail"), "{state}");
     }
+    // The router's three answers: yes, no, and none (a probe that failed or
+    // timed out, or port mapping off), which says nothing about the router.
+    for (port_mapping, said) in [
+        (json!(true), Some("the router offered a port mapping")),
+        (json!(false), Some("the router offered no port mapping")),
+        (Value::Null, None),
+    ] {
+        let p2p = report("likely", Value::Null, json!({"port_mapping": port_mapping}));
+        let text = doctor_in(OutputMode::Agent, &json!({"running": false, "p2p": p2p}));
+        match said {
+            Some(said) => assert!(text.contains(said), "{port_mapping}: {text}"),
+            None => assert!(
+                text.contains("as of the last check: UDP over IPv4")
+                    && !text.contains("router offered"),
+                "{port_mapping}: {text}"
+            ),
+        }
+    }
 }
 
 #[test]

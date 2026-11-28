@@ -264,9 +264,14 @@ async fn follow_reports(endpoint: Endpoint, network: Arc<Network>) {
     }
 }
 
-/// Asks the router once whether it offers a port mapping, over UPnP,
-/// NAT-PMP and PCP. iroh's own port mapper does not say, so this client
-/// asks the same router the bind already asked for a mapping.
+/// Asks the router once per bind whether it offers a port mapping, over
+/// UPnP, NAT-PMP and PCP. iroh's own port mapper does not say, so this
+/// client asks the same router the bind already asked for a mapping.
+///
+/// A probe that fails, times out or loses its client stores `None`: the
+/// check counts as done, so `devlanes doctor --p2p` does not wait out its
+/// bound for a router that never answers, and the doctor shows no router
+/// line instead of claiming the router offers no mapping.
 async fn probe_port_mapping(network: Arc<Network>) {
     let client = portmapper::Client::default();
     let found = match tokio::time::timeout(PORT_MAPPING_PROBE_WAIT, client.probe()).await {
@@ -275,7 +280,20 @@ async fn probe_port_mapping(network: Arc<Network>) {
             tracing::debug!(%error, "the router's port mapping could not be probed");
             None
         }
-        Ok(Err(_)) | Err(_) => None,
+        Ok(Err(_)) => {
+            tracing::debug!("the router's port mapping probe ended without an answer");
+            None
+        }
+        // At info: a router that holds every probe this long is worth one
+        // line per bind to someone debugging connectivity.
+        Err(_) => {
+            tracing::info!(
+                "the router did not answer the port mapping probe within {} seconds; it is not \
+                 asked again until peer-to-peer networking starts again",
+                PORT_MAPPING_PROBE_WAIT.as_secs()
+            );
+            None
+        }
     };
     let _ = network.port_mapping.set(found);
 }
