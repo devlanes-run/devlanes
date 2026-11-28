@@ -59,7 +59,7 @@ Services, tasks, and `infra.setup` and `infra.teardown` entries get these.
 | `DEVLANES_AGENT` | `0` | The command counts as a person's, even when a coding agent runs it. |
 | `DEVLANES_HOME` | A path. | The [devlanes home](files.md#the-devlanes-home), instead of `~/.devlanes`. Each home has its own daemon. |
 | `DEVLANES_INSTALL_DIR` | A folder. | Where `install.sh` and `install.ps1` install. |
-| `DEVLANES_LOG` | A level such as `debug`. Default `info`. | The level of the daemon's log, read when the daemon starts. |
+| `DEVLANES_LOG` | A level such as `debug`. Default `info`. | The level of the daemon's log, read when the daemon starts. The default leaves out the lines of peer-to-peer connections; with the variable set they are logged too, and they contain IP addresses. |
 | `DEVLANES_NO_UI` | Any value except empty and `0`. | A start on a terminal prints its progress instead of opening the TUI, as `--no-ui` does. |
 | `DEVLANES_NO_UPDATE_CHECK` | Any value except empty, `0` and `false`. | Turns the release check off. |
 | `DEVLANES_OUTPUT` | `human`, `plain`, `agent` or `json`. | The [output mode](states-and-exit-codes.md#output-modes), unless `--output` or `--json` is given. |

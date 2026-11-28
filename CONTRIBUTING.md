@@ -224,7 +224,7 @@ The client has `spawn_daemon` around an auto-spawn, and its events carry `timing
 
 Outputs:
 
-- `daemon.log`, filtered by `DEVLANES_LOG` (default `info`).
+- `daemon.log`, filtered by `DEVLANES_LOG` (default `info`, without the peer-to-peer crates, whose lines contain IP addresses).
 - `-v`/`-vv` on any command. The client prints its own events to stderr. Requests carry `verbose` in their `Context`; the daemon registers a tap for the request (`devlanes_daemon::diagnostics`), and a `tracing` layer sends every record and span close under that request's span back as `diagnostic` events before the response. The tap's filter passes nothing while no tap is active, so idle cost is one atomic load per debug call site.
 - The timing table at the end of a `-v` run, built from client `timing` events and the daemon's span closes.
 

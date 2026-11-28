@@ -569,6 +569,17 @@ impl Inner {
                 1,
             ));
         };
+        // Listening before the paired keys are pinned, or without them after
+        // a failed load, would refuse those clients for good; unreachable,
+        // they keep trying.
+        if self.remote.peer.load_failed().await {
+            tracing::warn!("refused a pairing ticket: the clients paired by ticket cannot be read");
+            return Err(RpcError::new(
+                "p2p_unavailable",
+                json!({"message": super::peer::LOAD_FAILED_TICKET}),
+                1,
+            ));
+        }
         let minted = lock(&self.remote.codes).mint_ticket(ephemeral, Instant::now());
         let secret = minted.map_err(random_error)?;
         let addr = match self.refresh_listening().await {
