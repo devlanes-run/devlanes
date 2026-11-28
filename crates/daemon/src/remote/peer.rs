@@ -86,23 +86,86 @@ const P2P_CHECK_WAIT: Duration = Duration::from_secs(10);
 /// How often `devlanes doctor --p2p` looks whether the check finished.
 const P2P_CHECK_POLL: Duration = Duration::from_millis(100);
 
-/// `text` with every word that is an IP address or a socket address, such
-/// as a port a failed bind names, replaced by `[address]`.
+/// Most bytes of a failed listen's error that `devlanes doctor` shows.
+const LISTEN_ERROR_LIMIT: usize = 300;
+
+/// `text` cut to at most `limit` bytes on a character boundary, with `...`
+/// when something was cut.
+fn cut(text: &str, limit: usize) -> String {
+    if text.len() <= limit {
+        return text.to_owned();
+    }
+    let mut end = limit;
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    format!("{}...", &text[..end])
+}
+
+/// `text` with every IP address and socket address in it, such as a port a
+/// failed bind names, replaced by `[address]`. Runs of characters that can
+/// be part of an address are tested one by one, so an address inside a
+/// URL, after `=`, in parentheses or in a printed list is found too.
 fn without_addresses(text: &str) -> String {
-    let address = |word: &str| {
-        let word = word
-            .trim_matches(|c: char| ",;()'\"`".contains(c))
-            .trim_end_matches([':', '.', ',', ';']);
-        word.parse::<std::net::SocketAddr>().is_ok()
-            || word
-                .trim_matches(['[', ']'])
-                .parse::<std::net::IpAddr>()
-                .is_ok()
+    let part = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | ':' | '[' | ']' | '%');
+    let mut shown = String::with_capacity(text.len());
+    let mut run = String::new();
+    let flush = |run: &mut String, shown: &mut String| {
+        shown.push_str(&masked(run));
+        run.clear();
     };
-    text.split(' ')
-        .map(|word| if address(word) { "[address]" } else { word })
-        .collect::<Vec<_>>()
-        .join(" ")
+    for c in text.chars() {
+        if part(c) {
+            run.push(c);
+        } else {
+            flush(&mut run, &mut shown);
+            shown.push(c);
+        }
+    }
+    flush(&mut run, &mut shown);
+    shown
+}
+
+/// `run` as [`without_addresses`] shows it: `[address]` for the address in
+/// it, keeping a bracket that opens or closes a list around it and the
+/// punctuation after it.
+fn masked(run: &str) -> String {
+    let (open, rest) = match run.strip_prefix('[') {
+        Some(rest) if !rest.contains(']') => ("[", rest),
+        _ => ("", run),
+    };
+    let (rest, close) = match rest.strip_suffix(']') {
+        Some(inner) if !inner.contains('[') => (inner, "]"),
+        _ => (rest, ""),
+    };
+    let core = rest.trim_end_matches(['.', ':']);
+    if is_address(core) {
+        format!("{open}[address]{}{close}", &rest[core.len()..])
+    } else {
+        run.to_owned()
+    }
+}
+
+/// Whether `text` is an IP address or a socket address, with or without
+/// brackets and an IPv6 zone such as `%eth0`.
+fn is_address(text: &str) -> bool {
+    if text.parse::<std::net::SocketAddr>().is_ok() {
+        return true;
+    }
+    let host = match text.strip_prefix('[') {
+        Some(rest) => rest.split(']').next().unwrap_or(rest),
+        None => text,
+    };
+    let host = host.split('%').next().unwrap_or(host);
+    let host = match host.rsplit_once(':') {
+        Some((ip, port))
+            if ip.parse::<std::net::Ipv4Addr>().is_ok() && port.parse::<u16>().is_ok() =>
+        {
+            ip
+        }
+        _ => host,
+    };
+    host.parse::<std::net::IpAddr>().is_ok()
 }
 
 /// Least time between two lines about pairing connections dropped for
@@ -484,7 +547,7 @@ impl Inner {
                 codes: self.remote.codes.clone(),
             });
             if let Err(error) = endpoint.listen(Some(admission)).await {
-                *lock(&state.listen_error) = Some(error.to_string());
+                *lock(&state.listen_error) = Some(cut(&error.to_string(), LISTEN_ERROR_LIMIT));
                 return Err(error);
             }
             state.listening.store(true, Ordering::SeqCst);
@@ -982,20 +1045,36 @@ mod tests {
     }
 
     /// Error texts that go into `devlanes doctor` lose every address in the
-    /// forms a bind error writes them, and keep everything else.
+    /// forms errors write them, and keep everything else; a long one is
+    /// cut on a character boundary.
     #[test]
     fn doctor_errors_lose_their_addresses() {
         let rows = [
             (
                 "Failed to bind sockets: 0.0.0.0:62871: address in use (os error 10048)",
-                "Failed to bind sockets: [address] address in use (os error 10048)",
+                "Failed to bind sockets: [address]: address in use (os error 10048)",
             ),
             ("binding [::]:4433 failed", "binding [address] failed"),
             (
                 "no route to 192.0.2.7, giving up",
-                "no route to [address] giving up",
+                "no route to [address], giving up",
             ),
-            ("from (fe80::1)", "from [address]"),
+            ("from (fe80::1)", "from ([address])"),
+            (
+                "bound [192.0.2.1:5, 198.51.100.2:10]",
+                "bound [[address], [address]]",
+            ),
+            ("V4(192.0.2.1:5)", "V4([address])"),
+            ("addr=192.0.2.1:5", "addr=[address]"),
+            (
+                "relay http://203.0.113.9:3340/relay failed",
+                "relay http://[address]/relay failed",
+            ),
+            (
+                "on fe80::1%eth0 and [fe80::1%eth0]:5",
+                "on [address] and [address]",
+            ),
+            ("a\t192.0.2.1\nb", "a\t[address]\nb"),
             (
                 "peer-to-peer key C:\\Users\\acme\\.devlanes\\p2p-key: denied",
                 "peer-to-peer key C:\\Users\\acme\\.devlanes\\p2p-key: denied",
@@ -1005,6 +1084,10 @@ mod tests {
         for (text, shown) in rows {
             assert_eq!(without_addresses(text), shown, "{text}");
         }
+        // Byte 300 falls inside an `é`, which is left out whole.
+        let long = format!("a{}", "é".repeat(200));
+        let shown = cut(&long, LISTEN_ERROR_LIMIT);
+        assert_eq!(shown, format!("a{}...", "é".repeat(149)));
     }
 
     /// The smallest ticket the box mints, with no relay and no address, is
