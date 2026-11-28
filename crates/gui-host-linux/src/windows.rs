@@ -13,8 +13,8 @@ use std::time::Instant;
 use devlanes_gui_proto::{LockState, Point, Size, WindowId, WindowInfo, WindowKind};
 use smithay::backend::renderer::damage::OutputDamageTracker;
 use smithay::backend::renderer::utils::with_renderer_surface_state;
-use smithay::desktop::utils::bbox_from_surface_tree;
 use smithay::desktop::Window;
+use smithay::desktop::utils::bbox_from_surface_tree;
 use smithay::reexports::pixman::Image;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::utils::{Logical, Physical, Rectangle, Serial};
@@ -63,7 +63,9 @@ pub(crate) struct Target {
 impl std::fmt::Debug for Target {
     /// The size.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Target").field("size", &self.size).finish_non_exhaustive()
+        f.debug_struct("Target")
+            .field("size", &self.size)
+            .finish_non_exhaustive()
     }
 }
 
@@ -184,8 +186,8 @@ impl Tracked {
         let Some(surface) = self.surface() else {
             return false;
         };
-        let has_buffer =
-            with_renderer_surface_state(&surface, |state| state.buffer().is_some()).unwrap_or(false);
+        let has_buffer = with_renderer_surface_state(&surface, |state| state.buffer().is_some())
+            .unwrap_or(false);
         let size = self.geometry().size;
         has_buffer && size.w > 0 && size.h > 0
     }
@@ -204,7 +206,9 @@ impl Tracked {
                             .data_map
                             .get::<XdgToplevelSurfaceData>()
                             .and_then(|data| {
-                                data.lock().ok().map(|data| (data.title.clone(), data.app_id.clone()))
+                                data.lock()
+                                    .ok()
+                                    .map(|data| (data.title.clone(), data.app_id.clone()))
                             })
                             .unwrap_or_default()
                     });
@@ -244,16 +248,34 @@ impl Tracked {
                         kind,
                     )
                 }
-                (None, None) => (String::new(), String::new(), None, None, false, WindowKind::Toplevel),
+                (None, None) => (
+                    String::new(),
+                    String::new(),
+                    None,
+                    None,
+                    false,
+                    WindowKind::Toplevel,
+                ),
             },
-            Shell::Popup(_) => (String::new(), String::new(), None, None, true, WindowKind::Popup),
+            Shell::Popup(_) => (
+                String::new(),
+                String::new(),
+                None,
+                None,
+                true,
+                WindowKind::Popup,
+            ),
             Shell::X11Popup(x11) => {
                 let tooltip = matches!(
                     x11.window_type(),
                     Some(smithay::xwayland::xwm::WmWindowType::Tooltip)
                         | Some(smithay::xwayland::xwm::WmWindowType::Notification)
                 );
-                let kind = if tooltip { WindowKind::Tooltip } else { WindowKind::Popup };
+                let kind = if tooltip {
+                    WindowKind::Tooltip
+                } else {
+                    WindowKind::Popup
+                };
                 (x11.title(), x11.class(), None, None, true, kind)
             }
         };

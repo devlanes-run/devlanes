@@ -270,7 +270,10 @@ pub async fn check_second_window(
     let window = window_titled(events, &title).await?;
     let shot = step("a screenshot", client.screenshot(Some(window.id))).await??;
     if !shows_grid(&shot.frame) {
-        return Err(ConformanceError::NoGrid(shot.frame.width(), shot.frame.height()));
+        return Err(ConformanceError::NoGrid(
+            shot.frame.width(),
+            shot.frame.height(),
+        ));
     }
     Ok(window)
 }
@@ -309,7 +312,10 @@ pub async fn check_popup(
     }
     let shot = step("a screenshot", client.screenshot(Some(popup.id))).await??;
     if !shows_grid(&shot.frame) {
-        return Err(ConformanceError::NoGrid(shot.frame.width(), shot.frame.height()));
+        return Err(ConformanceError::NoGrid(
+            shot.frame.width(),
+            shot.frame.height(),
+        ));
     }
     Ok(true)
 }
@@ -330,14 +336,17 @@ pub async fn check_close(
     })
     .await;
     if !closed {
-        return Err(ConformanceError::Unexpected("the app never closed the window".into()));
+        return Err(ConformanceError::Unexpected(
+            "the app never closed the window".into(),
+        ));
     }
     step("the window to go", async {
         while let Some(event) = events.next().await {
             match event {
                 Event::WindowRemoved(id) if id == window.id => return Ok(()),
                 Event::Lock { window: id, state }
-                    if id == window.id && matches!(state, LockState::Waiting | LockState::Closed) =>
+                    if id == window.id
+                        && matches!(state, LockState::Waiting | LockState::Closed) =>
                 {
                     return Ok(());
                 }
@@ -367,7 +376,9 @@ pub async fn check_restart(
                     )));
                 }
                 Event::WindowChanged(window)
-                    if window.id == main.id && window.size.is_nonzero() && !window.lock.is_locked() =>
+                    if window.id == main.id
+                        && window.size.is_nonzero()
+                        && !window.lock.is_locked() =>
                 {
                     return Ok(());
                 }
@@ -379,7 +390,10 @@ pub async fn check_restart(
     .await??;
     let shot = step("a screenshot", client.screenshot(Some(main.id))).await??;
     if !shows_grid(&shot.frame) {
-        return Err(ConformanceError::NoGrid(shot.frame.width(), shot.frame.height()));
+        return Err(ConformanceError::NoGrid(
+            shot.frame.width(),
+            shot.frame.height(),
+        ));
     }
     Ok(())
 }
@@ -430,7 +444,9 @@ pub async fn check_freeze_and_thaw(
     })
     .await;
     if !pressed {
-        return Err(ConformanceError::Unexpected("a click after the thaw never arrived".into()));
+        return Err(ConformanceError::Unexpected(
+            "a click after the thaw never arrived".into(),
+        ));
     }
     step("a frame after the thaw", async {
         while let Some(event) = viewer_events.next().await {
@@ -461,7 +477,9 @@ pub async fn check_clipboard(
             break;
         }
         if tokio::time::Instant::now() >= deadline {
-            return Err(ConformanceError::Timeout("the viewer's clipboard in the app"));
+            return Err(ConformanceError::Timeout(
+                "the viewer's clipboard in the app",
+            ));
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
@@ -544,7 +562,10 @@ async fn lock_becomes(
 ) -> Result<(), ConformanceError> {
     step("the lock state", async {
         while let Some(event) = events.next().await {
-            if let Event::Lock { window: id, state: now } = event
+            if let Event::Lock {
+                window: id,
+                state: now,
+            } = event
                 && id == window
                 && now == state
             {

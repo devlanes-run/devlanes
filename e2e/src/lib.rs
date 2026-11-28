@@ -140,7 +140,7 @@ fn locate_bins() -> Result<PathBuf> {
         &[]
     };
     let builds = [&["devlanes", "devlanes-testing"][..], &["devlanes-gui"]];
-    for packages in builds.iter().chain(fixture).copied() {
+    for packages in builds.iter().chain(fixture) {
         let status = Command::new(&cargo)
             .current_dir(root)
             .args(["build", "--quiet"])

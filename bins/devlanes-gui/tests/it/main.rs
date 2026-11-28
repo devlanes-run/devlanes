@@ -69,7 +69,12 @@ async fn the_host_serves_after_its_ready_line_until_stopped() {
     // renamed or added by mistake.
     let ready = Ready::parse(&line).expect("a ready line the daemon reads");
     let address: SocketAddr = ready.address;
-    let value: serde_json::Value = serde_json::from_str(&line).expect("one JSON object");
+    let mut value: serde_json::Value = serde_json::from_str(&line).expect("one JSON object");
+    // Which codecs are missing depends on the machine: a host without
+    // OpenH264 lists it.
+    if let Some(line) = value.as_object_mut() {
+        line.remove("codecs");
+    }
     assert_eq!(
         value,
         serde_json::json!({

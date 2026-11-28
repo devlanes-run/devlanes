@@ -160,7 +160,11 @@ fn spawn(
 /// What a line of the app's first window means, if anything checks it.
 fn event(line: &str) -> Option<AppEvent> {
     let mut words = line.splitn(3, ' ');
-    let (kind, window, rest) = (words.next()?, words.next()?, words.next().unwrap_or_default());
+    let (kind, window, rest) = (
+        words.next()?,
+        words.next()?,
+        words.next().unwrap_or_default(),
+    );
     if kind == "closed" {
         return Some(AppEvent::Closed);
     }
@@ -171,7 +175,10 @@ fn event(line: &str) -> Option<AppEvent> {
     if window != "1" {
         return None;
     }
-    let numbers: Vec<i64> = rest.split(' ').filter_map(|word| word.parse().ok()).collect();
+    let numbers: Vec<i64> = rest
+        .split(' ')
+        .filter_map(|word| word.parse().ok())
+        .collect();
     match kind {
         "pressed" => Some(AppEvent::Pressed(Point::new(
             *numbers.first()? as i32,
@@ -239,7 +246,8 @@ impl AppDriver for FixtureApp {
     async fn open_window(&mut self, size: Size) -> Result<String, AppError> {
         let number = self.next_window;
         self.next_window += 1;
-        self.send(&format!("open {}x{}", size.width, size.height)).await?;
+        self.send(&format!("open {}x{}", size.width, size.height))
+            .await?;
         let opened = format!("opened {number} ");
         self.wait_for("open a window", |line| line.starts_with(&opened))
             .await?;
@@ -270,15 +278,18 @@ impl AppDriver for FixtureApp {
         self.lines = lines;
         self.backlog.clear();
         self.next_window = 2;
-        self.wait_for("open its window again", |line| line.starts_with("opened 1 "))
-            .await?;
+        self.wait_for("open its window again", |line| {
+            line.starts_with("opened 1 ")
+        })
+        .await?;
         Ok(())
     }
 
     /// `copy TEXT`, then its `copied` line.
     async fn copy(&mut self, text: &str) -> Result<(), AppError> {
         self.send(&format!("copy {text}")).await?;
-        self.wait_for("copy", |line| line.starts_with("copied ")).await?;
+        self.wait_for("copy", |line| line.starts_with("copied "))
+            .await?;
         Ok(())
     }
 
@@ -295,7 +306,8 @@ impl AppDriver for FixtureApp {
     /// `drag 1`, then its `armed` line.
     async fn arm_move(&mut self) -> Result<(), AppError> {
         self.send("drag 1").await?;
-        self.wait_for("arm a move", |line| line == "armed 1").await?;
+        self.wait_for("arm a move", |line| line == "armed 1")
+            .await?;
         Ok(())
     }
 

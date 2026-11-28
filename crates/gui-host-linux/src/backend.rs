@@ -117,10 +117,7 @@ impl Backend for LinuxBackend {
         let (x11_display, notes) = match up.x11 {
             X11::Ready(display) => (Some(display), Vec::new()),
             X11::Absent(reason) => (None, vec![xwayland::note(&reason)]),
-            X11::Starting => (
-                None,
-                vec![xwayland::note("Xwayland did not start in time")],
-            ),
+            X11::Starting => (None, vec![xwayland::note("Xwayland did not start in time")]),
         };
         for note in &notes {
             tracing::warn!("{note}");
@@ -172,7 +169,8 @@ fn run(
     let mut display: Display<State> =
         Display::new().map_err(|error| BackendError::Failed(Box::new(error)))?;
     let dh = display.handle();
-    let renderer = PixmanRenderer::new().map_err(|error| other(format!("Pixman does not start: {error}")))?;
+    let renderer =
+        PixmanRenderer::new().map_err(|error| other(format!("Pixman does not start: {error}")))?;
     let output = Output::new(
         "devlanes".into(),
         PhysicalProperties {
@@ -187,7 +185,12 @@ fn run(
         refresh: 60_000,
     };
     output.create_global::<State>(&dh);
-    output.change_current_state(Some(mode), Some(Transform::Normal), None, Some((0, 0).into()));
+    output.change_current_state(
+        Some(mode),
+        Some(Transform::Normal),
+        None,
+        Some((0, 0).into()),
+    );
     output.set_preferred(mode);
     let handle = event_loop.handle();
     let mut state = State::new(Parts {
@@ -212,7 +215,10 @@ fn run(
             Generic::new(listening, Interest::READ, Trigger::Level),
             |_, listening, state| {
                 while let Some(stream) = listening.accept()? {
-                    if let Err(error) = state.dh.insert_client(stream, Arc::new(ClientState::default())) {
+                    if let Err(error) = state
+                        .dh
+                        .insert_client(stream, Arc::new(ClientState::default()))
+                    {
                         tracing::warn!(%error, "cannot take a Wayland client");
                     }
                 }
@@ -309,28 +315,33 @@ fn start_xwayland(state: &mut State) -> X11 {
         Ok(spawned) => spawned,
         Err(error) => return X11::Absent(format!("Xwayland did not start: {error}")),
     };
-    let inserted = state.handle.clone().insert_source(xwayland, move |event, _, state| match event {
-        XWaylandEvent::Ready {
-            x11_socket,
-            display_number,
-        } => match X11Wm::start_wm(state.handle.clone(), x11_socket, client.clone()) {
-            Ok(wm) => {
-                state.xwm = Some(wm);
-                state.x11 = X11::Ready(display_number);
-            }
-            Err(error) => {
-                state.x11 = X11::Absent(format!("its window manager did not start: {error}"));
-            }
-        },
-        XWaylandEvent::Error => {
-            if state.x11 == X11::Starting {
-                state.x11 = X11::Absent("Xwayland exited while starting".to_owned());
-            } else {
-                tracing::warn!("Xwayland exited; X11 apps of this service stop");
-                state.xwm = None;
-            }
-        }
-    });
+    let inserted =
+        state
+            .handle
+            .clone()
+            .insert_source(xwayland, move |event, _, state| match event {
+                XWaylandEvent::Ready {
+                    x11_socket,
+                    display_number,
+                } => match X11Wm::start_wm(state.handle.clone(), x11_socket, client.clone()) {
+                    Ok(wm) => {
+                        state.xwm = Some(wm);
+                        state.x11 = X11::Ready(display_number);
+                    }
+                    Err(error) => {
+                        state.x11 =
+                            X11::Absent(format!("its window manager did not start: {error}"));
+                    }
+                },
+                XWaylandEvent::Error => {
+                    if state.x11 == X11::Starting {
+                        state.x11 = X11::Absent("Xwayland exited while starting".to_owned());
+                    } else {
+                        tracing::warn!("Xwayland exited; X11 apps of this service stop");
+                        state.xwm = None;
+                    }
+                }
+            });
     match inserted {
         Ok(_) => X11::Starting,
         Err(error) => X11::Absent(format!("Xwayland did not start: {error}")),

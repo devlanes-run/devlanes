@@ -18,12 +18,13 @@ use devlanes_gui_host::pattern::draw_grid;
 use devlanes_gui_proto::Size;
 use wayland_client::globals::{GlobalListContents, registry_queue_init};
 use wayland_client::protocol::{
-    wl_buffer, wl_callback, wl_compositor, wl_data_device, wl_data_device_manager,
-    wl_data_offer, wl_data_source, wl_keyboard, wl_pointer, wl_registry, wl_seat, wl_shm,
-    wl_shm_pool, wl_surface,
+    wl_buffer, wl_callback, wl_compositor, wl_data_device, wl_data_device_manager, wl_data_offer,
+    wl_data_source, wl_keyboard, wl_pointer, wl_registry, wl_seat, wl_shm, wl_shm_pool, wl_surface,
 };
 use wayland_client::{Connection, Dispatch, Proxy, QueueHandle, WEnum, delegate_noop};
-use wayland_protocols::xdg::shell::client::{xdg_popup, xdg_positioner, xdg_surface, xdg_toplevel, xdg_wm_base};
+use wayland_protocols::xdg::shell::client::{
+    xdg_popup, xdg_positioner, xdg_surface, xdg_toplevel, xdg_wm_base,
+};
 
 /// The size a window takes when the compositor leaves it to the client.
 const DEFAULT: (i32, i32) = (200, 150);
@@ -97,12 +98,14 @@ impl RawClient {
         let conn = Connection::from_socket(stream).expect("a Wayland connection");
         let (globals, mut queue) = registry_queue_init::<State>(&conn).expect("the globals");
         let qh = queue.handle();
-        let compositor: wl_compositor::WlCompositor = globals.bind(&qh, 4..=6, ()).expect("wl_compositor");
+        let compositor: wl_compositor::WlCompositor =
+            globals.bind(&qh, 4..=6, ()).expect("wl_compositor");
         let shm: wl_shm::WlShm = globals.bind(&qh, 1..=1, ()).expect("wl_shm");
         let wm_base: xdg_wm_base::XdgWmBase = globals.bind(&qh, 2..=6, ()).expect("xdg_wm_base");
         let seat: wl_seat::WlSeat = globals.bind(&qh, 5..=9, ()).expect("wl_seat");
-        let data_device_manager: wl_data_device_manager::WlDataDeviceManager =
-            globals.bind(&qh, 3..=3, ()).expect("wl_data_device_manager");
+        let data_device_manager: wl_data_device_manager::WlDataDeviceManager = globals
+            .bind(&qh, 3..=3, ())
+            .expect("wl_data_device_manager");
         let data_device = data_device_manager.get_data_device(&seat, &qh, ());
         let seen = Arc::new(Mutex::new(Seen::default()));
         let surface = compositor.create_surface(&qh, ());
@@ -144,7 +147,10 @@ impl RawClient {
                         continue;
                     };
                     let fd = guard.connection_fd();
-                    let mut fds = [rustix::event::PollFd::new(&fd, rustix::event::PollFlags::IN)];
+                    let mut fds = [rustix::event::PollFd::new(
+                        &fd,
+                        rustix::event::PollFlags::IN,
+                    )];
                     let timeout = rustix::time::Timespec {
                         tv_sec: 0,
                         tv_nsec: 20_000_000,
@@ -209,7 +215,9 @@ impl RawClient {
 
     /// Offers `text` as the selection, with the serial of the keyboard focus.
     pub fn copy(&self, text: &str) {
-        let serial = lock(&self.seen).keyboard_serial.expect("the client has the keyboard");
+        let serial = lock(&self.seen)
+            .keyboard_serial
+            .expect("the client has the keyboard");
         lock(&self.seen).offering = Some(text.to_owned());
         let source = self.data_device_manager.create_data_source(&self.qh, ());
         source.offer("text/plain;charset=utf-8".to_owned());
@@ -272,14 +280,27 @@ impl State {
             pixels[to..to + (inner_w * 4) as usize]
                 .copy_from_slice(&grid[from..from + (inner_w * 4) as usize]);
         }
-        let fd = rustix::fs::memfd_create("acme-raw", rustix::fs::MemfdFlags::CLOEXEC).expect("memfd");
+        let fd =
+            rustix::fs::memfd_create("acme-raw", rustix::fs::MemfdFlags::CLOEXEC).expect("memfd");
         let mut file = std::fs::File::from(fd);
         file.write_all(&pixels).expect("writes the pixels");
-        let pool = self.shm.create_pool(file.as_fd(), pixels.len() as i32, qh, ());
-        let buffer = pool.create_buffer(0, width, height, width * 4, wl_shm::Format::Argb8888, qh, ());
+        let pool = self
+            .shm
+            .create_pool(file.as_fd(), pixels.len() as i32, qh, ());
+        let buffer = pool.create_buffer(
+            0,
+            width,
+            height,
+            width * 4,
+            wl_shm::Format::Argb8888,
+            qh,
+            (),
+        );
         pool.destroy();
         if shadow > 0 {
-            shown.xdg.set_window_geometry(shadow, shadow, inner_w, inner_h);
+            shown
+                .xdg
+                .set_window_geometry(shadow, shadow, inner_w, inner_h);
         }
         shown.surface.attach(Some(&buffer), 0, 0);
         shown.surface.damage_buffer(0, 0, width, height);
@@ -415,10 +436,14 @@ impl Dispatch<wl_pointer::WlPointer, ()> for State {
         let mut seen = lock(&state.seen);
         match event {
             wl_pointer::Event::Enter {
-                surface_x, surface_y, ..
+                surface_x,
+                surface_y,
+                ..
             }
             | wl_pointer::Event::Motion {
-                surface_x, surface_y, ..
+                surface_x,
+                surface_y,
+                ..
             } => seen.pointer = (surface_x, surface_y),
             wl_pointer::Event::Button {
                 state: WEnum::Value(wl_pointer::ButtonState::Pressed),
@@ -446,7 +471,10 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for State {
             let mut seen = lock(&state.seen);
             seen.selections += usize::from(id.is_some());
             seen.selection = id.map(|offer| {
-                let types = seen.offers.remove(&offer.id().protocol_id()).unwrap_or_default();
+                let types = seen
+                    .offers
+                    .remove(&offer.id().protocol_id())
+                    .unwrap_or_default();
                 (offer, types)
             });
         }

@@ -115,7 +115,9 @@ impl Typist {
             let code = evdev + XKB_OFFSET;
             for (level, shift) in [(0, false), (1, true)] {
                 let syms = keymap.key_get_syms_by_level(code.into(), 0, level);
-                let Some(c) = syms.first().and_then(|sym| char::from_u32(xkb::keysym_to_utf32(*sym)))
+                let Some(c) = syms
+                    .first()
+                    .and_then(|sym| char::from_u32(xkb::keysym_to_utf32(*sym)))
                 else {
                     continue;
                 };

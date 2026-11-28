@@ -127,7 +127,11 @@ impl State {
         };
         let mut target = output;
         target.loc -= get_popup_toplevel_coords(&kind);
-        target.loc -= self.space.element_geometry(window).map(|g| g.loc).unwrap_or_default();
+        target.loc -= self
+            .space
+            .element_geometry(window)
+            .map(|g| g.loc)
+            .unwrap_or_default();
         popup.with_pending_state(|state| {
             state.geometry = state.positioner.get_unconstrained_geometry(target);
         });
@@ -190,7 +194,12 @@ impl XdgShellHandler for State {
     }
 
     /// Places a popup again where the app now wants it.
-    fn reposition_request(&mut self, surface: PopupSurface, positioner: PositionerState, token: u32) {
+    fn reposition_request(
+        &mut self,
+        surface: PopupSurface,
+        positioner: PositionerState,
+        token: u32,
+    ) {
         surface.with_pending_state(|state| {
             state.geometry = positioner.get_geometry();
             state.positioner = positioner;
@@ -298,7 +307,12 @@ impl SelectionHandler for State {
     type SelectionUserData = Selection;
 
     /// A Wayland app copied text: viewers get it, and so do X11 apps.
-    fn new_selection(&mut self, ty: SelectionTarget, source: Option<SelectionSource>, seat: Seat<Self>) {
+    fn new_selection(
+        &mut self,
+        ty: SelectionTarget,
+        source: Option<SelectionSource>,
+        seat: Seat<Self>,
+    ) {
         if ty != SelectionTarget::Clipboard {
             return;
         }
@@ -514,7 +528,13 @@ impl XwmHandler for State {
     }
 
     /// An X11 app that draws its own frame asked to be resized.
-    fn resize_request(&mut self, _xwm: XwmId, window: X11Surface, _button: u32, edge: X11ResizeEdge) {
+    fn resize_request(
+        &mut self,
+        _xwm: XwmId,
+        window: X11Surface,
+        _button: u32,
+        edge: X11ResizeEdge,
+    ) {
         if let Some(surface) = window.wl_surface() {
             self.move_resize(&surface, Some(State::x11_edge(edge)));
         }
@@ -555,7 +575,13 @@ impl XwmHandler for State {
     }
 
     /// An X11 app pastes: a viewer's text, or a Wayland app's.
-    fn send_selection(&mut self, _xwm: XwmId, selection: SelectionTarget, mime_type: String, fd: OwnedFd) {
+    fn send_selection(
+        &mut self,
+        _xwm: XwmId,
+        selection: SelectionTarget,
+        mime_type: String,
+        fd: OwnedFd,
+    ) {
         if selection != SelectionTarget::Clipboard {
             return;
         }
@@ -565,8 +591,12 @@ impl XwmHandler for State {
             // An X11 app's own selection is served by Xwayland itself.
             Some(Selection::X11) => {}
             None => {
-                if let Err(error) = request_data_device_client_selection(&self.seat, mime_type, fd) {
-                    tracing::debug!(?error, "cannot hand a Wayland app's clipboard to an X11 app");
+                if let Err(error) = request_data_device_client_selection(&self.seat, mime_type, fd)
+                {
+                    tracing::debug!(
+                        ?error,
+                        "cannot hand a Wayland app's clipboard to an X11 app"
+                    );
                 }
             }
         }
@@ -611,7 +641,7 @@ impl State {
             .iter()
             .filter(x11_main)
             .find(|w| w.has_keyboard(focused.as_ref()))
-            .or_else(|| self.windows.iter().filter(x11_main).last())
+            .or_else(|| self.windows.iter().rev().find(x11_main))
             .map(|w| w.id)
     }
 }

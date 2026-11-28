@@ -106,7 +106,8 @@ fn runtime_dir() -> Result<PathBuf, RuntimeError> {
 /// Whether `dir` is a directory (not a link) owned by this user that no
 /// other account can enter; the reason when it is not.
 fn private(dir: &Path) -> Result<(), String> {
-    let meta = std::fs::symlink_metadata(dir).map_err(|error| format!("cannot be read: {error}"))?;
+    let meta =
+        std::fs::symlink_metadata(dir).map_err(|error| format!("cannot be read: {error}"))?;
     if !meta.is_dir() {
         return Err("is not a directory".to_owned());
     }

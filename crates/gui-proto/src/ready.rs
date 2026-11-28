@@ -580,9 +580,15 @@ mod tests {
         ready.notes = vec!["X11 apps will not start".into()];
         assert_eq!(Ready::parse(&ready.to_line()).expect("reads"), ready);
         ready.notes = vec!["n".into(); MAX_NOTES + 1];
-        assert!(matches!(Ready::parse(&ready.to_line()), Err(ReadyError::Notes)));
+        assert!(matches!(
+            Ready::parse(&ready.to_line()),
+            Err(ReadyError::Notes)
+        ));
         ready.notes = vec!["n".repeat(MAX_NOTE + 1)];
-        assert!(matches!(Ready::parse(&ready.to_line()), Err(ReadyError::Notes)));
+        assert!(matches!(
+            Ready::parse(&ready.to_line()),
+            Err(ReadyError::Notes)
+        ));
     }
 
     #[test]

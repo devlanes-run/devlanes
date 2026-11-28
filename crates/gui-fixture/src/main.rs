@@ -22,16 +22,18 @@ use winit::window::{Window, WindowAttributes, WindowId};
 /// The size of the first window when `--size` is not given.
 const DEFAULT_SIZE: (u32, u32) = (320, 200);
 
-/// The app id (Wayland) and class (X11) of every window.
-const APP_ID: &str = "run.devlanes.fixture";
-
 /// A command read from standard input.
 #[derive(Debug)]
 enum Line {
     /// Open another main window.
     Open(u32, u32),
     /// Open a popup of a window at an offset (X11 only).
-    Popup { parent: usize, x: i32, y: i32, size: (u32, u32) },
+    Popup {
+        parent: usize,
+        x: i32,
+        y: i32,
+        size: (u32, u32),
+    },
     /// Close a window as the app.
     Close(usize),
     /// Start a move of a window with its next left press, as a title bar does.
@@ -100,7 +102,12 @@ fn parse_line(line: &str) -> Line {
             Some((width, height)) => Line::Open(width, height),
             None => Line::Open(DEFAULT_SIZE.0, DEFAULT_SIZE.1),
         },
-        "popup" => match (number(0), number(1), number(2), rest.get(3).and_then(|s| parse_size(s))) {
+        "popup" => match (
+            number(0),
+            number(1),
+            number(2),
+            rest.get(3).and_then(|s| parse_size(s)),
+        ) {
             (Some(parent), Some(x), Some(y), Some(size)) => Line::Popup {
                 parent: parent as usize,
                 x: x as i32,
@@ -117,7 +124,12 @@ fn parse_line(line: &str) -> Line {
             Some(window) => Line::Drag(window as usize),
             None => Line::Unknown(line.to_owned()),
         },
-        "copy" => Line::Copy(line.trim_start().trim_start_matches("copy").trim_start().to_owned()),
+        "copy" => Line::Copy(
+            line.trim_start()
+                .trim_start_matches("copy")
+                .trim_start()
+                .to_owned(),
+        ),
         "paste" => Line::Paste,
         "quit" => Line::Quit,
         _ => Line::Unknown(line.to_owned()),
@@ -157,7 +169,12 @@ fn modifier_words(state: ModifiersState) -> String {
 impl App {
     /// Opens a main window of `size`, or a popup when `popup` says of which
     /// window and where.
-    fn open(&mut self, event_loop: &ActiveEventLoop, size: (u32, u32), popup: Option<(usize, i32, i32)>) {
+    fn open(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+        size: (u32, u32),
+        popup: Option<(usize, i32, i32)>,
+    ) {
         let number = self.next;
         // No decorations: a title bar the toolkit draws would be part of the
         // window the host reports, and the grid must cover all of it.
@@ -172,7 +189,11 @@ impl App {
                 return;
             };
             let at = parent.window.outer_position().unwrap_or_default();
-            match platform::popup(event_loop, attributes, PhysicalPosition::new(at.x + x, at.y + y)) {
+            match platform::popup(
+                event_loop,
+                attributes,
+                PhysicalPosition::new(at.x + x, at.y + y),
+            ) {
                 Some(popup) => attributes = popup,
                 None => {
                     say("error popups need X11");
@@ -215,7 +236,8 @@ impl App {
             return;
         };
         let size = open.window.inner_size();
-        let (Some(width), Some(height)) = (NonZeroU32::new(size.width), NonZeroU32::new(size.height))
+        let (Some(width), Some(height)) =
+            (NonZeroU32::new(size.width), NonZeroU32::new(size.height))
         else {
             return;
         };
@@ -227,8 +249,9 @@ impl App {
         let draws = open.draws;
         let drawn = surface.resize(width, height).and_then(|()| {
             let mut buffer = surface.buffer_mut()?;
-            for (pixel, bgra) in buffer.iter_mut().zip(grid.chunks_exact(4)) {
-                *pixel = u32::from(bgra[2]) << 16 | u32::from(bgra[1]) << 8 | u32::from(bgra[0]);
+            let (pixels, _) = grid.as_chunks::<4>();
+            for (pixel, [b, g, r, _]) in buffer.iter_mut().zip(pixels) {
+                *pixel = u32::from(*r) << 16 | u32::from(*g) << 8 | u32::from(*b);
             }
             // The draw count as bits along the bottom row, white for 1, so
             // every picture differs from the one before and a codec that
@@ -251,17 +274,19 @@ impl App {
         match line {
             Line::Open(width, height) => self.open(event_loop, (width, height), None),
             Line::Popup { parent, x, y, size } => self.open(event_loop, size, Some((parent, x, y))),
-            Line::Drag(number) => {
-                match self.windows.values_mut().find(|w| w.number == number) {
-                    Some(open) => {
-                        open.drag = true;
-                        say(&format!("armed {number}"));
-                    }
-                    None => say(&format!("error no window {number}")),
+            Line::Drag(number) => match self.windows.values_mut().find(|w| w.number == number) {
+                Some(open) => {
+                    open.drag = true;
+                    say(&format!("armed {number}"));
                 }
-            }
+                None => say(&format!("error no window {number}")),
+            },
             Line::Close(number) => {
-                let id = self.windows.iter().find(|(_, w)| w.number == number).map(|(id, _)| *id);
+                let id = self
+                    .windows
+                    .iter()
+                    .find(|(_, w)| w.number == number)
+                    .map(|(id, _)| *id);
                 if let Some(id) = id {
                     self.windows.remove(&id);
                     say(&format!("closed {number}"));
@@ -336,7 +361,9 @@ impl ApplicationHandler<Line> for App {
                 open.focusing = false;
                 self.draw(id);
             }
-            WindowEvent::Resized(size) => say(&format!("resized {number} {} {}", size.width, size.height)),
+            WindowEvent::Resized(size) => {
+                say(&format!("resized {number} {} {}", size.width, size.height))
+            }
             WindowEvent::CursorMoved { position, .. } => {
                 open.pointer = position;
                 redraw = false;
@@ -394,7 +421,10 @@ impl ApplicationHandler<Line> for App {
                 say(&format!("text {number} {}", json(&text)));
             }
             WindowEvent::ModifiersChanged(modifiers) => {
-                say(&format!("modifiers {number} {}", modifier_words(modifiers.state())));
+                say(&format!(
+                    "modifiers {number} {}",
+                    modifier_words(modifiers.state())
+                ));
             }
             WindowEvent::Focused(focused) => say(&format!("focused {number} {focused}")),
             WindowEvent::CloseRequested => {
@@ -422,10 +452,13 @@ mod platform {
     use winit::platform::x11::{ActiveEventLoopExtX11, WindowAttributesExtX11, WindowType};
     use winit::window::WindowAttributes;
 
+    /// The app id (Wayland) and class (X11) of every window.
+    const APP_ID: &str = "run.devlanes.fixture";
+
     /// The app id on Wayland and the class on X11.
     pub(crate) fn app_id(attributes: WindowAttributes) -> WindowAttributes {
-        let attributes = WindowAttributesExtWayland::with_name(attributes, super::APP_ID, "");
-        WindowAttributesExtX11::with_name(attributes, super::APP_ID, super::APP_ID)
+        let attributes = WindowAttributesExtWayland::with_name(attributes, APP_ID, "");
+        WindowAttributesExtX11::with_name(attributes, APP_ID, APP_ID)
     }
 
     /// A menu window at `at` on the X screen: an override-redirect window,

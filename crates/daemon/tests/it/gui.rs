@@ -261,7 +261,10 @@ async fn a_gui_host_starts_before_its_unit_and_stops_after_it() {
             env.contains(&("GDK_BACKEND".into(), "service".into())),
             "{env:?}"
         );
-        assert!(!notes.iter().any(|note| note.contains("GDK_BACKEND")), "{notes:?}");
+        assert!(
+            !notes.iter().any(|note| note.contains("GDK_BACKEND")),
+            "{notes:?}"
+        );
         assert!(
             notes
                 .iter()

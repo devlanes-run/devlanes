@@ -374,10 +374,13 @@ impl State {
         let window = &mut self.windows[index];
         let id = window.id;
         let (done, waiting): (Vec<_>, Vec<_>) =
-            window.resizes.drain(..).partition(|resize| match resize.serial {
-                None => true,
-                Some(serial) => acked.is_some_and(|acked| acked >= serial),
-            });
+            window
+                .resizes
+                .drain(..)
+                .partition(|resize| match resize.serial {
+                    None => true,
+                    Some(serial) => acked.is_some_and(|acked| acked >= serial),
+                });
         window.resizes = waiting;
         for resize in done {
             self.emit(Event::Resized {
@@ -538,7 +541,9 @@ impl State {
                 .map(|(request, _)| *request)
                 .max();
             if due.is_some() || (window.dirty && window.watched) {
-                self.windows[index].requests.retain(|(request, _)| Some(*request) > due);
+                self.windows[index]
+                    .requests
+                    .retain(|(request, _)| Some(*request) > due);
                 self.capture(index, due);
             }
         }
@@ -580,7 +585,11 @@ impl State {
         if size.w <= 0 || size.h <= 0 || size.w > MAX_SIDE || size.h > MAX_SIDE {
             return;
         }
-        if window.target.as_ref().is_none_or(|target| target.size != size) {
+        if window
+            .target
+            .as_ref()
+            .is_none_or(|target| target.size != size)
+        {
             let image = match self
                 .renderer
                 .create_buffer(Fourcc::Argb8888, (size.w, size.h).into())
@@ -602,8 +611,10 @@ impl State {
         let Some(target) = window.target.as_mut() else {
             return;
         };
-        let location =
-            smithay::utils::Point::<i32, smithay::utils::Physical>::from((-geometry.loc.x, -geometry.loc.y));
+        let location = smithay::utils::Point::<i32, smithay::utils::Physical>::from((
+            -geometry.loc.x,
+            -geometry.loc.y,
+        ));
         let elements: Vec<WaylandSurfaceRenderElement<PixmanRenderer>> =
             render_elements_from_surface_tree(
                 &mut self.renderer,
@@ -739,9 +750,10 @@ impl State {
             f64::from(position.y + geometry.loc.y),
         ));
         let found = match &window.shell {
-            Shell::Toplevel(inner) => inner
-                .surface_under(local, WindowSurfaceType::TOPLEVEL | WindowSurfaceType::SUBSURFACE)
-                .map(|(surface, at)| (surface, at)),
+            Shell::Toplevel(inner) => inner.surface_under(
+                local,
+                WindowSurfaceType::TOPLEVEL | WindowSurfaceType::SUBSURFACE,
+            ),
             Shell::Popup(_) | Shell::X11Popup(_) => {
                 let root = window.surface()?;
                 under_from_surface_tree(

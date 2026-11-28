@@ -93,9 +93,14 @@ async fn the_fixture_passes_the_suite_on_wayland() {
 
     let (control, _control_events) = host.connect(Role::Control).await;
     let pid = app.pid().expect("the app runs");
-    conformance::check_freeze_and_thaw(&control, &viewer, &mut viewer_events, &mut app, &main, |stop| {
-        signal(pid, stop)
-    })
+    conformance::check_freeze_and_thaw(
+        &control,
+        &viewer,
+        &mut viewer_events,
+        &mut app,
+        &main,
+        |stop| signal(pid, stop),
+    )
     .await
     .expect("freeze and thaw");
 
@@ -156,14 +161,26 @@ async fn window_geometry_offsets_crop_and_aim() {
     use devlanes_gui_proto::{Buttons, Point};
     let host = Host::start(false, Vec::new()).await;
     let shadow = 12;
-    let client = tokio::task::block_in_place(|| RawClient::open(&host.socket, "acme shadow", shadow));
+    let client =
+        tokio::task::block_in_place(|| RawClient::open(&host.socket, "acme shadow", shadow));
     let window = titled(&host, "acme shadow").await;
-    assert_eq!((window.size.width, window.size.height), (200, 150), "{window:?}");
+    assert_eq!(
+        (window.size.width, window.size.height),
+        (200, 150),
+        "{window:?}"
+    );
     let (tool, _events) = host.connect(Role::Tool).await;
-    let shot = tool.screenshot(Some(window.id)).await.expect("a screenshot");
+    let shot = tool
+        .screenshot(Some(window.id))
+        .await
+        .expect("a screenshot");
     assert_eq!((shot.frame.width(), shot.frame.height()), (200, 150));
-    assert!(shows_grid(&shot.frame), "cropped to the geometry, the shadow left out");
-    tool.click(window.id, Point::new(50, 40), Buttons::LEFT).expect("clicks");
+    assert!(
+        shows_grid(&shot.frame),
+        "cropped to the geometry, the shadow left out"
+    );
+    tool.click(window.id, Point::new(50, 40), Buttons::LEFT)
+        .expect("clicks");
     tokio::task::block_in_place(|| client.wait("the press", |seen| !seen.pressed.is_empty()));
     let at = client.seen().pressed[0];
     assert_eq!(at, (50.0 + f64::from(shadow), 40.0 + f64::from(shadow)));
@@ -184,7 +201,9 @@ async fn a_wayland_clients_popup_and_clipboard() {
     let popup = tokio::time::timeout(PATIENCE, async {
         loop {
             match events.next().await {
-                Some(Event::WindowAdded(window)) if window.kind == WindowKind::Popup => return window,
+                Some(Event::WindowAdded(window)) if window.kind == WindowKind::Popup => {
+                    return window;
+                }
                 Some(_) => {}
                 None => panic!("the connection closed"),
             }
@@ -194,12 +213,21 @@ async fn a_wayland_clients_popup_and_clipboard() {
     .expect("the popup appears");
     assert_eq!(popup.parent, Some(main.id), "{popup:?}");
     assert_eq!((popup.offset.x, popup.offset.y), (20, 30), "{popup:?}");
-    assert_eq!((popup.size.width, popup.size.height), (120, 80), "{popup:?}");
-    let shot = viewer.screenshot(Some(popup.id)).await.expect("a screenshot");
+    assert_eq!(
+        (popup.size.width, popup.size.height),
+        (120, 80),
+        "{popup:?}"
+    );
+    let shot = viewer
+        .screenshot(Some(popup.id))
+        .await
+        .expect("a screenshot");
     assert!(shows_grid(&shot.frame), "the popup's picture is its own");
 
     // A viewer's text reaches the client that holds the keyboard...
-    tokio::task::block_in_place(|| client.wait("the keyboard", |seen| seen.keyboard_serial.is_some()));
+    tokio::task::block_in_place(|| {
+        client.wait("the keyboard", |seen| seen.keyboard_serial.is_some())
+    });
     viewer.clipboard("acme from a viewer").expect("sends");
     let pasted = tokio::task::block_in_place(|| {
         client.wait("a selection", |seen| seen.selection.is_some());
@@ -233,14 +261,19 @@ async fn a_frozen_client_gets_nothing_until_the_thaw() {
     let main = titled(&host, "acme raw").await;
     let (control, _control_events) = host.connect(Role::Control).await;
     let (viewer, mut events) = host.connect(Role::Viewer).await;
-    tokio::task::block_in_place(|| client.wait("the keyboard", |seen| seen.keyboard_serial.is_some()));
+    tokio::task::block_in_place(|| {
+        client.wait("the keyboard", |seen| seen.keyboard_serial.is_some())
+    });
 
     client.pause(true);
     control.lane_frozen(true).expect("sends");
     tokio::time::timeout(PATIENCE, async {
         loop {
             match events.next().await {
-                Some(Event::Lock { window, state: LockState::Frozen }) if window == main.id => return,
+                Some(Event::Lock {
+                    window,
+                    state: LockState::Frozen,
+                }) if window == main.id => return,
                 Some(_) => {}
                 None => panic!("the connection closed"),
             }
@@ -251,14 +284,23 @@ async fn a_frozen_client_gets_nothing_until_the_thaw() {
     viewer.clipboard("acme while frozen").expect("sends");
     // A screenshot is answered once the backend handled every command sent
     // before it, the clipboard included.
-    let shot = viewer.screenshot(Some(main.id)).await.expect("a frozen window's screenshot");
+    let shot = viewer
+        .screenshot(Some(main.id))
+        .await
+        .expect("a frozen window's screenshot");
     assert!(shows_grid(&shot.frame));
     client.pause(false);
     tokio::task::block_in_place(|| client.round_trip());
-    assert_eq!(client.seen().selections, 0, "a selection reached a frozen client");
+    assert_eq!(
+        client.seen().selections,
+        0,
+        "a selection reached a frozen client"
+    );
 
     control.lane_frozen(false).expect("sends");
-    tokio::task::block_in_place(|| client.wait("the selection after the thaw", |seen| seen.selections > 0));
+    tokio::task::block_in_place(|| {
+        client.wait("the selection after the thaw", |seen| seen.selections > 0)
+    });
     let pasted = tokio::task::block_in_place(|| client.paste());
     assert_eq!(pasted.as_deref(), Some("acme while frozen"));
     drop(client);
@@ -279,20 +321,28 @@ async fn frames_go_through_h264_or_fall_back_to_raw() {
             h264.encode,
             h264.decode
         );
-        eprintln!("skipped the H.264 half: {:?} {:?}", h264.encode, h264.decode);
+        eprintln!(
+            "skipped the H.264 half: {:?} {:?}",
+            h264.encode, h264.decode
+        );
     } else {
         let mut encoders = h264.encoders.clone();
         encoders.push(Arc::new(RawBackend));
         let host = Host::start(false, encoders).await;
-        let mut app = FixtureApp::start(fixture(), &[], &host.env).await.expect("starts");
-        let options = ClientOptions::new(Role::Viewer, "ci", "h264 only").with_decoders(h264.decoders.clone());
+        let mut app = FixtureApp::start(fixture(), &[], &host.env)
+            .await
+            .expect("starts");
+        let options = ClientOptions::new(Role::Viewer, "ci", "h264 only")
+            .with_decoders(h264.decoders.clone());
         assert_grid_frame(&host, options).await;
         app.stop().await;
         host.stop().await;
     }
     // The host offers what a machine without OpenH264 has: raw.
     let host = Host::start(false, Vec::new()).await;
-    let mut app = FixtureApp::start(fixture(), &[], &host.env).await.expect("starts");
+    let mut app = FixtureApp::start(fixture(), &[], &host.env)
+        .await
+        .expect("starts");
     let mut decoders: Vec<Arc<dyn DecoderBackend>> = h264.decoders.clone();
     decoders.push(Arc::new(RawBackend));
     let options = ClientOptions::new(Role::Viewer, "ci", "h264 and raw").with_decoders(decoders);
@@ -343,7 +393,11 @@ async fn xev_gets_text_as_given() {
         .env_remove("WAYLAND_SOCKET")
         .stdout(std::process::Stdio::piped())
         .kill_on_drop(true);
-    for (name, value) in host.env.iter().filter(|(name, _)| name != "WAYLAND_DISPLAY") {
+    for (name, value) in host
+        .env
+        .iter()
+        .filter(|(name, _)| name != "WAYLAND_DISPLAY")
+    {
         match value {
             Some(value) => command.env(name, value),
             None => command.env_remove(name),
@@ -353,7 +407,11 @@ async fn xev_gets_text_as_given() {
     let stdout = xev.stdout.take().expect("xev's output");
     let window = tokio::time::timeout(PATIENCE, async {
         loop {
-            if let Some(window) = windows(&host).await.into_iter().find(|w| w.size.is_nonzero()) {
+            if let Some(window) = windows(&host)
+                .await
+                .into_iter()
+                .find(|w| w.size.is_nonzero())
+            {
                 return window;
             }
             tokio::time::sleep(Duration::from_millis(100)).await;
@@ -363,9 +421,11 @@ async fn xev_gets_text_as_given() {
     .expect("xev's window");
     let (tool, _events) = host.connect(Role::Tool).await;
     tool.focus(window.id, true).expect("focuses");
-    tool.key(window.id, keys::SHIFT_LEFT, true).expect("holds Shift");
+    tool.key(window.id, keys::SHIFT_LEFT, true)
+        .expect("holds Shift");
     tool.text(window.id, "aé€").expect("types");
-    tool.key(window.id, keys::SHIFT_LEFT, false).expect("releases");
+    tool.key(window.id, keys::SHIFT_LEFT, false)
+        .expect("releases");
     let mut lines = tokio::io::BufReader::new(stdout).lines();
     let mut pressed = Vec::new();
     let wanted = ["a", "eacute", "EuroSign"];
@@ -375,19 +435,25 @@ async fn xev_gets_text_as_given() {
             if let Some((_, rest)) = line.split_once("(keysym ")
                 && let Some((_, name)) = rest.split_once(", ")
             {
-                let name = name.trim_end_matches(|c| c == ')' || c == ',').split(')').next().unwrap_or_default();
+                let name = name.split(')').next().unwrap_or_default();
                 if pressed.last().is_none_or(|last: &String| last != name) {
                     pressed.push(name.to_owned());
                 }
             }
-            if wanted.iter().all(|want| pressed.iter().any(|got| got == want)) {
+            if wanted
+                .iter()
+                .all(|want| pressed.iter().any(|got| got == want))
+            {
                 return;
             }
         }
     })
     .await
     .unwrap_or_else(|_| panic!("xev got {pressed:?}"));
-    assert!(!pressed.iter().any(|got| got == "A"), "Shift combined with the text: {pressed:?}");
+    assert!(
+        !pressed.iter().any(|got| got == "A"),
+        "Shift combined with the text: {pressed:?}"
+    );
     host.stop().await;
 }
 
@@ -406,7 +472,10 @@ async fn foot_gets_text_as_given() {
         .arg("--title=acme foot")
         .arg("sh")
         .arg("-c")
-        .arg(format!("IFS= read -r line; printf %s \"$line\" > {}", file.display()))
+        .arg(format!(
+            "IFS= read -r line; printf %s \"$line\" > {}",
+            file.display()
+        ))
         .env_remove("DISPLAY")
         .env_remove("WAYLAND_SOCKET")
         .kill_on_drop(true);
@@ -420,7 +489,11 @@ async fn foot_gets_text_as_given() {
     let (tool, _events) = host.connect(Role::Tool).await;
     let window = tokio::time::timeout(PATIENCE, async {
         loop {
-            if let Some(window) = windows(&host).await.into_iter().find(|w| w.title.contains("acme foot")) {
+            if let Some(window) = windows(&host)
+                .await
+                .into_iter()
+                .find(|w| w.title.contains("acme foot"))
+            {
                 return window;
             }
             tokio::time::sleep(Duration::from_millis(100)).await;
@@ -429,16 +502,23 @@ async fn foot_gets_text_as_given() {
     .await
     .expect("foot's window");
     // Right after the click that focuses the terminal.
-    tool.click(window.id, Point::new(40, 40), Buttons::LEFT).expect("clicks");
+    tool.click(window.id, Point::new(40, 40), Buttons::LEFT)
+        .expect("clicks");
     tool.text(window.id, "café ").expect("types");
-    tool.key(window.id, keys::SHIFT_LEFT, true).expect("holds Shift");
+    tool.key(window.id, keys::SHIFT_LEFT, true)
+        .expect("holds Shift");
     tool.text(window.id, "a😀").expect("types");
-    tool.key(window.id, keys::SHIFT_LEFT, false).expect("releases");
-    tool.key(window.id, keys::CONTROL_LEFT, true).expect("holds Control");
-    tool.key(window.id, keys::ALT_RIGHT, true).expect("holds Alt");
+    tool.key(window.id, keys::SHIFT_LEFT, false)
+        .expect("releases");
+    tool.key(window.id, keys::CONTROL_LEFT, true)
+        .expect("holds Control");
+    tool.key(window.id, keys::ALT_RIGHT, true)
+        .expect("holds Alt");
     tool.text(window.id, "€@").expect("types");
-    tool.key(window.id, keys::ALT_RIGHT, false).expect("releases");
-    tool.key(window.id, keys::CONTROL_LEFT, false).expect("releases");
+    tool.key(window.id, keys::ALT_RIGHT, false)
+        .expect("releases");
+    tool.key(window.id, keys::CONTROL_LEFT, false)
+        .expect("releases");
     tool.text(window.id, "\n").expect("types Enter");
     let status = tokio::time::timeout(PATIENCE, foot.wait())
         .await

@@ -255,7 +255,11 @@ impl State {
         let Some(focus) = keyboard.current_focus() else {
             return;
         };
-        let held: HashSet<u32> = keyboard.pressed_keys().iter().map(|code| code.raw()).collect();
+        let held: HashSet<u32> = keyboard
+            .pressed_keys()
+            .iter()
+            .map(|code| code.raw())
+            .collect();
         let held_mods = keyboard.modifier_state();
         let steps = self.typist.plan(text, &held);
         let mut told = held_mods;
@@ -269,7 +273,12 @@ impl State {
             for tap in step.taps {
                 let wanted = self.typist.modifiers(tap);
                 if wanted.serialized != told.serialized {
-                    focus.modifiers(&self.seat.clone(), self, wanted, SERIAL_COUNTER.next_serial());
+                    focus.modifiers(
+                        &self.seat.clone(),
+                        self,
+                        wanted,
+                        SERIAL_COUNTER.next_serial(),
+                    );
                     told = wanted;
                 }
                 let time = self.now_ms();
@@ -287,7 +296,12 @@ impl State {
         }
         let held_mods = keyboard.modifier_state();
         if told.serialized != held_mods.serialized {
-            focus.modifiers(&self.seat.clone(), self, held_mods, SERIAL_COUNTER.next_serial());
+            focus.modifiers(
+                &self.seat.clone(),
+                self,
+                held_mods,
+                SERIAL_COUNTER.next_serial(),
+            );
         }
     }
 
@@ -308,10 +322,8 @@ impl State {
             Shell::Toplevel(inner) => match (inner.toplevel(), inner.x11_surface()) {
                 (Some(toplevel), _) => {
                     toplevel.with_pending_state(|state| state.size = Some(wanted));
-                    match toplevel.send_pending_configure() {
-                        Some(serial) => Some(Some(serial)),
-                        None => None,
-                    }
+                    // Nothing to send when the size is the one it has.
+                    toplevel.send_pending_configure().map(Some)
                 }
                 (None, Some(x11)) => {
                     let at = x11.geometry().loc;
@@ -498,7 +510,10 @@ impl State {
             render_elements_from_surface_tree(
                 &mut self.renderer,
                 surface,
-                smithay::utils::Point::<i32, smithay::utils::Physical>::from((-bbox.loc.x, -bbox.loc.y)),
+                smithay::utils::Point::<i32, smithay::utils::Physical>::from((
+                    -bbox.loc.x,
+                    -bbox.loc.y,
+                )),
                 1.0,
                 1.0,
                 Kind::Cursor,
@@ -510,7 +525,11 @@ impl State {
             .ok()?;
         let mapping = self
             .renderer
-            .copy_framebuffer(&framebuffer, Rectangle::from_size((size.w, size.h).into()), Fourcc::Argb8888)
+            .copy_framebuffer(
+                &framebuffer,
+                Rectangle::from_size((size.w, size.h).into()),
+                Fourcc::Argb8888,
+            )
             .ok()?;
         let pixels = self.renderer.map_texture(&mapping).ok()?.to_vec();
         Some(CursorImage {

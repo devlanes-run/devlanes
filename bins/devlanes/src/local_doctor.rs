@@ -203,7 +203,10 @@ async fn gui_version(path: &Path) -> Result<String, GuiRunError> {
     let output = tokio::time::timeout(GUI_VERSION_TIMEOUT, command.output())
         .await
         .map_err(|_| {
-            GuiRunError::Other(format!("no answer within {}s", GUI_VERSION_TIMEOUT.as_secs()))
+            GuiRunError::Other(format!(
+                "no answer within {}s",
+                GUI_VERSION_TIMEOUT.as_secs()
+            ))
         })?
         .map_err(|error| GuiRunError::Other(error.to_string()))?;
     if !output.status.success() {
@@ -211,7 +214,10 @@ async fn gui_version(path: &Path) -> Result<String, GuiRunError> {
         if let Some(library) = missing_library(&stderr) {
             return Err(GuiRunError::MissingLibrary(library));
         }
-        return Err(GuiRunError::Other(format!("version exited with {}", output.status)));
+        return Err(GuiRunError::Other(format!(
+            "version exited with {}",
+            output.status
+        )));
     }
     let text = String::from_utf8_lossy(&output.stdout);
     text.lines()

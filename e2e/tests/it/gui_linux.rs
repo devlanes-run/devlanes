@@ -60,7 +60,9 @@ fn gui_commands_drive_an_app_on_the_linux_host() -> Result<()> {
     assert_eq!(started["ready"], true, "{started}");
 
     let window = lab.eventually("the fixture's window", Duration::from_secs(30), || {
-        let listed = devlanes(&lab, &["gui", "ls", "--json"])?.expect_code(0)?.json()?;
+        let listed = devlanes(&lab, &["gui", "ls", "--json"])?
+            .expect_code(0)?
+            .json()?;
         Ok(listed["items"][0]["windows"]
             .as_array()
             .and_then(|windows| windows.first().cloned()))
@@ -79,22 +81,41 @@ fn gui_commands_drive_an_app_on_the_linux_host() -> Result<()> {
     devlanes(&lab, &["gui", "screenshot", "desktop", "--to", &to])?.expect_code(0)?;
     let picture = image(&file)?;
     assert_eq!(picture.0, size);
-    assert!(shows_grid(&picture), "the screenshot shows the fixture's grid");
+    assert!(
+        shows_grid(&picture),
+        "the screenshot shows the fixture's grid"
+    );
 
     let at = pattern::cell_centre(1, 1, size);
-    devlanes(&lab, &["gui", "click", "desktop", &at.x.to_string(), &at.y.to_string()])?
-        .expect_code(0)?;
+    devlanes(
+        &lab,
+        &[
+            "gui",
+            "click",
+            "desktop",
+            &at.x.to_string(),
+            &at.y.to_string(),
+        ],
+    )?
+    .expect_code(0)?;
     devlanes(&lab, &["gui", "type", "desktop", "acme é😀"])?.expect_code(0)?;
     devlanes(&lab, &["gui", "key", "desktop", "ctrl+s"])?.expect_code(0)?;
     let pressed = format!("pressed 1 {} {} left", at.x, at.y);
-    let lines = lab.eventually("the input in the fixture's lines", Duration::from_secs(15), || {
-        let lines = logged(&lab)?;
-        let done = lines.iter().any(|line| line == &pressed)
-            && typed(&lines).contains("acme é😀")
-            && lines.iter().any(|line| line == "key 1 down KeyS");
-        Ok(done.then_some(lines))
-    })?;
-    assert!(lines.iter().any(|line| line == "key 1 down ControlLeft"), "{lines:?}");
+    let lines = lab.eventually(
+        "the input in the fixture's lines",
+        Duration::from_secs(15),
+        || {
+            let lines = logged(&lab)?;
+            let done = lines.iter().any(|line| line == &pressed)
+                && typed(&lines).contains("acme é😀")
+                && lines.iter().any(|line| line == "key 1 down KeyS");
+            Ok(done.then_some(lines))
+        },
+    )?;
+    assert!(
+        lines.iter().any(|line| line == "key 1 down ControlLeft"),
+        "{lines:?}"
+    );
 
     let resized = devlanes(&lab, &["gui", "resize", "desktop", "240x150", "--json"])?
         .expect_code(0)?

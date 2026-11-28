@@ -5,7 +5,8 @@
 //!
 //! Every client gets the test compositor's socket and never the machine's
 //! own display: the fixture loses `DISPLAY` and `WAYLAND_DISPLAY` unless the
-//! backend set them.
+//! backend set them. The backend is Linux only, and so are these tests.
+#![cfg(target_os = "linux")]
 
 mod client;
 mod conformance;
@@ -95,7 +96,10 @@ impl Host {
 
     /// Whether X11 apps run here; prints why not when they do not.
     pub fn has_x11(&self) -> bool {
-        let display = self.env.iter().any(|(name, value)| name == "DISPLAY" && value.is_some());
+        let display = self
+            .env
+            .iter()
+            .any(|(name, value)| name == "DISPLAY" && value.is_some());
         if !display {
             eprintln!("skipped the X11 part: {}", self.notes.join("; "));
         }
@@ -146,7 +150,10 @@ pub fn fixture() -> &'static Path {
             .args(["build", "-p", "devlanes-gui-fixture"])
             .status()
             .expect("runs cargo");
-        assert!(status.success(), "cargo build -p devlanes-gui-fixture failed");
+        assert!(
+            status.success(),
+            "cargo build -p devlanes-gui-fixture failed"
+        );
         dir.join("devlanes-gui-fixture")
     })
 }
