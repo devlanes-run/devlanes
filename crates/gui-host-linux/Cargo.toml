@@ -28,8 +28,10 @@ tracing.workspace = true
 devlanes-gui-client = { path = "../gui-client" }
 devlanes-gui-codec = { path = "../gui-codec", features = ["h264"] }
 devlanes-gui-host = { path = "../gui-host", features = ["test-support"] }
+rustix = { version = "1", features = ["event", "fs", "process", "time"] }
 tempfile.workspace = true
 tokio.workspace = true
+tokio-util.workspace = true
 # A small Wayland client of its own, for the protocol paths the fixture app's
 # toolkit does not reach: xdg popups and the clipboard.
 wayland-client = "0.31"

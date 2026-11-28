@@ -307,14 +307,21 @@ impl SelectionHandler for State {
         let Some(mime) = mimes.as_deref().and_then(clipboard::text_type) else {
             return;
         };
-        match clipboard::read_into(self.sink.clone()) {
-            Ok(fd) => {
-                if let Err(error) = request_data_device_client_selection(&seat, mime, fd) {
-                    tracing::debug!(?error, "cannot read an app's clipboard");
+        // The seat takes the new selection after this call returns, so it is
+        // read on the loop's next turn; asked now, the old one would answer.
+        self.handle.insert_idle(move |state| {
+            let (fd, reader) = match clipboard::pipe() {
+                Ok(pipe) => pipe,
+                Err(error) => {
+                    tracing::warn!(%error, "cannot read an app's clipboard");
+                    return;
                 }
+            };
+            match request_data_device_client_selection(&seat, mime, fd) {
+                Ok(()) => clipboard::report(reader, state.sink.clone()),
+                Err(error) => tracing::debug!(?error, "cannot read an app's clipboard"),
             }
-            Err(error) => tracing::warn!(%error, "cannot read an app's clipboard"),
-        }
+        });
     }
 
     /// A Wayland app pastes what the compositor offered: a viewer's text,
@@ -526,18 +533,20 @@ impl XwmHandler for State {
         let Some(mime) = mime else {
             return;
         };
-        let fd = match clipboard::read_into(self.sink.clone()) {
-            Ok(fd) => fd,
+        let (fd, reader) = match clipboard::pipe() {
+            Ok(pipe) => pipe,
             Err(error) => {
                 tracing::warn!(%error, "cannot read an X11 app's clipboard");
                 return;
             }
         };
         let handle = self.handle.clone();
-        if let Some(xwm) = self.xwm.as_mut()
-            && let Err(error) = xwm.send_selection(selection, mime, fd, handle)
-        {
-            tracing::debug!(?error, "cannot read an X11 app's clipboard");
+        let Some(xwm) = self.xwm.as_mut() else {
+            return;
+        };
+        match xwm.send_selection(selection, mime, fd, handle) {
+            Ok(()) => clipboard::report(reader, self.sink.clone()),
+            Err(error) => tracing::debug!(?error, "cannot read an X11 app's clipboard"),
         }
     }
 

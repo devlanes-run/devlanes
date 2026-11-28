@@ -2,7 +2,7 @@
 //! client writes its selection only once the loop dispatched the request,
 //! and reads ours at its own pace.
 
-use std::io::{Read, Write};
+use std::io::{PipeReader, Read, Write};
 use std::os::fd::OwnedFd;
 use std::sync::Arc;
 
@@ -36,11 +36,17 @@ pub(crate) fn text_type(offered: &[String]) -> Option<String> {
         .map(|mime| (*mime).to_owned())
 }
 
-/// A pipe whose write end goes to whoever has the text; the text read from
-/// it is reported as the app's clipboard, at most [`MAX_CLIPBOARD`] bytes.
-pub(crate) fn read_into(sink: EventSink) -> std::io::Result<OwnedFd> {
-    let (mut reader, writer) = std::io::pipe()?;
-    std::thread::Builder::new()
+/// A pipe: the write end for whoever has the text, the read end for
+/// [`report`].
+pub(crate) fn pipe() -> std::io::Result<(OwnedFd, PipeReader)> {
+    let (reader, writer) = std::io::pipe()?;
+    Ok((writer.into(), reader))
+}
+
+/// Reports the text read from `reader` as the app's clipboard, at most
+/// [`MAX_CLIPBOARD`] bytes, on a thread of its own.
+pub(crate) fn report(mut reader: PipeReader, sink: EventSink) {
+    let spawned = std::thread::Builder::new()
         .name("devlanes-gui-clipboard".into())
         .spawn(move || {
             let mut bytes = Vec::new();
@@ -57,8 +63,10 @@ pub(crate) fn read_into(sink: EventSink) -> std::io::Result<OwnedFd> {
             let text = String::from_utf8_lossy(&bytes).into_owned();
             // A host that stopped needs nothing more.
             let _ = sink.send(Event::Clipboard(text));
-        })?;
-    Ok(writer.into())
+        });
+    if let Err(error) = spawned {
+        tracing::warn!(%error, "cannot start a thread for the clipboard");
+    }
 }
 
 /// Writes `text` into `fd` and closes it, on a thread of its own.

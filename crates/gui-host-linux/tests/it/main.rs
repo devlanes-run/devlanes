@@ -1,0 +1,152 @@
+//! The Linux backend under a real host core over loopback TCP, with real
+//! Wayland clients: the fixture app for the conformance suite, a client of
+//! this test's own for xdg popups, the clipboard and a client that stops
+//! reading, and foot where it is installed.
+//!
+//! Every client gets the test compositor's socket and never the machine's
+//! own display: the fixture loses `DISPLAY` and `WAYLAND_DISPLAY` unless the
+//! backend set them.
+
+mod client;
+mod conformance;
+
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+use std::time::Duration;
+
+use devlanes_gui_client::{Client, ClientOptions, Events, connect};
+use devlanes_gui_codec::EncoderBackend;
+use devlanes_gui_host::{RunningBackend, ServeError, ServeOptions, serve, start_backend};
+use devlanes_gui_host_linux::{LinuxBackend, LinuxOptions};
+use devlanes_gui_proto::{Role, Token};
+use tokio::net::TcpListener;
+use tokio::task::JoinHandle;
+use tokio_util::sync::CancellationToken;
+
+/// The control token of every test host.
+const TOKEN: &str = "0123456789abcdef";
+
+/// Longest a test waits for anything.
+const PATIENCE: Duration = Duration::from_secs(30);
+
+/// A Linux backend served on loopback.
+pub struct Host {
+    /// Where it listens.
+    pub address: std::net::SocketAddr,
+    /// The variables the unit gets, `None` removing one.
+    pub env: Vec<(String, Option<String>)>,
+    /// What the backend says about its display.
+    pub notes: Vec<String>,
+    /// The Wayland socket.
+    pub socket: PathBuf,
+    served: JoinHandle<Result<(), ServeError>>,
+    shutdown: CancellationToken,
+    _runtime: tempfile::TempDir,
+}
+
+impl Host {
+    /// Starts a backend, with Xwayland when `xwayland` and it can run here,
+    /// and serves it offering `encoders` (the default, `raw`, when empty).
+    pub async fn start(xwayland: bool, encoders: Vec<std::sync::Arc<dyn EncoderBackend>>) -> Self {
+        let runtime = tempfile::Builder::new()
+            .prefix("dlg")
+            .tempdir_in("/tmp")
+            .expect("a runtime directory");
+        std::fs::set_permissions(
+            runtime.path(),
+            std::os::unix::fs::PermissionsExt::from_mode(0o700),
+        )
+        .expect("a private runtime directory");
+        let options = LinuxOptions {
+            port: 0,
+            runtime_dir: Some(runtime.path().to_owned()),
+            xwayland,
+        };
+        let running: RunningBackend = start_backend(LinuxBackend::new(options))
+            .await
+            .expect("the compositor starts");
+        let env = running.env().to_vec();
+        let notes = running.notes().to_vec();
+        let socket = env
+            .iter()
+            .find(|(name, _)| name == "WAYLAND_DISPLAY")
+            .and_then(|(_, value)| value.clone())
+            .map(PathBuf::from)
+            .expect("a Wayland socket");
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("binds");
+        let address = listener.local_addr().expect("an address");
+        let mut serve_options = ServeOptions::new("acme:desktop");
+        serve_options.control_token = Some(Token::new(TOKEN));
+        if !encoders.is_empty() {
+            serve_options.encoders = encoders;
+        }
+        let shutdown = serve_options.shutdown.clone();
+        let served = tokio::spawn(serve(listener, running, serve_options));
+        Self {
+            address,
+            env,
+            notes,
+            socket,
+            served,
+            shutdown,
+            _runtime: runtime,
+        }
+    }
+
+    /// Whether X11 apps run here; prints why not when they do not.
+    pub fn has_x11(&self) -> bool {
+        let display = self.env.iter().any(|(name, value)| name == "DISPLAY" && value.is_some());
+        if !display {
+            eprintln!("skipped the X11 part: {}", self.notes.join("; "));
+        }
+        display
+    }
+
+    /// A client of `role`.
+    pub async fn connect(&self, role: Role) -> (Client, Events) {
+        let mut options = ClientOptions::new(role, "ci", "linux backend test");
+        if role == Role::Control {
+            options = options.with_token(Token::new(TOKEN));
+        }
+        tokio::time::timeout(PATIENCE, connect(self.address, options))
+            .await
+            .expect("connects in time")
+            .expect("the host welcomes the client")
+    }
+
+    /// Stops the host and checks it ended cleanly.
+    pub async fn stop(self) {
+        self.shutdown.cancel();
+        let result = tokio::time::timeout(PATIENCE, self.served)
+            .await
+            .expect("the host stops")
+            .expect("the host task did not panic");
+        assert!(result.is_ok(), "{result:?}");
+    }
+}
+
+/// The fixture app, built once: `DEVLANES_GUI_FIXTURE` when set, else next
+/// to this test's target directory, built with cargo when missing.
+pub fn fixture() -> &'static Path {
+    static FIXTURE: OnceLock<PathBuf> = OnceLock::new();
+    FIXTURE.get_or_init(|| {
+        if let Some(path) = std::env::var_os("DEVLANES_GUI_FIXTURE").filter(|v| !v.is_empty()) {
+            return PathBuf::from(path);
+        }
+        // target/debug/deps/it-HASH -> target/debug/devlanes-gui-fixture
+        let exe = std::env::current_exe().expect("the test binary");
+        let dir = exe
+            .parent()
+            .and_then(Path::parent)
+            .expect("the target directory");
+        // Built every run, so a changed fixture never runs stale; cargo
+        // returns at once when it is up to date.
+        let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+        let status = std::process::Command::new(cargo)
+            .args(["build", "-p", "devlanes-gui-fixture"])
+            .status()
+            .expect("runs cargo");
+        assert!(status.success(), "cargo build -p devlanes-gui-fixture failed");
+        dir.join("devlanes-gui-fixture")
+    })
+}

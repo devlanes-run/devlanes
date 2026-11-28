@@ -34,6 +34,8 @@ enum Line {
     Popup { parent: usize, x: i32, y: i32, size: (u32, u32) },
     /// Close a window as the app.
     Close(usize),
+    /// Start a move of a window with its next left press, as a title bar does.
+    Drag(usize),
     /// Set the clipboard text.
     Copy(String),
     /// Print the clipboard text.
@@ -52,12 +54,22 @@ struct Open {
     surface: Option<Surface<OwnedDisplayHandle, Rc<Window>>>,
     /// Where the pointer last was, for press lines.
     pointer: PhysicalPosition<f64>,
+    /// The next left press starts a move.
+    drag: bool,
+    /// A press came and the window has not drawn since: with
+    /// `--focus-delay`, keys now are dropped, as toolkits that move focus a
+    /// frame after the click drop them.
+    focusing: bool,
+    /// Pictures drawn so far.
+    draws: u32,
 }
 
 /// The app.
 struct App {
     first_size: (u32, u32),
     title: String,
+    /// `--focus-delay`: see [`Open::focusing`].
+    focus_delay: bool,
     context: Option<Context<OwnedDisplayHandle>>,
     windows: HashMap<WindowId, Open>,
     next: usize,
@@ -99,6 +111,10 @@ fn parse_line(line: &str) -> Line {
         },
         "close" => match number(0) {
             Some(window) => Line::Close(window as usize),
+            None => Line::Unknown(line.to_owned()),
+        },
+        "drag" => match number(0) {
+            Some(window) => Line::Drag(window as usize),
             None => Line::Unknown(line.to_owned()),
         },
         "copy" => Line::Copy(line.trim_start().trim_start_matches("copy").trim_start().to_owned()),
@@ -143,9 +159,12 @@ impl App {
     /// window and where.
     fn open(&mut self, event_loop: &ActiveEventLoop, size: (u32, u32), popup: Option<(usize, i32, i32)>) {
         let number = self.next;
+        // No decorations: a title bar the toolkit draws would be part of the
+        // window the host reports, and the grid must cover all of it.
         let mut attributes = WindowAttributes::default()
             .with_title(format!("{} {number}", self.title))
-            .with_inner_size(PhysicalSize::new(size.0, size.1));
+            .with_inner_size(PhysicalSize::new(size.0, size.1))
+            .with_decorations(false);
         attributes = platform::app_id(attributes);
         if let Some((parent, x, y)) = popup {
             let Some(parent) = self.windows.values().find(|w| w.number == parent) else {
@@ -183,6 +202,9 @@ impl App {
                 window,
                 surface,
                 pointer: PhysicalPosition::new(0.0, 0.0),
+                drag: false,
+                focusing: false,
+                draws: 0,
             },
         );
     }
@@ -201,10 +223,21 @@ impl App {
             return;
         };
         let grid = draw_grid(Size::new(size.width, size.height));
+        open.draws = open.draws.wrapping_add(1);
+        let draws = open.draws;
         let drawn = surface.resize(width, height).and_then(|()| {
             let mut buffer = surface.buffer_mut()?;
             for (pixel, bgra) in buffer.iter_mut().zip(grid.chunks_exact(4)) {
                 *pixel = u32::from(bgra[2]) << 16 | u32::from(bgra[1]) << 8 | u32::from(bgra[0]);
+            }
+            // The draw count as bits along the bottom row, white for 1, so
+            // every picture differs from the one before and a codec that
+            // skips unchanged pictures still sends it. The grid checks look
+            // only at the cells' centres.
+            let bottom = (size.height as usize - 1) * size.width as usize;
+            for bit in 0..32.min(size.width as usize) {
+                let on = draws >> bit & 1 == 1;
+                buffer[bottom + bit] = if on { 0x00ff_ffff } else { 0 };
             }
             buffer.present()
         });
@@ -218,6 +251,15 @@ impl App {
         match line {
             Line::Open(width, height) => self.open(event_loop, (width, height), None),
             Line::Popup { parent, x, y, size } => self.open(event_loop, size, Some((parent, x, y))),
+            Line::Drag(number) => {
+                match self.windows.values_mut().find(|w| w.number == number) {
+                    Some(open) => {
+                        open.drag = true;
+                        say(&format!("armed {number}"));
+                    }
+                    None => say(&format!("error no window {number}")),
+                }
+            }
             Line::Close(number) => {
                 let id = self.windows.iter().find(|(_, w)| w.number == number).map(|(id, _)| *id);
                 if let Some(id) = id {
@@ -291,6 +333,7 @@ impl ApplicationHandler<Line> for App {
         match event {
             WindowEvent::RedrawRequested => {
                 redraw = false;
+                open.focusing = false;
                 self.draw(id);
             }
             WindowEvent::Resized(size) => say(&format!("resized {number} {} {}", size.width, size.height)),
@@ -310,6 +353,15 @@ impl ApplicationHandler<Line> for App {
                     at.y.round() as i64,
                     button_word(button)
                 ));
+                if state == ElementState::Pressed {
+                    open.focusing = self.focus_delay;
+                    if button == MouseButton::Left && std::mem::take(&mut open.drag) {
+                        match open.window.drag_window() {
+                            Ok(()) => say(&format!("dragging {number}")),
+                            Err(error) => say(&format!("error cannot drag: {error}")),
+                        }
+                    }
+                }
             }
             WindowEvent::MouseWheel { delta, .. } => {
                 let (x, y) = match delta {
@@ -317,6 +369,10 @@ impl ApplicationHandler<Line> for App {
                     MouseScrollDelta::PixelDelta(at) => (at.x, at.y),
                 };
                 say(&format!("wheel {number} {x} {y}"));
+            }
+            WindowEvent::KeyboardInput { event, .. } if open.focusing => {
+                let _ = event;
+                say(&format!("dropped {number}"));
             }
             WindowEvent::KeyboardInput { event, .. } => {
                 let word = match event.state {
@@ -412,12 +468,17 @@ mod platform {
 }
 
 /// Starts the app: `--size WIDTHxHEIGHT` and `--title TEXT` set the first
-/// window.
+/// window, and `--focus-delay` drops keys between a press and the next draw.
 fn main() -> std::process::ExitCode {
     let mut first_size = DEFAULT_SIZE;
     let mut title = "devlanes fixture".to_owned();
+    let mut focus_delay = false;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
+        if arg == "--focus-delay" {
+            focus_delay = true;
+            continue;
+        }
         match (arg.as_str(), args.next()) {
             ("--size", Some(size)) => match parse_size(&size) {
                 Some(size) => first_size = size,
@@ -428,7 +489,9 @@ fn main() -> std::process::ExitCode {
             },
             ("--title", Some(text)) => title = text,
             _ => {
-                eprintln!("devlanes-gui-fixture: usage: devlanes-gui-fixture [--size WIDTHxHEIGHT] [--title TEXT]");
+                eprintln!(
+                    "devlanes-gui-fixture: usage: devlanes-gui-fixture [--size WIDTHxHEIGHT] [--title TEXT] [--focus-delay]"
+                );
                 return std::process::ExitCode::from(2);
             }
         }
@@ -454,6 +517,7 @@ fn main() -> std::process::ExitCode {
     let mut app = App {
         first_size,
         title,
+        focus_delay,
         context: None,
         windows: HashMap::new(),
         next: 1,

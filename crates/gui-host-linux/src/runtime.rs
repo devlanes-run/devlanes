@@ -173,17 +173,4 @@ mod tests {
             .expect("chmod");
         assert_eq!(private(dir.path()), Ok(()));
     }
-
-    /// Without Xwayland the unit loses an inherited `DISPLAY`; with it, it
-    /// gets the host's own display.
-    #[test]
-    fn display_follows_xwayland() {
-        let socket = Path::new("/run/user/1000/devlanes-gui-1");
-        let without = unit_env(socket, None);
-        assert!(without.contains(&("DISPLAY".to_owned(), None)));
-        let with = unit_env(socket, Some(3));
-        assert!(with.contains(&("DISPLAY".to_owned(), Some(":3".to_owned()))));
-        assert!(with.contains(&("WAYLAND_DISPLAY".to_owned(), Some(socket.display().to_string()))));
-        assert!(with.contains(&("WAYLAND_SOCKET".to_owned(), None)));
-    }
 }
