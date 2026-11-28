@@ -3539,6 +3539,37 @@ fn remote_use_says_where_the_lane_comes_from() {
     assert_eq!(serde_json::from_str::<Value>(&json).expect("json"), data);
 }
 
+/// After `remote disconnect --forget`, the box's name is a host name again,
+/// which often resolves on a LAN: the output says that typing it now tries
+/// SSH. Plain output keeps the fields a script reads.
+#[test]
+fn remote_disconnect_forget_says_the_name_now_means_ssh() {
+    let render = |mode: OutputMode, data: &Value| {
+        runtime(mode)
+            .reporter()
+            .result(&Report::new(Method::Disconnect, data))
+            .expect("render")
+            .stdout
+    };
+    let forgot = json!({"disconnected": ["hzk"], "forgotten": ["hzk"]});
+    assert_eq!(
+        render(OutputMode::Human, &forgot),
+        "forgot hzk; connecting to it again needs a new ticket, and devlanes remote connect hzk would now try it as an SSH host\n"
+    );
+    assert_eq!(
+        render(OutputMode::Agent, &forgot),
+        "forgot hzk; connecting to it again needs a new ticket, and `devlanes remote connect hzk` would now try it as an SSH host\n"
+    );
+    assert_eq!(
+        render(OutputMode::Plain, &forgot),
+        "disconnected: hzk\nforgotten: hzk\n"
+    );
+    assert_eq!(
+        render(OutputMode::Human, &json!({"disconnected": ["hzk"]})),
+        "disconnected: hzk\n"
+    );
+}
+
 /// `remote ls` gives each skipped lane a note with the lane in use and the
 /// command that switches, marks the lanes chosen for a box, and lists this
 /// machine's lanes a box lane is in use instead of. `--json` keeps every

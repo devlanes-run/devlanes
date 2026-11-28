@@ -2312,6 +2312,37 @@ fn skipped_note(host: &str, skipped: &Value) -> String {
     }
 }
 
+/// `remote disconnect`: the boxes disconnected, and for each one forgotten
+/// what its name now means. A box's name comes from its host name, which
+/// often resolves on a LAN, so typing it again would try SSH.
+pub(super) fn remote_disconnect(data: &Value, cx: &Ctx<'_>) -> Vec<String> {
+    let names = |key: &str| -> Vec<&str> {
+        data.get(key)
+            .and_then(Value::as_array)
+            .map(|names| names.iter().filter_map(Value::as_str).collect())
+            .unwrap_or_default()
+    };
+    let forgotten = names("forgotten");
+    if cx.mode == crate::OutputMode::Plain || forgotten.is_empty() {
+        return tree(data);
+    }
+    let mut lines: Vec<String> = names("disconnected")
+        .into_iter()
+        .filter(|name| !forgotten.contains(name))
+        .map(|name| format!("disconnected: {}", clean(name)))
+        .collect();
+    let tick = if cx.agent() { "`" } else { "" };
+    lines.extend(forgotten.into_iter().map(|name| {
+        format!(
+            "forgot {}; connecting to it again needs a new ticket, and \
+             {tick}devlanes remote connect {}{tick} would now try it as an SSH host",
+            clean(name),
+            crate::shell_quote(name)
+        )
+    }));
+    lines
+}
+
 /// `remote use`: where the lane's hostnames come from now, and the lane that
 /// no longer serves them.
 pub(super) fn remote_use(data: &Value, cx: &Ctx<'_>) -> Vec<String> {

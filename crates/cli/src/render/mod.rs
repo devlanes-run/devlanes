@@ -211,6 +211,7 @@ pub(crate) fn result(method: Method, data: &Value, cx: &Ctx<'_>) -> Vec<String> 
         Method::HostList => other::host_list(data),
         Method::Connect => other::connect(data, cx),
         Method::RemoteUse => other::remote_use(data, cx),
+        Method::Disconnect => other::remote_disconnect(data, cx),
         Method::RemotePair => other::daemon_pair(data, cx),
         Method::RemoteClients => other::daemon_clients(data, cx),
         Method::RemoteRevoke => other::daemon_revoke(data, cx),
