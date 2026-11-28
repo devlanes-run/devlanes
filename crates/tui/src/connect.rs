@@ -567,10 +567,22 @@ impl Paired {
     /// was this box under an older key: the TUI's `f` on that box, which is
     /// listed as long as it is paired.
     pub fn held_words(&self) -> Option<String> {
+        // A re-pair of the same key keeps its name, so the suffix stays
+        // until this pairing is forgotten too.
+        let name = &self.name;
         self.held_by_pairing.as_ref().map(|held| {
+            // The name this pairing asked for is the stored one without the
+            // daemon's `-2` to `-9`, which may differ in case from the
+            // holder's; without a suffix, the holder's spelling.
+            let wanted = name
+                .rsplit_once('-')
+                .filter(|(_, n)| matches!(n.as_bytes(), [b'2'..=b'9']))
+                .map_or(held.as_str(), |(base, _)| base);
             format!(
                 "{held} is kept by an earlier pairing. If that was this box before its key \
-                 changed, select {held} in the Boxes view and press f to forget it."
+                 changed, select {held} in the Boxes view and press f to forget it. This box \
+                 stays {name}; to have it as {wanted}, forget {name} too and pair again with a \
+                 new ticket."
             )
         })
     }
@@ -1064,6 +1076,11 @@ fn no_ticket(code: &str, message: &str) -> NoTicket {
     if code == "p2p_unavailable"
         && let Some((reason, when)) = message.split_once("; run devlanes daemon restart")
     {
+        // "No ticket:" already says what a ", so ..." clause would; a
+        // reason without one is kept whole.
+        let reason = reason
+            .split_once(", so ")
+            .map_or(reason, |(cause, _)| cause);
         return NoTicket::NeedsRestart {
             reason: reason.to_owned(),
             when: when.trim_end_matches('.').to_owned(),
@@ -1541,8 +1558,32 @@ mod tests {
             held.held_words().as_deref(),
             Some(
                 "acme is kept by an earlier pairing. If that was this box before its key \
-                 changed, select acme in the Boxes view and press f to forget it."
+                 changed, select acme in the Boxes view and press f to forget it. This box \
+                 stays acme-2; to have it as acme, forget acme-2 too and pair again with a \
+                 new ticket."
             )
+        );
+        // The holder's spelling names the holder; the name to get back is
+        // this pairing's own, without the suffix.
+        let other_case = paired(json!({"held_by_pairing": "Acme"}));
+        assert_eq!(
+            other_case.held_words().as_deref(),
+            Some(
+                "Acme is kept by an earlier pairing. If that was this box before its key \
+                 changed, select Acme in the Boxes view and press f to forget it. This box \
+                 stays acme-2; to have it as acme, forget acme-2 too and pair again with a \
+                 new ticket."
+            )
+        );
+        // Without the daemon's suffix, the holder's spelling is the one.
+        let unsuffixed = Paired::of(&json!({"paired": {"name": "studio",
+            "held_by_pairing": "Acme"}}))
+        .expect("paired");
+        assert!(
+            unsuffixed
+                .held_words()
+                .is_some_and(|words| words.contains("to have it as Acme,")),
+            "{unsuffixed:?}"
         );
         for absent in [json!({}), json!({"held_by_pairing": null})] {
             assert_eq!(paired(absent).held_words(), None);
@@ -1641,8 +1682,7 @@ mod tests {
         assert!(matches!(
             &dialog.state,
             PairState::Offer(Offer { no_ticket: Some(NoTicket::NeedsRestart { reason, when }), .. })
-                if reason == "this machine cannot read the clients paired with it by ticket, \
-                              so it hands out no ticket"
+                if reason == "this machine cannot read the clients paired with it by ticket"
                     && when == " once the state database is readable"
         ));
         assert!(!dialog.may_fetch_ticket());

@@ -3502,14 +3502,14 @@ fn ticket_connects_show_the_daemons_text_as_it_is() {
     };
     assert!(
         suffixed(json!("acme"), OutputMode::Human).starts_with(
-            "paired; this machine keeps the box as acme-2\nacme is kept by an earlier pairing; if that was this box before its key changed, forget it with devlanes remote disconnect acme --forget\nto connect to it again: devlanes remote connect acme-2\n"
+            "paired; this machine keeps the box as acme-2\nacme is kept by an earlier pairing; if that was this box before its key changed, forget it with devlanes remote disconnect acme --forget. This box stays acme-2; to have it as acme, forget acme-2 too and pair again with a new ticket.\nto connect to it again: devlanes remote connect acme-2\n"
         ),
         "{}",
         suffixed(json!("acme"), OutputMode::Human)
     );
     assert!(
         suffixed(json!("acme"), OutputMode::Agent).starts_with(
-            "paired box=acme-2 kept=false: `devlanes remote connect acme-2` connects to it again without a ticket\nacme is kept by an earlier pairing; if that was this box before its key changed, forget it with `devlanes remote disconnect acme --forget`\n"
+            "paired box=acme-2 kept=false: `devlanes remote connect acme-2` connects to it again without a ticket\nacme is kept by an earlier pairing; if that was this box before its key changed, forget it with `devlanes remote disconnect acme --forget`. This box stays acme-2; to have it as acme, forget acme-2 too and pair again with a new ticket.\n"
         ),
         "{}",
         suffixed(json!("acme"), OutputMode::Agent)
@@ -3518,6 +3518,15 @@ fn ticket_connects_show_the_daemons_text_as_it_is() {
         serde_json::from_str(&suffixed(json!("acme"), OutputMode::Json)).expect("json");
     assert_eq!(json["paired"]["held_by_pairing"], "acme", "{json}");
     assert!(!suffixed(Value::Null, OutputMode::Human).contains("earlier pairing"));
+    // The holder keeps its stored spelling; the name to get back is the one
+    // this pairing was given before its suffix.
+    let spelled = suffixed(json!("Acme"), OutputMode::Agent);
+    assert!(
+        spelled.contains(
+            "\nAcme is kept by an earlier pairing; if that was this box before its key changed, forget it with `devlanes remote disconnect Acme --forget`. This box stays acme-2; to have it as acme, forget acme-2 too and pair again with a new ticket.\n"
+        ),
+        "{spelled}"
+    );
     assert!(
         paired(true, true, OutputMode::Human)
             .contains("already paired with the box and keeps its name acme; --name was ignored")
@@ -3772,9 +3781,10 @@ fn remote_use_says_where_the_lane_comes_from() {
 
 /// After `remote disconnect --forget`, the box's name is a host name again,
 /// which often resolves on a LAN: the output says that typing it now tries
-/// SSH. Plain output keeps the fields a script reads.
+/// SSH or a `remote.boxes` entry. Plain output keeps the fields a script
+/// reads.
 #[test]
-fn remote_disconnect_forget_says_the_name_now_means_ssh() {
+fn remote_disconnect_forget_says_what_the_name_now_means() {
     let render = |mode: OutputMode, data: &Value| {
         runtime(mode)
             .reporter()
@@ -3785,11 +3795,11 @@ fn remote_disconnect_forget_says_the_name_now_means_ssh() {
     let forgot = json!({"disconnected": ["hzk"], "forgotten": ["hzk"]});
     assert_eq!(
         render(OutputMode::Human, &forgot),
-        "forgot hzk; connecting to it again needs a new ticket, and devlanes remote connect hzk would now try it as an SSH host\n"
+        "forgot hzk; connecting to it again needs a new ticket, and devlanes remote connect hzk would now take it as an SSH host or a remote.boxes entry of that name\n"
     );
     assert_eq!(
         render(OutputMode::Agent, &forgot),
-        "forgot hzk; connecting to it again needs a new ticket, and `devlanes remote connect hzk` would now try it as an SSH host\n"
+        "forgot hzk; connecting to it again needs a new ticket, and `devlanes remote connect hzk` would now take it as an SSH host or a remote.boxes entry of that name\n"
     );
     assert_eq!(
         render(OutputMode::Plain, &forgot),

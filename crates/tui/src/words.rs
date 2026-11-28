@@ -523,15 +523,28 @@ pub fn rpc(error: &RpcError) -> Worded {
             (message.replace('`', ""), rest, None)
         }
         // A name an earlier pairing by ticket holds: the daemon's text names
-        // the CLI's forget and `--name`, so the TUI says it with `f`.
+        // the CLI's forget and `--name`, so the TUI says it with `f`. With
+        // `ticket_used` the box already spent the ticket, so a new one is
+        // needed.
         "box_name_taken" if field(data, "taken_by") == "p2p" && !field(data, "name").is_empty() => {
             let name = field(data, "name");
             let mut detail = rest;
-            detail.push(format!(
-                "If that was this box before its key changed, select {name} in the Boxes view, \
-                 press f to forget it, and pair again with this ticket. Otherwise pair again \
-                 with another name."
-            ));
+            detail.push(
+                if data.get("ticket_used").and_then(Value::as_bool) == Some(true) {
+                    format!(
+                        "If that was this box before its key changed, select {name} in the Boxes \
+                     view, press f to forget it, then get a new ticket (p in the box's Boxes \
+                     view) and pair again. Otherwise pair again with a new ticket and another \
+                     name."
+                    )
+                } else {
+                    format!(
+                        "If that was this box before its key changed, select {name} in the Boxes \
+                     view, press f to forget it, and pair again with this ticket. Otherwise \
+                     pair again with another name."
+                    )
+                },
+            );
             (
                 format!("the box name {name} is taken by another box paired by ticket here"),
                 detail,
@@ -911,6 +924,20 @@ mod tests {
                 ]
                 .as_slice()
             )
+        );
+        // Taken after the box used the ticket: a new ticket is needed.
+        let spent = worded(
+            "box_name_taken",
+            json!({"name": "acme", "taken_by": "p2p", "ticket_used": true,
+                   "message": "the box name acme is taken by another box paired by ticket here"}),
+        );
+        assert_eq!(
+            spent.detail,
+            [
+                "If that was this box before its key changed, select acme in the Boxes view, \
+                 press f to forget it, then get a new ticket (p in the box's Boxes view) and \
+                 pair again. Otherwise pair again with a new ticket and another name."
+            ]
         );
         let refused = worded(
             "bad_request",

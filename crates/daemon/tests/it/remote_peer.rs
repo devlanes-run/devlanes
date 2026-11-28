@@ -221,7 +221,32 @@ async fn a_ticket_pairs_and_connects_until_the_box_refuses_the_key() {
 
         // Forgetting closes the live link and deletes the pairing, so the
         // next ticket pairs a box this machine does not know; only names
-        // paired by ticket are forgotten.
+        // paired by ticket are forgotten. A name in another case is refused
+        // with the stored spelling, as a connect is, and forgets nothing.
+        let shouted = name.to_uppercase();
+        let ambiguous = client
+            .h
+            .call(
+                Method::Disconnect,
+                json!({"host": shouted, "forget": true}),
+                Context::default(),
+            )
+            .await
+            .expect_err("another case is not this box");
+        assert_eq!(ambiguous.code, "box_name_ambiguous", "{ambiguous:?}");
+        assert_eq!(
+            ambiguous.data["paired_name"],
+            name.as_str(),
+            "{ambiguous:?}"
+        );
+        assert!(
+            ambiguous.data["message"]
+                .as_str()
+                .is_some_and(|message| message
+                    .contains(&format!("devlanes remote disconnect {name} --forget"))),
+            "{ambiguous:?}"
+        );
+        assert_eq!(store.p2p_boxes().await.expect("boxes").len(), 1);
         let forgot = client
             .h
             .call(
@@ -589,14 +614,20 @@ async fn a_taken_name_fails_and_stores_nothing() {
         .encode();
         let client =
             ClientSide::start_peer(&tmp, "client", "11975-11999", &[], peers.endpoint()).await;
+        // (name asked for, code, taken_by, the box used the ticket)
         let rows = [
-            (Some("ACME"), "box_name_taken", Some("p2p")),
-            (Some("desk"), "box_name_taken", Some("ssh_or_command")),
-            (Some("Lab"), "box_name_taken", Some("user_config")),
-            (Some("dlp1lab"), "bad_request", None),
-            (None, "box_name_taken", Some("ssh_or_command")),
+            (Some("ACME"), "box_name_taken", Some("p2p"), false),
+            (
+                Some("desk"),
+                "box_name_taken",
+                Some("ssh_or_command"),
+                false,
+            ),
+            (Some("Lab"), "box_name_taken", Some("user_config"), false),
+            (Some("dlp1lab"), "bad_request", None, false),
+            (None, "box_name_taken", Some("ssh_or_command"), true),
         ];
-        for (name, code, taken_by) in rows {
+        for (name, code, taken_by, used) in rows {
             let refused = client
                 .h
                 .call(
@@ -615,6 +646,16 @@ async fn a_taken_name_fails_and_stores_nothing() {
                 .as_str()
                 .is_some_and(|message| message.contains("--forget"));
             assert_eq!(forget, taken_by == Some("p2p"), "{name:?}: {refused:?}");
+            // The hint names the pairing as stored, which `--forget` finds.
+            if forget {
+                let message = refused.data["message"].as_str().unwrap_or_default();
+                assert!(message.contains("disconnect acme --forget"), "{message}");
+            }
+            assert_eq!(
+                refused.data["ticket_used"].as_bool().unwrap_or(false),
+                used,
+                "{name:?}: {refused:?}"
+            );
         }
         assert_eq!(
             desk.answered.load(Ordering::SeqCst),
@@ -641,7 +682,7 @@ async fn a_taken_name_fails_and_stores_nothing() {
                 .expect("free the name");
         }
         store
-            .add_p2p_box(paired_box("mesa", 'c', false, 1))
+            .add_p2p_box(paired_box("Mesa", 'c', false, 1))
             .await
             .expect("an earlier pairing");
         let suffixed = connect_unattended(&client, json!({"ticket": ticket}))
@@ -649,7 +690,7 @@ async fn a_taken_name_fails_and_stores_nothing() {
             .expect("paired under a suffix");
         assert_eq!(
             suffixed["paired"],
-            json!({"name": "mesa-2", "kept": false, "name_ignored": false, "held_by_pairing": "mesa"}),
+            json!({"name": "mesa-2", "kept": false, "name_ignored": false, "held_by_pairing": "Mesa"}),
             "{suffixed}"
         );
         store.close().await.expect("close");
