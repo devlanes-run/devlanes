@@ -221,7 +221,32 @@ async fn a_ticket_pairs_and_connects_until_the_box_refuses_the_key() {
 
         // Forgetting closes the live link and deletes the pairing, so the
         // next ticket pairs a box this machine does not know; only names
-        // paired by ticket are forgotten.
+        // paired by ticket are forgotten. A name in another case is refused
+        // with the stored spelling, as a connect is, and forgets nothing.
+        let shouted = name.to_uppercase();
+        let ambiguous = client
+            .h
+            .call(
+                Method::Disconnect,
+                json!({"host": shouted, "forget": true}),
+                Context::default(),
+            )
+            .await
+            .expect_err("another case is not this box");
+        assert_eq!(ambiguous.code, "box_name_ambiguous", "{ambiguous:?}");
+        assert_eq!(
+            ambiguous.data["paired_name"],
+            name.as_str(),
+            "{ambiguous:?}"
+        );
+        assert!(
+            ambiguous.data["message"]
+                .as_str()
+                .is_some_and(|message| message
+                    .contains(&format!("devlanes remote disconnect {name} --forget"))),
+            "{ambiguous:?}"
+        );
+        assert_eq!(store.p2p_boxes().await.expect("boxes").len(), 1);
         let forgot = client
             .h
             .call(

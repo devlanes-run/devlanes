@@ -1026,6 +1026,23 @@ impl Inner {
             .await
             .map_err(crate::registry::store_error)?
         else {
+            // As `connect` does: a name in another case is refused with the
+            // stored spelling, never matched silently.
+            if let Some(paired) = self.peer_box_spelled(name).await? {
+                return Err(RpcError::new(
+                    "box_name_ambiguous",
+                    json!({
+                        "name": name,
+                        "paired_name": paired,
+                        "message": format!(
+                            "{name} differs only in case from {paired}, a box paired by ticket \
+                             here; to forget that pairing, run `devlanes remote disconnect \
+                             {paired} --forget`"
+                        ),
+                    }),
+                    1,
+                ));
+            }
             return Err(RpcError::new(
                 "box_not_paired_by_ticket",
                 json!({

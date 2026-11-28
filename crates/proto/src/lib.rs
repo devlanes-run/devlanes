@@ -348,8 +348,9 @@ pub enum Method {
     /// a restart. Reply `{disconnected: [host]}`. With `forget: true` and a
     /// box paired by ticket as `host`, it also deletes that pairing, so
     /// connecting the box again needs a new ticket, and the reply has
-    /// `forgotten: [host]`; any other `host` fails with
-    /// `box_not_paired_by_ticket` (`{host, message}`).
+    /// `forgotten: [host]`; a `host` that differs only in case from such a
+    /// box fails with `box_name_ambiguous` (`{name, paired_name, message}`),
+    /// and any other with `box_not_paired_by_ticket` (`{host, message}`).
     #[serde(rename = "disconnect")]
     Disconnect,
     /// Client side, for `devlanes remote ls` and the TUI: every known box with
