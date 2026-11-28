@@ -1107,8 +1107,8 @@ fn p2p_checks(p2p: &Value) -> Vec<Check> {
             Check::new(
                 "p2p",
                 Outcome::Fail,
-                "the daemon could not read which machines are paired with it by ticket, so it \
-                 keeps listening for them and does not exit when idle",
+                "the daemon could not read which machines are paired with it by ticket, so none \
+                 of them can connect",
             )
             .fix("devlanes daemon restart once the state database is readable"),
         );
