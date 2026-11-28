@@ -1505,6 +1505,7 @@ impl Inner {
                     "name": paired.name,
                     "kept": paired.kept,
                     "name_ignored": paired.kept && asked,
+                    "held_by_pairing": paired.held_by_pairing,
                 }));
                 args.host = paired.name;
                 held = Some(paired.connecting);

@@ -109,6 +109,27 @@ impl BusyLog {
     }
 }
 
+/// The warning when the clients paired by ticket cannot be read at start.
+pub(super) const LOAD_FAILED_LOG: &str = "cannot read the clients paired by ticket, so until the \
+     daemon restarts this machine hands out no ticket and does not listen for those clients, \
+     who see it as unreachable and keep trying, and it keeps the ports its listener used. Run \
+     `devlanes daemon restart` once the state database is readable";
+
+/// What `remote.pair` with `ticket` answers in that state.
+pub(super) const LOAD_FAILED_TICKET: &str = "this machine cannot read the clients paired with it \
+     by ticket, so it hands out no ticket; run `devlanes daemon restart` once the state database \
+     is readable";
+
+/// Marks the startup load done when dropped, however the task ends.
+struct MarkLoaded<'a>(&'a tokio::sync::watch::Sender<bool>);
+
+impl Drop for MarkLoaded<'_> {
+    /// Lets waiting tickets go on.
+    fn drop(&mut self) {
+        self.0.send_replace(true);
+    }
+}
+
 /// How [`Inner::note_wrong_secret`] logs one wrong secret.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Logged {
@@ -164,9 +185,13 @@ pub(crate) struct PeerState {
     /// Whether the endpoint listens, which keeps the daemon from exiting idle.
     listening: AtomicBool,
     /// Set when reading `p2p_clients` at start failed: clients may be paired
-    /// that `pinned` does not know, so the endpoint never stops listening
-    /// and its kept ports are never removed until the daemon restarts.
+    /// that `pinned` does not know, so no ticket is handed out, the endpoint
+    /// does not listen, and its kept ports are never removed until the
+    /// daemon restarts.
     load_failed: AtomicBool,
+    /// Becomes true once the startup load filled `pinned` or failed, so a
+    /// ticket minted right after a start waits for it.
+    loaded: tokio::sync::watch::Sender<bool>,
     /// Held while the listening rule is applied and while the pinned keys
     /// change, so a change and the listening state it implies are applied
     /// in the order they happened.
@@ -193,6 +218,7 @@ impl Default for PeerState {
             pinned: Pinned::default(),
             listening: AtomicBool::new(false),
             load_failed: AtomicBool::new(false),
+            loaded: tokio::sync::watch::Sender::new(false),
             rule: tokio::sync::Mutex::new(()),
             accept: Mutex::new(None),
             load: Mutex::new(None),
@@ -213,10 +239,20 @@ impl PeerState {
     }
 
     /// After `daemon reset-state` emptied `p2p_clients`: no client can be
-    /// paired that `pinned` misses, so a failed load no longer holds the
-    /// listener.
+    /// paired that `pinned` misses, so a failed load no longer stops tickets
+    /// or holds the ports.
     pub(super) fn forget_failed_load(&self) {
         self.load_failed.store(false, Ordering::SeqCst);
+    }
+
+    /// Waits until the startup load is done, then says whether it failed.
+    /// A ticket waits for it: listening before the paired keys are pinned
+    /// would refuse those clients in the handshake, which they take as
+    /// permanent.
+    pub(super) async fn load_failed(&self) -> bool {
+        let mut loaded = self.loaded.subscribe();
+        let _ = loaded.wait_for(|loaded| *loaded).await;
+        self.load_failed.load(Ordering::SeqCst)
     }
 }
 
@@ -366,6 +402,8 @@ impl Inner {
         }
         let engine = self.clone();
         let task = tokio::spawn(async move {
+            // Also on a panic or an abort, so no ticket waits forever.
+            let _loaded = MarkLoaded(&engine.remote.peer.loaded);
             {
                 // Rows and pins change together under this lock, so the
                 // pins loaded here match the rows read.
@@ -387,15 +425,12 @@ impl Inner {
                     }
                     Err(error) => {
                         engine.remote.peer.load_failed.store(true, Ordering::SeqCst);
-                        tracing::warn!(
-                            %error,
-                            "cannot read the clients paired by ticket; until the daemon \
-                             restarts, the endpoint does not stop listening or forget its ports, \
-                             and the daemon does not exit when idle. Run `devlanes daemon \
-                             restart` once the state database is readable"
-                        );
+                        tracing::warn!(%error, "{LOAD_FAILED_LOG}");
                     }
                 }
+                // Before the rule lock is released, so a ticket waiting for
+                // the load applies the rule with these pins.
+                engine.remote.peer.loaded.send_replace(true);
             }
             if let Err(error) = engine.refresh_listening().await {
                 tracing::warn!(%error, "cannot listen for clients paired by ticket");
@@ -461,7 +496,8 @@ impl Inner {
         } else if !should_listen(pinned > 0, until)
             && listening
             // After a failed load the pinned set may miss clients that are
-            // paired, so the endpoint keeps listening, and its ports.
+            // paired, so their box's ports are never forgotten. No ticket is
+            // minted in that state, so the endpoint does not listen either.
             && !state.load_failed.load(Ordering::SeqCst)
         {
             endpoint.listen(None).await?;
