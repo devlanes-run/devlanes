@@ -626,7 +626,8 @@ impl Inner {
 
     /// A ticket for `remote.pair`, as text with its secret: mints the
     /// secret, listens and reads the address to put in it, waiting at most
-    /// `wait` for the address when set. A failure takes the secret back and
+    /// `wait` in all for the startup load of the paired clients and the
+    /// address when set. A failure takes the secret back and
     /// applies the listening rule again, so a ticket nobody got leaves no
     /// listener behind. A ticket with a relay and no address of this
     /// machine is not handed out: iroh reports that only without a network,
@@ -648,6 +649,35 @@ impl Inner {
                 1,
             ));
         };
+        // One deadline for the startup load and the address, so a slow load
+        // cannot hold up a code that waits for the ticket.
+        let deadline = wait.map(|wait| tokio::time::Instant::now() + wait);
+        // Listening before the paired keys are pinned, or without them after
+        // a failed load, would refuse those clients for good; unreachable,
+        // they keep trying.
+        let load_failed = match deadline {
+            Some(deadline) => tokio::time::timeout_at(deadline, self.remote.peer.load_failed())
+                .await
+                .map_err(|_| {
+                    RpcError::new(
+                        "ticket_not_ready",
+                        json!({"message": "this machine was still reading the clients paired \
+                                           with it by ticket; run devlanes daemon pair again in \
+                                           a few seconds, or devlanes daemon pair --ticket to \
+                                           wait for it"}),
+                        1,
+                    )
+                })?,
+            None => self.remote.peer.load_failed().await,
+        };
+        if load_failed {
+            tracing::warn!("refused a pairing ticket: the clients paired by ticket cannot be read");
+            return Err(RpcError::new(
+                "p2p_unavailable",
+                json!({"message": super::peer::LOAD_FAILED_TICKET}),
+                1,
+            ));
+        }
         let minted = lock(&self.remote.codes).mint_ticket(ephemeral, Instant::now());
         let secret = minted.map_err(random_error)?;
         let read = async {
@@ -658,16 +688,18 @@ impl Inner {
         };
         // The endpoint binds in a task of its own, so ending the wait does
         // not stop a bind halfway; the next call finds it done.
-        let addr = match wait {
-            Some(wait) => tokio::time::timeout(wait, read).await.unwrap_or_else(|_| {
-                Err(RpcError::new(
-                    "ticket_not_ready",
-                    json!({"message": "this machine was still reaching its relay; run devlanes \
+        let addr = match deadline {
+            Some(deadline) => tokio::time::timeout_at(deadline, read)
+                .await
+                .unwrap_or_else(|_| {
+                    Err(RpcError::new(
+                        "ticket_not_ready",
+                        json!({"message": "this machine was still reaching its relay; run devlanes \
                                        daemon pair again in a few seconds, or devlanes daemon \
                                        pair --ticket to wait for it"}),
-                    1,
-                ))
-            }),
+                        1,
+                    ))
+                }),
             None => read.await,
         };
         // A ticket without its relay works on a LAN only and fails across

@@ -2312,6 +2312,37 @@ fn skipped_note(host: &str, skipped: &Value) -> String {
     }
 }
 
+/// `remote disconnect`: the boxes disconnected, and for each one forgotten
+/// what its name now means. A box's name comes from its host name, which
+/// often resolves on a LAN, so typing it again would try SSH.
+pub(super) fn remote_disconnect(data: &Value, cx: &Ctx<'_>) -> Vec<String> {
+    let names = |key: &str| -> Vec<&str> {
+        data.get(key)
+            .and_then(Value::as_array)
+            .map(|names| names.iter().filter_map(Value::as_str).collect())
+            .unwrap_or_default()
+    };
+    let forgotten = names("forgotten");
+    if cx.mode == crate::OutputMode::Plain || forgotten.is_empty() {
+        return tree(data);
+    }
+    let mut lines: Vec<String> = names("disconnected")
+        .into_iter()
+        .filter(|name| !forgotten.contains(name))
+        .map(|name| format!("disconnected: {}", clean(name)))
+        .collect();
+    let tick = if cx.agent() { "`" } else { "" };
+    lines.extend(forgotten.into_iter().map(|name| {
+        format!(
+            "forgot {}; connecting to it again needs a new ticket, and \
+             {tick}devlanes remote connect {}{tick} would now try it as an SSH host",
+            clean(name),
+            crate::shell_quote(name)
+        )
+    }));
+    lines
+}
+
 /// `remote use`: where the lane's hostnames come from now, and the lane that
 /// no longer serves them.
 pub(super) fn remote_use(data: &Value, cx: &Ctx<'_>) -> Vec<String> {
@@ -2396,7 +2427,8 @@ pub(super) fn connect(data: &Value, cx: &Ctx<'_>) -> Vec<String> {
 }
 
 /// The name a box paired by ticket is kept under (`paired: {name, kept,
-/// name_ignored}`) and the command that connects it again. The box chose
+/// name_ignored, held_by_pairing}`), the earlier pairing that holds the name
+/// it would have had, and the command that connects it again. The box chose
 /// the name, which may equal an SSH alias of the user's, so it gets lines
 /// of its own.
 pub(super) fn paired_lines(paired: &Value, cx: &Ctx<'_>) -> Vec<String> {
@@ -2404,13 +2436,30 @@ pub(super) fn paired_lines(paired: &Value, cx: &Ctx<'_>) -> Vec<String> {
     let kept = paired.get("kept").and_then(Value::as_bool) == Some(true);
     let ignored = paired.get("name_ignored").and_then(Value::as_bool) == Some(true);
     let again = format!("devlanes remote connect {}", crate::shell_quote(&name));
+    let tick = if cx.agent() { "`" } else { "" };
+    // The name this box would have had, held by another box paired by
+    // ticket; often this box itself under an earlier key.
+    let held = paired
+        .get("held_by_pairing")
+        .and_then(Value::as_str)
+        .filter(|held| !held.is_empty())
+        .map(|held| {
+            format!(
+                "{} is kept by an earlier pairing; if that was this box before its key changed, \
+                 forget it with {tick}devlanes remote disconnect {} --forget{tick}",
+                clean(held),
+                crate::shell_quote(held)
+            )
+        });
     if cx.agent() {
-        return vec![format!(
+        let mut lines = vec![format!(
             "paired box={name} kept={kept}{}: `{again}` connects to it again without a ticket",
             if ignored { " name_ignored=true" } else { "" }
         )];
+        lines.extend(held);
+        return lines;
     }
-    vec![
+    let mut lines = vec![
         match (kept, ignored) {
             (true, true) => format!(
                 "this machine was already paired with the box and keeps its name {name}; --name \
@@ -2422,7 +2471,11 @@ pub(super) fn paired_lines(paired: &Value, cx: &Ctx<'_>) -> Vec<String> {
             (false, _) => format!("paired; this machine keeps the box as {name}"),
         },
         format!("to connect to it again: {again}"),
-    ]
+    ];
+    if let Some(held) = held {
+        lines.insert(1, held);
+    }
+    lines
 }
 
 /// The error for a `remote.pair` answer with neither a code nor a ticket:

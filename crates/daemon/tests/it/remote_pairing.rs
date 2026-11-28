@@ -1292,6 +1292,73 @@ async fn a_slow_ticket_does_not_hold_up_the_code() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+/// A box that cannot read its clients paired by ticket hands out no ticket,
+/// says why and what to run, and never listens or forgets its ports, so
+/// those clients find it unreachable, which they retry, instead of refused.
+/// Codes for SSH clients still work, also asked for with the ticket, which
+/// then comes back as `ticket_error`.
+async fn a_box_that_cannot_read_its_paired_clients_hands_out_no_ticket() {
+    use diesel::{Connection, RunQueryDsl};
+    tokio::time::timeout(LIMIT, async {
+        let tmp = temp();
+        let peers = MemoryPeers::new();
+        let side =
+            BoxSide::start_peer(&tmp, "box", "11800-11899", Recording::new(&peers, false)).await;
+        side.stop().await;
+        let db = tmp.path.join("box").join("state.db");
+        let mut c = diesel::SqliteConnection::establish(db.to_str().expect("path")).expect("db");
+        diesel::sql_query("DROP TABLE p2p_clients")
+            .execute(&mut c)
+            .expect("drop the table");
+        drop(c);
+
+        let broken = Recording::new(&peers, false);
+        let side = BoxSide::start_peer(&tmp, "box", "11800-11899", broken.clone()).await;
+        let refused = side
+            .h
+            .call(
+                Method::RemotePair,
+                json!({"ticket": true, "code": false}),
+                Context::default(),
+            )
+            .await
+            .expect_err("a ticket without the paired clients");
+        assert_eq!(refused.code, "p2p_unavailable", "{refused:?}");
+        let message = refused.data["message"].as_str().unwrap_or_default();
+        assert!(message.contains("devlanes daemon restart"), "{refused:?}");
+        let both = side
+            .h
+            .call(
+                Method::RemotePair,
+                json!({"ticket": true}),
+                Context::default(),
+            )
+            .await
+            .expect("the code");
+        assert!(
+            both["code"].as_str().is_some() && both.get("ticket").is_none(),
+            "{both}"
+        );
+        assert_eq!(both["ticket_error"]["code"], "p2p_unavailable", "{both}");
+        assert_eq!(both["ticket_error"]["message"], message, "{both}");
+        let code = side
+            .h
+            .call(Method::RemotePair, json!({}), Context::default())
+            .await
+            .expect("a code");
+        assert!(code["code"].as_str().is_some(), "{code}");
+        side.stop().await;
+        assert_eq!(
+            broken.listens(),
+            Vec::<bool>::new(),
+            "neither listened nor forgot its ports"
+        );
+    })
+    .await
+    .expect("timeout");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 /// At daemon start a box tells its endpoint once to stop listening when no
 /// client is paired by ticket, which forgets the ports an earlier listener
 /// kept. With a client paired it never does, also when its listen fails,

@@ -306,9 +306,12 @@ pub enum Method {
     /// the name it already has here when it was paired before (`name` is
     /// then ignored), else under `name` or its own host name made safe
     /// (with `-2` to `-9` when that is taken), with a new link, and the
-    /// answer has `host` and `paired: {name, kept, name_ignored}`, `kept`
-    /// true when an earlier pairing's name was kept and `name_ignored` when
-    /// a `name` was given then; without `background` the first
+    /// answer has `host` and `paired: {name, kept, name_ignored,
+    /// held_by_pairing}`, `kept` true when an earlier pairing's name was
+    /// kept, `name_ignored` when a `name` was given then, and
+    /// `held_by_pairing` the name the box would have had when another box
+    /// paired by ticket holds it and this one got a suffix (perhaps this box
+    /// before its key changed), else `null`; without `background` the first
     /// `remote.state` event has `paired` too. Pairing by ticket fails with
     /// `bad_ticket` (`{message}`) for text that is not a usable ticket,
     /// `box_name_taken` (`{name, taken_by, message}`, `taken_by` one of

@@ -1460,11 +1460,21 @@ impl Inner {
         .await;
         match direct {
             Ok(true) => Ok(Box::new(IrohConnection::new(connection, first, events))),
-            // The paths end when the connection closes.
-            Ok(false) => Err(connection
-                .close_reason()
-                .map_or(PeerError::Closed, |error| closed_dial(&error))
-                .into()),
+            // The paths end when the connection closes. `Closed` only when
+            // `close` ran: this call holds the endpoint, so no release ended it.
+            Ok(false) => Err(if matches!(*self.phase(), Phase::Closed) {
+                PeerError::Closed
+            } else {
+                connection.close_reason().map_or_else(
+                    || {
+                        PeerError::Unreachable(
+                            "the connection ended before a direct path formed".into(),
+                        )
+                    },
+                    |error| closed_dial(&error),
+                )
+            }
+            .into()),
             Err(_) => {
                 connection.close(VarInt::from_u32(NO_DIRECT_PATH), b"no direct path");
                 Err(PeerError::NoDirectPath {
@@ -2026,8 +2036,10 @@ mod tests {
     }
 
     /// `listen(None)` on an endpoint that never bound, as the daemon calls it
-    /// at startup when nothing needs a listener, removes a `p2p-port` left
-    /// behind and does nothing else: no key file and no bind.
+    /// at startup when nothing needs a listener and after every revoke and
+    /// ticket expiry, removes a `p2p-port` left behind and does nothing
+    /// else: no key file and no bind, which would contact the relay and the
+    /// router on a machine that never used P2P.
     #[tokio::test]
     async fn stopping_an_unbound_endpoint_only_removes_the_ports() -> TestResult {
         bounded(async {

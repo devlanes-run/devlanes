@@ -1,7 +1,8 @@
 //! `devlanes remote connect` to a box reached by a command or paired by
-//! ticket, and sessions the test opens itself. The box is a second lab on this machine, and the
-//! command runs a real `devlanes tunnel --stdio` with that lab's home; on
-//! Windows through PowerShell or cmd.exe, as sshd runs it on a Windows box.
+//! ticket, and sessions the test opens itself. The box is a second lab on
+//! this machine. A command box runs a real `devlanes tunnel --stdio` with
+//! that lab's home, on Windows through PowerShell or cmd.exe, as sshd runs
+//! it on a Windows box; a box paired by ticket is reached peer to peer.
 
 use std::ffi::OsString;
 use std::sync::Arc;
@@ -250,35 +251,38 @@ fn two_daemons_pair_by_ticket() -> Result<()> {
     })?;
     assert_eq!(mirrored["transport"], "p2p", "{mirrored}");
 
-    if devlanes_e2e::curl()
+    // The request through the proxy is the proof that the session carries
+    // traffic, so a runner without curl or HTTPS fails instead of skipping it.
+    if !devlanes_e2e::curl()
         .arg("--version")
         .stdout(std::process::Stdio::null())
         .status()
         .is_ok_and(|status| status.success())
     {
-        let routes = client.json(client.repo(), &["url", "ls", "--json"])?;
-        let https = &routes["proxy"]["https"];
-        match https["port"].as_u64().filter(|_| https["bound"] == true) {
-            Some(port) => {
-                let ca = client.home().join("ca/ca.pem");
-                let host_name = "api.fixture-two.localhost";
-                client.eventually("the box's api through the proxy", CONNECT, || {
-                    let mut curl = devlanes_e2e::curl();
-                    curl.args(["-sS", "--max-time", "10", "--cacert"])
-                        .arg(&ca)
-                        .arg("--resolve")
-                        .arg(format!("{host_name}:{port}:127.0.0.1"))
-                        .arg(format!("https://{host_name}:{port}/healthz"));
-                    let output = client.run(curl, devlanes_e2e::COMMAND_TIMEOUT)?;
-                    let reflected: Value = serde_json::from_str(&output.stdout).unwrap_or_default();
-                    Ok((reflected["pid"].as_i64() == Some(i64::from(api_pid))).then_some(()))
-                })?;
-            }
-            None => eprintln!("no request through the proxy: it could not bind HTTPS: {https}"),
-        }
-    } else {
-        eprintln!("no request through the proxy: curl is not installed");
+        return Err(Error::Unexpected(
+            "this test needs curl for its request through the proxy".into(),
+        ));
     }
+    let routes = client.json(client.repo(), &["url", "ls", "--json"])?;
+    let https = &routes["proxy"]["https"];
+    let Some(port) = https["port"].as_u64().filter(|_| https["bound"] == true) else {
+        return Err(Error::Unexpected(format!(
+            "the client proxy could not bind HTTPS: {https}"
+        )));
+    };
+    let ca = client.home().join("ca/ca.pem");
+    let host_name = "api.fixture-two.localhost";
+    client.eventually("the box's api through the proxy", CONNECT, || {
+        let mut curl = devlanes_e2e::curl();
+        curl.args(["-sS", "--max-time", "10", "--cacert"])
+            .arg(&ca)
+            .arg("--resolve")
+            .arg(format!("{host_name}:{port}:127.0.0.1"))
+            .arg(format!("https://{host_name}:{port}/healthz"));
+        let output = client.run(curl, devlanes_e2e::COMMAND_TIMEOUT)?;
+        let reflected: Value = serde_json::from_str(&output.stdout).unwrap_or_default();
+        Ok((reflected["pid"].as_i64() == Some(i64::from(api_pid))).then_some(()))
+    })?;
 
     let forgot = client.json(client.repo(), &["remote", "disconnect", &name, "--forget"])?;
     assert_eq!(forgot["forgotten"], json!([name]), "{forgot}");
