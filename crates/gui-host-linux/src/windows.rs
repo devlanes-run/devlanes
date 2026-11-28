@@ -119,6 +119,26 @@ impl Tracked {
         }
     }
 
+    /// What gets the keyboard when it is focused.
+    pub(crate) fn keyboard_target(&self) -> Option<crate::focus::KeyboardFocus> {
+        match &self.shell {
+            Shell::Toplevel(window) => match window.x11_surface() {
+                Some(x11) => Some(crate::focus::KeyboardFocus::X11(x11.clone())),
+                None => self.surface().map(crate::focus::KeyboardFocus::Wayland),
+            },
+            Shell::Popup(_) => self.surface().map(crate::focus::KeyboardFocus::Wayland),
+            Shell::X11Popup(x11) => Some(crate::focus::KeyboardFocus::X11(x11.clone())),
+        }
+    }
+
+    /// Whether it holds the keyboard as `focus`.
+    pub(crate) fn has_keyboard(&self, focus: Option<&crate::focus::KeyboardFocus>) -> bool {
+        match (focus, self.surface()) {
+            (Some(focus), Some(surface)) => focus.is(&surface),
+            _ => false,
+        }
+    }
+
     /// Whether it is a popup.
     pub(crate) fn is_popup(&self) -> bool {
         !matches!(self.shell, Shell::Toplevel(_))

@@ -323,6 +323,74 @@ async fn assert_grid_frame(host: &Host, options: ClientOptions) {
     assert!(frame.frame.width() > 0);
 }
 
+/// An X11 app gets text through Xwayland as given, characters of the US
+/// layout and ones that need a keymap with spare keys alike, while Shift is
+/// held: xev prints the symbol of every key it gets.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs xev and Xwayland"]
+async fn xev_gets_text_as_given() {
+    use devlanes_gui_proto::keys;
+    use tokio::io::AsyncBufReadExt;
+    let host = Host::start(true, Vec::new()).await;
+    if !host.has_x11() {
+        host.stop().await;
+        return;
+    }
+    let mut command = tokio::process::Command::new("xev");
+    command
+        .args(["-event", "keyboard", "-name", "acme xev"])
+        .env_remove("WAYLAND_DISPLAY")
+        .env_remove("WAYLAND_SOCKET")
+        .stdout(std::process::Stdio::piped())
+        .kill_on_drop(true);
+    for (name, value) in host.env.iter().filter(|(name, _)| name != "WAYLAND_DISPLAY") {
+        match value {
+            Some(value) => command.env(name, value),
+            None => command.env_remove(name),
+        };
+    }
+    let mut xev = command.spawn().expect("xev starts");
+    let stdout = xev.stdout.take().expect("xev's output");
+    let window = tokio::time::timeout(PATIENCE, async {
+        loop {
+            if let Some(window) = windows(&host).await.into_iter().find(|w| w.size.is_nonzero()) {
+                return window;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    })
+    .await
+    .expect("xev's window");
+    let (tool, _events) = host.connect(Role::Tool).await;
+    tool.focus(window.id, true).expect("focuses");
+    tool.key(window.id, keys::SHIFT_LEFT, true).expect("holds Shift");
+    tool.text(window.id, "aé€").expect("types");
+    tool.key(window.id, keys::SHIFT_LEFT, false).expect("releases");
+    let mut lines = tokio::io::BufReader::new(stdout).lines();
+    let mut pressed = Vec::new();
+    let wanted = ["a", "eacute", "EuroSign"];
+    tokio::time::timeout(PATIENCE, async {
+        while let Ok(Some(line)) = lines.next_line().await {
+            // "    state 0x0, keycode 38 (keysym 0x61, a), same_screen YES,"
+            if let Some((_, rest)) = line.split_once("(keysym ")
+                && let Some((_, name)) = rest.split_once(", ")
+            {
+                let name = name.trim_end_matches(|c| c == ')' || c == ',').split(')').next().unwrap_or_default();
+                if pressed.last().is_none_or(|last: &String| last != name) {
+                    pressed.push(name.to_owned());
+                }
+            }
+            if wanted.iter().all(|want| pressed.iter().any(|got| got == want)) {
+                return;
+            }
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("xev got {pressed:?}"));
+    assert!(!pressed.iter().any(|got| got == "A"), "Shift combined with the text: {pressed:?}");
+    host.stop().await;
+}
+
 /// foot, a real terminal, gets text exactly as given while Shift or
 /// AltGr's Control and Alt are held, and text right after the click that
 /// focuses it: it runs a shell that writes the line it reads to a file.

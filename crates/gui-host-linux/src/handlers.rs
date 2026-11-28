@@ -37,6 +37,7 @@ use smithay::{
 };
 
 use crate::clipboard::{self, Selection};
+use crate::focus::KeyboardFocus;
 use crate::state::{ClientState, State};
 use crate::windows::Shell;
 
@@ -183,7 +184,8 @@ impl XdgShellHandler for State {
     /// A popup wants the keyboard while it is open.
     fn grab(&mut self, surface: PopupSurface, _seat: wl_seat::WlSeat, serial: Serial) {
         if let Some(keyboard) = self.seat.get_keyboard() {
-            keyboard.set_focus(self, Some(surface.wl_surface().clone()), serial);
+            let focus = KeyboardFocus::Wayland(surface.wl_surface().clone());
+            keyboard.set_focus(self, Some(focus), serial);
         }
     }
 
@@ -232,7 +234,7 @@ impl XdgShellHandler for State {
             .seat
             .get_keyboard()
             .and_then(|keyboard| keyboard.current_focus())
-            .is_some_and(|focus| &focus == surface.wl_surface());
+            .is_some_and(|focus| focus.is(surface.wl_surface()));
         if had_keyboard {
             let parent = parent.and_then(|parent| self.index_of(parent));
             self.focus(parent);
@@ -264,7 +266,7 @@ impl XdgShellHandler for State {
 delegate_xdg_shell!(State);
 
 impl SeatHandler for State {
-    type KeyboardFocus = WlSurface;
+    type KeyboardFocus = KeyboardFocus;
     type PointerFocus = WlSurface;
     type TouchFocus = WlSurface;
 
@@ -279,8 +281,10 @@ impl SeatHandler for State {
     }
 
     /// The clipboard follows the keyboard, as Wayland wants.
-    fn focus_changed(&mut self, seat: &Seat<Self>, focused: Option<&WlSurface>) {
-        let client = focused.and_then(|surface| self.dh.get_client(surface.id()).ok());
+    fn focus_changed(&mut self, seat: &Seat<Self>, focused: Option<&KeyboardFocus>) {
+        let client = focused
+            .and_then(|focus| focus.wl_surface())
+            .and_then(|surface| self.dh.get_client(surface.id()).ok());
         set_data_device_focus(&self.dh, seat, client);
     }
 }
@@ -606,7 +610,7 @@ impl State {
         self.windows
             .iter()
             .filter(x11_main)
-            .find(|w| focused.is_some() && w.surface() == focused)
+            .find(|w| w.has_keyboard(focused.as_ref()))
             .or_else(|| self.windows.iter().filter(x11_main).last())
             .map(|w| w.id)
     }

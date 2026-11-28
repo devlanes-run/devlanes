@@ -212,7 +212,7 @@ impl State {
             .seat
             .get_keyboard()
             .and_then(|keyboard| keyboard.current_focus());
-        if focused.is_none() || focused != self.windows[index].surface() {
+        if !self.windows[index].has_keyboard(focused.as_ref()) {
             self.focus(Some(index));
         }
     }
@@ -374,7 +374,7 @@ impl State {
             .seat
             .get_keyboard()
             .and_then(|keyboard| keyboard.current_focus());
-        if current.is_some() && current == self.windows[index].surface() {
+        if self.windows[index].has_keyboard(current.as_ref()) {
             self.focus(None);
         }
     }
@@ -385,7 +385,7 @@ impl State {
         let Some(keyboard) = self.seat.get_keyboard() else {
             return;
         };
-        let target = index.and_then(|index| self.windows[index].surface());
+        let target = index.and_then(|index| self.windows[index].keyboard_target());
         for (at, window) in self.windows.iter().enumerate() {
             let Shell::Toplevel(inner) = &window.shell else {
                 continue;

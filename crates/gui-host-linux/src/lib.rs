@@ -17,6 +17,8 @@ mod backend;
 #[cfg(target_os = "linux")]
 mod clipboard;
 #[cfg(target_os = "linux")]
+mod focus;
+#[cfg(target_os = "linux")]
 mod handlers;
 #[cfg(target_os = "linux")]
 mod input;
