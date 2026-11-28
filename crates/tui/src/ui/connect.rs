@@ -510,9 +510,14 @@ fn no_ticket_lines(
             width,
             attention,
         ),
-        // The daemon's own text names CLI commands; here `t` waits instead.
-        NoTicket::NotReady => wrapped(
-            "No ticket yet: this machine is still reaching its relay.",
+        // The daemon's own text names CLI commands and differs by cause
+        // (its relay, or the clients paired by ticket); here `t` waits.
+        NoTicket::NotReady => wrapped("No ticket yet.", width, attention),
+        NoTicket::NeedsRestart { reason, when } => wrapped(
+            &format!(
+                "No ticket: {reason}. Close this, then press D, then R to restart the \
+                 daemon{when}."
+            ),
             width,
             attention,
         ),

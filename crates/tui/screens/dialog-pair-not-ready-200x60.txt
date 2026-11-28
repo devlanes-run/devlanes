@@ -22,7 +22,7 @@
 │                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
 │                                                                    ┌ pair another machine ──────────────────────────────────────┐                                                                    │
-│                                                                    │ No ticket yet: this machine is still reaching its relay.   │                                                                    │
+│                                                                    │ No ticket yet.                                             │                                                                    │
 │                                                                    │ Press t to wait for the ticket.                            │                                                                    │
 │                                                                    │                                                            │                                                                    │
 │                                                                    │                          K7QM-3XWD                         │                                                                    │
@@ -84,7 +84,7 @@
 21: 0 darkgray, 199 darkgray
 22: 0 darkgray, 199 darkgray
 23: 0 darkgray, 69-130 bold yellow, 199 darkgray
-24: 0 darkgray, 69 bold yellow, 71-126 yellow, 130 bold yellow, 199 darkgray
+24: 0 darkgray, 69 bold yellow, 71-84 yellow, 130 bold yellow, 199 darkgray
 25: 0 darkgray, 69 bold yellow, 71-101 dim, 130 bold yellow, 199 darkgray
 26: 0 darkgray, 69 bold yellow, 130 bold yellow, 199 darkgray
 27: 0 darkgray, 69 bold yellow, 96-104 bold yellow, 130 bold yellow, 199 darkgray

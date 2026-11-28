@@ -1015,6 +1015,10 @@ pub enum NoTicket {
     Fetching,
     /// The daemon could not make one: its code and words.
     Failed { code: String, message: String },
+    /// The daemon makes no ticket until it restarts, as when it cannot read
+    /// the clients paired with it by ticket: its words around the CLI's
+    /// restart command, the reason and when to restart.
+    NeedsRestart { reason: String, when: String },
 }
 
 /// The pairing modal (`p` in the boxes view).
@@ -1054,9 +1058,20 @@ fn no_ticket(code: &str, message: &str) -> NoTicket {
     if code == "ticket_not_ready" {
         return NoTicket::NotReady;
     }
+    let message = text::clean(message).replace('`', "");
+    // Asking again cannot help until the daemon restarts, which the TUI
+    // does with `D`, then `R`.
+    if code == "p2p_unavailable"
+        && let Some((reason, when)) = message.split_once("; run devlanes daemon restart")
+    {
+        return NoTicket::NeedsRestart {
+            reason: reason.to_owned(),
+            when: when.trim_end_matches('.').to_owned(),
+        };
+    }
     NoTicket::Failed {
         code: text::clean(code),
-        message: text::clean(message).replace('`', ""),
+        message,
     }
 }
 
@@ -1604,6 +1619,33 @@ mod tests {
             PairState::Offer(Offer { no_ticket: Some(NoTicket::Failed { message, .. }), .. })
                 if message == "this machine has no network address"
         ));
+        // Not ready while the daemon reads its paired clients: `t` waits,
+        // as for a relay.
+        let dialog = code_and(json!({"ticket_error": {"code": "ticket_not_ready",
+            "message": "this machine was still reading the clients paired with it by ticket; \
+                        run devlanes daemon pair again in a few seconds, or devlanes daemon \
+                        pair --ticket to wait for it"}}));
+        assert!(matches!(
+            &dialog.state,
+            PairState::Offer(Offer {
+                no_ticket: Some(NoTicket::NotReady),
+                ..
+            })
+        ));
+        assert!(dialog.may_fetch_ticket());
+        // Unreadable paired clients: no ticket until a restart, so no `t`.
+        let dialog = code_and(json!({"ticket_error": {"code": "p2p_unavailable",
+            "message": "this machine cannot read the clients paired with it by ticket, so it \
+                        hands out no ticket; run `devlanes daemon restart` once the state \
+                        database is readable"}}));
+        assert!(matches!(
+            &dialog.state,
+            PairState::Offer(Offer { no_ticket: Some(NoTicket::NeedsRestart { reason, when }), .. })
+                if reason == "this machine cannot read the clients paired with it by ticket, \
+                              so it hands out no ticket"
+                    && when == " once the state database is readable"
+        ));
+        assert!(!dialog.may_fetch_ticket());
         // Without a ticket or a reason, the daemon is older than tickets;
         // built without them, it never makes one.
         let dialog = code_and(json!({}));

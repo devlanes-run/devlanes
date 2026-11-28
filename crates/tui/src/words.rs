@@ -522,15 +522,21 @@ pub fn rpc(error: &RpcError) -> Worded {
         {
             (message.replace('`', ""), rest, None)
         }
-        // A name an earlier pairing by ticket holds: the daemon names the
-        // CLI's forget, and the TUI's way is `f` on that box.
-        "box_name_taken" if !message.is_empty() && field(data, "taken_by") == "p2p" => {
+        // A name an earlier pairing by ticket holds: the daemon's text names
+        // the CLI's forget and `--name`, so the TUI says it with `f`.
+        "box_name_taken" if field(data, "taken_by") == "p2p" && !field(data, "name").is_empty() => {
+            let name = field(data, "name");
             let mut detail = rest;
             detail.push(format!(
-                "In the Boxes view, select {} and press f to forget it.",
-                field(data, "name")
+                "If that was this box before its key changed, select {name} in the Boxes view, \
+                 press f to forget it, and pair again with this ticket. Otherwise pair again \
+                 with another name."
             ));
-            (message.replace('`', ""), detail, None)
+            (
+                format!("the box name {name} is taken by another box paired by ticket here"),
+                detail,
+                None,
+            )
         }
         // Pairing by ticket and boxes paired by ticket: each text says what
         // to run, so none gets a hint.
@@ -891,11 +897,20 @@ mod tests {
         let held = worded(
             "box_name_taken",
             json!({"name": "acme", "taken_by": "p2p",
-                   "message": "acme is a box paired by ticket already; run `devlanes remote disconnect acme --forget`, or pass another name"}),
+                   "message": "the box name acme is taken by another box paired by ticket here. If that was this box before its key changed, run `devlanes remote disconnect acme --forget` and pair again with this ticket; otherwise choose another name with `--name`"}),
         );
         assert_eq!(
-            held.detail,
-            ["In the Boxes view, select acme and press f to forget it."]
+            (held.summary.as_str(), held.detail.as_slice()),
+            (
+                "the box name acme is taken by another box paired by ticket here",
+                [
+                    "If that was this box before its key changed, select acme in the Boxes view, \
+                     press f to forget it, and pair again with this ticket. Otherwise pair again \
+                     with another name."
+                        .to_owned()
+                ]
+                .as_slice()
+            )
         );
         let refused = worded(
             "bad_request",

@@ -12,7 +12,7 @@
 │                                                                                                                      │
 │                                                                                                                      │
 │                            ┌ pair another machine ──────────────────────────────────────┐                            │
-│                            │ No ticket yet: this machine is still reaching its relay.   │                            │
+│                            │ No ticket yet.                                             │                            │
 │                            │ Press t to wait for the ticket.                            │                            │
 │                            │                                                            │                            │
 │                            │                          K7QM-3XWD                         │                            │
@@ -54,7 +54,7 @@
 11: 0 darkgray, 119 darkgray
 12: 0 darkgray, 119 darkgray
 13: 0 darkgray, 29-90 bold yellow, 119 darkgray
-14: 0 darkgray, 29 bold yellow, 31-86 yellow, 90 bold yellow, 119 darkgray
+14: 0 darkgray, 29 bold yellow, 31-44 yellow, 90 bold yellow, 119 darkgray
 15: 0 darkgray, 29 bold yellow, 31-61 dim, 90 bold yellow, 119 darkgray
 16: 0 darkgray, 29 bold yellow, 90 bold yellow, 119 darkgray
 17: 0 darkgray, 29 bold yellow, 56-64 bold yellow, 90 bold yellow, 119 darkgray
