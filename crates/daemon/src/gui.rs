@@ -637,8 +637,11 @@ async fn drain_stderr(mut output: broadcast::Receiver<OutputChunk>, stderr: Arc<
 
 /// Applies what `ready` announces to the unit's `spec` and returns the
 /// launch record with it: its `set` variables over every other layer, as
-/// [`EnvLayer::Gui`], and its `remove` variables taken out, names matched the
-/// way the OS matches them.
+/// [`EnvLayer::Gui`], and its `remove` variables taken out where they were
+/// inherited from the client's environment, names matched the way the OS
+/// matches them. A variable the project's config sets stays: removals are
+/// about the desktop session the shell came from (such as `GDK_BACKEND=x11`
+/// on a machine whose GUI host has no X server), not the service's choices.
 pub(crate) fn apply_env(
     spec: &mut LaunchSpec,
     launch: &LaunchRecord,
@@ -648,6 +651,7 @@ pub(crate) fn apply_env(
         .remove
         .iter()
         .map(|name| fold_name(name.clone()))
+        .filter(|key| matches!(launch.env.sources.get(key), Some(EnvLayer::Client)))
         .collect();
     spec.env
         .retain(|name, _| !removed.contains(&fold_name(name.clone())));
@@ -698,10 +702,17 @@ pub(crate) fn apply_env(
         env.sources.insert(key.clone(), EnvLayer::Gui);
         env.values.insert(key, value.clone());
     }
-    if !ready.remove.is_empty() {
+    // Only what was there: a host removes the same list every run.
+    let gone: Vec<&str> = ready
+        .remove
+        .iter()
+        .filter(|name| removed.contains(&fold_name((*name).clone())))
+        .map(String::as_str)
+        .collect();
+    if !gone.is_empty() {
         notes.push(format!(
             "gui: the GUI host removed {} from this unit's environment",
-            ready.remove.join(", ")
+            gone.join(", ")
         ));
     }
     LaunchRecord {
@@ -968,6 +979,14 @@ impl Inner {
         };
         let mut launch = apply_env(&mut request.spec, &request.launch, started.ready());
         launch.notes.extend(started.note.clone());
+        // What the host says about its display, such as X11 apps not starting.
+        launch.notes.extend(
+            started
+                .ready()
+                .notes
+                .iter()
+                .map(|note| format!("gui: {note}")),
+        );
         request.launch = Arc::new(launch);
         Ok(GuiStart::Host(Box::new(started)))
     }

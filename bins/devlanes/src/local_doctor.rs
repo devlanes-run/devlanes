@@ -121,13 +121,14 @@ pub async fn add_gui(data: &mut Value) {
         .await
         .unwrap_or((false, "devlanes update".to_owned()))
     };
-    let (version, error) = if installed {
+    let (version, error, missing_library) = if installed {
         match gui_version(&path).await {
-            Ok(version) => (Some(version), None),
-            Err(error) => (None, Some(error)),
+            Ok(version) => (Some(version), None, None),
+            Err(GuiRunError::MissingLibrary(library)) => (None, None, Some(library)),
+            Err(GuiRunError::Other(error)) => (None, Some(error), None),
         }
     } else {
-        (None, None)
+        (None, None, None)
     };
     // The codecs only from a devlanes-gui that runs; an older one without
     // the subcommand reports nothing.
@@ -144,6 +145,7 @@ pub async fn add_gui(data: &mut Value) {
                 "version": version,
                 "expected": devlanes_version::VERSION,
                 "error": error,
+                "missing_library": missing_library,
                 "backend": options.backend,
                 "fix": fix,
                 "codecs": codecs,
@@ -171,20 +173,45 @@ async fn gui_codecs(path: &Path) -> Value {
     }
 }
 
+/// Why `devlanes-gui version` did not answer.
+#[derive(Debug, PartialEq, Eq)]
+enum GuiRunError {
+    /// The dynamic loader did not find a shared library it links, such as
+    /// `libpixman-1.so.0` on a Linux machine without Pixman.
+    MissingLibrary(String),
+    /// Anything else, as text.
+    Other(String),
+}
+
+/// The library the dynamic loader names in `stderr` when it cannot start a
+/// program: glibc's `ld.so` writes `PROGRAM: error while loading shared
+/// libraries: LIBRARY: cannot open shared object file: ...`.
+fn missing_library(stderr: &str) -> Option<String> {
+    let (_, rest) = stderr.split_once("error while loading shared libraries: ")?;
+    let (library, _) = rest.split_once(':')?;
+    let library = library.trim();
+    (!library.is_empty()).then(|| library.to_owned())
+}
+
 /// The release `devlanes-gui version` at `path` prints, or why it did not.
-async fn gui_version(path: &Path) -> Result<String, String> {
+async fn gui_version(path: &Path) -> Result<String, GuiRunError> {
     let mut command = tokio::process::Command::new(path);
     command
         .arg("version")
         .stdin(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
         .kill_on_drop(true);
     let output = tokio::time::timeout(GUI_VERSION_TIMEOUT, command.output())
         .await
-        .map_err(|_| format!("no answer within {}s", GUI_VERSION_TIMEOUT.as_secs()))?
-        .map_err(|error| error.to_string())?;
+        .map_err(|_| {
+            GuiRunError::Other(format!("no answer within {}s", GUI_VERSION_TIMEOUT.as_secs()))
+        })?
+        .map_err(|error| GuiRunError::Other(error.to_string()))?;
     if !output.status.success() {
-        return Err(format!("version exited with {}", output.status));
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        if let Some(library) = missing_library(&stderr) {
+            return Err(GuiRunError::MissingLibrary(library));
+        }
+        return Err(GuiRunError::Other(format!("version exited with {}", output.status)));
     }
     let text = String::from_utf8_lossy(&output.stdout);
     text.lines()
@@ -192,7 +219,7 @@ async fn gui_version(path: &Path) -> Result<String, String> {
         .and_then(|line| line.strip_prefix("devlanes-gui "))
         .and_then(|rest| rest.split_whitespace().next())
         .map(str::to_owned)
-        .ok_or_else(|| "version printed no version".to_owned())
+        .ok_or_else(|| GuiRunError::Other("version printed no version".to_owned()))
 }
 
 /// `ports.range` (inclusive, `None` when invalid) and the proxy listeners.
@@ -395,6 +422,15 @@ mod tests {
     use super::*;
     #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt;
+
+    /// The library glibc's loader names when `devlanes-gui` cannot start,
+    /// and nothing for other failures.
+    #[test]
+    fn a_missing_library_is_read_from_the_loaders_message() {
+        let stderr = "/usr/local/bin/devlanes-gui: error while loading shared libraries: libpixman-1.so.0: cannot open shared object file: No such file or directory\n";
+        assert_eq!(missing_library(stderr).as_deref(), Some("libpixman-1.so.0"));
+        assert_eq!(missing_library("devlanes-gui: unknown GUI backend\n"), None);
+    }
 
     /// The reserved ranges are checked against the configured pool and proxy
     /// ports; a missing config means the defaults. `netsh` itself is the

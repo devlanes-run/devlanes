@@ -7,6 +7,10 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+# The tests run the fixture app.
+[package.metadata.ci]
+inputs = ["crates/gui-fixture/"]
+
 [lints]
 workspace = true
 

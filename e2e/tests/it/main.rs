@@ -8,6 +8,7 @@ mod docker_full;
 mod docker_pg_redis;
 mod gui;
 mod gui_commands;
+mod gui_linux;
 mod idle;
 mod lanes;
 mod lifecycle;

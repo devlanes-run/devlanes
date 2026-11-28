@@ -83,6 +83,17 @@ jobs:
             rm "$manifest.orig"
           done
           cargo update --workspace --quiet
+      # devlanes-gui's compositor links Pixman and xkbcommon on Linux; the
+      # development packages also bring the libraries the smoke test needs.
+      # Xwayland is a program found at run time, so no build needs it.
+      - name: Install the GUI host's libraries
+        if: runner.os == 'Linux'
+        run: |
+          install() {
+            sudo apt-get update -qq &&
+              sudo apt-get install -y -qq --no-install-recommends libpixman-1-dev libxkbcommon-dev pkg-config
+          }
+          install || { sleep 15; install; }
       - name: Check the version against the workspace version
         run: |
           crate=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "devlanes") | .version')
@@ -160,6 +171,18 @@ jobs:
           done
           ls -l "target/$TARGET/release/devlanes" "target/$TARGET/release/devlanes-hosts" "target/$TARGET/release/devlanes-gui"
           du -sh "$debug"/*
+      # devlanes must start on a Linux box without the GUI libraries, so only
+      # devlanes-gui may link them.
+      - name: Check devlanes links no GUI library
+        if: runner.os == 'Linux'
+        run: |
+          for bin in devlanes devlanes-hosts; do
+            if readelf -d "target/$TARGET/release/$bin" | grep -E 'NEEDED.*(pixman|xkbcommon)'; then
+              echo "::error::$bin links a GUI library"
+              exit 1
+            fi
+          done
+          readelf -d "target/$TARGET/release/devlanes-gui" | grep NEEDED
       # build.rs regenerates the served schemas; a difference means they were committed stale.
       - name: Check the committed schemas
         run: git diff --exit-code crates/config/schema.json crates/config/user-schema.json

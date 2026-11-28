@@ -69,6 +69,15 @@ jobs:
           s3-region: ${{ vars.KACHE_S3_REGION }}
           s3-access-key: ${{ secrets.KACHE_S3_ACCESS_KEY }}
           s3-secret-key: ${{ secrets.KACHE_S3_SECRET_KEY }}
+      # The Linux GUI host's compositor links Pixman and xkbcommon.
+      - name: Install the GUI host's libraries
+        if: runner.os == 'Linux'
+        run: |
+          install() {
+            sudo apt-get update -qq &&
+              sudo apt-get install -y -qq --no-install-recommends libpixman-1-dev libxkbcommon-dev pkg-config
+          }
+          install || { sleep 15; install; }
       # Formatting is the same on every OS; clippy sees each OS's cfg code.
       - if: runner.os == 'Linux'
         run: cargo fmt --all --check
@@ -178,17 +187,28 @@ jobs:
       # release's library, whatever its soname (libopenh264-8, 2.6, on the
       # 26.04 runners). Nothing links it, so the release builds in build.yml
       # do not need it. One retry rides out a mirror's hiccup.
-      - name: Install OpenH264
+      # The Linux GUI host links Pixman and xkbcommon; its tests run X11
+      # apps through Xwayland, and the fixture app on X11 loads
+      # libxkbcommon-x11 at run time, as winit does.
+      - name: Install OpenH264 and the GUI host's libraries
         if: runner.os == 'Linux'
         run: |
           install() {
             sudo apt-get update -qq &&
-              sudo apt-get install -y -qq --no-install-recommends libopenh264-dev
+              sudo apt-get install -y -qq --no-install-recommends libopenh264-dev \
+                libpixman-1-dev libxkbcommon-dev pkg-config xwayland libxkbcommon-x11-0
           }
           install || { sleep 15; install; }
       - uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f # v2.90.6
         with:
           tool: nextest
+      # The Linux GUI host's tests run the fixture app; built once here, so the
+      # test processes do not each run cargo for it.
+      - name: Build the GUI fixture app
+        if: runner.os == 'Linux'
+        run: |
+          cargo build -p devlanes-gui-fixture --locked
+          echo "DEVLANES_GUI_FIXTURE=$GITHUB_WORKSPACE/target/debug/devlanes-gui-fixture" >> "$GITHUB_ENV"
       # The default nextest profile leaves out devlanes-e2e; the e2e jobs run it.
       # Every nextest step runs all its tests and repeats failed output at the end, so
       # one failure neither hides the others nor gets buried in the PASS lines.
@@ -429,12 +449,25 @@ jobs:
       - uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f # v2.90.6
         with:
           tool: nextest
+      # devlanes-gui links Pixman and xkbcommon on Linux, and the GUI e2e test
+      # runs the fixture app under its compositor.
+      - name: Install the GUI host's libraries
+        if: runner.os == 'Linux'
+        run: |
+          install() {
+            sudo apt-get update -qq &&
+              sudo apt-get install -y -qq --no-install-recommends libpixman-1-dev libxkbcommon-dev pkg-config xwayland
+          }
+          install || { sleep 15; install; }
       # Built once here; each nextest test process would otherwise run cargo build
       # itself (on Windows tests never build, so the binaries must exist first).
       # devlanes-gui sits next to devlanes, where devlanes finds it; a cargo invocation
-      # of its own, as in build.yml, so its features never reach devlanes.
+      # of its own, as in build.yml, so its features never reach devlanes. The
+      # fixture app is a test's GUI service, never shipped.
       - run: cargo build -p devlanes -p devlanes-testing --locked
       - run: cargo build -p devlanes-gui --locked
+      - if: runner.os == 'Linux'
+        run: cargo build -p devlanes-gui-fixture --locked
       # -p: the e2e profile only runs devlanes-e2e, and without it nextest would build
       # every other package's test binaries too.
       - run: cargo nextest run -p devlanes-e2e --profile e2e --locked --no-fail-fast --failure-output immediate-final

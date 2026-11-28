@@ -2111,6 +2111,11 @@ pub(crate) fn codec_problem(reason: &str, library: &str, found: &str, supported:
 /// its `fedora-cisco-openh264` repository; Alpine has it in `community`.
 pub(crate) const OPENH264_INSTALL: &str = "install it with the package manager: apt install libopenh264-8 (libopenh264-7 on Debian 12 and Ubuntu 24.04, libopenh264-6 on Ubuntu 22.04), dnf install openh264 (from Fedora's fedora-cisco-openh264 repository), pacman -S openh264 or apk add openh264; then restart the GUI services. The versions in Debian 12 and Ubuntu 22.04 and 24.04 only encode; showing GUI windows on this machine needs OpenH264 2.6 or 2.7, as in Debian 13 and Ubuntu 26.04";
 
+/// The packages that give `devlanes-gui` the system libraries it links on
+/// Linux (Pixman and xkbcommon with its keyboard layouts), and Xwayland for
+/// X11 apps, per package manager. `devlanes` itself needs none of them.
+pub(crate) const GUI_LIBRARIES_INSTALL: &str = "install them with the package manager: apt install libpixman-1-0 libxkbcommon0 xkb-data xwayland, dnf install pixman libxkbcommon xkeyboard-config xorg-x11-server-Xwayland, pacman -S pixman libxkbcommon xkeyboard-config xorg-xwayland, or apk add pixman libxkbcommon xkeyboard-config xwayland; then restart the GUI services";
+
 /// For a GUI service whose host did not start, why (the end of `couldn't
 /// start: ...`) and the command that helps, for the CLI and the TUI; `None`
 /// for any other error.

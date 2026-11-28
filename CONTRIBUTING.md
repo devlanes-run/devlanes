@@ -8,6 +8,7 @@ devlanes is a Cargo workspace: the `devlanes` binary (`bins/devlanes`) and the `
 - Install nextest: `cargo install cargo-nextest --locked`.
 - Install kache, the build cache every compile goes through (`.cargo/config.toml` sets it as rustc wrapper): `cargo install kache --locked` (2.0.0 or later; CI pins 2.3.0), then `kache init` once.
 - macOS (Apple Silicon and Intel), Linux with glibc (x86_64 and arm64) and Windows 11 24H2 or later (x64 and arm64) are supported.
+- On Linux, `devlanes-gui` (the GUI host's compositor) links Pixman and xkbcommon, so the workspace needs their development packages and `pkg-config`; its tests also run X11 apps through Xwayland. On Debian and Ubuntu: `sudo apt install libpixman-1-dev libxkbcommon-dev pkg-config xwayland libxkbcommon-x11-0`. `devlanes` itself links neither.
 - On Windows, also install the Visual Studio Build Tools (the "Desktop development with C++" workload) and [Git for Windows](https://gitforwindows.org). The same `cargo install kache --locked` works there. kache doesn't cache executables on Windows by default; `[cache] cache_executables = true` in its config is an optional speed-up that restores test binaries and build scripts instead of linking them again. CI's test and lint jobs turn it on with `KACHE_CACHE_EXECUTABLES=1`, and the Windows release build in `build.yml` turns it off.
 
 Optional tools, needed only by the ignored tests that mention them: Docker (OrbStack or Docker Desktop on macOS, Docker Desktop on Windows), `node` with npm/pnpm/yarn/bun, `just`, `deno`, `uv`, `poetry`, `mise`, `direnv`, `certutil` (NSS), `dig`, `tmux`.
@@ -158,9 +159,12 @@ dl remote disconnect mybox
 
 `e2e/` runs the real `devlanes` binary against the projects in `fixtures/`. The default nextest profile skips it (`.config/nextest.toml`); the `e2e` profile runs only it. Without `DEVLANES_E2E_BIN_DIR`, each test process on macOS and Linux builds `devlanes`, `devlanes-gui` and `fixture-server` with cargo first; set it to skip that. On Windows tests never run cargo and take the binaries next to the test binary, so the build below is required there. `devlanes-gui` builds in a cargo invocation of its own, as releases build it:
 
+On Linux the GUI test also runs the fixture app (`devlanes-gui-fixture`), which tests build when it is missing; with `DEVLANES_E2E_BIN_DIR` set, build it too.
+
 ```sh
 cargo build -p devlanes -p devlanes-testing
 cargo build -p devlanes-gui
+cargo build -p devlanes-gui-fixture   # Linux
 export DEVLANES_E2E_BIN_DIR="$PWD/target/debug"
 cargo nextest run --profile e2e
 cargo nextest run --profile e2e --run-ignored only -E 'test(/^docker_/)'   # needs Docker
@@ -183,8 +187,11 @@ Run a crate's ignored tests with `cargo nextest run -p <crate> --run-ignored onl
 | `devlanes-resolver-nrpt` | a desktop session to approve two UAC prompts, and nothing (no devlanes daemon) on `127.53.0.1:53`; it writes a rule under `HKEY_LOCAL_MACHINE` and removes it |
 | `devlanes-resolver-dns` | dig |
 | `devlanes-daemon` | `DEVLANES_FIXTURE_SERVER=$PWD/target/debug/fixture-server` |
+| `devlanes-gui-host-linux` | foot, and xev with Xwayland (on WSLg, where `/tmp/.X11-unix` is read-only, the X11 tests skip) |
 
 The H.264 tests of `devlanes-gui-codec` are not ignored: they run with `--all-features` and skip, printing why, where the machine has no H.264. On Linux they need the distribution's OpenH264 (`libopenh264-dev` on Debian and Ubuntu, `openh264` on Arch and Alpine, and on Fedora `openh264` from the `fedora-cisco-openh264` repository); the decoding tests also need version 2.6 or 2.7, which Debian 13 and Ubuntu 26.04 ship. On an older distribution they skip; to run them, install OpenH264 2.6 or 2.7 from the distribution's newer packages or build it from source, and point `LD_LIBRARY_PATH` at it. devlanes never ships, bundles or downloads OpenH264 for users, and CI uses the runners' own packages: Ubuntu 26.04's 2.6 in the `rust` job, and 24.04's 2.4.1 and 22.04's 2.2.0 in the `openh264` job, which covers the encoder output layout of 2.2 to 2.5. On Windows the tests use Media Foundation, which client editions have except the N editions without the Media Feature Pack, and which the Windows Server runners have too. `DEVLANES_REQUIRE_H264=encode,decode` (or one of the two) turns a skip for that side into a failure; CI sets it wherever the codec must be there.
+
+The tests of `devlanes-gui-host-linux` run a real compositor with real Wayland clients and are not ignored. They run the fixture app, which they build with cargo unless `DEVLANES_GUI_FIXTURE` names a built one, and never reach the machine's own display: each client gets the test compositor's socket, and `DISPLAY` only for the compositor's own Xwayland. Where Xwayland cannot run (not installed, or WSLg's read-only `/tmp/.X11-unix`) the X11 tests print why and pass; CI runs them.
 
 ## Design
 
