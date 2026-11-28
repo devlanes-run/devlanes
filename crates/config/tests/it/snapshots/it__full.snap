@@ -594,7 +594,6 @@ expression: "parse_project(FULL, None).expect(\"full reference\")"
       ],
       "autostart": false,
       "replicas": 2,
-      "gui": true,
       "tauri": {
         "identifier": "io.example.app.dev${{ '' if lane.index == 0 else '.lane' ~ lane.index }}.client${{ replica.index }}",
         "dev_url": "${{ services.desktop_web.url }}"
