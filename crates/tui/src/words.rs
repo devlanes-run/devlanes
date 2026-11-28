@@ -861,11 +861,11 @@ mod tests {
         let worded = |code: &str, data| rpc(&RpcError::new(code, data, 2));
         let bad = worded(
             "bad_ticket",
-            json!({"message": "the pairing ticket does not match its checksum; copy it again from `devlanes daemon pair` on the box"}),
+            json!({"message": "the pairing ticket is damaged; copy the ticket again from `devlanes daemon pair` on the box"}),
         );
         assert_eq!(
             bad.summary,
-            "the pairing ticket does not match its checksum; copy it again from devlanes daemon pair on the box"
+            "the pairing ticket is damaged; copy the ticket again from devlanes daemon pair on the box"
         );
         assert_eq!(bad.hint, None);
         let taken = worded(

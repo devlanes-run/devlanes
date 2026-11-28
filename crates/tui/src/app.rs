@@ -576,7 +576,7 @@ pub enum Dialog {
     /// `n` or Enter in the boxes view: a new connection, then the attached
     /// `connect` with its prompts.
     Connect(Box<crate::connect::ConnectDialog>),
-    /// `p` in the boxes view: a pairing code for another machine.
+    /// `p` in the boxes view: a pairing ticket and code for another machine.
     Pair(crate::connect::PairDialog),
 }
 
@@ -4641,7 +4641,7 @@ impl App {
         });
     }
 
-    /// Opens the pairing code modal and asks for a code.
+    /// Opens the pairing modal and asks for a ticket and a code.
     fn pair(&mut self, effects: &mut Vec<Effect>) {
         self.boxes.pairs += 1;
         let generation = self.boxes.pairs;
