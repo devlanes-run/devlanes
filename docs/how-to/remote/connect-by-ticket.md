@@ -30,6 +30,8 @@ $ devlanes remote connect my-vps
 
 [Connect to a box](connect.md) covers opening the box's lanes, which works the same for every box.
 
+The two machines find a direct path through the relays in [`remote.relays`](/docs/reference/config/user/remote/#remote-relays). A box on a relay you host yourself, from the [devlanes relay](https://github.com/devlanes-run/relay) repository, is reached by machines that list the same relay.
+
 ## Forget a box
 
 `devlanes remote disconnect my-vps` keeps the pairing, so a later connect needs no ticket. `--forget` deletes it from your machine; folders synced from the box stay in the devlanes home. On the box, `devlanes daemon revoke` turns your machine away.
@@ -47,10 +49,6 @@ To see whether your machine's network allows direct connections, and what blocks
 ```console
 $ devlanes doctor --p2p
 ```
-
-## If you host your own relay
-
-A box on a relay you host yourself, from the [devlanes relay](https://github.com/devlanes-run/relay) repository, is reached by machines that list the same relay in [`remote.relays`](/docs/reference/config/user/remote/#remote-relays).
 
 ## If both machines are on one network
 

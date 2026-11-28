@@ -1122,10 +1122,10 @@ fn p2p_checks(p2p: &Value) -> Vec<Check> {
                 "p2p",
                 Outcome::Fail,
                 format!(
-                    "{machines} paired by ticket cannot connect: this box is not listening{error}"
+                    "this box is not listening, so {machines} paired by ticket cannot connect{error}"
                 ),
             )
-            .fix("devlanes daemon restart once the cause is gone"),
+            .fix("fix what the error names, then devlanes daemon restart"),
         );
     } else if p2p["listening"] == true {
         checks.push(Check::new(
@@ -1153,42 +1153,46 @@ fn p2p_network_check(p2p: &Value) -> Check {
                 "p2p",
                 Outcome::Skip,
                 format!("cannot start peer-to-peer networking: {error}"),
-            );
+            )
+            .fix("devlanes daemon logs");
         }
         return Check::new(
             "p2p",
             Outcome::Ok,
-            "network not checked: peer-to-peer networking is off until something uses it; \
-             devlanes doctor --p2p checks it",
+            "not checked yet: devlanes doctor --p2p checks whether this network allows direct \
+             connections",
         );
     }
-    let ticket_only = "machines on one network still reach each other at the addresses in a \
-                       ticket, and machines on different networks need a relay to find a direct \
-                       path";
+    let same_network = "machines on one network still reach each other at the addresses in a \
+                        ticket";
     let check = match (text(p2p, "outlook").as_str(), text(p2p, "reason").as_str()) {
         ("likely", _) => Check::new(
             "p2p",
             Outcome::Ok,
-            "direct connections are likely to work from this network",
+            "nothing on this machine's network blocks direct connections; the box's network \
+             decides the rest",
         ),
         ("blocked", "no_udp") => Check::new(
             "p2p",
             Outcome::Skip,
-            "direct connections are unlikely: relays answered, but no UDP came back, and direct \
-             connections need it",
+            "direct connections are unlikely from this network: the relays answered over the \
+             web but not over UDP, which direct connections need",
         )
-        .fix("allow outgoing UDP on this network, or connect over SSH or Tailscale"),
-        ("blocked", "varies_by_destination") => Check::new(
+        .fix(
+            "ask whoever runs this network to allow outgoing UDP, or connect over SSH or Tailscale",
+        ),
+        ("limited", "varies_by_destination") => Check::new(
             "p2p",
             Outcome::Skip,
-            "direct connections are unlikely: the router gives each destination a different port \
-             and offers no port mapping",
+            "direct connections may fail: the router gives each destination a different port and \
+             offers no port mapping, so they form only when the box has a public address, a port \
+             mapping or an open router",
         )
         .fix("turn on UPnP or NAT-PMP on the router, or connect over SSH or Tailscale"),
-        ("blocked", _) => Check::new(
+        ("blocked" | "limited", _) => Check::new(
             "p2p",
             Outcome::Skip,
-            "direct connections are unlikely from this network",
+            "direct connections may fail from this network",
         )
         .fix("connect over SSH or Tailscale"),
         (_, "no_relays") => Check::new(
@@ -1196,14 +1200,19 @@ fn p2p_network_check(p2p: &Value) -> Check {
             Outcome::Ok,
             format!(
                 "network not checked: remote.relays is empty, so there is no relay to check \
-                 with; {ticket_only}"
+                 with; {same_network}, and machines on different networks usually need a relay \
+                 to find a direct path"
             ),
         ),
         (_, "no_relay_answered") => Check::new(
             "p2p",
-            Outcome::Ok,
-            format!("network not checked: no relay answered; {ticket_only}"),
-        ),
+            Outcome::Skip,
+            format!(
+                "no relay answered, so whether direct connections work across networks is \
+                 unknown; {same_network}"
+            ),
+        )
+        .fix("check that this network allows UDP, or connect over SSH or Tailscale"),
         _ if checked_now => Check::new(
             "p2p",
             Outcome::Skip,
@@ -1224,14 +1233,17 @@ fn p2p_network_check(p2p: &Value) -> Check {
 
 /// What the endpoint measured, as one line, without any address: UDP, the
 /// nearest relay, whether ports change per destination (and why that is
-/// unknown) and the router's port mapping. `None` when nothing was.
+/// unknown) and the router's port mapping. Relay findings only once a
+/// relay is connected, the proof that a relay answered. `None` when
+/// nothing was measured.
 fn p2p_findings(report: &Value) -> Option<String> {
     let flag = |key: &str| report.get(key).and_then(Value::as_bool);
     let count = |key: &str| int(report, key).unwrap_or(0);
     let mut parts = Vec::new();
-    if count("relays_answered") > 0 {
+    if flag("relay_connected") == Some(true) {
+        let (v4, v6) = (flag("udp_v4") == Some(true), flag("udp_v6") == Some(true));
         parts.push(
-            match (flag("udp_v4") == Some(true), flag("udp_v6") == Some(true)) {
+            match (v4, v6) {
                 (true, true) => "UDP over IPv4 and IPv6",
                 (true, false) => "UDP over IPv4",
                 (false, true) => "UDP over IPv6",
@@ -1242,41 +1254,40 @@ fn p2p_findings(report: &Value) -> Option<String> {
         if let Some(ms) = int(report, "relay_latency_ms") {
             parts.push(format!("nearest relay {ms} ms"));
         }
-        match flag("relay_connected") {
-            Some(true) => parts.push("connected to a relay".to_owned()),
-            Some(false) => parts.push("not connected to a relay".to_owned()),
-            None => {}
-        }
-        parts.push(match flag("varies_by_destination") {
-            Some(false) => "the same port for every destination".to_owned(),
-            Some(true) => "a different port for each destination".to_owned(),
-            None if count("relays") < 2 => "whether the router changes ports per destination is \
-                                            unknown: that takes two relays, and remote.relays \
-                                            has one"
-                .to_owned(),
-            None if count("relays_answered") < 2 => "whether the router changes ports per \
-                                                     destination is unknown: only one relay \
-                                                     answered"
-                .to_owned(),
-            None => "whether the router changes ports per destination is unknown: the relays \
-                     answered over different IP versions, and the check needs two answers over \
-                     one"
-            .to_owned(),
-        });
+        // Only versions with UDP count, as in the outlook.
+        let varies = |udp: bool, key: &str| flag(key).filter(|_| udp);
+        let answers = [
+            varies(v4, "varies_by_destination_v4"),
+            varies(v6, "varies_by_destination_v6"),
+        ];
+        let unknown = "whether the router changes ports per destination is unknown";
+        let ports = if answers.contains(&Some(false)) {
+            Some("the same port for every destination".to_owned())
+        } else if answers.contains(&Some(true)) {
+            Some("a different port for each destination".to_owned())
+        } else if !v4 && !v6 {
+            None
+        } else if count("relays") < 2 {
+            Some(format!(
+                "{unknown}: that takes two relays, and remote.relays has one"
+            ))
+        } else if count("relays_answered") < 2 {
+            Some(format!("{unknown}: only one relay answered"))
+        } else {
+            Some(format!(
+                "{unknown}: the relays answered over different IP versions, and the check needs \
+                 two answers over one"
+            ))
+        };
+        parts.extend(ports);
     }
     match flag("port_mapping") {
         Some(true) => parts.push("the router offers a port mapping".to_owned()),
         Some(false) => parts.push("the router offers no port mapping".to_owned()),
         None => {}
     }
-    // Also what a host that serves no relay gives, so only a hint.
-    if flag("captive_portal") == Some(true) {
-        parts.push(
-            "a web request to a relay got another server's answer, as on a network with a \
-             sign-in page"
-                .to_owned(),
-        );
-    }
+    // `captive_portal` stays in the JSON only: iroh also reports one when a
+    // relay's host is a server that is no relay, so it decides nothing.
     (!parts.is_empty()).then(|| parts.join("; "))
 }
 

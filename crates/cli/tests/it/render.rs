@@ -1315,6 +1315,183 @@ fn doctor_in(mode: OutputMode, data: &Value) -> String {
 }
 
 #[test]
+/// Each state of the peer-to-peer section gets its mark, its opening words
+/// and its fix in human and agent output, and only a box whose paired
+/// machines cannot connect fails doctor. A network nobody checked, or one
+/// without relays, reads as a plain statement, never a fault.
+fn doctor_words_each_p2p_state() {
+    let idle =
+        json!({"clients": 0, "listening": false, "listen_error": null, "load_failed": false});
+    let with = |extra: Value| {
+        let mut p2p = idle.clone();
+        for (key, value) in extra.as_object().expect("object") {
+            p2p[key] = value.clone();
+        }
+        p2p
+    };
+    let report = |outlook: &str, reason: Value, extra: Value| {
+        let mut report = json!({
+            "relays": 2, "checked": true, "relays_answered": 2, "udp_v4": true, "udp_v6": false,
+            "varies_by_destination_v4": false, "varies_by_destination_v6": null,
+            "port_mapping": false, "relay_connected": true, "relay_latency_ms": 20,
+            "captive_portal": false,
+        });
+        for (key, value) in extra.as_object().expect("object") {
+            report[key] = value.clone();
+        }
+        with(json!({"outlook": outlook, "reason": reason, "report": report}))
+    };
+    // (state, p2p, mark, opening words, fix)
+    let rows = [
+        (
+            "no daemon",
+            json!({"no_daemon": true}),
+            "warn",
+            "network not checked: the daemon is not running",
+            Some("devlanes daemon start, then devlanes doctor --p2p"),
+        ),
+        (
+            "not bound",
+            idle.clone(),
+            "ok",
+            "not checked yet: devlanes doctor --p2p checks",
+            None,
+        ),
+        (
+            "not finished",
+            report("unknown", json!("not_finished"), json!({"checked": false})),
+            "ok",
+            "checking the network",
+            None,
+        ),
+        (
+            "not finished within 10 s",
+            {
+                let mut p2p = report("unknown", json!("not_finished"), json!({"checked": false}));
+                p2p["checked_now"] = json!(true);
+                p2p
+            },
+            "warn",
+            "the network check did not finish within 10 seconds",
+            Some("devlanes doctor --p2p"),
+        ),
+        (
+            "no relays",
+            report(
+                "unknown",
+                json!("no_relays"),
+                json!({"relays": 0, "relay_connected": null}),
+            ),
+            "ok",
+            "network not checked: remote.relays is empty",
+            None,
+        ),
+        (
+            "no relay answered",
+            report(
+                "unknown",
+                json!("no_relay_answered"),
+                json!({"relays_answered": 0, "udp_v4": false, "relay_connected": false, "captive_portal": true}),
+            ),
+            "warn",
+            "no relay answered, so whether direct connections work across networks is unknown",
+            Some("check that this network allows UDP, or connect over SSH or Tailscale"),
+        ),
+        (
+            "nothing found",
+            report("likely", Value::Null, json!({})),
+            "ok",
+            "nothing on this machine's network blocks direct connections",
+            None,
+        ),
+        (
+            "no UDP",
+            report("blocked", json!("no_udp"), json!({"udp_v4": false})),
+            "warn",
+            "direct connections are unlikely from this network",
+            Some(
+                "ask whoever runs this network to allow outgoing UDP, or connect over SSH or Tailscale",
+            ),
+        ),
+        (
+            "changing ports",
+            report(
+                "limited",
+                json!("varies_by_destination"),
+                json!({"varies_by_destination_v4": true}),
+            ),
+            "warn",
+            "direct connections may fail: the router gives each destination a different port",
+            Some("turn on UPnP or NAT-PMP on the router, or connect over SSH or Tailscale"),
+        ),
+        (
+            "listener failure",
+            with(
+                json!({"clients": 2, "listen_error": "peer-to-peer key /u/.devlanes/p2p-key: denied"}),
+            ),
+            "fail",
+            "this box is not listening, so 2 machines paired by ticket cannot connect: peer-to-peer key",
+            Some("fix what the error names, then devlanes daemon restart"),
+        ),
+        (
+            "failed load",
+            with(json!({"load_failed": true, "listening": true})),
+            "fail",
+            "the daemon could not read which machines are paired with it by ticket",
+            Some("devlanes daemon restart once the state database is readable"),
+        ),
+        (
+            "bind error",
+            with(
+                json!({"checked_now": true, "check_error": "starting peer-to-peer networking: denied"}),
+            ),
+            "warn",
+            "cannot start peer-to-peer networking: starting peer-to-peer networking: denied",
+            Some("devlanes daemon logs"),
+        ),
+    ];
+    for (state, p2p, mark, opening, fix) in rows {
+        let data = json!({"running": false, "p2p": p2p});
+        let agent = doctor_in(OutputMode::Agent, &data);
+        let human = doctor_in(OutputMode::Human, &data);
+        let symbol = match mark {
+            "ok" => "✓",
+            "warn" => "!",
+            _ => "✗",
+        };
+        assert!(
+            agent.contains(&format!("{mark} p2p: {opening}")),
+            "{state}: {agent}"
+        );
+        assert!(
+            human.contains(&format!("  {symbol} {opening}")),
+            "{state}: {human}"
+        );
+        // The check's own detail and fix lines are indented under it.
+        for (text, under) in [(&agent, "  "), (&human, "    ")] {
+            let fixes: Vec<&str> = text
+                .lines()
+                .skip_while(|line| !line.contains(opening))
+                .skip(1)
+                .take_while(|line| line.starts_with(under))
+                .filter_map(|line| line.trim_start().strip_prefix("fix: "))
+                .collect();
+            assert_eq!(
+                fixes,
+                fix.into_iter().collect::<Vec<_>>(),
+                "{state}: {text}"
+            );
+        }
+        let exit = runtime(OutputMode::Plain)
+            .reporter()
+            .result(&Report::new(Method::Doctor, &data))
+            .expect("render")
+            .exit_code;
+        assert_eq!(exit, u8::from(mark == "fail"), "{state}");
+    }
+}
+
+#[test]
 /// A check's detail is its own line between the text and the fix, indented like
 /// the fix in every mode; checks without a detail print no extra line.
 fn doctor_prints_the_detail_line_before_the_fix() {

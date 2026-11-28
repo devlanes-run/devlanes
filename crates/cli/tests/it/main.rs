@@ -316,6 +316,21 @@ fn daemon_pair_asks_for_a_ticket_except_in_plain_output() {
     }
 }
 
+/// Only `doctor --p2p` asks the daemon to check the network, which contacts
+/// the relays and the router; a plain `doctor` asks for nothing of the kind.
+#[test]
+fn only_doctor_p2p_asks_for_the_network_check() {
+    let params = |args: &[&str]| {
+        let cli = Cli::try_parse_from(args).expect("parses");
+        request(action(&cli, &runtime(&cli, OutputMode::Agent))).params
+    };
+    assert_eq!(
+        params(&["devlanes", "doctor", "--p2p"]),
+        json!({"p2p": true})
+    );
+    assert_eq!(params(&["devlanes", "doctor"]), json!({}));
+}
+
 /// `remote connect` sends a ticket as `ticket`, never as an SSH destination,
 /// also with quotes, backticks or whitespace around it, and anything else
 /// as `host`; a code with a ticket, a name without one, or a ticket cut
