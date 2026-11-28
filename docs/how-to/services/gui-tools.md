@@ -5,7 +5,7 @@ kind: how-to
 publish: false
 ---
 
-devlanes does not stream windows, but a tool that already shows itself in a browser or over a TCP port runs in a lane as an ordinary service.
+A tool that already shows itself in a browser or over a TCP port runs in a lane as an ordinary service. For an app whose windows devlanes should show itself, see [Run a desktop app and open its windows](desktop-apps.md).
 
 ## Give the tool the service's port
 
@@ -38,4 +38,4 @@ On a box, another machine whose lanes you open from yours, hostnames open on you
 
 - [Connect to a box](../remote/connect.md)
 - [Start a service only on demand](on-demand.md)
-- [Limits](../../reference/limits.md)
+- [GUI apps](../../concepts/gui-apps.md)

@@ -32,6 +32,19 @@ Services, tasks, and `infra.setup` and `infra.teardown` entries get these.
 | `HOST` | `127.0.0.1`. |
 | `PORT` | The service's port. |
 
+### For GUI services on Linux
+
+A service with `gui: true` on a Linux machine also gets the variables that put its windows on the display devlanes runs for it. They replace a value the service's own `env` sets.
+
+| Variable | Value |
+|---|---|
+| `WAYLAND_DISPLAY` | The path of the display's socket. |
+| `XDG_SESSION_TYPE` | `wayland`. |
+| `WEBKIT_DISABLE_DMABUF_RENDERER` | `1`. |
+| `DISPLAY` | The display's X server, when Xwayland is installed. |
+
+It does not inherit `WAYLAND_SOCKET`, `GDK_BACKEND`, `QT_QPA_PLATFORM`, `XDG_CURRENT_DESKTOP` or `XDG_SESSION_DESKTOP` from the shell that started it, or `DISPLAY` when Xwayland does not run, because they belong to that shell's desktop. Set one in the service's `env` when the app needs it.
+
 ### For each runtime
 
 | Runtime | Variable | Value |

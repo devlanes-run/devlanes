@@ -36,6 +36,7 @@ The list of a lane's units, and the terminal of the selected unit beside it.
 | `p` | Start the lane with chosen profiles |
 | `C` | Clean the lane, after asking |
 | `o` | Open the unit's URL in the browser |
+| `w` | Open the windows of the selected GUI service on this machine, as `devlanes gui open` does |
 | `e` | Show the errors in full |
 | `n`, `N` | Next or previous problem |
 | `[`, `]` | Previous or next lane |

@@ -188,6 +188,7 @@ Run a crate's ignored tests with `cargo nextest run -p <crate> --run-ignored onl
 | `devlanes-resolver-dns` | dig |
 | `devlanes-daemon` | `DEVLANES_FIXTURE_SERVER=$PWD/target/debug/fixture-server` |
 | `devlanes-gui-host-linux` | foot, and xev with Xwayland (on WSLg, where `/tmp/.X11-unix` is read-only, the X11 tests skip) |
+| `devlanes-gui` | a desktop session: the viewer opens the test pattern in a window on your desktop for a second |
 
 The H.264 tests of `devlanes-gui-codec` are not ignored: they run with `--all-features` and skip, printing why, where the machine has no H.264. On Linux they need the distribution's OpenH264 (`libopenh264-dev` on Debian and Ubuntu, `openh264` on Arch and Alpine, and on Fedora `openh264` from the `fedora-cisco-openh264` repository); the decoding tests also need version 2.6 or 2.7, which Debian 13 and Ubuntu 26.04 ship. On an older distribution they skip; to run them, install OpenH264 2.6 or 2.7 from the distribution's newer packages or build it from source, and point `LD_LIBRARY_PATH` at it. devlanes never ships, bundles or downloads OpenH264 for users, and CI uses the runners' own packages: Ubuntu 26.04's 2.6 in the `rust` job, and 24.04's 2.4.1 and 22.04's 2.2.0 in the `openh264` job, which covers the encoder output layout of 2.2 to 2.5. On Windows the tests use Media Foundation, which client editions have except the N editions without the Media Feature Pack, and which the Windows Server runners have too. `DEVLANES_REQUIRE_H264=encode,decode` (or one of the two) turns a skip for that side into a failure; CI sets it wherever the codec must be there.
 
@@ -209,7 +210,7 @@ YAML configuration merges the files a project file `extends`, each followed by i
 
 The daemon reloads a lane's config when any file the last load read changes, `.env` included, and never stops or restarts a unit because of it. It keeps what each running service was spawned with in memory only, since that holds environment values, and compares it with what the new config would spawn to report per-unit drift; `reload` applies that drift on request. While units run and the file does not load, the lane's routes follow the last config that loaded.
 
-The daemon's HTTPS proxy signs certificates for registered hosts with a per-user CA, devlanes' own or mkcert's (`tls.ca`). SSH transport mirrors registered, non-hidden TCP ports. HTTP-based GUI viewers can be ordinary services; built-in window streaming, relay transport, public DNS resolution and iOS/Android certificate trust are outside v1.
+The daemon's HTTPS proxy signs certificates for registered hosts with a per-user CA, devlanes' own or mkcert's (`tls.ca`). SSH transport mirrors registered, non-hidden TCP ports. A service with `gui: true` gets a GUI host from `devlanes-gui` (on Linux, a headless compositor) that serves its windows on the lane port `devlanes_gui`, which is mirrored like any other, and the viewer shows them on any machine; macOS and Windows have no GUI host. Relay transport, public DNS resolution and iOS/Android certificate trust are outside v1.
 
 [fixtures/examples](fixtures/examples/README.md) has commented configuration files for these contracts.
 

@@ -42,6 +42,7 @@
         - how-to/services/one-off-commands
         - how-to/services/external
         - how-to/services/sync-build-output
+        - how-to/services/desktop-apps
     - label: Hostnames and HTTPS
       collapsed: true
       items:
@@ -79,6 +80,7 @@
       collapsed: true
       items:
         - how-to/remote/prepare-a-box
+        - how-to/remote/prepare-a-box-for-gui-apps
         - how-to/remote/connect
         - how-to/remote/connect-by-command
         - how-to/remote/tailscale
@@ -100,6 +102,7 @@
     - concepts/config-and-reload
     - concepts/freezing
     - concepts/remote-mirroring
+    - concepts/gui-apps
     - concepts/security
 - label: Reference
   items:

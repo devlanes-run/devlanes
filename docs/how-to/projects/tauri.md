@@ -56,4 +56,4 @@ services:
 
 - [Run Vite and Next.js](vite-and-next.md)
 - [Run a folder as two lanes](../lanes/two-lanes-one-folder.md)
-- [Limits](../../reference/limits.md#remote-boxes)
+- [Run a desktop app and open its windows](../services/desktop-apps.md)

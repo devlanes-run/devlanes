@@ -40,8 +40,15 @@ Each tool runs the devlanes command of the same name and takes that command's op
 | `lane_clean` | Clean a lane and delete its data | `lane`, `dry_run` |
 | `daemon_pair` | Print a pairing code for another machine | |
 | `doctor` | Check the daemon, Docker, proxy, CA and hostnames | |
+| `gui_ls` | List the lane's GUI services and their windows | `units` |
+| `gui_screenshot` | Take a screenshot of a GUI service's window, returned as an image | `unit`, `window` |
+| `gui_click` | Click in a window at a point in window pixels | `unit`, `x`, `y`, `button` |
+| `gui_type` | Type text into the field that has focus | `unit`, `text` |
+| `gui_key` | Press keys and chords, such as `enter` or `ctrl+s` | `unit`, `keys` |
+| `gui_scroll` | Scroll a window | `unit`, `dx`, `dy` |
+| `gui_resize` | Ask a window for a new size | `unit`, `size` |
 | `devlanes` | Run any other devlanes command | `args` |
 
-`lane_clean`, `daemon_pair` and other commands that delete data or reach other machines ask you before they run. Commands that need a terminal, such as `ui` and `setup`, are refused.
+`lane_clean`, `daemon_pair` and other commands that delete data or reach other machines ask you before they run. Commands that need a terminal, such as `ui` and `setup`, are refused, and so is `gui open`, whose windows are for you to open. Under `--read-only`, `gui_ls` and `gui_screenshot` remain.
 
 Calls that wait, such as `start` and `wait`, stop a little before the agent's own time limit and return what is ready so far; another `wait` call continues.
