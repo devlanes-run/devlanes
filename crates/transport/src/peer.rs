@@ -469,7 +469,8 @@ pub enum TicketError {
          `devlanes daemon pair` on the box"
     )]
     Base32,
-    /// Its checksum does not match, as after a typing mistake.
+    /// It is damaged: cut short, or its checksum does not match, as after a
+    /// typing mistake.
     #[error(
         "the pairing ticket is damaged; copy the ticket again from `devlanes daemon pair` on the \
          box"
@@ -942,6 +943,16 @@ mod tests {
         ];
         for (text, error) in cases {
             assert_eq!(Ticket::parse(&text), Err(error), "{text}");
+        }
+        // Cut anywhere, a ticket is damaged, never a ticket with characters
+        // a ticket cannot have: some lengths do not decode to whole bytes,
+        // the others fail the checksum.
+        for len in [50, 70, 75, 82, 83, 100, text.len() - 1] {
+            assert_eq!(
+                Ticket::parse(&text[..len]),
+                Err(TicketError::Checksum),
+                "cut at {len}"
+            );
         }
     }
 }

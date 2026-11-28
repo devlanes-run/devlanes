@@ -385,10 +385,46 @@ fn stop_on(name: &str, shutdown: &CancellationToken, interrupt: &CancellationTok
     shutdown.cancel();
 }
 
+/// Crates behind the peer-to-peer endpoint (iroh 1.5.0 and what only it
+/// pulls in), as their `tracing` and `log` targets start. Their lines carry
+/// the IP addresses of this machine and of its peers, and status text a
+/// relay sent, even at `error` (noq-proto logs the network path of a failed
+/// hole punch there), and `devlanes debug bundle` collects `daemon.log`.
+const PEER_CRATES: &[&str] = &[
+    "iroh",
+    "iroh_base",
+    "iroh_dns",
+    "iroh_metrics",
+    "iroh_relay",
+    "n0_dns_resolver",
+    "n0_future",
+    "n0_watcher",
+    "netdev",
+    "netwatch",
+    "noq",
+    "noq_proto",
+    "noq_udp",
+    "igd_next",
+    "portmapper",
+    "simple_dns",
+];
+
+/// The filter of `daemon.log` when `DEVLANES_LOG` is unset: `info`, without
+/// the [`PEER_CRATES`]. The daemon logs why a peer-to-peer dial or listen
+/// failed in its own words, so the bundle keeps the reason without the
+/// addresses.
+fn default_log_filter() -> String {
+    std::iter::once("info".to_owned())
+        .chain(PEER_CRATES.iter().map(|target| format!("{target}=off")))
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
 /// The daemon never prints to stdout; everything goes to `logs/daemon.log`, at
-/// the level `DEVLANES_LOG` sets (RUST_LOG syntax, default `info`). Requests
-/// from `-v` clients also get their own records through the diagnostics layer,
-/// whatever `DEVLANES_LOG` says.
+/// the level `DEVLANES_LOG` sets (RUST_LOG syntax, default
+/// [`default_log_filter`]). Requests from `-v` clients also get their own
+/// records through the diagnostics layer, whatever `DEVLANES_LOG` says, for
+/// devlanes' own targets only.
 fn init_logging(paths: &Paths) -> Option<tracing_appender::non_blocking::WorkerGuard> {
     use tracing_subscriber::{Layer, layer::SubscriberExt, util::SubscriberInitExt};
     let path = paths.logs.join("daemon.log");
@@ -403,8 +439,10 @@ fn init_logging(paths: &Paths) -> Option<tracing_appender::non_blocking::WorkerG
     let (file, guard) = match opened {
         Ok(file) => {
             let (writer, guard) = tracing_appender::non_blocking(file);
+            // A `DEVLANES_LOG` the user set is taken as it is, peer crates
+            // included.
             let filter = tracing_subscriber::EnvFilter::try_from_env("DEVLANES_LOG")
-                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info"));
+                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new(default_log_filter()));
             let layer = tracing_subscriber::fmt::layer()
                 .with_writer(writer)
                 .with_ansi(false)
@@ -1191,6 +1229,54 @@ pub(crate) fn project_data_folders(data_root: &Path) -> Result<Vec<std::ffi::OsS
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Without `DEVLANES_LOG`, `daemon.log` keeps devlanes' and other
+    /// crates' info lines and drops every line of the peer-to-peer crates,
+    /// their errors too, which carry addresses into debug bundles.
+    #[test]
+    fn the_default_log_leaves_out_the_peer_to_peer_crates() {
+        use tracing_subscriber::{Layer, layer::SubscriberExt};
+
+        /// Collects what the layer writes.
+        #[derive(Clone, Default)]
+        struct Written(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+
+        impl std::io::Write for Written {
+            /// Appends `bytes`.
+            fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+                self.0
+                    .lock()
+                    .map_err(|_| std::io::Error::other("poisoned"))?
+                    .extend_from_slice(bytes);
+                Ok(bytes.len())
+            }
+
+            /// Nothing is buffered.
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+
+        let written = Written::default();
+        let sink = written.clone();
+        let layer = tracing_subscriber::fmt::layer()
+            .with_writer(move || sink.clone())
+            .with_ansi(false)
+            .with_filter(tracing_subscriber::EnvFilter::new(default_log_filter()));
+        let subscriber = tracing_subscriber::registry().with(layer);
+        tracing::subscriber::with_default(subscriber, || {
+            tracing::info!(target: "devlanes_daemon::remote::peer", "kept daemon line");
+            tracing::info!(target: "hyper_util::client", "kept library line");
+            tracing::error!(target: "noq_proto::connection", "dropped 192.0.2.7:4433");
+            tracing::warn!(target: "iroh::socket::remote_map", "dropped [2001:db8::1]:1");
+            tracing::info!(target: "iroh_relay::client", "dropped relay status");
+            tracing::warn!(target: "igd_next::aio", "dropped router 192.0.2.1");
+        });
+        let text = String::from_utf8(written.0.lock().expect("written").clone()).expect("utf-8");
+        assert!(text.contains("kept daemon line"), "{text}");
+        assert!(text.contains("kept library line"), "{text}");
+        assert!(!text.contains("dropped"), "{text}");
+    }
 
     // Signals. The Windows version is `console_events_start_the_graceful_shutdown`.
     #[cfg(unix)]

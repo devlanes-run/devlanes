@@ -30,11 +30,13 @@ The words the devlanes docs use most, in alphabetical order, each with the page 
 | Project file | `devlanes.yaml`. | [A service, a port and a hostname](../learn/first-service.md) |
 | Proxy | The part of the daemon that serves every hostname over HTTPS and passes each request to its lane. | [Hostnames and HTTPS](../concepts/hostnames-and-https.md) |
 | Ready check | `ready`: how devlanes decides that a service works. | [Wait until a service is ready](../how-to/services/ready-checks.md) |
+| Relay | A server on the internet that helps two machines find a direct path to each other for a ticket connection. | [Security](../concepts/security.md#a-relay-sees-who-connects) |
 | Reload | `devlanes reload`, which applies changes to the project file to the running lane. | [Config files and reload](../concepts/config-and-reload.md) |
 | Service | A long-running process of a lane. | [A service, a port and a hostname](../learn/first-service.md) |
 | Setup | `infra.setup` entries: commands run once per lane after its containers are ready, such as creating its database. | [A database for each lane](../learn/databases.md) |
 | Shared container | A container every lane of the project uses, such as one Postgres with a database per lane. | [Share one database server between lanes](../how-to/infra/shared-database.md) |
 | Task | A one-off command of a lane, such as an install or a migration. | [Run installs, migrations and seeds](../how-to/services/tasks.md) |
+| Ticket | A one-time `dlp1...` text from `devlanes daemon pair` that pairs your machine with a box and connects to it directly, without SSH. | [Connect to a box with a ticket](../how-to/remote/connect-by-ticket.md) |
 | Unit | A service, task or command that a lane runs. | [Lane and unit references](lane-and-unit-references.md#unit-references) |
 | User config | `~/.devlanes/config.yaml`. | [Files and folders](files.md#the-devlanes-home) |
 | Worktree | A Git worktree. | [Every worktree gets a lane](../learn/worktrees.md) |

@@ -4,7 +4,7 @@
 │                                                                              │
 │   n   connect to a box by a ticket, its SSH name or a command                │
 │        ┌ pair another machine ──────────────────────────────────────┐        │
-│ A box i│ No ticket yet: this machine is still reaching its relay.   │the top │
+│ A box i│ No ticket yet.                                             │the top │
 │ bar. Th│ Press t to wait for the ticket.                            │        │
 │        │                                                            │        │
 │        │                          K7QM-3XWD                         │        │
@@ -30,7 +30,7 @@
 3: 0 darkgray, 79 darkgray
 4: 0 darkgray, 4 bold, 8-62 dim, 79 darkgray
 5: 0 darkgray, 9-70 bold yellow, 79 darkgray
-6: 0 darkgray, 2-8 dim, 9 bold yellow, 11-66 yellow, 70 bold yellow, 71-77 dim, 79 darkgray
+6: 0 darkgray, 2-8 dim, 9 bold yellow, 11-24 yellow, 70 bold yellow, 71-77 dim, 79 darkgray
 7: 0 darkgray, 2-8 dim, 9 bold yellow, 11-41 dim, 70 bold yellow, 79 darkgray
 8: 0 darkgray, 9 bold yellow, 70 bold yellow, 79 darkgray
 9: 0 darkgray, 9 bold yellow, 36-44 bold yellow, 70 bold yellow, 79 darkgray

@@ -1,6 +1,6 @@
 # devlanes-tui
 
-The terminal UI opened by bare `devlanes`, `devlanes ui` and `devlanes start` on a terminal. It is a daemon client like the CLI: it talks to the daemon through `devlanes-client` and shows each project's lanes with a live terminal for the selected unit, a resource monitor, a daemon page, and the lanes of connected boxes, read-only. Its boxes view (`B`) connects, signs in to, pairs with and disconnects boxes, shows a pairing code for another machine, and lists and revokes the clients of this machine as a box.
+The terminal UI opened by bare `devlanes`, `devlanes ui` and `devlanes start` on a terminal. It is a daemon client like the CLI: it talks to the daemon through `devlanes-client` and shows each project's lanes with a live terminal for the selected unit, a resource monitor, a daemon page, and the lanes of connected boxes, read-only. Its boxes view (`B`) connects, signs in to, pairs with and disconnects boxes, pairs by a pasted ticket, forgets a box paired by ticket (`f`), shows a pairing ticket and code for another machine, and lists and revokes the clients of this machine as a box.
 
 ## Usage
 
@@ -35,7 +35,7 @@ async fn main() -> Result<(), devlanes_tui::Error> {
 - `app::App::update` turns messages into effects without I/O; `ui::render` draws an `App`.
 - `tree` builds a lane's rows; `monitor` sorts, filters and groups the monitor's rows; `graph` draws braille graphs, sparklines and meters in the load gradient.
 - `boxes` reads `host.list` and turns each connected box's registry into read-only lanes (`acme@1 @hetzner` in project `acme`), each a `BoxLane` that names its box; `clients` reads `remote.clients`.
-- `connect` holds the boxes view's modals: the new connection form, the prompts of an attached `connect` and the pairing code.
+- `connect` holds the boxes view's modals: the new connection form, the prompts of an attached `connect` and the pairing ticket and code.
 - `keys` holds the key and mouse event types the app takes: crossterm's natively, copies of them in the browser build.
 
 ## Browser build

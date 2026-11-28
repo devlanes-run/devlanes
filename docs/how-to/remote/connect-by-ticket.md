@@ -22,7 +22,7 @@ If it prints a code and no ticket, run it again a few seconds later, or with `--
 $ devlanes remote connect dlp1... --name my-vps
 ```
 
-Paste the whole ticket in place of `dlp1...`. It works once, within 10 minutes. Without `--name`, your machine keeps the box under the box's own host name, and prints it. Your daemon reconnects after sleep, a network change or a restart, and a later connect takes the name and no ticket:
+Paste the whole ticket in place of `dlp1...`. It works once, within 10 minutes, for whoever presents it first, so pass it on only over a channel you would trust with a password, as [Security](../../concepts/security.md#a-ticket-pairs-whoever-holds-it) explains. Without `--name`, your machine keeps the box under the box's own host name, and prints it. Your daemon reconnects after sleep, a network change or a restart, and a later connect takes the name and no ticket:
 
 ```console title="on your machine"
 $ devlanes remote connect my-vps

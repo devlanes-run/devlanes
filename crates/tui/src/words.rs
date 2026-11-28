@@ -522,6 +522,22 @@ pub fn rpc(error: &RpcError) -> Worded {
         {
             (message.replace('`', ""), rest, None)
         }
+        // A name an earlier pairing by ticket holds: the daemon's text names
+        // the CLI's forget and `--name`, so the TUI says it with `f`.
+        "box_name_taken" if field(data, "taken_by") == "p2p" && !field(data, "name").is_empty() => {
+            let name = field(data, "name");
+            let mut detail = rest;
+            detail.push(format!(
+                "If that was this box before its key changed, select {name} in the Boxes view, \
+                 press f to forget it, and pair again with this ticket. Otherwise pair again \
+                 with another name."
+            ));
+            (
+                format!("the box name {name} is taken by another box paired by ticket here"),
+                detail,
+                None,
+            )
+        }
         // Pairing by ticket and boxes paired by ticket: each text says what
         // to run, so none gets a hint.
         "bad_ticket"
@@ -861,11 +877,11 @@ mod tests {
         let worded = |code: &str, data| rpc(&RpcError::new(code, data, 2));
         let bad = worded(
             "bad_ticket",
-            json!({"message": "the pairing ticket does not match its checksum; copy it again from `devlanes daemon pair` on the box"}),
+            json!({"message": "the pairing ticket is damaged; copy the ticket again from `devlanes daemon pair` on the box"}),
         );
         assert_eq!(
             bad.summary,
-            "the pairing ticket does not match its checksum; copy it again from devlanes daemon pair on the box"
+            "the pairing ticket is damaged; copy the ticket again from devlanes daemon pair on the box"
         );
         assert_eq!(bad.hint, None);
         let taken = worded(
@@ -876,6 +892,25 @@ mod tests {
         assert_eq!(
             taken.summary,
             "acme is a box in remote.boxes already; pass another name"
+        );
+        // Held by an earlier pairing by ticket: the TUI's way out follows.
+        let held = worded(
+            "box_name_taken",
+            json!({"name": "acme", "taken_by": "p2p",
+                   "message": "the box name acme is taken by another box paired by ticket here. If that was this box before its key changed, run `devlanes remote disconnect acme --forget` and pair again with this ticket; otherwise choose another name with `--name`"}),
+        );
+        assert_eq!(
+            (held.summary.as_str(), held.detail.as_slice()),
+            (
+                "the box name acme is taken by another box paired by ticket here",
+                [
+                    "If that was this box before its key changed, select acme in the Boxes view, \
+                     press f to forget it, and pair again with this ticket. Otherwise pair again \
+                     with another name."
+                        .to_owned()
+                ]
+                .as_slice()
+            )
         );
         let refused = worded(
             "bad_request",

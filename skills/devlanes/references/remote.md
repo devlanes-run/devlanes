@@ -43,7 +43,7 @@ sudo loginctl enable-linger "$USER"
 
 A box serves only machines it has paired with, unless its user config sets `remote.require_pairing: false`. Never set that unless the user asks.
 
-`devlanes daemon pair` on the box prints a ticket and a code, each valid once for 10 minutes; without a terminal it prints only the code, and with `--ticket` or `--ephemeral` only the ticket. When it prints a code with `no ticket yet`, run `devlanes daemon pair` again a few seconds later, or `devlanes daemon pair --ticket`, which waits for the ticket; with another `no ticket` reason, the message says why. Both are secrets: show them to the user, never put them in files or commits.
+`devlanes daemon pair` on the box prints a ticket and a code, each valid once for 10 minutes; an agent gets both on one line, plain output (`--output plain`) is the code alone, and `--ticket` or `--ephemeral` gives only the ticket. When it prints a code with `no ticket yet`, run `devlanes daemon pair` again a few seconds later, or `devlanes daemon pair --ticket`, which waits for the ticket; with another `no ticket` reason, the message says why. Both are secrets: show them to the user, never put them in files or commits.
 
 ### By ticket, without SSH
 

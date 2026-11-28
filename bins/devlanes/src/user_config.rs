@@ -116,7 +116,13 @@ fn box_command_in(file: &str, source: &str, name: &str) -> Result<Option<Vec<Str
     let (config, problems) = devlanes_config::parse_user_lenient(file, source);
     let refuse = |problem: &ConfigError| {
         let mut error = config_error(problem);
-        error.data["message"] = json!(problem.message.trim_end_matches("; the default applies"));
+        // Either ending of a lenient drop would contradict the refusal.
+        let message = problem
+            .message
+            .strip_suffix("; the default applies")
+            .or_else(|| problem.message.strip_suffix("; that entry is left out"))
+            .unwrap_or(&problem.message);
+        error.data["message"] = json!(message);
         Err(error)
     };
     // The lenient load's only problem is then the parse error.
@@ -662,6 +668,14 @@ mod tests {
             box_command_in("config.yaml", empty, "hetzner").expect("ssh host"),
             None
         );
+        // A bad item of `command` is a refusal too, not an entry left out.
+        let item = "remote:\n  boxes:\n    acme:\n      command: [wsl.exe, {a: 1}]\n";
+        let message = refusal(item, "acme");
+        assert!(
+            message.starts_with("remote.boxes.acme.command[1]"),
+            "{message}"
+        );
+        assert!(!message.contains("left out"), "{message}");
         // A box `acme-dev` is not under `acme`.
         let prefixed = "remote:\n  boxes:\n    acme-dev:\n      command: []\n";
         assert_eq!(

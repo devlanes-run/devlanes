@@ -314,9 +314,12 @@ pub enum Method {
     /// the name it already has here when it was paired before (`name` is
     /// then ignored), else under `name` or its own host name made safe
     /// (with `-2` to `-9` when that is taken), with a new link, and the
-    /// answer has `host` and `paired: {name, kept, name_ignored}`, `kept`
-    /// true when an earlier pairing's name was kept and `name_ignored` when
-    /// a `name` was given then; without `background` the first
+    /// answer has `host` and `paired: {name, kept, name_ignored,
+    /// held_by_pairing}`, `kept` true when an earlier pairing's name was
+    /// kept, `name_ignored` when a `name` was given then, and
+    /// `held_by_pairing` the name the box would have had when another box
+    /// paired by ticket holds it and this one got a suffix (perhaps this box
+    /// before its key changed), else `null`; without `background` the first
     /// `remote.state` event has `paired` too. Pairing by ticket fails with
     /// `bad_ticket` (`{message}`) for text that is not a usable ticket,
     /// `box_name_taken` (`{name, taken_by, message}`, `taken_by` one of
@@ -1551,11 +1554,12 @@ pub mod remote {
         Prefix,
         /// It is longer than [`TICKET_TEXT_MAX`], so it is not decoded.
         TooLong,
-        /// It is not base32.
+        /// It has a character outside the base32 alphabet.
         Base32,
         /// It is too short to hold a checksum.
         Layout,
-        /// Its checksum does not match, as for a ticket cut short or mistyped.
+        /// It is damaged: cut short, so it does not decode to whole bytes,
+        /// or mistyped, so its checksum does not match.
         Checksum,
     }
 
@@ -1575,9 +1579,15 @@ pub mod remote {
             .filter(|prefix| prefix.eq_ignore_ascii_case(TICKET_PREFIX))
             .and_then(|_| text.get(TICKET_PREFIX.len()..))
             .ok_or(TicketTextError::Prefix)?;
+        // A ticket cut short decodes to a wrong length or stray trailing
+        // bits, which is damage like a failed checksum; only a symbol
+        // outside the alphabet is a character a ticket cannot have.
         let mut bytes = data_encoding::BASE32_NOPAD_NOCASE
             .decode(body.as_bytes())
-            .map_err(|_| TicketTextError::Base32)?;
+            .map_err(|error| match error.kind {
+                data_encoding::DecodeKind::Symbol => TicketTextError::Base32,
+                _ => TicketTextError::Checksum,
+            })?;
         let split = bytes
             .len()
             .checked_sub(TICKET_CHECKSUM_LEN)

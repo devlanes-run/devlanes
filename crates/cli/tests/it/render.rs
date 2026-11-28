@@ -3438,6 +3438,14 @@ fn ticket_connects_show_the_daemons_text_as_it_is() {
                "message": "acme is already the name of a remote.boxes entry in the user config; choose another with `--name`"}),
     );
     assert!(!taken.contains("hint:"), "{taken}");
+    // Held by a pairing by ticket, the daemon names `--forget` itself; its
+    // text is shown whole, with nothing added.
+    let held = "acme is the name of another box paired by ticket; forget it with `devlanes remote disconnect acme --forget`, or choose another name with `--name`";
+    let taken = error(
+        "box_name_taken",
+        json!({"name": "acme", "taken_by": "pairing", "message": held}),
+    );
+    assert_eq!(taken, format!("error: {held}\n"));
 
     // A pairing that failed for a box with a name here is shown as it is:
     // `remote ls` may not list it.
@@ -3479,6 +3487,37 @@ fn ticket_connects_show_the_daemons_text_as_it_is() {
         ),
         "{new}"
     );
+    assert!(!new.contains("earlier pairing"), "{new}");
+    // The name the box would have had is held by an earlier pairing by
+    // ticket, so this one got a suffix; `null` is an answer without one.
+    let suffixed = |held: Value, mode: OutputMode| {
+        let data = json!({"host": "acme-2", "state": "connected",
+                          "paired": {"name": "acme-2", "kept": false, "name_ignored": false,
+                                     "held_by_pairing": held}});
+        runtime(mode)
+            .reporter()
+            .result(&Report::new(Method::Connect, &data))
+            .expect("render")
+            .stdout
+    };
+    assert!(
+        suffixed(json!("acme"), OutputMode::Human).starts_with(
+            "paired; this machine keeps the box as acme-2\nacme is kept by an earlier pairing; if that was this box before its key changed, forget it with devlanes remote disconnect acme --forget\nto connect to it again: devlanes remote connect acme-2\n"
+        ),
+        "{}",
+        suffixed(json!("acme"), OutputMode::Human)
+    );
+    assert!(
+        suffixed(json!("acme"), OutputMode::Agent).starts_with(
+            "paired box=acme-2 kept=false: `devlanes remote connect acme-2` connects to it again without a ticket\nacme is kept by an earlier pairing; if that was this box before its key changed, forget it with `devlanes remote disconnect acme --forget`\n"
+        ),
+        "{}",
+        suffixed(json!("acme"), OutputMode::Agent)
+    );
+    let json: Value =
+        serde_json::from_str(&suffixed(json!("acme"), OutputMode::Json)).expect("json");
+    assert_eq!(json["paired"]["held_by_pairing"], "acme", "{json}");
+    assert!(!suffixed(Value::Null, OutputMode::Human).contains("earlier pairing"));
     assert!(
         paired(true, true, OutputMode::Human)
             .contains("already paired with the box and keeps its name acme; --name was ignored")
@@ -3729,6 +3768,37 @@ fn remote_use_says_where_the_lane_comes_from() {
         .expect("json")
         .stdout;
     assert_eq!(serde_json::from_str::<Value>(&json).expect("json"), data);
+}
+
+/// After `remote disconnect --forget`, the box's name is a host name again,
+/// which often resolves on a LAN: the output says that typing it now tries
+/// SSH. Plain output keeps the fields a script reads.
+#[test]
+fn remote_disconnect_forget_says_the_name_now_means_ssh() {
+    let render = |mode: OutputMode, data: &Value| {
+        runtime(mode)
+            .reporter()
+            .result(&Report::new(Method::Disconnect, data))
+            .expect("render")
+            .stdout
+    };
+    let forgot = json!({"disconnected": ["hzk"], "forgotten": ["hzk"]});
+    assert_eq!(
+        render(OutputMode::Human, &forgot),
+        "forgot hzk; connecting to it again needs a new ticket, and devlanes remote connect hzk would now try it as an SSH host\n"
+    );
+    assert_eq!(
+        render(OutputMode::Agent, &forgot),
+        "forgot hzk; connecting to it again needs a new ticket, and `devlanes remote connect hzk` would now try it as an SSH host\n"
+    );
+    assert_eq!(
+        render(OutputMode::Plain, &forgot),
+        "disconnected: hzk\nforgotten: hzk\n"
+    );
+    assert_eq!(
+        render(OutputMode::Human, &json!({"disconnected": ["hzk"]})),
+        "disconnected: hzk\n"
+    );
 }
 
 /// `remote ls` gives each skipped lane a note with the lane in use and the

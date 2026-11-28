@@ -477,6 +477,7 @@ fn tui_shows_the_steps_through_restarts() -> Result<()> {
     tui.wait_for_text("Restart the daemon?")?;
     let before = lab.daemon_pid()?;
     // On Windows a question takes no answer in its first third of a second.
+    #[cfg(windows)]
     thread::sleep(Duration::from_millis(500));
     tui.keys(b"y")?;
     tui.wait_for_text("devlanes is restarting")?;
@@ -693,7 +694,7 @@ fn listed(lab: &Lab, name: &str) -> Result<Option<serde_json::Value>> {
 /// release or after a change to how the TUI reads keys.
 #[cfg(windows)]
 #[test]
-#[ignore = "needs a Windows console; timing-dependent"]
+#[ignore = "needs a Windows console; timing-dependent; see CONTRIBUTING.md, End-to-end tests"]
 fn a_pasted_ticket_answers_no_question() -> Result<()> {
     const NO_RELAYS: &str = "remote:\n  relays: []\n  port_mapping: false\n";
     let with_no_relays = |lab: &Lab| -> Result<()> {
