@@ -310,10 +310,13 @@ pub enum Method {
     /// true when an earlier pairing's name was kept, and `held_by_pairing`
     /// the name the box would have had when another box paired by ticket
     /// holds it and this one got a suffix (perhaps this box before its key
-    /// changed), else `null`. Pairing by ticket fails with
+    /// changed), spelled as that pairing stores it, else `null`. Pairing by
+    /// ticket fails with
     /// `bad_ticket` (`{message}`) for text that is not a usable ticket,
-    /// `box_name_taken` (`{name, taken_by, message}`, `taken_by` one of
-    /// `p2p`, `ssh_or_command` and `user_config`, for the name asked for)
+    /// `box_name_taken` (`{name, taken_by, message, ticket_used?}`,
+    /// `taken_by` one of `p2p`, `ssh_or_command` and `user_config`, for the
+    /// name asked for; `ticket_used: true` when the box had already used the
+    /// ticket up, so pairing again needs a new one, absent otherwise)
     /// for a name another box has, compared without case,
     /// `pairing_refused` (`{message, retry_after_ms}`, the wait at most a
     /// day) with the box's own reason, `remote_failed` (`{host, message}`)

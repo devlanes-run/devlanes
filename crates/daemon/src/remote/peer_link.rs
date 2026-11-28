@@ -655,13 +655,15 @@ impl Holder {
     }
 }
 
-/// `box_name_taken`: `holder` already has box name `name` here.
-fn name_taken(name: &str, holder: Holder, message: String) -> RpcError {
-    RpcError::new(
-        "box_name_taken",
-        json!({"name": name, "taken_by": holder.code(), "message": message}),
-        1,
-    )
+/// `box_name_taken`: `holder` already has box name `name` here. With
+/// `ticket_used`, the box had already used the ticket up, which the data
+/// says so that a client wording the error itself asks for a new ticket.
+fn name_taken(name: &str, holder: Holder, ticket_used: bool, message: String) -> RpcError {
+    let mut data = json!({"name": name, "taken_by": holder.code(), "message": message});
+    if ticket_used {
+        data["ticket_used"] = json!(true);
+    }
+    RpcError::new("box_name_taken", data, 1)
 }
 
 /// A box [`Inner::pair_by_ticket`] paired with, and the connect lock it
@@ -752,13 +754,13 @@ impl Inner {
             if !valid_name(name) {
                 return Err(bad_name(name));
             }
-            if let Some(holder) = self.name_holder(name, &key).await? {
+            if let Some((holder, spelled)) = self.name_holder(name, &key).await? {
                 let message = if holder == Holder::Paired {
                     // A box whose key file was replaced pairs as a new key,
                     // so its old pairing still holds the name.
                     format!(
                         "the box name {name} is taken by {}. If that was this box before its key \
-                         changed, run `devlanes remote disconnect {name} --forget` and pair \
+                         changed, run `devlanes remote disconnect {spelled} --forget` and pair \
                          again with this ticket; otherwise choose another name with `--name`",
                         holder.text()
                     )
@@ -768,7 +770,7 @@ impl Inner {
                         holder.text()
                     )
                 };
-                return Err(name_taken(name, holder, message));
+                return Err(name_taken(name, holder, false, message));
             }
         }
         let identity = self.client_identity().await?;
@@ -839,12 +841,12 @@ impl Inner {
             (Some(stored), _) => stored.name.clone(),
             (None, Some(name)) => match self.name_holder(&name, &key).await? {
                 None => name,
-                Some(holder) => {
+                Some((holder, spelled)) => {
                     let other = if holder == Holder::Paired {
                         format!(
                             "If the other box was this one before its key changed, run `devlanes \
-                             remote disconnect {name} --forget` first; otherwise choose another \
-                             name with `--name`"
+                             remote disconnect {spelled} --forget` first; otherwise choose \
+                             another name with `--name`"
                         )
                     } else {
                         "Then choose another name with `--name`".to_owned()
@@ -852,6 +854,7 @@ impl Inner {
                     return Err(name_taken(
                         &name,
                         holder,
+                        true,
                         format!(
                             "the box name {name} was taken by {} while this machine paired with \
                              the box, which used the ticket. Get a new ticket with `devlanes \
@@ -867,8 +870,8 @@ impl Inner {
                 // A box whose key file was replaced pairs as a new key, and
                 // its old pairing holds the plain name: the answer says so,
                 // so a client can offer to forget it.
-                if holder == Some(Holder::Paired) {
-                    held_by_pairing = Some(base);
+                if let Some((Holder::Paired, spelled)) = holder {
+                    held_by_pairing = Some(spelled);
                 }
                 name
             }
@@ -1010,19 +1013,23 @@ impl Inner {
     /// for the box with key `key`, with what holds `base` when a suffix was
     /// needed. When all are taken, `box_name_taken` with `taken_by` the
     /// holder of `base` itself, the name the box asked for.
-    async fn free_name(&self, base: &str, key: &str) -> Result<(String, Option<Holder>), RpcError> {
-        let Some(holder) = self.name_holder(base, key).await? else {
+    async fn free_name(
+        &self,
+        base: &str,
+        key: &str,
+    ) -> Result<(String, Option<(Holder, String)>), RpcError> {
+        let Some((holder, spelled)) = self.name_holder(base, key).await? else {
             return Ok((base.to_owned(), None));
         };
         for candidate in (2..=9).map(|n| format!("{base}-{n}")) {
             if self.name_holder(&candidate, key).await?.is_none() {
-                return Ok((candidate, Some(holder)));
+                return Ok((candidate, Some((holder, spelled))));
             }
         }
         let forget = if holder == Holder::Paired {
             format!(
-                " If {base} was this box before its key changed, run `devlanes remote disconnect \
-                 {base} --forget` first, and the new ticket pairs it as {base}."
+                " If {spelled} was this box before its key changed, run `devlanes remote \
+                 disconnect {spelled} --forget` first, and the new ticket pairs it as {base}."
             )
         } else {
             String::new()
@@ -1030,6 +1037,7 @@ impl Inner {
         Err(name_taken(
             base,
             holder,
+            true,
             format!(
                 "this machine would keep the box as {base}, but {base} and {base}-2 to {base}-9 \
                  are all taken here, so it did not keep the pairing, and the ticket is used up. \
@@ -1044,18 +1052,26 @@ impl Inner {
     /// SSH or a command, or an entry of `remote.boxes` in the user config.
     /// `None` when the name is free. Case is ignored because `Acme` and
     /// `acme` share a sync directory on a file system that ignores case.
-    async fn name_holder(&self, name: &str, key: &str) -> Result<Option<Holder>, RpcError> {
+    ///
+    /// With the holder comes the name as it holds it, which may differ from
+    /// `name` in case: a hint to forget it must name that spelling, since
+    /// the forget looks the name up as stored.
+    async fn name_holder(
+        &self,
+        name: &str,
+        key: &str,
+    ) -> Result<Option<(Holder, String)>, RpcError> {
         let same = |other: &str| other.eq_ignore_ascii_case(name);
         let paired = self
             .store
             .p2p_boxes()
             .await
             .map_err(crate::registry::store_error)?;
-        if paired
-            .iter()
-            .any(|paired| same(&paired.name) && paired.peer_key != key)
+        if let Some(paired) = paired
+            .into_iter()
+            .find(|paired| same(&paired.name) && paired.peer_key != key)
         {
-            return Ok(Some(Holder::Paired));
+            return Ok(Some((Holder::Paired, paired.name)));
         }
         let recorded = self
             .store
@@ -1063,14 +1079,21 @@ impl Inner {
             .await
             .map_err(crate::registry::store_error)?
             .into_iter()
-            .any(|host| same(&host.name) && host.transport != super::P2P);
-        let live = lock(&self.remote.hosts)
-            .iter()
-            .any(|(other, conn)| same(other) && conn.kind != super::P2P);
-        if recorded || live {
-            return Ok(Some(Holder::Reached));
+            .find(|host| same(&host.name) && host.transport != super::P2P)
+            .map(|host| host.name);
+        let live = || {
+            lock(&self.remote.hosts)
+                .iter()
+                .find(|(other, conn)| same(other) && conn.kind != super::P2P)
+                .map(|(other, _)| other.clone())
+        };
+        if let Some(spelled) = recorded.or_else(live) {
+            return Ok(Some((Holder::Reached, spelled)));
         }
-        Ok(self.configured_box(name).await.map(|_| Holder::Configured))
+        Ok(self
+            .configured_box(name)
+            .await
+            .map(|entry| (Holder::Configured, entry)))
     }
 
     /// The key of the `remote.boxes` entry in the user config named `name`
