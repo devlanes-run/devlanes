@@ -198,9 +198,9 @@ pub enum Outlook {
 pub enum Obstacle {
     /// A relay is connected, but no UDP probe came back. Blocks.
     NoUdp,
-    /// The router changes the port for each destination and offers no port
-    /// mapping, and no IP version has stable ports. Limits: a box with a
-    /// public address, a port mapping or an open router is still reached.
+    /// The router changes the port for each destination, and no IP version
+    /// with UDP has stable ports. Limits: a box with a public address, or
+    /// whose router forwards a port to it, is still reached.
     VariesByDestination,
 }
 
@@ -234,13 +234,15 @@ impl NetworkReport {
         if !self.udp_v4 && !self.udp_v6 {
             return Outlook::Blocked(Obstacle::NoUdp);
         }
-        // One IP version with stable ports is enough for a direct path, and
-        // a mapped port stays the same for every destination.
+        // One IP version with stable ports is enough for a direct path. A
+        // router that offers a port mapping does not lift the limit: the
+        // probe learns only that it answers, not that a mapping was made or
+        // that nothing, such as an internet provider's NAT, sits in front.
         let stable = (self.udp_v4 && self.varies_by_destination_v4 == Some(false))
             || (self.udp_v6 && self.varies_by_destination_v6 == Some(false));
         let varies = (self.udp_v4 && self.varies_by_destination_v4 == Some(true))
             || (self.udp_v6 && self.varies_by_destination_v6 == Some(true));
-        if varies && !stable && self.port_mapping != Some(true) {
+        if varies && !stable {
             return Outlook::Limited(Obstacle::VariesByDestination);
         }
         Outlook::Likely
@@ -401,8 +403,8 @@ fn explained(obstacle: &Option<Obstacle>) -> &'static str {
             " (this machine's network seems to block UDP, which a direct connection needs)"
         }
         Some(Obstacle::VariesByDestination) => {
-            " (this machine's router gives each destination a different port and offers no \
-             port mapping, which may be the reason)"
+            " (this machine's router gives each destination a different port, which may be \
+             the reason)"
         }
     }
 }
@@ -687,7 +689,7 @@ mod tests {
     /// network, or one where only a server that is no relay answered, is
     /// never read as working or blocked; UDP that never came back blocks;
     /// changing ports only limit, and only when no IP version with UDP has
-    /// stable ports and the router maps none.
+    /// stable ports, whatever the router offers.
     #[test]
     fn reports_give_the_outlook_their_findings_call_for() {
         let working = NetworkReport {
@@ -778,12 +780,12 @@ mod tests {
                 limited,
             ),
             (
-                "IPv4 varies, router maps one",
+                "IPv4 varies, the router offers a mapping",
                 with(|r| {
                     r.varies_by_destination_v4 = Some(true);
                     r.port_mapping = Some(true);
                 }),
-                Outlook::Likely,
+                limited,
             ),
             (
                 "IPv4 varies, IPv6 stable",
