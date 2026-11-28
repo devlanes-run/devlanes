@@ -167,6 +167,8 @@ pub const CURATED: &[Spec] = &[
     },
     Spec {
         path: &["doctor"],
+        // `--p2p` asks first.
+        globals: &["yes"],
         ..Spec::NONE
     },
 ];

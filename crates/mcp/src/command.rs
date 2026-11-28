@@ -336,6 +336,11 @@ impl Call {
                 },
                 _ => return None,
             },
+            Command::Doctor(args) if args.p2p => "Check this network for direct peer-to-peer \
+                 connections? This contacts the relays in remote.relays and, with port mapping \
+                 on, asks the router to open a port, and creates this machine's peer-to-peer key \
+                 the first time."
+                .into(),
             Command::Config {
                 command: ConfigCommand::Set { key, value },
             } if key.starts_with("remote.") => {
@@ -530,7 +535,11 @@ mod tests {
         assert!(refused(&["logs", "api", "-f"], Tool::Any).contains("--timeout"));
         assert!(refused(&["env", "shell"], Tool::Any).contains("env show"));
         // Under --read-only the user runs it.
-        for line in [&["stop"][..], &["exec", "--name", "x", "--", "y"]] {
+        for line in [
+            &["stop"][..],
+            &["exec", "--name", "x", "--", "y"],
+            &["doctor", "--p2p"],
+        ] {
             let read_only = refused(line, Tool::ReadOnly);
             assert!(read_only.contains("ask the user"), "{read_only}");
         }
@@ -567,6 +576,9 @@ mod tests {
             &["config", "set", "tui.theme", "dark"],
             &["stop"],
             &["daemon", "status"],
+            // Only the network check contacts anything.
+            &["doctor"],
+            &["doctor", "--p2p", "--yes"],
         ] {
             assert!(call(line).consent().is_none(), "{line:?}");
         }

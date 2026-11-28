@@ -39,9 +39,9 @@ Each tool runs the devlanes command of the same name and takes that command's op
 | `lane_ls` | List the lanes | |
 | `lane_clean` | Clean a lane and delete its data | `lane`, `dry_run` |
 | `daemon_pair` | Print a pairing code for another machine | |
-| `doctor` | Check the daemon, Docker, proxy, CA and hostnames | |
+| `doctor` | Check the daemon, Docker, proxy, CA and hostnames, and with `p2p` the network for boxes paired by ticket | `p2p` |
 | `devlanes` | Run any other devlanes command | `args` |
 
-`lane_clean`, `daemon_pair` and other commands that delete data or reach other machines ask you before they run. Commands that need a terminal, such as `ui` and `setup`, are refused.
+`lane_clean`, `daemon_pair`, `doctor` with `p2p` and other commands that delete data or reach other machines ask you before they run. Commands that need a terminal, such as `ui` and `setup`, are refused.
 
 Calls that wait, such as `start` and `wait`, stop a little before the agent's own time limit and return what is ready so far; another `wait` call continues.

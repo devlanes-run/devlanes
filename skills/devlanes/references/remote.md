@@ -52,7 +52,7 @@ A box serves only machines it has paired with, unless its user config sets `remo
 
 Run `remote connect <ticket>` only with a ticket the user gave you. Through `devlanes mcp` the server asks the user first; pass `--yes` only when the user agreed in the chat.
 
-The connection needs a direct path between the machines. `no direct connection to the box formed` means the networks allow none: use SSH or Tailscale instead. `devlanes doctor --p2p` on a machine checks what its network allows; it contacts the relays and the router, while a plain `devlanes doctor` contacts nothing. `devlanes remote disconnect my-vps --forget` deletes the pairing. `remote.relays: []` in both user configs, and `devlanes daemon restart` on both, keeps machines on one network off the relay; a new ticket is then needed when the box's IP address changes.
+The connection needs a direct path between the machines. `no direct connection to the box formed` means the networks allow none: use SSH or Tailscale instead. `devlanes doctor --p2p` on a machine checks what its network allows; it contacts the relays and the router, so through `devlanes mcp` the server asks the user first, while a plain `devlanes doctor` contacts nothing. `devlanes remote disconnect my-vps --forget` deletes the pairing. `remote.relays: []` in both user configs, and `devlanes daemon restart` on both, keeps machines on one network off the relay; a new ticket is then needed when the box's IP address changes.
 
 ### By code, over SSH or a command
 

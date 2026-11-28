@@ -760,7 +760,7 @@ Examples:
 
 #[derive(Debug, Args)]
 pub struct DoctorArgs {
-    /// Also check whether this network allows direct peer-to-peer connections to boxes paired by ticket. This starts the daemon's peer-to-peer networking if it is off (creating its key on first use), which contacts the relays in remote.relays and asks the router for a port mapping when remote.port_mapping is on, and waits up to 10 seconds. Without it, doctor shows only what an earlier check found and contacts nothing
+    /// Also check whether this network allows direct connections to boxes paired by ticket. This contacts the relays in remote.relays and, with remote.port_mapping on, the router, creates this machine's peer-to-peer key the first time, and takes up to 10 seconds. Without --p2p, doctor contacts nothing
     #[arg(long)]
     pub p2p: bool,
 }
@@ -2055,9 +2055,10 @@ impl Command {
     /// command is listed, so a new one does not compile until it is classified.
     pub fn is_read_only(&self) -> bool {
         match self {
-            // `--p2p` contacts the relays and the router but leaves nothing a
-            // later command sees changed: the networking stops again when idle.
-            Self::Status(_) | Self::Logs(_) | Self::Wait { .. } | Self::Doctor(_) => true,
+            Self::Status(_) | Self::Logs(_) | Self::Wait { .. } => true,
+            // `--p2p` contacts the relays, makes iroh ask the router to open
+            // an inbound port when port mapping is on, and creates the key.
+            Self::Doctor(args) => !args.p2p,
             Self::Run(args) => args.list,
             Self::Start(_)
             | Self::Stop(_)

@@ -161,7 +161,8 @@ Show the ticket to the user whole, on a line of its own. The server asks the use
     (
         "doctor",
         "Call it when hostnames do not resolve, HTTPS is not trusted or Docker fails, before \
-debugging a single unit.",
+debugging a single unit. With p2p it checks the network for a box paired by ticket that does not \
+connect; the server asks the user first.",
     ),
 ];
 
