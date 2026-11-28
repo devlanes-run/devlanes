@@ -2108,13 +2108,79 @@ pub(crate) fn codec_problem(reason: &str, library: &str, found: &str, supported:
 /// distributions, for `doctor`, only where it is missing. Package names are
 /// each distribution's own: Debian and Ubuntu name the library package after
 /// its soname, which changes between releases; Fedora's package comes from
-/// its `fedora-cisco-openh264` repository; Alpine has it in `community`.
-pub(crate) const OPENH264_INSTALL: &str = "install it with the package manager: apt install libopenh264-8 (libopenh264-7 on Debian 12 and Ubuntu 24.04, libopenh264-6 on Ubuntu 22.04), dnf install openh264 (from Fedora's fedora-cisco-openh264 repository), pacman -S openh264 or apk add openh264; then restart the GUI services. The versions in Debian 12 and Ubuntu 22.04 and 24.04 only encode; showing GUI windows on this machine needs OpenH264 2.6 or 2.7, as in Debian 13 and Ubuntu 26.04";
+/// its `fedora-cisco-openh264` repository. devlanes ships glibc builds only,
+/// so musl distributions are not listed.
+pub(crate) const OPENH264_INSTALL: &str = "install it with the package manager: apt install libopenh264-8 (libopenh264-7 on Debian 12 and Ubuntu 24.04, libopenh264-6 on Ubuntu 22.04), dnf install openh264 (from Fedora's fedora-cisco-openh264 repository) or pacman -S openh264; then restart the GUI services. The versions in Debian 12 and Ubuntu 22.04 and 24.04 only encode; showing GUI windows on this machine needs OpenH264 2.6 or 2.7, as in Debian 13 and Ubuntu 26.04";
 
-/// The packages that give `devlanes-gui` the system libraries it links on
-/// Linux (Pixman and xkbcommon with its keyboard layouts), and Xwayland for
-/// X11 apps, per package manager. `devlanes` itself needs none of them.
-pub(crate) const GUI_LIBRARIES_INSTALL: &str = "install them with the package manager: apt install libpixman-1-0 libxkbcommon0 xkb-data xwayland, dnf install pixman libxkbcommon xkeyboard-config xorg-x11-server-Xwayland, pacman -S pixman libxkbcommon xkeyboard-config xorg-xwayland, or apk add pixman libxkbcommon xkeyboard-config xwayland; then restart the GUI services";
+/// The Linux GUI host's packages per package manager: the install command,
+/// the libraries `devlanes-gui` links (Pixman and xkbcommon with its keyboard
+/// layouts), and Xwayland for X11 apps. `devlanes` itself needs none of them.
+const GUI_PACKAGES: [(&str, &str, &str); 3] = [
+    (
+        "apt install",
+        "libpixman-1-0 libxkbcommon0 xkb-data",
+        "xwayland",
+    ),
+    (
+        "dnf install",
+        "pixman libxkbcommon xkeyboard-config",
+        "xorg-x11-server-Xwayland",
+    ),
+    (
+        "pacman -S",
+        "pixman libxkbcommon xkeyboard-config",
+        "xorg-xwayland",
+    ),
+];
+
+/// How to install what `devlanes-gui` needs on Linux, Xwayland included.
+pub(crate) fn gui_libraries_install() -> String {
+    let lines: Vec<String> = GUI_PACKAGES
+        .iter()
+        .map(|(command, libraries, xwayland)| format!("{command} {libraries} {xwayland}"))
+        .collect();
+    format!(
+        "install them with the package manager: {}; then restart the GUI services",
+        lines.join(", ")
+    )
+}
+
+/// How to bring the system's libraries up to date, for a `devlanes-gui`
+/// built against newer ones than the system has.
+pub(crate) const GUI_LIBRARIES_UPGRADE: &str = "upgrade the system's packages (apt upgrade, dnf upgrade or pacman -Syu); on a release too old for that, run GUI services on a newer one";
+
+/// How to install Xwayland, for X11 apps of GUI services.
+fn xwayland_install() -> String {
+    let lines: Vec<String> = GUI_PACKAGES
+        .iter()
+        .map(|(command, _, xwayland)| format!("{command} {xwayland}"))
+        .collect();
+    lines.join(", ")
+}
+
+/// What a running GUI host's X11 fact means: why X11 apps will not start in
+/// the service, and what helps.
+pub(crate) fn gui_x11_note(gui: &devlanes_proto::GuiStatus) -> Option<String> {
+    let reason = gui.x11.as_ref()?.reason.as_str();
+    let why = match reason {
+        "not_installed" => format!(
+            "Xwayland is not installed on the machine that runs it ({}), then restart the service",
+            xwayland_install()
+        ),
+        "socket_dir_read_only" => {
+            "/tmp/.X11-unix is read-only there, as on WSLg, so Xwayland cannot make its socket".to_owned()
+        }
+        "socket_dir_missing" => {
+            "/tmp/.X11-unix is missing there and cannot be created, so Xwayland cannot make its socket".to_owned()
+        }
+        "timeout" => "Xwayland did not start in time".to_owned(),
+        "exited" => "Xwayland exited and could not be started again; restart the service".to_owned(),
+        "wm_failed" => "Xwayland's window manager did not start; restart the service".to_owned(),
+        "off" => "its GUI host runs without Xwayland".to_owned(),
+        _ => "devlanes-gui reports Xwayland unavailable".to_owned(),
+    };
+    Some(format!("X11 apps cannot start in it: {why}"))
+}
 
 /// For a GUI service whose host did not start, why (the end of `couldn't
 /// start: ...`) and the command that helps, for the CLI and the TUI; `None`

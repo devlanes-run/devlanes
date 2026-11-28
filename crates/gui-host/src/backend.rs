@@ -9,7 +9,7 @@
 
 use devlanes_gui_codec::Frame;
 use devlanes_gui_proto::{
-    Cursor, Key, MoveResize, Point, Pointer, Size, Wheel, WindowId, WindowInfo,
+    Cursor, Key, MoveResize, Point, Pointer, Size, Wheel, WindowId, WindowInfo, X11Problem,
 };
 use tokio::sync::mpsc;
 
@@ -32,19 +32,19 @@ pub struct Started {
     /// Whether the display is the machine's real desktop (a Windows host),
     /// for the welcome.
     pub real_desktop: bool,
-    /// What a person should know about this display, one sentence each,
-    /// such as that X11 apps will not start; the daemon shows them on the
-    /// unit.
-    pub notes: Vec<String>,
+    /// Why X11 apps will not start on the display, for a backend that runs
+    /// them through Xwayland; `None` when they start or the question does not
+    /// arise. The ready line carries it and the daemon shows it on the unit.
+    pub x11: Option<X11Problem>,
 }
 
 impl std::fmt::Debug for Started {
-    /// The variables, the flag and the notes; the control has nothing to show.
+    /// The variables, the flag and the X11 fact; the control has nothing to show.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Started")
             .field("env", &self.env)
             .field("real_desktop", &self.real_desktop)
-            .field("notes", &self.notes)
+            .field("x11", &self.x11)
             .finish_non_exhaustive()
     }
 }
@@ -141,6 +141,9 @@ pub enum Event {
     MoveResizeStarted(MoveResize),
     /// The app's clipboard text changed.
     Clipboard(String),
+    /// X11 apps can no longer start on the display, such as when Xwayland
+    /// exited and did not start again; the host tells the daemon.
+    X11Lost(X11Problem),
     /// The backend applied a size change to a window: a
     /// [`Command::Resize`] (`answers` holds its id) or one the app made
     /// (`None`). Sent before any frame captured after the change, and for

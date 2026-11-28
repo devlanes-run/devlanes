@@ -16,7 +16,7 @@ use devlanes_gui_proto::{
     Holder, HostLock, HostMessage, InputArbiter, Key, LockState, MAX_APP_ID, MAX_CLIPBOARD,
     MAX_DIMENSION, MAX_SCREENSHOTS_IN_FLIGHT, MAX_TITLE, MAX_WINDOWS, Pacer, Point, Pointer,
     RESIZE_TIMEOUT, Released, Role, SYNC_FEATURE, Screenshot, ScreenshotResult, SessionId, Size,
-    Verdict, VideoFrame, Welcome, Wheel, WindowId, WindowInfo, WindowKind,
+    Verdict, VideoFrame, Welcome, Wheel, WindowId, WindowInfo, WindowKind, X11_FEATURE,
 };
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinSet;
@@ -104,6 +104,8 @@ struct Session {
     last_input_window: Option<WindowId>,
     /// Screenshots asked for and not answered yet.
     screenshots: usize,
+    /// It listed [`X11_FEATURE`], so it may be sent [`HostMessage::X11Lost`].
+    x11: bool,
 }
 
 /// One window as viewers see it. Its id is the one viewers know, which stays
@@ -751,7 +753,7 @@ impl Hub {
             encoders: self.encoders.iter().map(|e| e.offer()).collect(),
             real_desktop: self.real_desktop,
             windows: self.windows.values().map(|w| w.info.clone()).collect(),
-            features: vec![SYNC_FEATURE.to_owned()],
+            features: vec![SYNC_FEATURE.to_owned(), X11_FEATURE.to_owned()],
         });
         let Some(welcome) = encode(&welcome) else {
             return;
@@ -778,6 +780,7 @@ impl Hub {
                 last_sent: now(),
                 last_input_window: None,
                 screenshots: 0,
+                x11: hello.features.iter().any(|f| f == X11_FEATURE),
             },
         );
         if hello.role == Role::Viewer {
@@ -1503,6 +1506,20 @@ impl Hub {
                 if let Some(id) = self.by_backend.get(&started.window) {
                     started.window = *id;
                     self.broadcast(is_viewer, &HostMessage::MoveResizeStarted(started));
+                }
+            }
+            Event::X11Lost(problem) => {
+                // Only control connections that know the message get it.
+                let targets: Vec<_> = self
+                    .sessions
+                    .iter()
+                    .filter(|(_, s)| s.role == Role::Control && s.x11)
+                    .map(|(id, _)| *id)
+                    .collect();
+                if let Some(bytes) = encode(&HostMessage::X11Lost(problem)) {
+                    for session in targets {
+                        self.push(session, bytes.clone());
+                    }
                 }
             }
             Event::Clipboard(mut text) => {

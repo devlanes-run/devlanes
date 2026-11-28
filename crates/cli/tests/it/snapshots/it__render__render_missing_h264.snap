@@ -36,7 +36,7 @@ gui
   ✓ GUI backend test-pattern
   ! no H.264: OpenH264 is not installed, so GUI windows stream as whole pictures, which is slow over a network
     OpenH264 is not installed: none of libopenh264.so.8, libopenh264.so.7, libopenh264.so.6, libopenh264.so loads
-    fix: install it with the package manager: apt install libopenh264-8 (libopenh264-7 on Debian 12 and Ubuntu 24.04, libopenh264-6 on Ubuntu 22.04), dnf install openh264 (from Fedora's fedora-cisco-openh264 repository), pacman -S openh264 or apk add openh264; then restart the GUI services. The versions in Debian 12 and Ubuntu 22.04 and 24.04 only encode; showing GUI windows on this machine needs OpenH264 2.6 or 2.7, as in Debian 13 and Ubuntu 26.04
+    fix: install it with the package manager: apt install libopenh264-8 (libopenh264-7 on Debian 12 and Ubuntu 24.04, libopenh264-6 on Ubuntu 22.04), dnf install openh264 (from Fedora's fedora-cisco-openh264 repository) or pacman -S openh264; then restart the GUI services. The versions in Debian 12 and Ubuntu 22.04 and 24.04 only encode; showing GUI windows on this machine needs OpenH264 2.6 or 2.7, as in Debian 13 and Ubuntu 26.04
 output
   ✓ mode human (DEVLANES_OUTPUT)
 --- plain (exit 0)
@@ -52,7 +52,7 @@ gui
   ok GUI backend test-pattern
   warn no H.264: OpenH264 is not installed, so GUI windows stream as whole pictures, which is slow over a network
     OpenH264 is not installed: none of libopenh264.so.8, libopenh264.so.7, libopenh264.so.6, libopenh264.so loads
-    fix: install it with the package manager: apt install libopenh264-8 (libopenh264-7 on Debian 12 and Ubuntu 24.04, libopenh264-6 on Ubuntu 22.04), dnf install openh264 (from Fedora's fedora-cisco-openh264 repository), pacman -S openh264 or apk add openh264; then restart the GUI services. The versions in Debian 12 and Ubuntu 22.04 and 24.04 only encode; showing GUI windows on this machine needs OpenH264 2.6 or 2.7, as in Debian 13 and Ubuntu 26.04
+    fix: install it with the package manager: apt install libopenh264-8 (libopenh264-7 on Debian 12 and Ubuntu 24.04, libopenh264-6 on Ubuntu 22.04), dnf install openh264 (from Fedora's fedora-cisco-openh264 repository) or pacman -S openh264; then restart the GUI services. The versions in Debian 12 and Ubuntu 22.04 and 24.04 only encode; showing GUI windows on this machine needs OpenH264 2.6 or 2.7, as in Debian 13 and Ubuntu 26.04
 output
   ok mode plain (DEVLANES_OUTPUT)
 --- agent (exit 0)
@@ -60,7 +60,7 @@ warn daemon: not running (socket /home/u/.devlanes/run/daemon.sock)
   fix: devlanes daemon start
 warn gui: no H.264: OpenH264 is not installed, so GUI windows stream as whole pictures, which is slow over a network
   OpenH264 is not installed: none of libopenh264.so.8, libopenh264.so.7, libopenh264.so.6, libopenh264.so loads
-  fix: install it with the package manager: apt install libopenh264-8 (libopenh264-7 on Debian 12 and Ubuntu 24.04, libopenh264-6 on Ubuntu 22.04), dnf install openh264 (from Fedora's fedora-cisco-openh264 repository), pacman -S openh264 or apk add openh264; then restart the GUI services. The versions in Debian 12 and Ubuntu 22.04 and 24.04 only encode; showing GUI windows on this machine needs OpenH264 2.6 or 2.7, as in Debian 13 and Ubuntu 26.04
+  fix: install it with the package manager: apt install libopenh264-8 (libopenh264-7 on Debian 12 and Ubuntu 24.04, libopenh264-6 on Ubuntu 22.04), dnf install openh264 (from Fedora's fedora-cisco-openh264 repository) or pacman -S openh264; then restart the GUI services. The versions in Debian 12 and Ubuntu 22.04 and 24.04 only encode; showing GUI windows on this machine needs OpenH264 2.6 or 2.7, as in Debian 13 and Ubuntu 26.04
 ok home: /home/u/.devlanes is private
 ok sandbox: not sandboxed
 ok gui: devlanes-gui 0.3.0 at /opt/devlanes/devlanes-gui

@@ -29,7 +29,7 @@ use devlanes_gui_codec::{
 use devlanes_gui_proto::{
     Buttons, ClientMessage, CodecId, Hello, HostMessage, Key, KeyCode, LockState,
     MAX_SCREENSHOTS_IN_FLIGHT, Point, Pointer, Role, SYNC_FEATURE, ScreenshotResult, SessionId,
-    Size, Token, ViewerLock, Welcome, Wheel, WindowId,
+    Size, Token, ViewerLock, Welcome, Wheel, WindowId, X11_FEATURE,
 };
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::{TcpStream, ToSocketAddrs};
@@ -137,7 +137,7 @@ where
         client_id: options.client_id.clone(),
         client_name: options.client_name.clone(),
         decoders: options.decoders.iter().map(|d| d.offer()).collect(),
-        features: vec![SYNC_FEATURE.to_owned()],
+        features: vec![SYNC_FEATURE.to_owned(), X11_FEATURE.to_owned()],
         token: options.token.clone(),
     };
     let mut out = BytesMut::new();

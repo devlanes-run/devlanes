@@ -58,7 +58,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use devlanes_gui_codec::{EncoderBackend, RawBackend};
-use devlanes_gui_proto::Token;
+use devlanes_gui_proto::{Token, X11Problem};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{Semaphore, mpsc};
@@ -275,13 +275,14 @@ pub struct RunningBackend {
     events: mpsc::UnboundedReceiver<Event>,
     env: Vec<(String, Option<String>)>,
     real_desktop: bool,
-    notes: Vec<String>,
+    x11: Option<X11Problem>,
 }
 
 impl RunningBackend {
-    /// What a person should know about the display, for the unit's notes.
-    pub fn notes(&self) -> &[String] {
-        &self.notes
+    /// Why X11 apps will not start on the display, if they will not; the
+    /// caller reports it on the ready line.
+    pub fn x11(&self) -> Option<&X11Problem> {
+        self.x11.as_ref()
     }
 
     /// The variables the unit needs to reach the display; `None` removes one.
@@ -298,11 +299,12 @@ impl RunningBackend {
 }
 
 impl std::fmt::Debug for RunningBackend {
-    /// The variables and the flag.
+    /// The variables, the flag and the X11 fact.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("RunningBackend")
             .field("env", &self.env)
             .field("real_desktop", &self.real_desktop)
+            .field("x11", &self.x11)
             .finish_non_exhaustive()
     }
 }
@@ -320,7 +322,7 @@ pub async fn start_backend<B: Backend>(backend: B) -> Result<RunningBackend, Ser
         events,
         env: started.env,
         real_desktop: started.real_desktop,
-        notes: started.notes,
+        x11: started.x11,
     })
 }
 

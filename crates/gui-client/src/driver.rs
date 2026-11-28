@@ -252,6 +252,7 @@ impl Reader {
             HostMessage::Clipboard { text } => Event::Clipboard(text),
             HostMessage::InputHolder(holder) => Event::InputHolder(holder),
             HostMessage::Activity => Event::Activity,
+            HostMessage::X11Lost(problem) => Event::X11Lost(problem),
             // A heartbeat only proves the link, which `data` above recorded.
             // A second welcome or refusal has no meaning mid-connection.
             HostMessage::Heartbeat | HostMessage::Welcome(_) | HostMessage::Refused(_) => {

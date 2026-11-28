@@ -1048,6 +1048,63 @@ fn missing_h264_is_worded_in_status_and_doctor() {
     );
 }
 
+/// A devlanes-gui that cannot start for a library fails doctor: a missing
+/// one with the install lines, one the loader did not name likewise, and one
+/// that is too old with the upgrade. A running GUI host without X11 is
+/// noted on its unit in status with the reason.
+#[test]
+fn gui_libraries_and_x11_are_worded() {
+    let doctor = |gui: Value| {
+        let mut gui_data = json!({"path": "/opt/devlanes/devlanes-gui", "installed": true,
+            "version": null, "expected": "0.3.0", "error": null, "missing_library": null,
+            "old_library": null, "backend": "linux", "fix": "devlanes update", "codecs": null});
+        if let (Some(into), Some(from)) = (gui_data.as_object_mut(), gui.as_object()) {
+            into.extend(from.clone());
+        }
+        render_text(
+            Method::Doctor,
+            &json!({
+                "running": false, "version": "0.3.0", "home": "/home/u/.devlanes",
+                "socket": "/home/u/.devlanes/run/daemon.sock", "db_path": "/home/u/.devlanes/state.db",
+                "home_check": {"path": "/home/u/.devlanes", "exists": true, "mode": "700", "problem": null},
+                "sandbox": {"codex_sandbox": false, "app_sandbox": false},
+                "gui": gui_data,
+            }),
+        )
+    };
+    let missing = doctor(json!({"missing_library": "libpixman-1.so.0"}));
+    assert!(missing.contains("--- plain (exit 1)"), "{missing}");
+    assert!(
+        missing.contains("the system library libpixman-1.so.0 is missing")
+            && missing.contains("apt install libpixman-1-0"),
+        "{missing}"
+    );
+    let unnamed = doctor(json!({"missing_library": ""}));
+    assert!(
+        unnamed.contains("a system library it needs is missing"),
+        "{unnamed}"
+    );
+    let old = doctor(json!({"old_library": {"library": "libc.so.6", "version": "GLIBC_2.39"}}));
+    assert!(old.contains("--- plain (exit 1)"), "{old}");
+    assert!(
+        old.contains("the system's libc.so.6 is too old (it needs GLIBC_2.39)")
+            && old.contains("apt upgrade"),
+        "{old}"
+    );
+
+    let mut desktop = unit("desktop", "ready");
+    desktop["gui"] = json!({"host": "running", "real_desktop": false, "codecs": [],
+        "x11": {"reason": "socket_dir_read_only"}});
+    let status = render_text(
+        Method::Status,
+        &json!({"items": [lane(Some(2), "main", "running", vec![desktop])], "truncated": false, "next_cursor": null}),
+    );
+    assert!(
+        status.contains("X11 apps cannot start in it: /tmp/.X11-unix is read-only"),
+        "{status}"
+    );
+}
+
 /// Windows facts: an elevated daemon or terminal and a terminal job that kills
 /// on close are warnings (exit 0); a home other accounts can reach is a warning
 /// while the daemon can tighten it and a failure with the `icacls` fix after.

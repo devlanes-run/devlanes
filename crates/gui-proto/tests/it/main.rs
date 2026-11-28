@@ -9,7 +9,7 @@ use devlanes_gui_proto::{
     MAX_FRAME_PAYLOAD, MAX_ID, MAX_MESSAGE, MAX_NAME, MAX_TEXT, MAX_TITLE, MAX_UNKNOWN_BODY,
     MAX_WINDOWS, MoveResize, PROTOCOL_VERSION, Point, Pointer, Refusal, RefusalReason, Role,
     Screenshot, ScreenshotResult, SessionId, Size, Token, VideoFrame, Welcome, Wheel, WheelUnit,
-    WindowId, WindowInfo, WindowKind,
+    WindowId, WindowInfo, WindowKind, X11Problem, X11Reason,
 };
 
 const W: WindowId = WindowId(7);
@@ -233,9 +233,10 @@ fn host_messages() -> Vec<HostMessage> {
         },
         HostMessage::Synced { request: 4 },
         HostMessage::Activity,
+        HostMessage::X11Lost(X11Problem::new(X11Reason::Exited, "Xwayland exited")),
     ];
     // Fails to compile when a variant is added, so this list grows with it.
-    let mut seen = [false; 16];
+    let mut seen = [false; 17];
     for message in &all {
         let index = match message {
             HostMessage::Welcome(_) => 0,
@@ -254,6 +255,7 @@ fn host_messages() -> Vec<HostMessage> {
             HostMessage::ResizeApplied { .. } => 13,
             HostMessage::Synced { .. } => 14,
             HostMessage::Activity => 15,
+            HostMessage::X11Lost(_) => 16,
         };
         seen[index] = true;
     }

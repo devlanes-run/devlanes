@@ -230,6 +230,7 @@ async fn a_gui_host_starts_before_its_unit_and_stops_after_it() {
                 host: "running".into(),
                 real_desktop: Some(false),
                 codecs: Vec::new(),
+                x11: None,
             })
         );
         assert!(unit(&h, &main, "api").await.gui.is_none());

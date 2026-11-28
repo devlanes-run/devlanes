@@ -58,6 +58,14 @@ pub fn find() -> Codecs {
 
 /// The facts of a missing side of H.264, for the ready line and `codecs`.
 fn problem(side: CodecSide, unavailable: Unavailable) -> CodecProblem {
+    let mut problem = facts(side, unavailable);
+    // A loader's message has no bound; the ready line has one.
+    problem.detail = devlanes_gui_proto::truncate(problem.detail, devlanes_gui_proto::MAX_DETAIL);
+    problem
+}
+
+/// The facts of a missing side of H.264, detail as the codec gave it.
+fn facts(side: CodecSide, unavailable: Unavailable) -> CodecProblem {
     let blank = CodecProblem {
         codec: "h264".to_owned(),
         side,
