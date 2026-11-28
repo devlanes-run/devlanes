@@ -1,6 +1,6 @@
 ---
 title: devlanes doctor
-description: Check the daemon, Docker, proxy, CA, hosts file and output mode, each with a fix; never starts the daemon.
+description: Check the daemon, Docker, proxy, CA, hosts file, peer-to-peer connections and output mode, each with a fix; never starts the daemon.
 kind: reference
 ---
 

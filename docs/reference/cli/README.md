@@ -41,7 +41,7 @@ devlanes [OPTIONS] [COMMAND]
 - [`devlanes uninstall`](uninstall.md): Remove devlanes from this machine: stop the daemon, then remove its login service, what devlanes setup changed and this install.
 - [`devlanes remote`](remote.md): Connect to boxes and mirror their lanes here.
 - [`devlanes daemon`](daemon.md): Run, stop and install the background daemon, and pair other machines with it.
-- [`devlanes doctor`](doctor.md): Check the daemon, Docker, proxy, CA, hosts file and output mode, each with a fix; never starts the daemon.
+- [`devlanes doctor`](doctor.md): Check the daemon, Docker, proxy, CA, hosts file, peer-to-peer connections and output mode, each with a fix; never starts the daemon.
 - [`devlanes completions`](completions.md): Print shell completions; lane and unit names come from the running daemon.
 - [`devlanes mcp`](mcp.md): Serve devlanes to an AI agent as an MCP server on stdin and stdout.
 

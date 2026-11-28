@@ -292,7 +292,7 @@ without the daemon.",
         #[command(subcommand)]
         command: DaemonCommand,
     },
-    /// Check the daemon, Docker, proxy, CA, hosts file and output mode, each with a fix; never starts the daemon
+    /// Check the daemon, Docker, proxy, CA, hosts file, peer-to-peer connections and output mode, each with a fix; never starts the daemon
     Doctor(DoctorArgs),
     /// Print shell completions; lane and unit names come from the running daemon
     Completions {
