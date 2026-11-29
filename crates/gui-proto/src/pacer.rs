@@ -219,6 +219,13 @@ pub fn refine_qp(quality: u8, stream_qp: u8) -> u8 {
         .min(stream_qp)
 }
 
+/// How late an encode may come after its due time and still keep the
+/// schedule on its deadlines: a timer's lateness, the smaller of an eighth
+/// of `interval` and 2 ms.
+fn schedule_slack(interval: Duration) -> Duration {
+    (interval / 8).min(Duration::from_millis(2))
+}
+
 /// A frame whose acknowledgement took this many times the link's base delay
 /// is large enough that the time measures the link's throughput.
 const LARGE_FRAME_DELAY: f64 = 3.0;
@@ -569,10 +576,14 @@ impl<F: Clone> Pacer<F> {
         // The next frame is due one interval after this one was, not after
         // the timer tick that woke the host late: counted from `now`, every
         // encode would drift by a tick and a capture at the window's own
-        // rate would replace a waiting one now and then. After a longer gap
-        // the schedule starts over, so a stall does not end in a burst.
-        self.last_encode = Some(match self.last_encode {
-            Some(last) if now < last + target.frame_interval * 2 => last + target.frame_interval,
+        // rate would replace a waiting one now and then. Only a timer's
+        // lateness is absorbed: an encode held back longer (a slow viewer's
+        // acknowledgement) starts the schedule over, so the next frame never
+        // follows sooner than the interval less that slack.
+        let interval = target.frame_interval;
+        let due = self.last_encode.map(|last| last + interval);
+        self.last_encode = Some(match due {
+            Some(due) if now <= due + schedule_slack(interval) => due,
             _ => now,
         });
         Some(Encode {
@@ -1014,7 +1025,11 @@ mod tests {
         };
         let (mut next, mut encoded) = (0, 0);
         let mut now = t0;
-        while next <= 600 {
+        for step in 0.. {
+            assert!(step < 10_000, "the simulation does not move on");
+            if next > 600 {
+                break;
+            }
             let woken = pacer.wake_at(now).map(tick);
             if woken.is_none_or(|at| at >= capture(next)) {
                 now = capture(next);
@@ -1033,6 +1048,50 @@ mod tests {
             Duration::from_secs_f64(1.0 / 60.0)
         );
         assert!(encoded >= 600, "{encoded} of 601 frames in ten seconds");
+    }
+
+    /// Frames held back by a slow viewer's acknowledgements never follow
+    /// each other sooner than the frame interval less the slack for a late
+    /// timer: being late does not earn a frame early.
+    #[test]
+    fn a_late_frame_does_not_bring_the_next_one_closer() {
+        let t0 = Instant::now();
+        let mut pacer = Pacer::new();
+        pacer.add_viewer(A);
+        // The starting level: 35 frames a second.
+        assert_eq!(
+            pacer.target().frame_interval,
+            Duration::from_secs_f64(1.0 / 35.0)
+        );
+        let delays = [ms(5), ms(30), ms(52), ms(70), ms(20)];
+        let mut acks: Vec<(Instant, u64)> = Vec::new();
+        let mut last: Option<Instant> = None;
+        let mut encodes = 0;
+        for n in 0..10_000u32 {
+            let now = t0 + ms(u64::from(n));
+            acks.retain(|(at, seq)| {
+                let due = *at <= now;
+                if due {
+                    pacer.ack(A, *seq, *at);
+                }
+                !due
+            });
+            let interval = pacer.target().frame_interval;
+            pacer.offer(n);
+            if let Some(frame) = pacer.poll(now) {
+                encodes += 1;
+                if let Some(last) = last {
+                    let gap = now - last;
+                    assert!(
+                        gap + schedule_slack(interval) >= interval,
+                        "{gap:?} after the last frame at an interval of {interval:?}"
+                    );
+                }
+                last = Some(now);
+                acks.push((now + delays[frame.seq as usize % delays.len()], frame.seq));
+            }
+        }
+        assert!(encodes > 100, "only {encodes} frames");
     }
 
     #[test]
