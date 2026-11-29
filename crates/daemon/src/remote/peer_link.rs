@@ -1488,6 +1488,40 @@ mod tests {
         }
     }
 
+    /// A host that is a pairing code, most of one, one with a mistyped
+    /// prefix, or longer than any name, is refused before `ssh` sees it;
+    /// names that only start like one, and SSH destinations, go through.
+    #[test]
+    fn a_p2p_code_is_never_taken_for_a_host() {
+        let cut = format!("DLP1{}", "a2b3".repeat(15));
+        let whole = format!("dlp1{}", "example".repeat(20));
+        let changed = format!("dlp1{}x{}", "a".repeat(60), "!".repeat(5));
+        let long = format!("user@{}example.invalid", "host1.".repeat(45));
+        let mistyped = format!("dpl1{}", "example".repeat(20));
+        for host in [
+            cut.as_str(),
+            whole.as_str(),
+            changed.as_str(),
+            long.as_str(),
+            mistyped.as_str(),
+        ] {
+            assert_eq!(
+                p2p_code_as_host(host).map(|error| error.code),
+                Some("bad_p2p_code".to_owned()),
+                "{host}"
+            );
+        }
+        let short = format!("dlp1{}", "a".repeat(59));
+        for host in [
+            "acme",
+            "dlp1box",
+            "user@acme.example.invalid",
+            short.as_str(),
+        ] {
+            assert!(p2p_code_as_host(host).is_none(), "{host}");
+        }
+    }
+
     /// Lets every peer in, for both ALPNs.
     struct AdmitAll;
 
@@ -1947,6 +1981,12 @@ mod tests {
     /// An engine in `home` whose ephemeral boxes may stay away for
     /// `window`, dialing on a memory endpoint where no box listens, so
     /// every dial of a paired box is unreachable.
+    /// A throwaway window for tests about something else. With the clock
+    /// paused, tokio moves it on whenever every task waits, such as on a
+    /// store call, so a link's backoff could run out an hour under load and
+    /// forget the box while the test still looks at it.
+    const NO_WINDOW: Duration = Duration::from_secs(10 * 365 * 24 * 60 * 60);
+
     async fn engine(home: &Path, window: Duration) -> crate::Engine {
         let mut opts = crate::EngineOptions::new(home, home.join("d.sock"));
         opts.watch = false;
@@ -2119,7 +2159,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn a_forget_spares_a_box_paired_again_or_relinked() {
         let home = tempfile::tempdir().expect("home");
-        let engine = engine(home.path(), EPHEMERAL_RETRY_FOR).await;
+        let engine = engine(home.path(), NO_WINDOW).await;
         let inner = engine.inner.clone();
         let first = pair(&inner, "acme", 'e', true).await;
 
@@ -2198,7 +2238,7 @@ mod tests {
             "remote:\n  boxes:\n    Shared:\n      command: [devlanes-no-such-program]\n",
         )
         .expect("config");
-        let engine = engine(home.path(), EPHEMERAL_RETRY_FOR).await;
+        let engine = engine(home.path(), NO_WINDOW).await;
         let inner = engine.inner.clone();
         // (name, key, ephemeral, linked, wanted, what stays: pairing,
         // record, choice, file)
