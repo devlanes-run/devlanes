@@ -6,6 +6,14 @@
 //! stays connected and does not set XFixes' terminate disconnect mode, so the
 //! server outlives the unit's X11 apps; it still goes when it crashes or is
 //! killed, and then it is started again, so `DISPLAY` stays valid.
+//!
+//! The display's number is the unit's for as long as the host runs: its
+//! lock file and socket belong to Smithay's `XWayland` source, so a source
+//! whose server was given up stays registered, disabled, until the host
+//! exits, and a restart replaces the old source with the new one in one
+//! step. Another host never gets the number while this unit's `DISPLAY`
+//! names it, and an X11 app started after X11 was given up gets a refused
+//! connection instead of another service's display.
 
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -13,6 +21,9 @@ use std::time::{Duration, Instant};
 
 use devlanes_gui_host::Event;
 use devlanes_gui_proto::{X11Problem, X11Reason};
+use smithay::reexports::calloop::RegistrationToken;
+use smithay::reexports::wayland_server::Client;
+use smithay::reexports::wayland_server::backend::DisconnectReason;
 use smithay::xwayland::{X11Wm, XWayland, XWaylandEvent};
 
 use crate::state::{State, X11};
@@ -24,42 +35,43 @@ const SOCKET_DIR: &str = "/tmp/.X11-unix";
 /// How long Xwayland may take to come up.
 pub(crate) const START_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// How many times Xwayland is started again within [`RESTART_WINDOW`]
-/// before X11 apps are given up, so a server that crashes at once does not
-/// loop.
-const MAX_RESTARTS: usize = 3;
+/// An exit within this long of the server coming up counts as an early one.
+const EARLY_EXIT: Duration = Duration::from_secs(30);
 
-/// See [`MAX_RESTARTS`].
-const RESTART_WINDOW: Duration = Duration::from_secs(60);
+/// How many early exits in a row give X11 apps up, so a server that crashes
+/// soon after every start does not loop.
+const MAX_EARLY_EXITS: usize = 3;
+
+/// How many window managers of exited servers are kept for Smithay to
+/// finish transfers with; older ones are long done.
+const MAX_RETIRED: usize = 4;
 
 /// Why Xwayland cannot start here, checked before trying: the binary missing
-/// from `PATH`, or a socket directory that is read-only or missing and
-/// cannot be made.
+/// from `PATH`, or a socket directory that is missing or read-only. A
+/// missing directory is left to the system: it is shared by every account,
+/// and one this user made could let it remove other users' X sockets.
 pub(crate) fn blocker() -> Option<X11Problem> {
+    blocker_in(Path::new(SOCKET_DIR))
+}
+
+/// [`blocker`] with the socket directory at `dir`, for tests.
+fn blocker_in(dir: &Path) -> Option<X11Problem> {
     if find_binary().is_none() {
         return Some(X11Problem::new(
             X11Reason::NotInstalled,
             "Xwayland is not on PATH",
         ));
     }
-    let dir = Path::new(SOCKET_DIR);
-    if !dir.exists() {
-        // Smithay binds the socket inside it without making it. The mode is
-        // the one every X server's directory has: anyone may add a socket,
-        // only its owner may remove it.
-        let made = std::fs::create_dir(dir)
-            .and_then(|()| std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o1777)));
-        if let Err(error) = made {
-            return Some(X11Problem::new(
-                X11Reason::SocketDirMissing,
-                format!("{SOCKET_DIR} is missing and cannot be created: {error}"),
-            ));
-        }
+    if !dir.is_dir() {
+        return Some(X11Problem::new(
+            X11Reason::SocketDirMissing,
+            format!("{} is missing", dir.display()),
+        ));
     }
     if rustix::fs::access(dir, rustix::fs::Access::WRITE_OK).is_err() {
         return Some(X11Problem::new(
             X11Reason::SocketDirReadOnly,
-            format!("{SOCKET_DIR} is read-only"),
+            format!("{} is read-only", dir.display()),
         ));
     }
     None
@@ -81,15 +93,23 @@ fn find_binary() -> Option<PathBuf> {
 pub(crate) struct Server {
     /// Its event source in the loop; removing it ends the server and frees
     /// its display's socket and lock files.
-    pub source: Option<smithay::reexports::calloop::RegistrationToken>,
+    pub source: Option<RegistrationToken>,
+    /// Its Wayland client, which is ended when the server is given up.
+    pub client: Option<Client>,
     /// The display it runs on, kept for starting it again.
     pub display: Option<u32>,
-    /// When it was started again lately.
-    pub restarts: Vec<Instant>,
     /// When the current start began, for the timeout.
     pub started: Option<Instant>,
-    /// Window managers of servers that exited. Smithay may still call into
-    /// one for a transfer that was under way, and finds it here.
+    /// When the current server came up.
+    pub up_since: Option<Instant>,
+    /// Exits in a row that came soon after the server came up.
+    pub early_exits: usize,
+    /// The source of a server given up, kept disabled so its display's lock
+    /// and socket stay until the host exits.
+    pub given_up: Option<RegistrationToken>,
+    /// Window managers of servers that exited, at most [`MAX_RETIRED`].
+    /// Smithay may still call into one for a transfer that was under way,
+    /// and finds it here.
     pub retired: Vec<X11Wm>,
 }
 
@@ -119,6 +139,7 @@ impl State {
                 ));
             }
         };
+        self.xwayland.client = Some(client.clone());
         let inserted = self
             .handle
             .clone()
@@ -137,6 +158,7 @@ impl State {
                                 state.xwm = Some(wm);
                                 state.xwayland.display = Some(display_number);
                                 state.xwayland.started = None;
+                                state.xwayland.up_since = Some(Instant::now());
                                 state.x11 = X11::Ready(display_number);
                             }
                             Err(error) => state.x11_failed(X11Problem::new(
@@ -164,11 +186,26 @@ impl State {
         }
     }
 
-    /// Gives X11 apps up: the server goes, and a host that announced a
-    /// display tells the daemon it no longer works.
+    /// Gives X11 apps up: the server's Wayland client is ended, its source is
+    /// kept disabled so the display stays this unit's (see the module's
+    /// documentation), and a host that announced a display tells the daemon
+    /// it no longer works.
     pub(crate) fn x11_failed(&mut self, problem: X11Problem) {
         tracing::warn!(reason = problem.reason.word(), detail = %problem.detail, "X11 apps cannot start in this GUI service");
-        self.stop_xwayland();
+        self.retire_wm();
+        if let Some(client) = self.xwayland.client.take() {
+            self.dh
+                .backend_handle()
+                .kill_client(client.id(), DisconnectReason::ConnectionClosed);
+        }
+        if let Some(token) = self.xwayland.source.take() {
+            // A late Ready of a hung server finds the source disabled.
+            if let Err(error) = self.handle.disable(&token) {
+                tracing::debug!(%error, "cannot disable Xwayland's source");
+            }
+            self.xwayland.given_up = Some(token);
+        }
+        self.xwayland.started = None;
         let announced = self.x11_announced;
         self.x11 = X11::Absent(problem.clone());
         if announced {
@@ -176,12 +213,25 @@ impl State {
         }
     }
 
-    /// Ends the server and its window manager, freeing its display's files.
-    pub(crate) fn stop_xwayland(&mut self) {
+    /// Keeps the window manager of a server that is gone, dropping the
+    /// oldest beyond [`MAX_RETIRED`].
+    fn retire_wm(&mut self) {
         if let Some(xwm) = self.xwm.take() {
-            self.xwayland.retired.push(xwm);
+            let retired = &mut self.xwayland.retired;
+            retired.push(xwm);
+            if retired.len() > MAX_RETIRED {
+                retired.remove(0);
+            }
         }
-        if let Some(token) = self.xwayland.source.take() {
+    }
+
+    /// Ends the server on the host's way out, freeing its display's files.
+    pub(crate) fn stop_xwayland(&mut self) {
+        self.xwm = None;
+        for token in [self.xwayland.source.take(), self.xwayland.given_up.take()]
+            .into_iter()
+            .flatten()
+        {
             self.handle.remove(token);
         }
         self.xwayland.started = None;
@@ -203,10 +253,12 @@ impl State {
     }
 
     /// Xwayland's window manager lost its connection: the server exited.
-    /// Its windows go, and it is started again on the same display, on the
-    /// loop's next turn, once Smithay is done with the connection.
+    /// Its windows go, and it is started again on the same display on the
+    /// loop's next turn, once Smithay is done with the connection. The old
+    /// source keeps the display's lock until then, and is removed right
+    /// before the new server takes the lock again.
     pub(crate) fn xwayland_exited(&mut self) {
-        tracing::warn!("Xwayland exited; starting it again");
+        tracing::warn!("Xwayland exited");
         let gone: Vec<usize> = self
             .windows
             .iter()
@@ -225,21 +277,57 @@ impl State {
             }
             self.untrack(at);
         }
-        let display = self.xwayland.display;
-        self.stop_xwayland();
-        let now = Instant::now();
-        self.xwayland
-            .restarts
-            .retain(|at| now.duration_since(*at) < RESTART_WINDOW);
-        if self.xwayland.restarts.len() >= MAX_RESTARTS {
+        let early = self
+            .xwayland
+            .up_since
+            .take()
+            .is_none_or(|since| since.elapsed() < EARLY_EXIT);
+        self.xwayland.early_exits = match early {
+            true => self.xwayland.early_exits + 1,
+            false => 0,
+        };
+        if self.xwayland.early_exits >= MAX_EARLY_EXITS {
             return self.x11_failed(X11Problem::new(
                 X11Reason::Exited,
-                format!("Xwayland exited {MAX_RESTARTS} times within a minute"),
+                format!(
+                    "Xwayland exited {MAX_EARLY_EXITS} times in a row within {} seconds of starting",
+                    EARLY_EXIT.as_secs()
+                ),
             ));
         }
-        self.xwayland.restarts.push(now);
+        self.retire_wm();
+        self.xwayland.client = None;
+        let display = self.xwayland.display;
         self.x11 = X11::Starting;
-        self.handle
-            .insert_idle(move |state| state.start_xwayland(display));
+        self.handle.insert_idle(move |state| {
+            // Back to back, so no other host can take the number between.
+            if let Some(token) = state.xwayland.source.take() {
+                state.handle.remove(token);
+            }
+            if state.x11 == X11::Starting {
+                tracing::info!("starting Xwayland again");
+                state.start_xwayland(display);
+            }
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A missing socket directory is reported, not made: it belongs to the
+    /// system.
+    #[test]
+    fn a_missing_socket_directory_is_reported_not_made() {
+        if find_binary().is_none() {
+            eprintln!("skipped: Xwayland is not installed");
+            return;
+        }
+        let dir = tempfile::tempdir().expect("a directory");
+        let missing = dir.path().join(".X11-unix");
+        let problem = blocker_in(&missing).expect("a problem");
+        assert_eq!(problem.reason, X11Reason::SocketDirMissing);
+        assert!(!missing.exists(), "the directory was made");
     }
 }

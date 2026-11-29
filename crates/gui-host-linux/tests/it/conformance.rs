@@ -174,6 +174,91 @@ async fn the_fixture_passes_the_suite_on_x11() {
     host.stop().await;
 }
 
+/// The pid of the Xwayland this test's host runs. nextest runs each test in
+/// a process of its own, so the one Xwayland child of this process is it.
+fn xwayland_pid() -> Option<i32> {
+    let ours = std::process::id().to_string();
+    std::fs::read_dir("/proc")
+        .expect("reads /proc")
+        .filter_map(Result::ok)
+        .filter_map(|entry| entry.file_name().to_str()?.parse::<i32>().ok())
+        .find(|pid| {
+            let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
+            // "PID (comm) STATE PPID ..."; a zombie is gone already.
+            let Some((comm, rest)) = stat.split_once(") ") else {
+                return false;
+            };
+            let mut fields = rest.split(' ');
+            let state = fields.next();
+            comm.ends_with("(Xwayland")
+                && state != Some("Z")
+                && fields.next() == Some(ours.as_str())
+        })
+}
+
+/// Kills Xwayland `pid` at once.
+fn kill_xwayland(pid: i32) {
+    let pid = rustix::process::Pid::from_raw(pid).expect("a pid");
+    rustix::process::kill_process(pid, rustix::process::Signal::KILL).expect("kills Xwayland");
+}
+
+/// Xwayland that keeps dying right after it starts is given up after the
+/// third time: the control connection hears X11 is lost, and the display's
+/// lock and socket stay until the host exits, so no other host takes the
+/// number the unit's `DISPLAY` names.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_given_up_display_stays_the_units() {
+    let host = Host::start(true, Vec::new()).await;
+    if !host.has_x11() {
+        host.stop().await;
+        return;
+    }
+    let (_control, mut control_events) = host.connect(Role::Control).await;
+    let display = host
+        .env
+        .iter()
+        .find(|(name, _)| name == "DISPLAY")
+        .and_then(|(_, value)| value.clone())
+        .expect("a display");
+    let number = display.trim_start_matches(':').to_owned();
+    let files = [
+        std::path::PathBuf::from(format!("/tmp/.X{number}-lock")),
+        std::path::PathBuf::from(format!("/tmp/.X11-unix/X{number}")),
+    ];
+    // Each server is killed as soon as it shows up, until the host gives up:
+    // after three that came up, or at once for one killed while it starts.
+    let mut last = None;
+    let mut kills = 0;
+    let lost = tokio::time::timeout(PATIENCE, async {
+        loop {
+            let next = tokio::time::timeout(Duration::from_millis(50), control_events.next());
+            match next.await {
+                Ok(Some(Event::X11Lost(problem))) => return problem,
+                Ok(Some(_)) | Err(_) => {}
+                Ok(None) => panic!("the control connection closed"),
+            }
+            if let Some(pid) = xwayland_pid().filter(|pid| Some(*pid) != last) {
+                last = Some(pid);
+                kills += 1;
+                assert!(kills <= 3, "the host still starts Xwayland after 3 exits");
+                kill_xwayland(pid);
+            }
+        }
+    })
+    .await
+    .expect("the control connection hears X11 is lost");
+    assert_eq!(
+        lost.reason,
+        devlanes_gui_proto::X11Reason::Exited,
+        "{lost:?}"
+    );
+    let left: Vec<_> = files.iter().filter(|file| !file.exists()).collect();
+    assert!(left.is_empty(), "the display was freed: {left:?} are gone");
+    host.stop().await;
+    let kept: Vec<_> = files.iter().filter(|file| file.exists()).collect();
+    assert!(kept.is_empty(), "left behind after the host: {kept:?}");
+}
+
 /// Xwayland that dies is started again on the same display, so an X11 app
 /// started after that still opens its window with the unit's `DISPLAY`.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -183,24 +268,7 @@ async fn xwayland_comes_back_after_it_dies() {
         host.stop().await;
         return;
     }
-    // nextest runs each test in a process of its own, so the one Xwayland
-    // this process started is this host's.
-    let ours = std::process::id().to_string();
-    let xwayland = std::fs::read_dir("/proc")
-        .expect("reads /proc")
-        .filter_map(Result::ok)
-        .filter_map(|entry| entry.file_name().to_str()?.parse::<i32>().ok())
-        .find(|pid| {
-            let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
-            // "PID (comm) STATE PPID ..."
-            let Some((comm, rest)) = stat.split_once(") ") else {
-                return false;
-            };
-            comm.ends_with("(Xwayland") && rest.split(' ').nth(1) == Some(ours.as_str())
-        })
-        .expect("this host's Xwayland");
-    let pid = rustix::process::Pid::from_raw(xwayland).expect("a pid");
-    rustix::process::kill_process(pid, rustix::process::Signal::KILL).expect("kills Xwayland");
+    kill_xwayland(xwayland_pid().expect("this host's Xwayland"));
 
     let mut env = host.env.clone();
     env.push(("WAYLAND_DISPLAY".into(), None));
