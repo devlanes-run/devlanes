@@ -571,6 +571,13 @@ impl XwmHandler for State {
         }
     }
 
+    /// Any X11 app of the unit may read the clipboard, as on an X server of
+    /// its own; the primary selection is not bridged. Smithay's default
+    /// refuses every request, which an X11 app sees as an empty clipboard.
+    fn allow_selection_access(&mut self, _xwm: XwmId, selection: SelectionTarget) -> bool {
+        selection == SelectionTarget::Clipboard
+    }
+
     /// An X11 app copied text: Wayland apps and viewers get it.
     fn new_selection(&mut self, _xwm: XwmId, selection: SelectionTarget, mime_types: Vec<String>) {
         if selection != SelectionTarget::Clipboard {

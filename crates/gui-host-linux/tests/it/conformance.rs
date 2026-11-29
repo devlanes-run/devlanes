@@ -111,10 +111,29 @@ async fn the_fixture_passes_the_suite_on_wayland() {
     host.stop().await;
 }
 
+/// The window titled `title` once the host has it, or `None` after
+/// [`PATIENCE`].
+async fn titled_within(host: &Host, title: &str) -> Option<WindowInfo> {
+    tokio::time::timeout(PATIENCE, async {
+        loop {
+            if let Some(window) = windows(host).await.into_iter().find(|w| w.title == title) {
+                return window;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .ok()
+}
+
 /// The fixture as an X11 app through Xwayland: the suite's basics, text
-/// through a keymap Xwayland has to take over, a popup (an override-redirect
-/// menu), the X11 clipboard bridge both ways and the move notice. Skipped
-/// with the reason printed where Xwayland cannot run (WSLg).
+/// through keymaps Xwayland has to take over, the move notice, the X11
+/// clipboard bridge both ways, a popup (an override-redirect menu), and a
+/// second app that wants the window manager's frame. Every check runs, so
+/// one run shows every failure; the popup comes last of the first app's,
+/// since X routes the pointer to the window under it and the menu would
+/// take the move notice's press. Skipped with the reason printed where
+/// Xwayland cannot run (WSLg).
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_fixture_passes_the_suite_on_x11() {
     let host = Host::start(true, Vec::new()).await;
@@ -122,6 +141,7 @@ async fn the_fixture_passes_the_suite_on_x11() {
         host.stop().await;
         return;
     }
+    let mut failures: Vec<String> = Vec::new();
     // Without WAYLAND_DISPLAY winit takes the X11 display.
     let mut env = host.env.clone();
     env.push(("WAYLAND_DISPLAY".into(), None));
@@ -129,26 +149,31 @@ async fn the_fixture_passes_the_suite_on_x11() {
         .await
         .expect("the fixture starts");
     let (tool, mut events) = host.connect(Role::Tool).await;
-    conformance::run(&tool, &mut events, &mut app)
-        .await
-        .expect("the basic checks pass");
+    if let Err(error) = conformance::run(&tool, &mut events, &mut app).await {
+        failures.push(format!("the basic checks: {error:?}"));
+    }
     let main = titled(&host, &app.first_title()).await;
     // Without decorations an X11 window draws its own frame, if any.
-    assert!(main.draws_own_frame, "{main:?}");
-    conformance::check_text_as_given(&tool, &main, &mut app)
-        .await
-        .expect("text arrives as given");
-    let opened = conformance::check_popup(&tool, &mut events, &mut app, &main)
-        .await
-        .expect("a popup");
-    assert!(opened, "X11 apps open popups");
+    if !main.draws_own_frame {
+        failures.push(format!("the frameless window reports a frame: {main:?}"));
+    }
+    if let Err(error) = conformance::check_text_as_given(&tool, &main, &mut app).await {
+        failures.push(format!("text arrives as given: {error:?}"));
+    }
     let (viewer, mut viewer_events) = host.connect(Role::Viewer).await;
-    conformance::check_clipboard(&viewer, &mut viewer_events, &mut app)
-        .await
-        .expect("the clipboard both ways");
-    conformance::check_move_notice(&tool, &mut viewer_events, &mut app, &main)
-        .await
-        .expect("a move notice");
+    if let Err(error) =
+        conformance::check_move_notice(&tool, &mut viewer_events, &mut app, &main).await
+    {
+        failures.push(format!("a move notice: {error:?}"));
+    }
+    if let Err(error) = conformance::check_clipboard(&viewer, &mut viewer_events, &mut app).await {
+        failures.push(format!("the clipboard both ways: {error:?}"));
+    }
+    match conformance::check_popup(&tool, &mut events, &mut app, &main).await {
+        Ok(true) => {}
+        Ok(false) => failures.push("a popup: the app says it cannot open one".to_owned()),
+        Err(error) => failures.push(format!("a popup: {error:?}")),
+    }
     app.stop().await;
 
     // A second X11 app after the first is gone: Xwayland stays up for it,
@@ -156,22 +181,44 @@ async fn the_fixture_passes_the_suite_on_x11() {
     // manager's frame, which the host leaves to the viewer, so the picture
     // is still the grid alone. Its own title tells its window from the
     // first app's, whose id it may take over as a restarted app does.
-    let mut framed = FixtureApp::start(
+    match FixtureApp::start(
         fixture(),
         &["--decorations", "--title", "acme framed"],
         &env,
     )
     .await
-    .expect("a second X11 app starts");
-    let window = titled(&host, "acme framed 1").await;
-    assert!(!window.draws_own_frame, "{window:?}");
-    let shot = tool
-        .screenshot(Some(window.id))
-        .await
-        .expect("a screenshot");
-    assert!(shows_grid(&shot.frame), "the frame is not in the picture");
-    framed.stop().await;
+    {
+        Ok(mut framed) => {
+            match titled_within(&host, "acme framed 1").await {
+                Some(window) => {
+                    if window.draws_own_frame {
+                        failures.push(format!("the framed window draws its own: {window:?}"));
+                    }
+                    match tool.screenshot(Some(window.id)).await {
+                        Ok(shot) if shows_grid(&shot.frame) => {}
+                        Ok(shot) => failures.push(format!(
+                            "the framed window's {}x{} picture is not the grid alone",
+                            shot.frame.width(),
+                            shot.frame.height()
+                        )),
+                        Err(error) => {
+                            failures.push(format!("the framed window's screenshot: {error:?}"));
+                        }
+                    }
+                }
+                None => failures.push("the framed app's window never appeared".to_owned()),
+            }
+            framed.stop().await;
+        }
+        Err(error) => failures.push(format!("a second X11 app starts: {error:?}")),
+    }
     host.stop().await;
+    assert!(
+        failures.is_empty(),
+        "{} of the X11 checks failed:\n- {}",
+        failures.len(),
+        failures.join("\n- ")
+    );
 }
 
 /// The pid of the Xwayland this test's host runs. nextest runs each test in

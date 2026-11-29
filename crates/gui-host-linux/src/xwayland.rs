@@ -329,7 +329,27 @@ impl State {
                             return;
                         }
                         match X11Wm::start_wm(state.handle.clone(), x11_socket, client.clone()) {
-                            Ok(wm) => {
+                            Ok(mut wm) => {
+                                // Text a viewer set before this server came up
+                                // (or before it was started again) is offered to
+                                // X11 apps as it is to Wayland ones.
+                                let host_text = matches!(
+                                    smithay::wayland::selection::data_device::current_data_device_selection_userdata(&state.seat)
+                                        .map(|data| data.clone()),
+                                    Some(crate::clipboard::Selection::Host(_))
+                                );
+                                if host_text {
+                                    let mimes = crate::clipboard::TEXT_TYPES
+                                        .iter()
+                                        .map(|mime| (*mime).to_owned())
+                                        .collect();
+                                    if let Err(error) = wm.new_selection(
+                                        smithay::wayland::selection::SelectionTarget::Clipboard,
+                                        Some(mimes),
+                                    ) {
+                                        tracing::debug!(?error, "cannot offer the clipboard to X11 apps");
+                                    }
+                                }
                                 state.xwm = Some(wm);
                                 state.xwayland.display = Some(display_number);
                                 state.xwayland.started = None;
