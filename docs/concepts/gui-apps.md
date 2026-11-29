@@ -1,6 +1,6 @@
 ---
 title: GUI apps
-description: A service with gui true runs its windows on a display of its own, and devlanes shows them on any machine and lets agents drive them.
+description: On Linux, a service with gui true runs its windows on a display of its own, which devlanes shows on any machine and agents can drive.
 kind: concept
 ---
 
@@ -8,7 +8,7 @@ A desktop app, an emulator or another program that opens windows can run as a se
 
 ## Each GUI service gets a display of its own
 
-On a Linux machine, devlanes starts a GUI host next to each copy of a service with `gui: true`. The GUI host is a small display server with no screen: the app opens its windows there, wherever it runs, and the GUI host serves them on a port of the lane named `devlanes_gui`. Nothing appears on the machine's own desktop, and it works on a box with no desktop at all.
+On a Linux machine, devlanes starts a GUI host next to each replica of a service with `gui: true`. The GUI host is a small display server with no screen: the app opens its windows there, wherever it runs, and the GUI host serves them on a port of the lane named `devlanes_gui`. Nothing appears on the machine's own desktop, and it works on a box with no desktop at all.
 
 ```mermaid
 flowchart LR
@@ -22,19 +22,19 @@ flowchart LR
   host -- "the box's connection" --> mirror
 ```
 
-The viewer is the program that shows those windows. It opens one window on your desktop for each window of the app, shows what the app draws and sends your mouse, keyboard and clipboard text back. The windows look as the app draws them on its host, title bar included; an X11 app, which leaves its frame to the desktop, gets your system's frame instead. The viewer runs on Linux, macOS and Windows.
+The viewer is the program that shows those windows. It opens one window on your desktop for each window of the app, shows what the app draws and sends your mouse, keyboard and clipboard text back. The windows look as the app draws them on its host, title bar included. The viewer runs on Linux, macOS and Windows.
 
 On macOS and Windows, devlanes has no GUI host. A service with `gui: true` runs there as any service does, with its windows on that machine's desktop, and they cannot be seen from another machine. A project can set the key for everyone, and the service keeps working for teammates on those systems.
 
-## Windows open by themselves
+## An app's windows open by themselves
 
-When a GUI service runs and its windows are not already on your desktop, devlanes opens them for you. That is the case for the GUI services of a box's lanes, once your machine is connected to the box, and for the GUI services of your own Linux machine. A window you close stays closed until you open it again:
+When a GUI service runs and its windows are not already on your desktop, devlanes opens them for you. That is the case for the GUI services of every lane of every box your machine is connected to and mirrors, a box you share with others included, and for the GUI services of your own Linux machine. A window you close stays closed until you open it again:
 
 ```console
 $ devlanes gui open desktop
 ```
 
-The same command brings open windows to the front, and `w` in the TUI does it for the selected service. Set [`gui.auto_open`](/docs/reference/config/user/gui/#gui-auto_open) to false to open windows only this way.
+The same command brings open windows to the front, and `w` in the TUI does it for the selected service. Set [`gui.auto_open`](/docs/reference/config/user/gui/#gui-auto_open) to false to open windows only this way; the change applies after `devlanes daemon restart`.
 
 ## Agents drive the windows without opening them
 
@@ -50,11 +50,11 @@ $ devlanes gui type desktop 'hello world'
 
 ## Everyone shares one pointer and keyboard
 
-Several viewers, and the agent commands, can watch the same windows at once. The app has one pointer and one keyboard, as on a real screen. Whoever holds a button or typed in the last half second has the input, and what the others send meanwhile is dropped.
+Several viewers, and the agent commands, can watch the same windows at once. The app has one pointer and one keyboard, as on a real screen. Whoever holds a button or is typing has the input, and what the others send meanwhile is dropped.
 
-A window shows its last picture with a line of text while it cannot take input: during a resize, while the app reopens it, while the connection to the box is down, and while the lane is frozen. A click in a frozen lane's window thaws the lane, as [Throttling and freezing](freezing.md) describes.
+A window shows its last picture with a line of text while it cannot take input: during a resize, while the app reopens it, while the connection to the box is down, and while the lane is frozen. A click in a frozen lane's window, or an agent's input, thaws the lane, as [Throttling and freezing](freezing.md) describes.
 
-## Windows travel as video
+## The pictures travel as H.264 video
 
 The GUI host sends each window as H.264 video when both ends have it, and as uncompressed pictures otherwise, which is slow over a network. macOS and Windows have H.264 built in; on Linux it comes from OpenH264, which you install, and [Limits](../reference/limits.md#gui-apps) says which Linux releases have a version devlanes uses.
 

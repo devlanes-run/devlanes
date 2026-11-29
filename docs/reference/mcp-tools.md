@@ -49,6 +49,6 @@ Each tool runs the devlanes command of the same name and takes that command's op
 | `gui_resize` | Ask a window for a new size | `unit`, `size` |
 | `devlanes` | Run any other devlanes command | `args` |
 
-`lane_clean`, `daemon_pair` and other commands that delete data or reach other machines ask you before they run. Commands that need a terminal, such as `ui` and `setup`, are refused, and so is `gui open`, whose windows are for you to open. Under `--read-only`, `gui_ls` and `gui_screenshot` remain.
+`lane_clean`, `daemon_pair` and other commands that delete data or reach other machines ask you before they run. Commands that need a terminal, such as `ui` and `setup`, are refused, and so is `gui open`, since only a person can use its windows. Under `--read-only`, `gui_ls` and `gui_screenshot` remain.
 
 Calls that wait, such as `start` and `wait`, stop a little before the agent's own time limit and return what is ready so far; another `wait` call continues.

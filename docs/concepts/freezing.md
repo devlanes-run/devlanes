@@ -39,7 +39,7 @@ These count as activity, reset the lane's timer and thaw it:
 
 A request to a frozen lane waits while the lane thaws and then goes through, so you see a short pause and no error. Commands that only look at a lane, such as reading its logs or its status, do not count, so a TUI left open does not keep a lane awake.
 
-A GUI app's window keeps its last picture while the lane is frozen, with a line saying so, and a click in it thaws the lane. The `devlanes gui` commands that send input refuse a frozen window and name `devlanes debug thaw`, which thaws the lane; a screenshot still works.
+A GUI app's window keeps its last picture while the lane is frozen, with a line saying so. A click in it thaws the lane, and the app gets what you do next. The `devlanes gui` commands thaw it the same way, then send their input once the window takes it again.
 
 ## Some lanes stay awake
 

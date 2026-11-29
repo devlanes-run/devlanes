@@ -62,12 +62,12 @@ What devlanes does not do, with the issue that tracks each limit. An empty Issue
 | Limit | Issue |
 |---|---|
 | Only Linux machines run a GUI host. On macOS and Windows a `gui: true` service opens its windows on that machine's desktop, and no other machine can see them. | [#30](https://github.com/devlanes-run/devlanes/issues/30) |
-| Windows travel as H.264 video only when both machines have it, and as uncompressed pictures otherwise, which is slow over a network. On Linux, sending needs OpenH264 2.2 to 2.7 and showing needs 2.6 or 2.7. Ubuntu 22.04, Debian 12 and Ubuntu 24.04 can send but show a box's windows uncompressed; Debian 13 and Ubuntu 26.04 do both; Arch and Fedora do both while their OpenH264 is 2.6 or 2.7. OpenH264 2.8 or later is not used at all. | |
+| On Linux, H.264 video comes from OpenH264: sending windows needs version 2.2 to 2.7 and showing them needs 2.6 or 2.7. Ubuntu 22.04, Debian 12 and Ubuntu 24.04 can send but show a box's windows uncompressed; Debian 13 and Ubuntu 26.04 do both; Arch and Fedora do both while their OpenH264 is 2.6 or 2.7. OpenH264 2.8 or later is not used at all. | |
 | The viewer does not scale windows: one pixel of the app is one pixel of your screen, so an app looks small on a high-resolution screen. | |
 | A GUI service's display is 1920x1080, so a maximized or fullscreen app gets that size whatever the size of your screen. | |
 | A key that types a character reaches the app as text, so an app sees a held key as the character repeated, not as a key held down. There is no input method: text being composed, as for Chinese or Japanese, does not show in the app until it is committed. | |
 | The Linux GUI host has a US keyboard layout. Text you type follows your own layout, and shortcuts follow the label of the key on your keyboard for letters, digits and US punctuation. A character the US layout lacks reaches the app as text with an unusual key code, so an app that reads key codes instead of text, such as some games, may not see it correctly. | |
-| X11 apps need Xwayland on the GUI host's machine, and do not run under WSLg. Their windows get your system's frame; Wayland apps draw their own. | |
+| X11 apps need Xwayland on the GUI host's machine, and do not run under WSLg. An X11 window gets your system's frame unless the app draws its own; Wayland apps draw their own. | |
 | A GUI service uses the D-Bus session of the user on its machine when one exists. An app that allows one copy may hand its start over to a copy already running on that machine's desktop and exit, and file dialogs that go through the desktop portal may open on that desktop. | |
 | On a Linux desktop that runs Wayland, the viewer cannot place an app's menus and popups, so they open where the desktop puts them. | |
 | Sound, tray icons and notifications stay on the machine that runs the app, and files cannot be dragged into a window. | [#30](https://github.com/devlanes-run/devlanes/issues/30) |

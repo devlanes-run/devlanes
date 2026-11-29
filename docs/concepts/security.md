@@ -58,7 +58,7 @@ A box's services see your connections as coming from the box itself. A service t
 
 ## A GUI port is open like a debugger port
 
-A service with `gui: true` serves its windows on a port of its own, the way Node's `--inspect` serves a debugger. The port has no password. Any program of any account on that machine can connect to it, see the app's windows and use them with your rights, and so can any program on a machine that mirrors the port. On Linux, the X server devlanes starts for X11 apps has no password either, so any local account can connect to it too. The other ports of a lane have the same exposure, and the windows of an app make it easier to use.
+A service with `gui: true` serves its windows on a port of its own, the way Node's `--inspect` serves a debugger. The port has no password. Any program of any account on that machine can connect to it, see the app's windows and use them with your rights, and so can any program on a machine that mirrors the port. On Linux, the X server devlanes starts for X11 apps takes connections only through a socket file that other accounts cannot open under the usual file permissions, and it has no password, so any program of your account can use it. A lane's other ports are as open; this one also hands over the app's windows, keyboard and clipboard.
 
 ## The browser extension holds test passwords
 

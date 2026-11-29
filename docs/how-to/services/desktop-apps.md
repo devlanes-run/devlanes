@@ -4,7 +4,7 @@ description: Run an app that opens windows as a service on a Linux machine or bo
 kind: how-to
 ---
 
-Use this when a lane runs an app with windows, such as an Electron, Tauri or native desktop app, and you want to see it from your machine while it runs on a Linux machine or box. [GUI apps](../../concepts/gui-apps.md) explains what devlanes does with the windows.
+Use this when a lane runs an app that opens windows, and you want to see it from your machine while it runs on a Linux machine or box. [GUI apps](../../concepts/gui-apps.md) explains what devlanes does with the windows.
 
 ## Mark the service
 
@@ -37,7 +37,7 @@ A window you closed stays closed. Open the service's windows, or bring them to t
 $ devlanes gui open desktop
 ```
 
-In the TUI, select the service and press `w`. For a box's service, name its lane, as in `devlanes gui open myapp@1:desktop`.
+In the TUI, select the service and press `w`.
 
 ## Check the app from an agent
 
@@ -48,13 +48,15 @@ $ devlanes gui ls
 $ devlanes gui screenshot desktop
 ```
 
+For a box's service, name its lane, as in `devlanes gui screenshot acme@1:desktop`.
+
 ## If the windows do not open by themselves
 
 The daemon opens windows only on a desktop it knows. On Linux it learns it from the terminal that started it, so a daemon started over SSH, or as a login service, may know none. Run `devlanes gui open desktop` from a terminal on your desktop, and run `devlanes doctor` when that fails too.
 
 ## If the app runs on macOS or Windows
 
-The service runs as without `gui: true`, with its windows on that machine's desktop, and other machines cannot see them. [Limits](../../reference/limits.md#gui-apps) has the details.
+devlanes has no GUI host there, so the service runs with its windows on that machine's desktop, as [GUI apps](../../concepts/gui-apps.md) explains.
 
 ## Related
 

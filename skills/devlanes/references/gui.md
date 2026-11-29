@@ -16,7 +16,7 @@ services:
     gui: true
 ```
 
-`gui` takes a plain `true` or `false`, no expression. Port names starting with `devlanes_` are reserved: a project file that names one fails to load; rename the port.
+`gui` takes a plain `true` or `false`, no expression. Port names starting with `devlanes_` are reserved: a project file that names one fails to load; rename the port. Releases without GUI services refuse the key, so everyone on the project needs a release that has it.
 
 ## Drive the windows
 
@@ -32,7 +32,11 @@ Coordinates are window pixels from the top-left corner, the pixels of a screensh
 | Scroll | `devlanes gui scroll desktop 0 5` (positive DY scrolls down) |
 | Resize | `devlanes gui resize desktop 1280x800` |
 | Another window | `--window ID` or `--window TITLE`, from `gui ls` |
-| A box lane's service, from the user's machine | `devlanes gui screenshot myapp@1:desktop` |
+| A box lane's service, from the user's machine | `devlanes gui screenshot acme@1:desktop` |
+
+The input commands thaw a frozen lane first, as a click in the window does.
+
+After a code change, check the app this way: `devlanes restart desktop` unless the app reloads itself, then `devlanes wait desktop`, then `devlanes gui screenshot desktop`.
 
 The MCP tools `gui_ls`, `gui_screenshot`, `gui_click`, `gui_type`, `gui_key`, `gui_scroll` and `gui_resize` do the same; `gui_screenshot` returns the image.
 
@@ -43,9 +47,9 @@ The MCP tools `gui_ls`, `gui_screenshot`, `gui_click`, `gui_type`, `gui_key`, `g
 | Code | Meaning | Next step |
 |---|---|---|
 | `gui_host_missing` | No `devlanes-gui` next to `devlanes`. | Run the command in the hint; `devlanes update` for a script install. |
-| `gui_host_failed`, `gui_unavailable` | The display did not start, often a missing system library on Linux. | `devlanes doctor`; the user installs what it names ([Prepare a box for GUI apps](https://devlanes.run/docs/how-to/remote/prepare-a-box-for-gui-apps.md)). |
-| `gui_window_locked` with `frozen` | The lane is frozen. | `devlanes debug thaw LANE`, then retry. |
+| `gui_host_failed`, `gui_unavailable` | The display did not start. With `library` in the data, a system library on Linux is missing or too old. | The user installs the packages the hint names ([Prepare a box for GUI apps](https://devlanes.run/docs/how-to/remote/prepare-a-box-for-gui-apps.md)); otherwise `devlanes doctor`. |
+| `gui_window_locked` | The window stayed locked for a few seconds: resizing, reopening, or its lane still frozen. | Take a screenshot, then retry; `devlanes debug thaw LANE` for a frozen lane. |
 | `gui_outside_window` | The point is outside the window. | Take a screenshot for the current size. |
-| `gui_off_in_daemon` | The daemon is of a release without GUI services. | Ask the user before `devlanes daemon restart`, which restarts the services. |
+| `gui_off_in_daemon`, or a `config_error` saying the daemon is from a release without GUI services | The daemon is of a release without GUI services. | Ask the user before `devlanes daemon restart`, which restarts the services. |
 
 A Linux machine needs `libpixman-1-0 libxkbcommon0 xkb-data` (Debian and Ubuntu names) and `xwayland` for X11 apps; installing packages needs `sudo`, so the user runs it. Without OpenH264, windows travel uncompressed: slower, still correct.

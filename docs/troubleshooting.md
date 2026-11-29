@@ -19,8 +19,9 @@ kind: reference
 | `global_env.NAME has no value in LANE` on each service, under a profile with `infra: false` | The value reads a container the profile did not start | [Share settings and choose which services start](how-to/projects/templates-and-profiles.md#if-a-profile-should-skip-the-containers) |
 | `Docker isn't running or can't be reached` | The project has containers and Docker is down | Start Docker |
 | `devlanes-gui, which runs its GUI host, is not installed at PATH` | The service has `gui: true`, and the install has no `devlanes-gui` next to `devlanes` | Run the command devlanes prints, then restart the service ([Install devlanes](install.md)) |
-| `its GUI host exited with code N before it was ready` | On Linux, usually a system library that `devlanes-gui` needs is missing | Run `devlanes doctor` and install what it names ([Prepare a box for GUI apps](how-to/remote/prepare-a-box-for-gui-apps.md)) |
-| ``KEY: port `NAME`: names starting with `devlanes_` are reserved for devlanes`` | The project file names a port that starts with `devlanes_` | Rename that port |
+| `its GUI host cannot start: the system library LIBRARY is missing` | This Linux machine lacks a library that `devlanes-gui` needs, or has one that is too old | Install the packages the hint names ([Prepare a box for GUI apps](how-to/remote/prepare-a-box-for-gui-apps.md)) |
+| ``KEY: port `NAME`: names starting with `devlanes_` are reserved for devlanes; rename the port`` | The project file names a port that starts with `devlanes_` | Rename that port |
+| `the running daemon is from a release without GUI services` | The project has `gui: true`, and the daemon runs an older release | `devlanes daemon restart`; everyone on the project needs a release with GUI services |
 | A GUI service's windows do not open on your machine | The daemon was started without your desktop, or the window was closed | Run `devlanes gui open UNIT` from a terminal on your desktop ([Run a desktop app and open its windows](how-to/services/desktop-apps.md)) |
 
 ## Lanes and the daemon
