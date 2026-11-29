@@ -184,13 +184,22 @@ pub fn navigation(key: Physical, logical: &Key) -> Option<KeyCode> {
     })
 }
 
-/// For a character key of the main block (letters, digits, punctuation),
-/// the one character `unmodified` (winit's key without any modifier) names,
-/// which is what the key is called in a shortcut. `None` for every other
-/// key, so the keypad, Space, Enter and the like keep their positions.
+/// For a letter key whose label is a Latin letter, that letter, lowercase,
+/// from `unmodified` (winit's key without any modifier): what the key is
+/// called in a shortcut. `None` for every other key, which keeps its
+/// position.
+///
+/// Only letters move, because Latin layouts move letters among the letter
+/// keys and a shortcut's letter then lands on a key that moved away too.
+/// Digits and punctuation stay put: AZERTY's digit keys type `'` and `-`,
+/// which would make Control+4 Control+Quote and Control+6 the same code as
+/// the Minus key, and a German Slash key types `-` beside a Minus key that
+/// types `ß`. A letter key whose label is punctuation (Dvorak's Q types `'`)
+/// keeps its position too, which can be the code another letter key moves
+/// to (Dvorak's `q`), a limit of not knowing the whole layout.
 pub fn label(key: Physical, unmodified: &Key) -> Option<char> {
     use Physical as P;
-    let character_key = matches!(
+    let letter_key = matches!(
         key,
         P::KeyA
             | P::KeyB
@@ -218,35 +227,13 @@ pub fn label(key: Physical, unmodified: &Key) -> Option<char> {
             | P::KeyX
             | P::KeyY
             | P::KeyZ
-            | P::Digit0
-            | P::Digit1
-            | P::Digit2
-            | P::Digit3
-            | P::Digit4
-            | P::Digit5
-            | P::Digit6
-            | P::Digit7
-            | P::Digit8
-            | P::Digit9
-            | P::Minus
-            | P::Equal
-            | P::BracketLeft
-            | P::BracketRight
-            | P::Backslash
-            | P::Semicolon
-            | P::Quote
-            | P::Backquote
-            | P::Comma
-            | P::Period
-            | P::Slash
-            | P::IntlBackslash
     );
     let Key::Character(text) = unmodified else {
         return None;
     };
     let mut chars = text.chars();
-    match (character_key, chars.next(), chars.next()) {
-        (true, Some(c), None) => Some(c),
+    match (letter_key, chars.next(), chars.next()) {
+        (true, Some(c), None) if c.is_ascii_alphabetic() => Some(c.to_ascii_lowercase()),
         _ => None,
     }
 }
@@ -303,11 +290,19 @@ mod tests {
     /// Only the main block's character keys have a label, so a shortcut on
     /// the keypad keeps its key (Ctrl with keypad minus is not Ctrl+Minus).
     #[test]
-    fn only_character_keys_have_a_label() {
+    fn only_letter_keys_have_a_label() {
         use Physical as P;
         let character = |text: &str| Key::Character(text.into());
         assert_eq!(label(P::KeyQ, &character("a")), Some('a'));
-        assert_eq!(label(P::Digit1, &character("&")), Some('&'));
+        // AZERTY's 4 and 6 type ' and -, US keys of their own.
+        assert_eq!(label(P::Digit4, &character("'")), None);
+        assert_eq!(label(P::Digit6, &character("-")), None);
+        // German: the Slash key types -, next to a Minus key that types ß.
+        assert_eq!(label(P::Slash, &character("-")), None);
+        // AZERTY's M sits where US has ;, and its M key types ,.
+        assert_eq!(label(P::Semicolon, &character("m")), None);
+        assert_eq!(label(P::KeyM, &character(",")), None);
+        assert_eq!(label(P::KeyC, &character("с")), None, "Cyrillic");
         assert_eq!(label(P::NumpadSubtract, &character("-")), None);
         assert_eq!(label(P::Numpad1, &character("1")), None);
         assert_eq!(label(P::Space, &character(" ")), None);

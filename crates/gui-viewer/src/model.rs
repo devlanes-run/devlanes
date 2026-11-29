@@ -144,9 +144,9 @@ pub struct KeyInput {
     pub repeat: bool,
     /// The text the press types with the local layout and modifiers.
     pub text: Option<String>,
-    /// For a character key of the main block, the character it types with
-    /// the local layout and no modifier, which names it in a shortcut (`z`
-    /// for the key at W's place on AZERTY).
+    /// For a letter key, the Latin letter it types with the local layout and
+    /// no modifier, which names it in a shortcut (`z` for the key at W's
+    /// place on AZERTY); see [`crate::input::label`].
     pub label: Option<char>,
     /// A dead key, whose character comes with the next press.
     pub dead: bool,
@@ -854,10 +854,9 @@ impl Viewer {
     /// Shortcuts go as physical keys: presses with Control without Alt
     /// (Control with Alt is AltGr on Windows), with Super or Command, and on
     /// Windows and Linux with Alt without Control (menu mnemonics; Option
-    /// types characters on macOS). They are named by
-    /// their label: the US key that types the key's character without a
-    /// modifier, or the key's own position when a US layout types that
-    /// character only with Shift or not at all. A key keeps the
+    /// types characters on macOS). One with a label (a letter key's Latin
+    /// letter, [`crate::input::label`]) goes as the US key of that letter;
+    /// any other keeps its position. A key keeps the
     /// way its press went out until its release, whatever the modifiers do
     /// meanwhile. Space and keys that type nothing go out as physical keys,
     /// a keypad key that types nothing as the navigation key it means; the
@@ -917,10 +916,9 @@ impl Viewer {
         if input.repeat || win.texted.contains(&code) {
             return;
         }
-        // A shortcut is named by its label, as the app's menus name it: the
-        // US key that types that character, since the host types physical
-        // keys through a US layout. A label a US layout types only with
-        // Shift (`&` on AZERTY's 1) or not at all keeps the key's position.
+        // A shortcut is named by its letter, as the app's menus name it: the
+        // US key of that letter, since the host types physical keys through
+        // a US layout. Keys without a label keep their position.
         let labelled = input.label.filter(|_| shortcut).and_then(keys::us_key);
         let sent = labelled.or(input.navigation).unwrap_or(code);
         win.keys.push((code, sent));

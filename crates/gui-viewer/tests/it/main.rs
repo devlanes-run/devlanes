@@ -9,6 +9,7 @@ use devlanes_gui_proto::{
     WindowInfo, WindowKind, keys,
 };
 use devlanes_gui_viewer::frame::{Drag, Os};
+use devlanes_gui_viewer::input;
 use devlanes_gui_viewer::model::{
     CHECK_AFTER, CLOSED_LINGER, Check, DAEMON_AWAY, KeyInput, LocalId, Modifiers, Out, Spec,
     Viewer, Windows,
@@ -859,14 +860,15 @@ fn alt_is_a_shortcut_except_on_macos() {
     }
 }
 
-/// A shortcut goes as the US key that types its label, since the host types
-/// physical keys through a US layout: Ctrl+Z on AZERTY is Ctrl+Z in the app,
-/// wherever the layout puts Z. A label a US layout types only with Shift
-/// (AZERTY's `&` on the 1 key) or not at all (Cyrillic) keeps the key's
-/// position, and so do keys without a label (the app layer gives none to
-/// the keypad, Space, Enter, arrows and function keys). Text is untouched.
+/// A shortcut on a letter key goes as the US key of its letter, since the
+/// host types physical keys through a US layout: Ctrl+Z on AZERTY is Ctrl+Z
+/// in the app, wherever the layout puts Z. Every other key keeps its
+/// position: the digit row (AZERTY's 4 and 6 type `'` and `-`), punctuation,
+/// a non-Latin letter, keys that type nothing. Text is untouched. Each row
+/// goes through the viewer's own key and label mapping.
 #[test]
 fn shortcuts_go_by_their_label_on_any_layout() {
+    use winit::keyboard::{Key, KeyCode as P, NamedKey};
     let t0 = Instant::now();
     let id = WindowId(1);
     let letter = |c| keys::letter(c).expect("letter");
@@ -884,179 +886,120 @@ fn shortcuts_go_by_their_label_on_any_layout() {
         ..Modifiers::default()
     };
     let physical = |code| vec![Out::Key(id, code, true), Out::Key(id, code, false)];
-    // The layout, the key's position (its US name), its label, its text
-    // with the modifiers, the OS and modifiers, and what goes out.
+    let typed = |text: &str| Key::Character(text.into());
+    // The key, what it types without modifiers, its text with them, the OS
+    // and modifiers, and what goes out.
     let cases = [
         (
-            "AZERTY Ctrl+Z",
-            letter(b'w'),
-            Some('z'),
+            "a letter elsewhere: AZERTY Ctrl+Z",
+            P::KeyW,
+            typed("z"),
             "\u{1a}",
             Os::Windows,
             ctrl,
             physical(letter(b'z')),
         ),
         (
-            "AZERTY Ctrl+A",
-            letter(b'q'),
-            Some('a'),
-            "\u{1}",
+            "the digit row: AZERTY Ctrl+4",
+            P::Digit4,
+            typed("'"),
+            "'",
+            Os::Windows,
+            ctrl,
+            physical(digit(b'4')),
+        ),
+        (
+            "the digit row: AZERTY Ctrl+6",
+            P::Digit6,
+            typed("-"),
+            "-",
             Os::Linux,
             ctrl,
-            physical(letter(b'a')),
+            physical(digit(b'6')),
         ),
         (
-            "AZERTY Ctrl+Q",
-            letter(b'a'),
-            Some('q'),
-            "\u{11}",
+            "the digit row: Belgian Ctrl+4",
+            P::Digit4,
+            typed("'"),
+            "'",
             Os::Windows,
             ctrl,
-            physical(letter(b'q')),
+            physical(digit(b'4')),
         ),
         (
-            "AZERTY Ctrl+W",
-            letter(b'z'),
-            Some('w'),
-            "\u{17}",
+            "typed with Shift on US: AZERTY Ctrl+!",
+            P::Slash,
+            typed("!"),
+            "!",
             Os::Windows,
             ctrl,
-            physical(letter(b'w')),
+            physical(keys::SLASH),
         ),
         (
-            "AZERTY Ctrl+M",
-            keys::SEMICOLON,
-            Some('m'),
-            "\r",
-            Os::Windows,
-            ctrl,
-            physical(letter(b'm')),
-        ),
-        // The 1 key types & on AZERTY, which a US layout types with Shift.
-        (
-            "AZERTY Ctrl+1",
-            digit(b'1'),
-            Some('&'),
-            "&",
-            Os::Windows,
-            ctrl,
-            physical(digit(b'1')),
-        ),
-        (
-            "German Ctrl+Y",
-            letter(b'z'),
-            Some('y'),
-            "\u{19}",
-            Os::Linux,
-            ctrl,
-            physical(letter(b'y')),
-        ),
-        (
-            "German Ctrl+Z",
-            letter(b'y'),
-            Some('z'),
-            "\u{1a}",
-            Os::Linux,
-            ctrl,
-            physical(letter(b'z')),
-        ),
-        (
-            "Dvorak Ctrl+C",
-            letter(b'i'),
-            Some('c'),
-            "\u{3}",
-            Os::Windows,
-            ctrl,
-            physical(letter(b'c')),
-        ),
-        (
-            "US Ctrl+Z",
-            letter(b'z'),
-            Some('z'),
-            "\u{1a}",
-            Os::Windows,
-            ctrl,
-            physical(letter(b'z')),
-        ),
-        (
-            "US Ctrl+;",
-            keys::SEMICOLON,
-            Some(';'),
-            ";",
-            Os::Linux,
-            ctrl,
-            physical(keys::SEMICOLON),
-        ),
-        (
-            "Russian Ctrl+C",
-            letter(b'c'),
-            Some('с'),
+            "non-Latin: Russian Ctrl+C",
+            P::KeyC,
+            typed("с"),
             "\u{3}",
             Os::Linux,
             ctrl,
             physical(letter(b'c')),
         ),
         (
-            "Ctrl+F5",
-            keys::function(5).expect("f5"),
-            None,
+            "no label: Ctrl+F5",
+            P::F5,
+            Key::Named(NamedKey::F5),
             "",
             Os::Windows,
             ctrl,
             physical(keys::function(5).expect("f5")),
         ),
         (
-            "AZERTY Cmd+A on macOS",
-            letter(b'q'),
-            Some('a'),
+            "US punctuation: Ctrl+;",
+            P::Semicolon,
+            typed(";"),
+            ";",
+            Os::Linux,
+            ctrl,
+            physical(keys::SEMICOLON),
+        ),
+        (
+            "Cmd on macOS: AZERTY Cmd+A",
+            P::KeyQ,
+            typed("a"),
             "a",
             Os::Mac,
             cmd,
             physical(letter(b'a')),
         ),
         (
-            "AZERTY Alt+A on Windows",
-            letter(b'q'),
-            Some('a'),
+            "a mnemonic: AZERTY Alt+A on Windows",
+            P::KeyQ,
+            typed("a"),
             "a",
             Os::Windows,
             alt,
             physical(letter(b'a')),
         ),
         (
-            "AZERTY Alt+A on Linux",
-            letter(b'q'),
-            Some('a'),
-            "a",
-            Os::Linux,
-            alt,
-            physical(letter(b'a')),
-        ),
-        (
-            "AZERTY Option+A on macOS",
-            letter(b'q'),
-            Some('a'),
-            "æ",
-            Os::Mac,
-            alt,
-            vec![Out::Text(id, "æ".into())],
-        ),
-        (
-            "AZERTY a",
-            letter(b'q'),
-            Some('a'),
+            "text: AZERTY a",
+            P::KeyQ,
+            typed("a"),
             "a",
             Os::Windows,
             Modifiers::default(),
             vec![Out::Text(id, "a".into())],
         ),
     ];
-    for (name, code, label, text, os, modifiers, expected) in cases {
+    let press = |key: P, unmodified: &Key, text: &str| KeyInput {
+        label: input::label(key, unmodified),
+        ..key_press(
+            input::key_code(key).expect("a code"),
+            Some(text).filter(|text| !text.is_empty()),
+        )
+    };
+    for (name, key, unmodified, text, os, modifiers, expected) in cases {
         let (mut viewer, _, main) = one_window(os, false);
-        let press = KeyInput {
-            label,
-            ..key_press(code, Some(text).filter(|text| !text.is_empty()))
-        };
+        let press = press(key, &unmodified, text);
         viewer.key(main, press.clone(), modifiers, t0);
         viewer.key(main, release(&press), modifiers, t0);
         assert_eq!(viewer.take_out(), expected, "{name}");
@@ -1064,10 +1007,7 @@ fn shortcuts_go_by_their_label_on_any_layout() {
 
     // The release names the code of the press, also once Control is up.
     let (mut viewer, _, main) = one_window(Os::Windows, false);
-    let z = KeyInput {
-        label: Some('z'),
-        ..key_press(letter(b'w'), Some("\u{1a}"))
-    };
+    let z = press(P::KeyW, &typed("z"), "\u{1a}");
     viewer.key(main, z.clone(), ctrl, t0);
     viewer.key(main, release(&z), Modifiers::default(), t0);
     assert_eq!(viewer.take_out(), physical(letter(b'z')));
