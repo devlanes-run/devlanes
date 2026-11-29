@@ -223,7 +223,41 @@ struct Network {
     /// it came, for [`fullest`].
     seen: Mutex<Vec<(tokio::time::Instant, Reach)>>,
     /// The last port check of `devlanes doctor --p2p` on this bind.
-    compared: Mutex<Option<Compared>>,
+    compared: Mutex<Option<PortCheck>>,
+}
+
+/// A port check of `devlanes doctor --p2p`: when it started, and what it
+/// found, `None` while it runs or when it was cut off before the end.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct PortCheck {
+    at: tokio::time::Instant,
+    found: Option<Compared>,
+}
+
+/// How long a port check counts. A router can be replaced or reset while
+/// the public address stays the same, and a box that keeps listening never
+/// binds again, so after an hour the doctor says the ports were not
+/// compared rather than show a result from another day; an hour still
+/// covers one session of looking into a connection.
+const PORT_CHECK_KEPT: Duration = Duration::from_secs(60 * 60);
+
+/// `check` if it still counts `now`: not older than [`PORT_CHECK_KEPT`],
+/// and made from the public IPv4 address the endpoint has now, `public`,
+/// when both are known.
+fn still_counts(
+    check: Option<PortCheck>,
+    now: tokio::time::Instant,
+    public: Option<Ipv4Addr>,
+) -> Option<PortCheck> {
+    let check = check?;
+    if now.saturating_duration_since(check.at) > PORT_CHECK_KEPT {
+        return None;
+    }
+    let made_on = check.found.and_then(|found| found.public);
+    if made_on.is_some_and(|made_on| public.is_some_and(|public| public != made_on)) {
+        return None;
+    }
+    Some(check)
 }
 
 /// How long the relays a net report heard from count: iroh runs a full
@@ -1818,6 +1852,19 @@ impl Inner {
         let Ok(resolver) = bound.endpoint.dns_resolver().cloned() else {
             return;
         };
+        // Recorded before it runs, so a caller that gives up on it leaves a
+        // check that did not finish rather than none at all.
+        let record = |found: Option<Compared>| {
+            *bound
+                .network
+                .compared
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner) = Some(PortCheck {
+                at: tokio::time::Instant::now(),
+                found,
+            });
+        };
+        record(None);
         let lookup = wait / 3;
         let targets = futures_util::future::join_all(self.own_relays.iter().map(|url| {
             let resolver = resolver.clone();
@@ -1852,13 +1899,16 @@ impl Inner {
                     varies = ?compared.varies,
                     "compared the ports the relays saw"
                 );
-                *bound
-                    .network
-                    .compared
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner) = Some(compared);
+                record(Some(compared));
             }
-            Err(error) => tracing::debug!(%error, "the port check could not open its socket"),
+            Err(error) => {
+                tracing::debug!(%error, "the port check could not open its socket");
+                record(Some(Compared {
+                    varies: None,
+                    answers: 0,
+                    public: None,
+                }));
+            }
         }
     }
 
@@ -1928,20 +1978,23 @@ impl Inner {
                 tokio::time::Instant::now(),
             );
             // The doctor's port check counts only on the network it was made
-            // on: a public address that changed since drops it for good.
+            // on and for an hour; once it stops counting it is gone for good.
             let mut compared = bound
                 .network
                 .compared
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner);
-            if let (Some(made), Some(now)) = (compared.as_ref(), net.global_v4)
-                && made.public.is_some_and(|public| public != *now.ip())
-            {
-                *compared = None;
-            }
-            if let Some(made) = compared.as_ref() {
-                report.probed_v4 = made.varies;
-                report.probed_relays = Some(made.answers);
+            *compared = still_counts(
+                *compared,
+                tokio::time::Instant::now(),
+                net.global_v4.map(|now| *now.ip()),
+            );
+            if let Some(check) = *compared {
+                report.probe_finished = Some(check.found.is_some());
+                if let Some(found) = check.found {
+                    report.probed_v4 = found.varies;
+                    report.probed_relays = Some(found.answers);
+                }
             }
             drop(compared);
             report.relays_answered = reach.relays_answered;
@@ -2109,6 +2162,71 @@ mod tests {
         for (index, (report, after)) in steps.iter().enumerate() {
             kept = noted(kept, report);
             assert_eq!(kept, *after, "step {index}");
+        }
+    }
+
+    /// A port check of `devlanes doctor --p2p` counts for an hour on the
+    /// public address it was made from, and a check that was cut off counts
+    /// too, as one that did not finish; a public address not known now or
+    /// then drops nothing.
+    #[test]
+    fn port_checks_count_for_an_hour_on_their_network() {
+        let start = tokio::time::Instant::now();
+        let home = Ipv4Addr::new(203, 0, 113, 7);
+        let elsewhere = Ipv4Addr::new(198, 51, 100, 9);
+        let found = Compared {
+            varies: Some(false),
+            answers: 2,
+            public: Some(home),
+        };
+        let check = |found| PortCheck { at: start, found };
+        let minutes = |n: u64| start + Duration::from_secs(n * 60);
+        // (check, now, public address now) and whether it still counts.
+        let cases = [
+            ("fresh", check(Some(found)), minutes(1), Some(home), true),
+            (
+                "59 minutes",
+                check(Some(found)),
+                minutes(59),
+                Some(home),
+                true,
+            ),
+            (
+                "61 minutes",
+                check(Some(found)),
+                minutes(61),
+                Some(home),
+                false,
+            ),
+            (
+                "another address",
+                check(Some(found)),
+                minutes(1),
+                Some(elsewhere),
+                false,
+            ),
+            (
+                "address unknown now",
+                check(Some(found)),
+                minutes(1),
+                None,
+                true,
+            ),
+            ("cut off", check(None), minutes(1), Some(elsewhere), true),
+            (
+                "cut off an hour ago",
+                check(None),
+                minutes(61),
+                Some(home),
+                false,
+            ),
+        ];
+        for (name, check, now, public, counts) in cases {
+            assert_eq!(
+                still_counts(Some(check), now, public),
+                counts.then_some(check),
+                "{name}"
+            );
         }
     }
 

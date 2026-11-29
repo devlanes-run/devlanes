@@ -184,9 +184,12 @@ pub struct NetworkReport {
     /// When `varies_by_destination_v4` has an answer too, that one counts:
     /// it is about the socket connections use.
     pub probed_v4: Option<bool>,
-    /// How many relays answered that check; `None` until it ran on this
-    /// network.
+    /// How many relays answered that check; `None` until it finished on
+    /// this network.
     pub probed_relays: Option<usize>,
+    /// Whether that check finished: `Some(false)` when it ran out of time.
+    /// `None` until it ran on this network, and again an hour after.
+    pub probe_finished: Option<bool>,
     /// Whether the router offers a port mapping (UPnP, NAT-PMP or PCP);
     /// `None` with port mapping off or when the probe failed.
     pub port_mapping: Option<bool>,
@@ -262,9 +265,11 @@ impl NetworkReport {
             return Outlook::Blocked(Obstacle::NoUdp);
         }
         // One IP version with stable ports is enough for a direct path. A
-        // router that offers a port mapping does not lift the limit: the
-        // probe learns only that it answers, not that a mapping was made or
-        // that nothing, such as an internet provider's NAT, sits in front.
+        // router that offers a port mapping does not lift a limit iroh saw on
+        // the endpoint's own socket: the router probe learns only that the
+        // router answers, not that a mapping was made or that nothing, such
+        // as an internet provider's NAT, sits in front (see `ports` for the
+        // doctor's own check).
         let (v4, v6) = self.ports();
         let stable = v4 == Some(false) || v6 == Some(false);
         let varies = v4 == Some(true) || v6 == Some(true);
@@ -277,9 +282,15 @@ impl NetworkReport {
     /// Whether ports change per destination over IPv4 and over IPv6, for
     /// the versions with UDP. Over IPv4 iroh's answer counts before the
     /// doctor's own check: it is about the socket connections use, while
-    /// the check's socket is a new one.
+    /// the check's socket is a new one. That difference matters when the
+    /// router offers a port mapping: the endpoint's mapped port can stay
+    /// the same for every destination while the new socket gets a new one,
+    /// so the check's changing ports count for nothing then.
     pub fn ports(&self) -> (Option<bool>, Option<bool>) {
-        let v4 = self.varies_by_destination_v4.or(self.probed_v4);
+        let probed = self
+            .probed_v4
+            .filter(|varies| !(*varies && self.port_mapping == Some(true)));
+        let v4 = self.varies_by_destination_v4.or(probed);
         (
             v4.filter(|_| self.udp_v4),
             self.varies_by_destination_v6.filter(|_| self.udp_v6),
@@ -303,15 +314,15 @@ impl NetworkReport {
         }
         Some(if self.relays < 2 {
             PortsUnknown::OneRelayConfigured
-        } else if self.probed_relays.is_some() {
-            // The doctor's check ran and fewer than two relays answered it.
-            PortsUnknown::OneRelayAnswered
-        } else if self.discovery_relays == 1 && self.discovery_v4 > 0 && self.discovery_v6 > 0 {
-            PortsUnknown::OneRelayAnsweredBoth
-        } else if self.discovery_relays < 2 {
-            PortsUnknown::OneRelayAnswered
+        } else if !self.udp_v4 {
+            PortsUnknown::NeedsIpv4
         } else {
-            PortsUnknown::OneAnswerPerVersion
+            match self.probe_finished {
+                None => PortsUnknown::NotComparedYet,
+                Some(false) => PortsUnknown::DidNotFinish,
+                Some(true) if self.probed_v4 == Some(true) => PortsUnknown::MappingMayAvoid,
+                Some(true) => PortsUnknown::FewerThanTwoAnswered,
+            }
         })
     }
 }
@@ -320,17 +331,21 @@ impl NetworkReport {
 /// destination.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PortsUnknown {
-    /// `remote.relays` has one relay, and the check compares two.
+    /// `remote.relays` has one relay, and the comparison takes two.
     OneRelayConfigured,
-    /// One relay answered over IPv4 and IPv6, which was enough for iroh, so
-    /// it cancelled the other relay's probes, and `devlanes doctor --p2p`
-    /// has not compared the relays on this network yet.
-    OneRelayAnsweredBoth,
-    /// Only one relay answered address discovery: iroh's, or the doctor's
-    /// own check once it ran.
-    OneRelayAnswered,
-    /// Two relays answered, but over different IP versions.
-    OneAnswerPerVersion,
+    /// Only IPv6 has UDP, and the doctor's comparison runs over IPv4.
+    NeedsIpv4,
+    /// iroh's report did not compare two relays, and `devlanes doctor
+    /// --p2p` has not compared them on this network in the last hour.
+    NotComparedYet,
+    /// The doctor's comparison ran out of time.
+    DidNotFinish,
+    /// Fewer than two relays answered the doctor's comparison.
+    FewerThanTwoAnswered,
+    /// The comparison's new socket got a new port per destination, but the
+    /// router offers a port mapping, which may keep the endpoint's own port
+    /// the same for every destination.
+    MappingMayAvoid,
 }
 
 impl PortsUnknown {
@@ -338,9 +353,11 @@ impl PortsUnknown {
     pub fn code(self) -> &'static str {
         match self {
             Self::OneRelayConfigured => "one_relay_configured",
-            Self::OneRelayAnsweredBoth => "one_relay_answered_both",
-            Self::OneRelayAnswered => "one_relay_answered",
-            Self::OneAnswerPerVersion => "one_answer_per_version",
+            Self::NeedsIpv4 => "needs_ipv4",
+            Self::NotComparedYet => "not_compared_yet",
+            Self::DidNotFinish => "did_not_finish",
+            Self::FewerThanTwoAnswered => "fewer_than_two_answered",
+            Self::MappingMayAvoid => "mapping_may_avoid",
         }
     }
 }
@@ -803,6 +820,7 @@ mod tests {
             varies_by_destination_v6: None,
             probed_v4: None,
             probed_relays: None,
+            probe_finished: None,
             port_mapping: Some(false),
             relay_connected: Some(true),
             relay: Some("relay1.devlanes.run".into()),
@@ -951,14 +969,28 @@ mod tests {
                     r.udp_v6 = true;
                     r.probed_v4 = Some(true);
                     r.probed_relays = Some(2);
+                    r.probe_finished = Some(true);
                 }),
                 limited,
+            ),
+            (
+                "the doctor's check saw IPv4 ports change, the router offers a mapping",
+                with(|r| {
+                    r.varies_by_destination_v4 = None;
+                    r.udp_v6 = true;
+                    r.probed_v4 = Some(true);
+                    r.probed_relays = Some(2);
+                    r.probe_finished = Some(true);
+                    r.port_mapping = Some(true);
+                }),
+                Outlook::Likely,
             ),
             (
                 "the doctor's check disagrees with iroh's answer, which counts",
                 with(|r| {
                     r.probed_v4 = Some(true);
                     r.probed_relays = Some(2);
+                    r.probe_finished = Some(true);
                 }),
                 Outlook::Likely,
             ),
@@ -986,10 +1018,11 @@ mod tests {
     }
 
     /// The reason a report cannot tell whether ports change per destination
-    /// names what happened. The first two rows are reports real runs gave
-    /// on a network with IPv4 and IPv6 against relay1 and relay2 (the
-    /// nearest relay answered both versions and iroh stopped) and with
-    /// relay1 alone; the others are cases that network cannot produce.
+    /// names what happened, and never asks for a comparison that just ran.
+    /// The first two rows are reports real runs gave on a network with IPv4
+    /// and IPv6 against relay1 and relay2 (before `--p2p` compared them)
+    /// and with relay1 alone; the others are cases that network cannot
+    /// produce.
     #[test]
     fn reports_say_why_changing_ports_are_unknown() {
         let both = NetworkReport {
@@ -1005,6 +1038,7 @@ mod tests {
             varies_by_destination_v6: None,
             probed_v4: None,
             probed_relays: None,
+            probe_finished: None,
             port_mapping: Some(false),
             relay_connected: Some(true),
             relay: Some("relay1.devlanes.run".into()),
@@ -1018,9 +1052,9 @@ mod tests {
         };
         let cases = [
             (
-                "two relays, the nearest answered both versions",
+                "two relays, not compared yet",
                 both.clone(),
-                Some(PortsUnknown::OneRelayAnsweredBoth),
+                Some(PortsUnknown::NotComparedYet),
             ),
             (
                 "one relay configured",
@@ -1031,20 +1065,12 @@ mod tests {
                 Some(PortsUnknown::OneRelayConfigured),
             ),
             (
-                "IPv4 only, the other relay did not answer",
-                with(|r| {
-                    r.udp_v6 = false;
-                    r.discovery_v6 = 0;
-                }),
-                Some(PortsUnknown::OneRelayAnswered),
+                "UDP over IPv6 only",
+                with(|r| r.udp_v4 = false),
+                Some(PortsUnknown::NeedsIpv4),
             ),
             (
-                "one relay per version",
-                with(|r| r.discovery_relays = 2),
-                Some(PortsUnknown::OneAnswerPerVersion),
-            ),
-            (
-                "IPv4 compared",
+                "iroh compared IPv4",
                 with(|r| {
                     r.discovery_v4 = 2;
                     r.discovery_relays = 2;
@@ -1059,20 +1085,47 @@ mod tests {
                     r.discovery_v6 = 0;
                     r.varies_by_destination_v6 = Some(false);
                 }),
-                Some(PortsUnknown::OneRelayAnswered),
+                Some(PortsUnknown::NotComparedYet),
             ),
             (
                 "the doctor's check compared the relays",
                 with(|r| {
                     r.probed_v4 = Some(false);
                     r.probed_relays = Some(2);
+                    r.probe_finished = Some(true);
                 }),
                 None,
             ),
             (
                 "the doctor's check heard one relay",
-                with(|r| r.probed_relays = Some(1)),
-                Some(PortsUnknown::OneRelayAnswered),
+                with(|r| {
+                    r.probed_relays = Some(1);
+                    r.probe_finished = Some(true);
+                }),
+                Some(PortsUnknown::FewerThanTwoAnswered),
+            ),
+            (
+                "the doctor's check heard none",
+                with(|r| {
+                    r.probed_relays = Some(0);
+                    r.probe_finished = Some(true);
+                }),
+                Some(PortsUnknown::FewerThanTwoAnswered),
+            ),
+            (
+                "the doctor's check ran out of time",
+                with(|r| r.probe_finished = Some(false)),
+                Some(PortsUnknown::DidNotFinish),
+            ),
+            (
+                "the check's new socket changed ports, the router offers a mapping",
+                with(|r| {
+                    r.probed_v4 = Some(true);
+                    r.probed_relays = Some(2);
+                    r.probe_finished = Some(true);
+                    r.port_mapping = Some(true);
+                }),
+                Some(PortsUnknown::MappingMayAvoid),
             ),
             (
                 "no relay connected",
