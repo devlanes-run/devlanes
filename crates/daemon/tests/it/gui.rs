@@ -247,7 +247,8 @@ async fn a_gui_host_starts_before_its_unit_and_stops_after_it() {
         .await;
 
         // The ready line's variables are the unit's, from the gui layer, and
-        // the one it removes is gone.
+        // the one it removes is gone. Each pair of `env` is a variable and the
+        // layer its value comes from (`gui`, `service`, ...), not its value.
         let (env, notes) = explain(&h, &main, "desktop").await;
         assert!(
             env.contains(&("WAYLAND_DISPLAY".into(), "gui".into())),
