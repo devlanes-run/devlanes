@@ -1,10 +1,10 @@
 ---
 title: Use the browser extension
-description: See your lanes and their URLs in Chromium-based browsers such as Chrome, Edge and Brave, open a page in another lane, and pick which box serves a lane.
+description: See the services of the current tab's lane and their URLs in Chromium-based browsers such as Chrome, Edge and Brave, open a page in another lane, and pick which box serves a lane.
 kind: how-to
 ---
 
-The devlanes browser extension lists your projects and lanes with their URLs in a popup, and the toolbar badge shows the lane number of the current tab. It works in Chromium-based browsers such as Chrome, Edge and Brave. [Fill test logins on lanes](fill-test-logins.md) covers filling the sign-in forms of a project's lanes.
+The devlanes browser extension shows the services of the current tab's lane and their URLs in a popup, and lists your projects and lanes. The toolbar badge shows the lane number of the current tab. It works in Chromium-based browsers such as Chrome, Edge and Brave. [Fill test logins on lanes](fill-test-logins.md) covers filling the sign-in forms of a project's lanes.
 
 ## Install the extension
 
@@ -26,7 +26,9 @@ Setup registers devlanes as the extension's native messaging host in each browse
 
 ## Open the popup
 
-Click the devlanes icon in the toolbar. The popup shows whether the daemon runs, then each project with its lanes, their branch, state and routes. Click a route to open it. A wildcard route, such as `*.myapp.localhost`, has no single page, so it shows as text. The lane of the current tab is marked "This tab".
+Click the devlanes icon in the toolbar. The popup shows whether the daemon runs, then the lane of the current tab, or your only lane when you have one. Otherwise it lists each project with its lanes and their state. Click a lane to open it, and click "All lanes" to go back to the list.
+
+A lane shows one row per service, with its state and its hostnames. Click a hostname to open it. A service that isn't ready shows its state in words, such as failed or starting. Idle services stay hidden behind a line such as "Show 3 idle services". A wildcard hostname, such as `*.myapp.localhost`, has no single page, so it isn't a link. On a page under it, the service's row shows that page's hostname. The lane and the hostname of the current tab show in a darker colour.
 
 On a lane's page, the badge shows the lane number. It has a dot and turns blue when a box serves the lane.
 
@@ -38,7 +40,7 @@ On a lane's page, open the popup and pick another lane of the project under "Ope
 
 ## Switch which box serves a lane
 
-When more than one machine has a lane, such as your machine and a box, the lane shows a "Served by" row with "This machine" and each box. Pick the one that should serve the lane. [Work with several boxes](remote/several-boxes.md) covers what that changes.
+When more than one machine has a lane, such as your machine and a box, the lane shows "Served by" under its name, with "This machine" and each box. Pick the one that should serve the lane. [Work with several boxes](remote/several-boxes.md) covers what that changes.
 
 When the lane runs on your machine, the popup asks before it stops it. "Stop and switch" stops the lane and then switches. When the lane's containers hold its ports, the popup lists the commands that stop them, each with a copy button. Run them, then click "Switch again".
 
