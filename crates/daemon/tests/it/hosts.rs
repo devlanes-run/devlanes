@@ -11,7 +11,7 @@ use std::{
 };
 
 use devlanes_daemon::{
-    Engine, EngineOptions, Handler, Session,
+    Engine, Handler, Session,
     hosts::{HostsFile, HostsOptions},
     integrations::Integrations,
 };
@@ -91,7 +91,7 @@ async fn engine(home: &Path, executor: Arc<FakeExecutor>) -> Engine {
     integ.hosts = Some(Arc::new(hosts));
     std::fs::create_dir_all(home).expect("home");
     let store = Store::open(home.join("state.db")).await.expect("store");
-    let mut options = EngineOptions::new(home, home.join("d.sock"));
+    let mut options = crate::engine_options(home);
     options.watch = false;
     // `why` reports a unit's port as in use when another program listens on it.
     options.user.ports.range = "10550-10599".into();

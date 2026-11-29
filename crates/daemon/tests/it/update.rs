@@ -13,7 +13,7 @@ use std::{
 
 use devlanes_config::UpdateMode;
 use devlanes_daemon::{
-    Engine, EngineOptions, Handler, Session, integrations::Integrations, update::UpdateCheckOptions,
+    Engine, Handler, Session, integrations::Integrations, update::UpdateCheckOptions,
 };
 use devlanes_proto::{Context, Method, Request};
 use devlanes_state::Store;
@@ -111,7 +111,7 @@ fn script() -> InstallMethod {
 async fn engine(home: &Path, checks: UpdateCheckOptions, mode: UpdateMode) -> Engine {
     std::fs::create_dir_all(home).expect("home");
     let store = Store::open(home.join("state.db")).await.expect("store");
-    let mut options = EngineOptions::new(home, home.join("d.sock"));
+    let mut options = crate::engine_options(home);
     options.watch = false;
     options.update_check = checks;
     options.user.updates.mode = mode;
