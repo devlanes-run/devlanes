@@ -554,12 +554,28 @@ async fn ls(found: &Found, services: &[Service]) -> Value {
             "real_desktop": null,
             "unmirrored": service.unmirrored,
             "error": null,
+            "encoders": [],
             "windows": [],
         });
         if let Some(address) = service.address {
             match devlanes_gui_tool::connect(address, CLIENT_NAME).await {
                 Ok(session) => {
                     item["real_desktop"] = json!(session.real_desktop());
+                    // What the host can send; which one a viewer gets also
+                    // depends on its decoders, which its log names.
+                    item["encoders"] = json!(
+                        session
+                            .encoders()
+                            .iter()
+                            .map(|offer| json!({
+                                "codec": offer.codec.name().map_or_else(
+                                    || format!("codec {}", offer.codec.0),
+                                    str::to_owned,
+                                ),
+                                "hardware": offer.hardware,
+                            }))
+                            .collect::<Vec<_>>()
+                    );
                     item["windows"] = json!(
                         session
                             .windows()

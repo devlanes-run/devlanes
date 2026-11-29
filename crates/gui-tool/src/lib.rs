@@ -16,8 +16,8 @@ use std::time::Duration;
 use devlanes_gui_client::{Client, ClientError, ClientOptions, Event, Events};
 use devlanes_gui_codec::Frame;
 use devlanes_gui_proto::{
-    Buttons, LockState, MAX_DIMENSION, MAX_TEXT, Point, Size, Wheel, WheelUnit, WindowId,
-    WindowInfo, WindowKind,
+    Buttons, CodecOffer, LockState, MAX_DIMENSION, MAX_TEXT, Point, Size, Wheel, WheelUnit,
+    WindowId, WindowInfo, WindowKind,
 };
 
 pub use keys::{Chord, KeyError, known_names, parse_chord};
@@ -145,6 +145,12 @@ impl Session {
     /// Whether the host's display is the machine's real desktop.
     pub fn real_desktop(&self) -> bool {
         self.client.welcome().real_desktop
+    }
+
+    /// The encoders the host has, in its order; a viewer streams each window
+    /// in the first of them it can decode that takes the window's size.
+    pub fn encoders(&self) -> &[CodecOffer] {
+        &self.client.welcome().encoders
     }
 
     /// The windows the host has open, as of the last step.

@@ -766,6 +766,15 @@ impl Hub {
             Some(offer) if self.failed_encoders.contains(&offer) => self.choose(&hello.decoders),
             other => other,
         };
+        if hello.role == Role::Viewer {
+            tracing::info!(
+                session = session.0,
+                viewer = %hello.client_name,
+                client = %hello.client_id,
+                codec = codec.and_then(|offer| offer.codec.name()).unwrap_or("none"),
+                "a GUI viewer connected"
+            );
+        }
         self.sessions.insert(
             session,
             Session {
@@ -837,8 +846,19 @@ impl Hub {
 
     /// Adds viewer `session` to the stream of `window` in `codec`.
     fn watch_in(&mut self, window: WindowId, session: SessionId, codec: CodecOffer) {
-        if let Some(s) = self.sessions.get_mut(&session) {
-            s.window_codecs.insert(window, codec);
+        if let Some(s) = self.sessions.get_mut(&session)
+            && s.window_codecs.insert(window, codec) != Some(codec)
+        {
+            // The host's log then says which codec each viewer gets for each
+            // window, and when a window moves to another one.
+            tracing::info!(
+                session = session.0,
+                viewer = %s.name,
+                window = window.0,
+                codec = codec.codec.name().unwrap_or("unknown"),
+                encoder = if codec.hardware { "hardware" } else { "software" },
+                "streaming a GUI window"
+            );
         }
         let Some(win) = self.windows.get(&window) else {
             return;

@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use devlanes_gui_client::{Client, ClientError, ClientOptions, DecodedFrame, Event, connect};
-use devlanes_gui_proto::{CodecId, RECONNECT_AFTER, WindowId, WindowInfo};
+use devlanes_gui_proto::{CodecId, CodecOffer, RECONNECT_AFTER, WindowId, WindowInfo};
 use tokio::sync::mpsc;
 
 use crate::model::{Check, Out};
@@ -185,6 +185,14 @@ pub async fn run(
         };
         first = false;
         backoff.connected(Instant::now());
+        // The codec of each window follows from these, and the client says
+        // which one each window decodes with once its first frame came.
+        let decoders: Vec<CodecOffer> = options.decoders.iter().map(|d| d.offer()).collect();
+        tracing::info!(
+            encoders = %offers(&client.welcome().encoders),
+            decoders = %offers(&decoders),
+            "connected to the GUI host"
+        );
         if !tell(FromLink::Connected(client.welcome().windows.clone())) {
             return;
         }
@@ -252,6 +260,25 @@ pub async fn run(
             return;
         }
     }
+}
+
+/// `offers` for a log line: `h264 (hardware), raw (software)`.
+fn offers(offers: &[CodecOffer]) -> String {
+    let named: Vec<String> = offers
+        .iter()
+        .map(|offer| {
+            let kind = if offer.hardware {
+                "hardware"
+            } else {
+                "software"
+            };
+            match offer.codec.name() {
+                Some(name) => format!("{name} ({kind})"),
+                None => format!("codec {} ({kind})", offer.codec.0),
+            }
+        })
+        .collect();
+    named.join(", ")
 }
 
 /// Waits `delay` while handling what the viewer asks with no connection.
