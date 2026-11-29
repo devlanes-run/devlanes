@@ -1139,6 +1139,7 @@ fn p2p_checks(p2p: &Value) -> Vec<Check> {
         ));
     }
     checks.push(p2p_network_check(p2p));
+    checks.extend(p2p_router(&p2p["report"]));
     checks
 }
 
@@ -1238,17 +1239,24 @@ fn p2p_network_check(p2p: &Value) -> Check {
     }
 }
 
-/// What the endpoint measured, as one line, without any address: UDP, the
-/// home relay and its round trip, whether ports change per destination (and why that is
-/// unknown, from `p2p`'s `ports_unknown`) and the router's port mapping.
-/// Relay findings only once a relay is connected, the proof that a relay
-/// answered. `None` when nothing was measured.
+/// What the endpoint measured, as one line, without any address: the home
+/// relay and its round trip, UDP, and whether ports change per destination
+/// (or why that is unknown). Only once a relay is connected, the proof that
+/// a relay answered; `None` before.
 fn p2p_findings(p2p: &Value) -> Option<String> {
     let report = &p2p["report"];
     let flag = |key: &str| report.get(key).and_then(Value::as_bool);
     let mut parts = Vec::new();
     if flag("relay_connected") == Some(true) {
         let (v4, v6) = (flag("udp_v4") == Some(true), flag("udp_v6") == Some(true));
+        match (text(report, "relay"), int(report, "relay_latency_ms")) {
+            (relay, Some(ms)) if !relay.is_empty() => {
+                parts.push(format!("connected to {relay}, {ms} ms"));
+            }
+            (relay, None) if !relay.is_empty() => parts.push(format!("connected to {relay}")),
+            (_, Some(ms)) => parts.push(format!("nearest relay {ms} ms")),
+            _ => {}
+        }
         parts.push(
             match (v4, v6) {
                 (true, true) => "UDP over IPv4 and IPv6",
@@ -1258,70 +1266,82 @@ fn p2p_findings(p2p: &Value) -> Option<String> {
             }
             .to_owned(),
         );
-        match (text(report, "relay"), int(report, "relay_latency_ms")) {
-            (relay, Some(ms)) if !relay.is_empty() => {
-                parts.push(format!("connected to {relay}, {ms} ms"));
-            }
-            (relay, None) if !relay.is_empty() => parts.push(format!("connected to {relay}")),
-            (_, Some(ms)) => parts.push(format!("nearest relay {ms} ms")),
-            _ => {}
-        }
-        // Only versions with UDP count, as in the outlook.
-        let varies = |udp: bool, key: &str| flag(key).filter(|_| udp);
-        let answers = [
-            varies(v4, "varies_by_destination_v4"),
-            varies(v6, "varies_by_destination_v6"),
-        ];
-        let unknown = "whether the router changes ports per destination is unknown";
-        let ports = if answers[0] == Some(false) {
-            Some("the same port for every destination".to_owned())
-        } else if answers[1] == Some(false) {
-            // The verdict rests on IPv6 alone.
-            Some(
-                "over IPv6 the router keeps one port for every destination, so direct \
-                 connections work when the box has IPv6 too"
-                    .to_owned(),
-            )
-        } else if answers.contains(&Some(true)) {
-            Some("a different port for each destination".to_owned())
-        } else {
-            // The daemon says why (`NetworkReport::ports_unknown`).
-            let why = match text(p2p, "ports_unknown").as_str() {
-                "one_relay_configured" => "that takes two relays, and remote.relays has one",
-                "one_relay_answered_both" => {
-                    "the nearest relay answered over IPv4 and IPv6, which was enough for the \
-                     check, so it did not wait for the other relay to compare"
-                }
-                "one_relay_answered" => "only one relay answered address discovery",
-                "one_answer_per_version" => {
-                    "the relays answered over different IP versions, and the check needs two \
-                     answers over one"
-                }
-                _ => "",
-            };
-            (!why.is_empty()).then(|| format!("{unknown}: {why}"))
-        };
-        parts.extend(ports);
-    }
-    match flag("port_mapping") {
-        // The router is probed once per bind, and a listening box never
-        // releases, so this part says when.
-        Some(true) => parts.push(
-            "when peer-to-peer networking started, the router offered a port mapping, which \
-             helps unless another router, such as the internet provider's, sits in front of it"
-                .to_owned(),
-        ),
-        Some(false) => parts.push(
-            "when peer-to-peer networking started, the router offered no port mapping".to_owned(),
-        ),
-        None => {}
+        parts.extend(p2p_ports(p2p, v4, v6));
     }
     // `captive_portal` stays in the JSON only: iroh also reports one when a
     // relay's host is a server that is no relay, so it decides nothing.
     // The relays' answers are as fresh as iroh's last report, but the port
     // findings can be older, and `--p2p` on a bound endpoint cannot make
     // iroh check again.
-    (!parts.is_empty()).then(|| format!("as of the last check: {}", parts.join("; ")))
+    (!parts.is_empty()).then(|| format!("last check: {}", parts.join("; ")))
+}
+
+/// The ports part of [`p2p_findings`], for the IP versions with UDP:
+/// iroh's answer over IPv4 counts before the doctor's own check, as in
+/// `NetworkReport::ports`, and a check that disagrees is said so.
+fn p2p_ports(p2p: &Value, v4: bool, v6: bool) -> Option<String> {
+    let report = &p2p["report"];
+    let flag = |key: &str| report.get(key).and_then(Value::as_bool);
+    let (own, probed) = (flag("varies_by_destination_v4"), flag("probed_v4"));
+    let ipv4 = own.or(probed).filter(|_| v4);
+    let ipv6 = flag("varies_by_destination_v6").filter(|_| v6);
+    let port = |varies: bool, version: &str| {
+        if varies {
+            format!("a new port per destination over {version}")
+        } else {
+            format!("one port for all destinations over {version}")
+        }
+    };
+    match (ipv4, ipv6) {
+        (Some(varies), _) => {
+            let mut notes = Vec::new();
+            if matches!((own, probed), (Some(own), Some(probed)) if own != probed) {
+                notes.push("checks disagreed");
+            }
+            if v6 && ipv6.is_none() {
+                notes.push("IPv6 not compared");
+            }
+            let text = port(varies, "IPv4");
+            Some(if notes.is_empty() {
+                text
+            } else {
+                format!("{text} ({})", notes.join("; "))
+            })
+        }
+        // The verdict rests on IPv6 alone.
+        (None, Some(false)) => Some(format!("{}; the box needs IPv6 too", port(false, "IPv6"))),
+        (None, Some(true)) => Some(port(true, "IPv6")),
+        // The daemon says why (`NetworkReport::ports_unknown`).
+        (None, None) => match text(p2p, "ports_unknown").as_str() {
+            "one_relay_configured" => Some("ports not compared: remote.relays has one relay"),
+            "one_relay_answered_both" => {
+                Some("ports not compared yet: devlanes doctor --p2p compares them")
+            }
+            "one_relay_answered" => Some("ports not compared: only one relay answered"),
+            "one_answer_per_version" => {
+                Some("ports not compared: the relays answered over different IP versions")
+            }
+            _ => None,
+        }
+        .map(str::to_owned),
+    }
+}
+
+/// The router line of the peer-to-peer section: the router is asked once
+/// when peer-to-peer networking starts, and a box that keeps listening
+/// never starts it again, so the line says when. Nothing when it was not
+/// asked or did not answer.
+fn p2p_router(report: &Value) -> Option<Check> {
+    let offered = report.get("port_mapping").and_then(Value::as_bool)?;
+    Some(Check::new(
+        "p2p",
+        Outcome::Ok,
+        if offered {
+            "when peer-to-peer networking started, the router offered a port mapping"
+        } else {
+            "when peer-to-peer networking started, the router offered no port mapping"
+        },
+    ))
 }
 
 /// The browser extension's host (`browser`: `{registered, stale, found}`,

@@ -1505,46 +1505,73 @@ fn doctor_words_each_p2p_state() {
             .exit_code;
         assert_eq!(exit, u8::from(mark == "fail"), "{state}");
     }
-    // Why changing ports are unknown, as the daemon says it: the first is
-    // what a real run on a network with IPv4 and IPv6 gave against relay1
-    // and relay2.
-    let unknown_ports = json!({
-        "udp_v6": true, "discovery_v4": 1, "discovery_v6": 1, "discovery_relays": 1,
-        "varies_by_destination_v4": null,
-    });
-    for (code, said) in [
+    // The detail line in full for each way the ports came out. The first
+    // two rows are what real runs on a network with IPv4 and IPv6 gave
+    // against relay1 and relay2: before `--p2p` compared them, and after.
+    let head = "last check: connected to relay1.devlanes.run, 20 ms; UDP over IPv4 and IPv6; ";
+    let dual = json!({"udp_v6": true, "varies_by_destination_v4": null});
+    let with = |extra: Value, unknown: Value| {
+        let mut changes = dual.clone();
+        for (key, value) in extra.as_object().into_iter().flatten() {
+            changes[key] = value.clone();
+        }
+        let mut p2p = report("likely", Value::Null, changes);
+        p2p["ports_unknown"] = unknown;
+        p2p
+    };
+    let rows = [
         (
-            "one_relay_answered_both",
-            "the nearest relay answered over IPv4 and IPv6, which was enough for the check, so it \
-             did not wait for the other relay to compare",
+            "not compared yet",
+            with(json!({}), json!("one_relay_answered_both")),
+            "ports not compared yet: devlanes doctor --p2p compares them",
         ),
         (
-            "one_relay_configured",
-            "that takes two relays, and remote.relays has one",
+            "compared by the doctor",
+            with(json!({"probed_v4": false, "probed_relays": 2}), Value::Null),
+            "one port for all destinations over IPv4 (IPv6 not compared)",
         ),
         (
-            "one_relay_answered",
-            "only one relay answered address discovery",
+            "one relay configured",
+            with(json!({}), json!("one_relay_configured")),
+            "ports not compared: remote.relays has one relay",
         ),
         (
-            "one_answer_per_version",
-            "the relays answered over different IP versions",
+            "one relay answered",
+            with(json!({"probed_relays": 1}), json!("one_relay_answered")),
+            "ports not compared: only one relay answered",
         ),
-    ] {
-        let mut p2p = report("likely", Value::Null, unknown_ports.clone());
-        p2p["ports_unknown"] = json!(code);
+        (
+            "one answer per version",
+            with(json!({}), json!("one_answer_per_version")),
+            "ports not compared: the relays answered over different IP versions",
+        ),
+        (
+            "iroh's answer and the doctor's disagree",
+            with(
+                json!({"varies_by_destination_v4": true, "probed_v4": false}),
+                Value::Null,
+            ),
+            "a new port per destination over IPv4 (checks disagreed; IPv6 not compared)",
+        ),
+        (
+            "IPv6 alone",
+            with(
+                json!({"udp_v4": false, "varies_by_destination_v6": false}),
+                Value::Null,
+            ),
+            "one port for all destinations over IPv6; the box needs IPv6 too",
+        ),
+    ];
+    for (name, p2p, ports) in rows {
         let text = doctor_in(OutputMode::Agent, &json!({"running": false, "p2p": p2p}));
-        assert!(
-            text.contains(&format!(
-                "whether the router changes ports per destination is unknown: {said}"
-            )),
-            "{code}: {text}"
-        );
-        // The home relay by name, with its round trip.
-        assert!(
-            text.contains("UDP over IPv4 and IPv6; connected to relay1.devlanes.run, 20 ms;"),
-            "{code}: {text}"
-        );
+        let head = if name == "IPv6 alone" {
+            head.replace("IPv4 and IPv6", "IPv6")
+        } else {
+            head.to_owned()
+        };
+        let line = format!("{head}{ports}");
+        assert!(text.contains(&format!("  {line}\n")), "{name}: {text}");
+        assert!(line.len() <= 160, "{name}: {} characters", line.len());
     }
     // The router's three answers: yes, no, and none (a probe that failed or
     // timed out, or port mapping off), which says nothing about the router.
@@ -1558,7 +1585,7 @@ fn doctor_words_each_p2p_state() {
         match said {
             Some(said) => assert!(text.contains(said), "{port_mapping}: {text}"),
             None => assert!(
-                text.contains("as of the last check: UDP over IPv4")
+                text.contains("last check: connected to relay1.devlanes.run")
                     && !text.contains("router offered"),
                 "{port_mapping}: {text}"
             ),
