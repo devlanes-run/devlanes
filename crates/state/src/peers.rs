@@ -1,16 +1,17 @@
-//! Peer-to-peer pairings: on a box, the clients paired by ticket, pinned by
-//! the key they proved in the handshake; on a client, the boxes it paired
-//! with by ticket and where to dial them.
+//! Peer-to-peer pairings. On a box, the paired clients, pinned by the key
+//! they proved in the handshake. On a client, the paired boxes and where to
+//! dial them.
 
 use crate::{Error, Store, models::*, schema::*};
 use diesel::prelude::*;
 use serde::{Deserialize, Serialize};
 
-/// One key a box paired with by ticket, and the client it was paired for.
-/// One row per key: pairing the key again replaces its row, also under
-/// another client id. A client keeps several keys, up to the number the
-/// caller of [`Store::add_p2p_client`] keeps; a pairing never replaces
-/// another key's row, so claiming another client's id evicts nobody.
+/// One key a box paired with peer to peer, and the client it was paired
+/// for. There is one row per key. Pairing the key again replaces its row,
+/// also under another client id. A client keeps several keys, up to the
+/// number the caller of [`Store::add_p2p_client`] keeps. A pairing never
+/// replaces another key's row, so claiming another client's id evicts
+/// nobody.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct P2pClient {
     /// The client's peer key, 64 lowercase hex digits.
@@ -249,7 +250,7 @@ impl Store {
         .await
     }
 
-    /// Every client paired by ticket, by name, then client id.
+    /// Every client paired peer to peer, by name, then client id.
     pub async fn p2p_clients(&self) -> Result<Vec<P2pClient>, Error> {
         self.call(|c| {
             Ok(p2p_clients::table
@@ -283,9 +284,9 @@ impl Store {
         .await
     }
 
-    /// Deletes every pairing of `client_ids`, by token and by ticket, in one
-    /// transaction, so a revoke never removes one kind and keeps the other;
-    /// returns how many of each there were.
+    /// Deletes every pairing of `client_ids`, by token and peer to peer, in
+    /// one transaction. A revoke then never removes one kind and keeps the
+    /// other. Returns how many of each there were.
     pub async fn delete_client_pairings(
         &self,
         client_ids: Vec<String>,

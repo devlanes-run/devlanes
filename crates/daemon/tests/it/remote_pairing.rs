@@ -2,8 +2,8 @@
 //! client only after the client traded a one-time code for a remote token,
 //! the client presents the token from then on, also after its daemon
 //! restarts, and `daemon revoke` ends the client's session and refuses it
-//! until it pairs again. A box that pairs by ticket admits only the keys it
-//! pinned, over memory peer endpoints. A child of `remote`, whose box and
+//! until it pairs again. A box that pairs with a pairing code admits only
+//! the keys it pinned, over memory peer endpoints. A child of `remote`, whose box and
 //! client harness it reuses.
 
 use std::{net::Ipv6Addr, path::Path, sync::Arc};
@@ -17,8 +17,8 @@ use devlanes_proto::{
 };
 use devlanes_state::Store;
 use devlanes_transport::{
-    Alpn, DialTarget, PairAnswer, PairRequest, PeerAddr, PeerEndpoint, PeerError,
-    Session as BoxSession, SessionError, SessionOptions, Ticket,
+    Alpn, DialTarget, P2pCode, PairAnswer, PairRequest, PeerAddr, PeerEndpoint, PeerError,
+    Session as BoxSession, SessionError, SessionOptions,
     memory::{MemoryPeer, MemoryPeers},
     request_pairing,
 };
@@ -567,7 +567,7 @@ async fn revoking_one_client_leaves_another_connected() {
 #[tokio::test(flavor = "multi_thread")]
 /// `daemon reset-state` on the box deletes every pairing: a connected client
 /// loses its session and waits in `needs_pairing`, and a code handed out
-/// before the reset no longer works. A client paired by ticket loses its
+/// before the reset no longer works. A client paired peer to peer loses its
 /// session and its key, and the box stops listening.
 async fn a_state_reset_on_the_box_ends_every_pairing() {
     tokio::time::timeout(LIMIT, async {
@@ -579,10 +579,10 @@ async fn a_state_reset_on_the_box_ends_every_pairing() {
         client.connect("box").await;
         let laptop = peers.endpoint();
         let laptop_id = format!("dl_cid_{}", "c".repeat(64));
-        let ticket = new_ticket(&side).await;
-        let answer = pair_by_ticket(&laptop, &ticket, &laptop_id).await;
+        let p2p_code = new_p2p_code(&side).await;
+        let answer = pair_p2p(&laptop, &p2p_code, &laptop_id).await;
         assert!(matches!(answer, PairAnswer::Paired { .. }), "{answer:?}");
-        let served = peer_session(&laptop, &ticket.addr, &laptop_id)
+        let served = peer_session(&laptop, &p2p_code.addr, &laptop_id)
             .await
             .expect("a session for the paired key");
         let before = side.code().await;
@@ -596,13 +596,13 @@ async fn a_state_reset_on_the_box_ends_every_pairing() {
             .expect("reset");
         assert!(
             !endpoint.is_listening(),
-            "the reset left no client and no ticket"
+            "the reset left no client and no pairing code"
         );
         tokio::time::timeout(SOON, served.closed())
             .await
-            .expect("the session paired by ticket ended");
-        // Listening again for a new ticket, the box no longer knows the key.
-        let fresh = new_ticket(&side).await;
+            .expect("the session paired peer to peer ended");
+        // Listening again for a new pairing code, the box no longer knows the key.
+        let fresh = new_p2p_code(&side).await;
         let Err(forgotten) = laptop.connect(&fresh.addr, Alpn::Tunnel).await else {
             panic!("a key from before the reset opened a session");
         };
@@ -701,8 +701,8 @@ async fn a_box_that_takes_no_connections_fails_the_link_with_its_reason() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-/// `daemon pair` gives no code or ticket while `remote.allow_connections`
-/// is false, or while the remote settings it is read with are invalid, and
+/// `daemon pair` gives no short code or pairing code while
+/// `remote.allow_connections` is false, or while the remote settings it is read with are invalid, and
 /// gives one again once connections are allowed.
 async fn pairing_needs_connections_to_be_allowed() {
     tokio::time::timeout(LIMIT, async {
@@ -723,12 +723,15 @@ async fn pairing_needs_connections_to_be_allowed() {
             ("remote:\n  allow_connections: nope\n", true),
         ] {
             tokio::fs::write(&config, source).await.expect("config");
-            for params in [json!({}), json!({"ticket": true})] {
+            for params in [json!({}), json!({"p2p_code": true})] {
                 let refused = pair(params).await.expect_err("a code with connections off");
                 assert_eq!(refused.code, "connections_off", "{refused:?}");
                 assert_eq!(refused.data["invalid"], invalid, "{refused:?}");
             }
-            assert!(!endpoint.is_listening(), "a refused ticket opens nothing");
+            assert!(
+                !endpoint.is_listening(),
+                "a refused pairing code opens nothing"
+            );
         }
         tokio::fs::write(&config, "remote:\n  allow_connections: true\n")
             .await
@@ -736,8 +739,9 @@ async fn pairing_needs_connections_to_be_allowed() {
         let before = now_ms();
         let paired = pair(json!({})).await.expect("a code");
         assert!(paired["code"].as_str().is_some(), "{paired}");
-        // Today's clients ask for no ticket and get the answer they always did.
-        assert_eq!(paired.get("ticket"), None, "{paired}");
+        // Today's clients ask for no pairing code and get the answer they
+        // always did.
+        assert_eq!(paired.get("p2p_code"), None, "{paired}");
         assert!(!endpoint.is_listening(), "a code alone opens nothing");
         // The TUI counts down from `valid_ms`, the CLI from `expires_at_ms`.
         assert_eq!(paired["valid_ms"], PAIRING_CODE_TTL_MS, "{paired}");
@@ -752,32 +756,34 @@ async fn pairing_needs_connections_to_be_allowed() {
     .expect("timeout");
 }
 
-/// A pairing ticket from `daemon pair` on `side`.
-pub(super) async fn new_ticket(side: &BoxSide) -> Ticket {
+/// A pairing code from `daemon pair` on `side`.
+pub(super) async fn new_p2p_code(side: &BoxSide) -> P2pCode {
     let answer = side
         .h
         .call(
             Method::RemotePair,
-            json!({"ticket": true}),
+            json!({"p2p_code": true}),
             Context::default(),
         )
         .await
-        .expect("daemon pair with a ticket");
-    assert!(
-        answer["code"].as_str().is_some(),
-        "a code comes with it: {answer}"
+        .expect("daemon pair with a pairing code");
+    assert_eq!(
+        answer.get("code"),
+        None,
+        "no short code comes with it: {answer}"
     );
-    Ticket::parse(answer["ticket"].as_str().unwrap_or_default()).expect("a ticket")
+    assert_eq!(answer["valid_ms"], PAIRING_CODE_TTL_MS, "{answer}");
+    P2pCode::parse(answer["p2p_code"].as_str().unwrap_or_default()).expect("a pairing code")
 }
 
-/// The box's answer to `peer` pairing with `ticket` as client `client_id`.
-async fn pair_by_ticket(peer: &MemoryPeer, ticket: &Ticket, client_id: &str) -> PairAnswer {
+/// The box's answer to `peer` pairing with `p2p_code` as client `client_id`.
+async fn pair_p2p(peer: &MemoryPeer, p2p_code: &P2pCode, client_id: &str) -> PairAnswer {
     let connection = peer
-        .connect(&ticket.addr, Alpn::Pair)
+        .connect(&p2p_code.addr, Alpn::Pair)
         .await
         .expect("the box admits a pairing dial");
     let request = PairRequest::new(
-        &ticket.secret,
+        &p2p_code.secret,
         client_id.to_owned(),
         "laptop".into(),
         "devlanes test-client".into(),
@@ -807,16 +813,16 @@ fn refused_key(error: &devlanes_transport::TransportError) -> bool {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-/// Pairing by ticket. A box listens only once a ticket is out. A key it
-/// never pinned is refused in the handshake and nothing about it reaches
-/// the box's services, and its wrong secrets pause nothing. A key that
-/// paired reaches the box's services under its own client id only. While
-/// connections are off a pairing is refused without using the ticket up,
-/// and a paired key's session is turned away with the reason. A restarted
-/// box listens for its pinned clients at once. `daemon revoke` ends a
-/// client's session and refuses its next dial, and once no client and no
-/// ticket is left the box stops listening.
-async fn a_ticket_pins_the_only_key_that_reaches_the_box_until_revoked() {
+/// Pairing with a pairing code. A box listens only once a pairing code is
+/// valid. A key it never pinned is refused in the handshake and nothing
+/// about it reaches the box's services, and its wrong secrets pause
+/// nothing. A key that paired reaches the box's services under its own
+/// client id only. While connections are off a pairing is refused without
+/// using the pairing code up, and a paired key's session is turned away
+/// with the reason. A restarted box listens for its pinned clients at once.
+/// `daemon revoke` ends a client's session and refuses its next dial. Once
+/// no client and no pairing code is left, the box stops listening.
+async fn a_p2p_code_pins_the_only_key_that_reaches_the_box_until_revoked() {
     tokio::time::timeout(LIMIT * 2, async {
         let tmp = temp();
         let main = repo(&tmp.path, "boxrepo", BOX);
@@ -832,12 +838,12 @@ async fn a_ticket_pins_the_only_key_that_reaches_the_box_until_revoked() {
         let laptop_id = format!("dl_cid_{}", "a".repeat(64));
         let desk_id = format!("dl_cid_{}", "b".repeat(64));
 
-        assert!(!endpoint.is_listening(), "no ticket and no client");
-        let ticket = new_ticket(&side).await;
+        assert!(!endpoint.is_listening(), "no pairing code and no client");
+        let p2p_code = new_p2p_code(&side).await;
         assert!(endpoint.is_listening());
-        assert_eq!(ticket.addr.id, endpoint.id().await.expect("id"));
+        assert_eq!(p2p_code.addr.id, endpoint.id().await.expect("id"));
 
-        let Err(unpaired) = stranger.connect(&ticket.addr, Alpn::Tunnel).await else {
+        let Err(unpaired) = stranger.connect(&p2p_code.addr, Alpn::Tunnel).await else {
             panic!("a key the box never paired opened a session");
         };
         assert!(refused_key(&unpaired), "{unpaired:?}");
@@ -847,18 +853,19 @@ async fn a_ticket_pins_the_only_key_that_reaches_the_box_until_revoked() {
             .await
             .expect("daemon clients");
         assert_eq!(clients["items"], json!([]), "nothing reached the services");
-        // Wrong secrets from a stranger, more than pause codes, pause nothing.
-        let mut guess = ticket.clone();
+        // Wrong secrets from a stranger, more than would pause short codes,
+        // pause nothing.
+        let mut guess = p2p_code.clone();
         guess.secret.0[0] ^= 1;
         for _ in 0..6 {
-            let answer = pair_by_ticket(&stranger, &guess, &laptop_id).await;
+            let answer = pair_p2p(&stranger, &guess, &laptop_id).await;
             assert!(
                 matches!(&answer, PairAnswer::Refused { message, retry_after_ms: None } if message.contains("wrong, expired or already used")),
                 "{answer:?}"
             );
         }
 
-        let answer = pair_by_ticket(&laptop, &ticket, &laptop_id).await;
+        let answer = pair_p2p(&laptop, &p2p_code, &laptop_id).await;
         assert!(
             matches!(&answer, PairAnswer::Paired { server, .. } if server == "devlanes test-box"),
             "{answer:?}"
@@ -867,13 +874,13 @@ async fn a_ticket_pins_the_only_key_that_reaches_the_box_until_revoked() {
         assert_eq!(entry["transport"], "p2p", "{entry}");
         assert_eq!(entry["key"], laptop.id().await.expect("id").short(), "{entry}");
 
-        let posing = peer_session(&laptop, &ticket.addr, &desk_id).await;
+        let posing = peer_session(&laptop, &p2p_code.addr, &desk_id).await;
         assert!(
             posing.as_ref().is_err_and(SessionError::is_needs_pairing),
             "the laptop's key served as another client: {:?}",
             posing.map(|session| session.server().to_owned())
         );
-        let served = peer_session(&laptop, &ticket.addr, &laptop_id)
+        let served = peer_session(&laptop, &p2p_code.addr, &laptop_id)
             .await
             .expect("a session for the paired key");
         assert_eq!(served.server(), "devlanes test-box");
@@ -886,26 +893,26 @@ async fn a_ticket_pins_the_only_key_that_reaches_the_box_until_revoked() {
         stream.read_exact(&mut echoed).await.expect("read");
         assert_eq!(&echoed, b"ping\n");
 
-        let desk_ticket = new_ticket(&side).await;
+        let desk_p2p_code = new_p2p_code(&side).await;
         let config = side.h.home.join("config.yaml");
         tokio::fs::write(&config, "remote:\n  allow_connections: false\n")
             .await
             .expect("config");
-        let answer = pair_by_ticket(&desk, &desk_ticket, &desk_id).await;
+        let answer = pair_p2p(&desk, &desk_p2p_code, &desk_id).await;
         assert!(
             matches!(&answer, PairAnswer::Refused { message, .. } if message.contains("remote.allow_connections")),
             "{answer:?}"
         );
         tokio::fs::remove_file(&config).await.expect("config");
-        let answer = pair_by_ticket(&desk, &desk_ticket, &desk_id).await;
+        let answer = pair_p2p(&desk, &desk_p2p_code, &desk_id).await;
         assert!(
             matches!(answer, PairAnswer::Paired { .. }),
-            "the refusal left the ticket usable: {answer:?}"
+            "the refusal left the pairing code usable: {answer:?}"
         );
         tokio::fs::write(&config, "remote:\n  allow_connections: false\n")
             .await
             .expect("config");
-        let off = peer_session(&desk, &ticket.addr, &desk_id).await;
+        let off = peer_session(&desk, &p2p_code.addr, &desk_id).await;
         assert!(
             matches!(&off, Err(SessionError::Refused(reason)) if reason.contains("remote.allow_connections")),
             "{:?}",
@@ -926,7 +933,7 @@ async fn a_ticket_pins_the_only_key_that_reaches_the_box_until_revoked() {
         tokio::time::timeout(SOON, served.closed())
             .await
             .expect("the revoked session ended");
-        let Err(again) = laptop.connect(&ticket.addr, Alpn::Tunnel).await else {
+        let Err(again) = laptop.connect(&p2p_code.addr, Alpn::Tunnel).await else {
             panic!("the revoked key opened a session");
         };
         assert!(refused_key(&again), "{again:?}");
@@ -954,7 +961,7 @@ async fn a_ticket_pins_the_only_key_that_reaches_the_box_until_revoked() {
             )
             .await
             .expect("revoke");
-        assert!(!endpoint.is_listening(), "no client and no ticket is left");
+        assert!(!endpoint.is_listening(), "no client and no pairing code is left");
         tokio::time::timeout(SOON, desk_session.closed())
             .await
             .expect("the revoked session ended");
@@ -969,7 +976,7 @@ async fn a_ticket_pins_the_only_key_that_reaches_the_box_until_revoked() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-/// A client that pairs by ticket from a second key keeps the first one
+/// A client that pairs peer to peer from a second key keeps the first one
 /// served, and `daemon clients` counts both. Past 8 keys, as with token
 /// pairings, the box drops the oldest: its session ends, its next dial is
 /// refused, and the newest key is served.
@@ -984,12 +991,12 @@ async fn a_client_keeps_its_newest_keys_up_to_the_limit() {
         let mut addr = None;
         let mut first = None;
         for (index, key) in keys.iter().enumerate() {
-            let ticket = new_ticket(&side).await;
-            let answer = pair_by_ticket(key, &ticket, &id).await;
+            let p2p_code = new_p2p_code(&side).await;
+            let answer = pair_p2p(key, &p2p_code, &id).await;
             assert!(matches!(answer, PairAnswer::Paired { .. }), "{answer:?}");
             if index == 0 {
                 first = Some(
-                    peer_session(key, &ticket.addr, &id)
+                    peer_session(key, &p2p_code.addr, &id)
                         .await
                         .expect("the first key's session"),
                 );
@@ -999,14 +1006,14 @@ async fn a_client_keeps_its_newest_keys_up_to_the_limit() {
                 assert_eq!(entry["pairings"], 2, "{entry}");
                 // Pins change before `Paired` is sent, so this reads the
                 // admission as the second pairing left it.
-                let still = keys[0].connect(&ticket.addr, Alpn::Tunnel).await;
+                let still = keys[0].connect(&p2p_code.addr, Alpn::Tunnel).await;
                 assert!(
                     still.is_ok(),
                     "a second key unpinned the first: {:?}",
                     still.err()
                 );
             }
-            addr = Some(ticket.addr);
+            addr = Some(p2p_code.addr);
         }
         let (Some(addr), Some(first)) = (addr, first) else {
             panic!("no pairing ran");
@@ -1029,10 +1036,10 @@ async fn a_client_keeps_its_newest_keys_up_to_the_limit() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-/// `daemon pair` with a ticket fails with why when the box has no
-/// peer-to-peer endpoint or its endpoint cannot listen, and codes keep
+/// `daemon pair` for a pairing code fails with why when the box has no
+/// peer-to-peer endpoint or its endpoint cannot listen. Short codes keep
 /// working for SSH clients.
-async fn a_ticket_that_cannot_be_made_leaves_codes_working() {
+async fn a_p2p_code_that_cannot_be_made_leaves_short_codes_working() {
     tokio::time::timeout(LIMIT, async {
         let tmp = temp();
         let plain = BoxSide::start(&tmp, "plain", "11600-11649").await;
@@ -1044,17 +1051,17 @@ async fn a_ticket_that_cannot_be_made_leaves_codes_working() {
                 .h
                 .call(
                     Method::RemotePair,
-                    json!({"ticket": true}),
+                    json!({"p2p_code": true}),
                     Context::default(),
                 )
                 .await
-                .expect_err("a ticket");
+                .expect_err("a pairing code");
             assert_eq!(failed.code, code, "{failed:?}");
             let paired = side
                 .h
                 .call(Method::RemotePair, json!({}), Context::default())
                 .await
-                .expect("a code after the failed ticket");
+                .expect("a short code after the failed pairing code");
             assert!(paired["code"].as_str().is_some(), "{paired}");
         }
         plain.stop().await;
@@ -1143,11 +1150,11 @@ impl PeerEndpoint for Recording {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-/// A box that cannot read its clients paired by ticket hands out no ticket,
-/// says why and what to run, and never listens or forgets its ports, so
-/// those clients find it unreachable, which they retry, instead of refused.
-/// Codes for SSH clients still work.
-async fn a_box_that_cannot_read_its_paired_clients_hands_out_no_ticket() {
+/// A box that cannot read its clients paired peer to peer hands out no
+/// pairing code, says why and what to run, and never listens or forgets its
+/// ports. Those clients then find it unreachable, which they retry, instead
+/// of refused. Short codes for SSH clients still work.
+async fn a_box_that_cannot_read_its_paired_clients_hands_out_no_p2p_code() {
     use diesel::{Connection, RunQueryDsl};
     tokio::time::timeout(LIMIT, async {
         let tmp = temp();
@@ -1168,11 +1175,11 @@ async fn a_box_that_cannot_read_its_paired_clients_hands_out_no_ticket() {
             .h
             .call(
                 Method::RemotePair,
-                json!({"ticket": true}),
+                json!({"p2p_code": true}),
                 Context::default(),
             )
             .await
-            .expect_err("a ticket without the paired clients");
+            .expect_err("a pairing code without the paired clients");
         assert_eq!(refused.code, "p2p_unavailable", "{refused:?}");
         let message = refused.data["message"].as_str().unwrap_or_default();
         assert!(message.contains("devlanes daemon restart"), "{refused:?}");
@@ -1195,7 +1202,7 @@ async fn a_box_that_cannot_read_its_paired_clients_hands_out_no_ticket() {
 
 #[tokio::test(flavor = "multi_thread")]
 /// At daemon start a box tells its endpoint once to stop listening when no
-/// client is paired by ticket, which forgets the ports an earlier listener
+/// client is paired peer to peer, which forgets the ports an earlier listener
 /// kept. With a client paired it never does, also when its listen fails,
 /// so the box keeps its ports for the next attempt. Stopping the box waits
 /// for the startup decision, so the calls are read once it was made.
@@ -1215,9 +1222,9 @@ async fn startup_forgets_kept_ports_only_when_no_client_is_paired() {
         let pairing = Recording::new(&peers, false);
         let side = BoxSide::start_peer(&tmp, "box", "11700-11799", pairing.clone()).await;
         let laptop = peers.endpoint();
-        let ticket = new_ticket(&side).await;
+        let p2p_code = new_p2p_code(&side).await;
         let id = format!("dl_cid_{}", "e".repeat(64));
-        let answer = pair_by_ticket(&laptop, &ticket, &id).await;
+        let answer = pair_p2p(&laptop, &p2p_code, &id).await;
         assert!(matches!(answer, PairAnswer::Paired { .. }), "{answer:?}");
         side.stop().await;
 

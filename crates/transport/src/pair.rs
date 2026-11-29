@@ -1,9 +1,9 @@
-//! The pairing exchange over [`crate::PAIR_ALPN`]: a client that holds a
-//! box's [`crate::Ticket`] sends one [`PairRequest`] on one stream, and the
-//! box answers with one [`PairAnswer`]. The box admits any key on this ALPN
-//! while a ticket is outstanding, so it gives such a peer one small, bounded
-//! request and nothing else; sessions use [`crate::TUNNEL_ALPN`], which only
-//! pinned keys reach.
+//! The pairing exchange over [`crate::PAIR_ALPN`]. A client that holds a
+//! box's pairing code ([`crate::P2pCode`]) sends one [`PairRequest`] on one
+//! stream. The box answers with one [`PairAnswer`]. The box admits any key
+//! on this ALPN while a pairing code is valid, so such a peer gets one
+//! small, bounded request and nothing else. Sessions use
+//! [`crate::TUNNEL_ALPN`], which only pinned keys reach.
 //!
 //! The order is chosen so the answer is not lost on QUIC, whose close drops
 //! data the other end has not received: the client writes its request and
@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 use tokio::time::timeout;
 use tokio_util::codec::Framed;
 
-use crate::peer::TicketSecret;
+use crate::peer::P2pCodeSecret;
 use crate::transport::{BoxConnection, BoxServerConnection, ConnectionError};
 use crate::wire::{self, FrameCodec, Secret, WireError};
 
@@ -28,14 +28,14 @@ use crate::wire::{self, FrameCodec, Secret, WireError};
 pub const PAIR_FRAME_LIMIT: usize = 4 * 1024;
 
 /// How long the box waits for the first stream and then for the request on
-/// it. Any key may open a pairing connection while a ticket is out, and a
-/// client sends its request as soon as the connection is up, so an idle one
-/// holds a pairing slot for twice this at most.
+/// it. Any key may open a pairing connection while a pairing code is valid.
+/// A client sends its request as soon as the connection is up, so an idle
+/// one holds a pairing slot for twice this at most.
 const REQUEST_STEP: Duration = Duration::from_secs(2);
 
 /// How long the box waits to write a `Paired` answer and then for the
 /// client to close, which covers the answer's way to the client and back.
-/// Only a client that proved it holds the ticket gets this long.
+/// Only a client that proved it holds the pairing code gets this long.
 const ANSWER_STEP: Duration = Duration::from_secs(5);
 
 /// How long the box spends, in all, writing a refusal and waiting for the
@@ -51,7 +51,7 @@ const CLIENT_WAIT: Duration = Duration::from_secs(30);
 /// out.
 #[derive(Serialize, Deserialize)]
 pub struct PairRequest {
-    /// The ticket's secret as 32 lowercase hex digits.
+    /// The pairing code's secret as 32 lowercase hex digits.
     secret: Secret,
     /// The client's `client-id` (`dl_cid_` and 64 hex digits).
     pub client_id: String,
@@ -65,7 +65,7 @@ impl PairRequest {
     /// A request that presents `secret` for the client with this id, host
     /// name and version label.
     pub fn new(
-        secret: &TicketSecret,
+        secret: &P2pCodeSecret,
         client_id: String,
         client_name: String,
         client: String,
@@ -81,7 +81,7 @@ impl PairRequest {
 
     /// The secret the client presented, or `None` when it is not 32 hex
     /// digits, which the box counts as a wrong secret.
-    pub fn secret(&self) -> Option<TicketSecret> {
+    pub fn secret(&self) -> Option<P2pCodeSecret> {
         let digits = self.secret.0.as_bytes();
         if digits.len() != 32 {
             return None;
@@ -93,7 +93,7 @@ impl PairRequest {
             let value = digit(*high)? << 4 | digit(*low)?;
             *byte = u8::try_from(value).ok()?;
         }
-        Some(TicketSecret(secret))
+        Some(P2pCodeSecret(secret))
     }
 }
 
@@ -137,7 +137,7 @@ pub enum PairAnswer {
 pub trait PairDesk: Send + Sync {
     /// The answer to `request`; pins the client's key when it pairs.
     /// [`answer_pairing`] does not bound it, so the implementation bounds
-    /// what it waits for before it uses the ticket.
+    /// what it waits for before it uses the pairing code.
     async fn decide(&self, request: &PairRequest) -> PairAnswer;
 }
 
@@ -206,8 +206,8 @@ pub async fn answer_pairing(
         .await
         .map_err(|_| PairError::Timeout)??
         .ok_or(PairError::Closed)?;
-    // Not bounded here: the desk bounds what it does before it uses the
-    // ticket and must not be cut off after.
+    // Not bounded here. The desk bounds what it does before it uses the
+    // pairing code, and must not be cut off after.
     let answer = desk.decide(&request).await;
     if matches!(answer, PairAnswer::Refused { .. }) {
         // Written and awaited within one short bound; a client that is too
@@ -244,7 +244,7 @@ mod tests {
     /// that is not 32 hex digits is no secret, and `Debug` never shows it.
     #[test]
     fn a_request_carries_its_secret_and_hides_it() -> Result<(), serde_json::Error> {
-        let secret = TicketSecret(std::array::from_fn(|index| (index * 17) as u8));
+        let secret = P2pCodeSecret(std::array::from_fn(|index| (index * 17) as u8));
         let request = PairRequest::new(
             &secret,
             "dl_cid_x".into(),
