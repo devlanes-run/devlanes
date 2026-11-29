@@ -2334,32 +2334,62 @@ pub(super) fn remote_disconnect(data: &Value, cx: &Ctx<'_>) -> Vec<String> {
         .filter(|name| !forgotten.contains(name))
         .map(|name| format!("disconnected: {}", clean(name)))
         .collect();
-    let tick = if cx.agent() { "`" } else { "" };
     for name in forgotten {
-        let shown = clean(name);
-        let mut line = if removed.contains(&name) {
-            format!("forgot {shown} and removed the folders synced from it.")
-        } else {
-            format!("forgot {shown}.")
-        };
-        line.push_str(" To use it again, get a new pairing code from the box.");
-        if let Some(entry) = kept.iter().find(|entry| text(entry, "host") == name) {
-            let why = match text(entry, "reason").as_str() {
-                "name_held" => "another box has the same name",
-                _ => "removing them failed, and devlanes daemon logs says why",
-            };
-            line.push_str(&format!(
-                " The folders synced from it stay in sync/{shown}, because {why}."
-            ));
-        }
-        line.push_str(&format!(
-            " {tick}devlanes remote connect {}{tick} would now take {shown} as an SSH host or a \
-             remote.boxes entry.",
-            crate::shell_quote(name)
+        let kept = kept
+            .iter()
+            .find(|entry| text(entry, "host") == name)
+            .map(|entry| text(entry, "reason"));
+        lines.push(forgot_line(
+            name,
+            removed.contains(&name),
+            kept.as_deref(),
+            cx,
         ));
-        lines.push(line);
     }
     lines
+}
+
+/// The last `remote.state` event of a forgotten box: `stopped` with
+/// `forgotten`, `removed_synced` and the `kept_synced` reason, as words.
+pub(super) fn forgotten_event(data: &Value, cx: &Ctx<'_>) -> String {
+    let kept = data.get("kept_synced").and_then(Value::as_str);
+    forgot_line(
+        &text(data, "host"),
+        data["removed_synced"] == true,
+        kept,
+        cx,
+    )
+}
+
+/// What forgetting box `name` did: whether its synced folders were
+/// removed, why they stay (`kept`, a `kept_synced` reason), that it needs a
+/// new pairing code, and what typing its name now does.
+fn forgot_line(name: &str, removed: bool, kept: Option<&str>, cx: &Ctx<'_>) -> String {
+    let tick = if cx.agent() { "`" } else { "" };
+    let shown = clean(name);
+    let mut line = if removed {
+        format!("forgot {shown} and removed the folders synced from it.")
+    } else {
+        format!("forgot {shown}.")
+    };
+    line.push_str(" To use it again, get a new pairing code from the box.");
+    match kept {
+        Some("name_held") => line.push_str(&format!(
+            " The folders synced from it stay in sync/{shown}, because another box has the same \
+             name."
+        )),
+        Some(_) => line.push_str(&format!(
+            " Removing the folders in sync/{shown} failed, and {tick}devlanes daemon logs{tick} \
+             says why."
+        )),
+        None => {}
+    }
+    line.push_str(&format!(
+        " {tick}devlanes remote connect {}{tick} would now take {shown} as an SSH host or a \
+         remote.boxes entry.",
+        crate::shell_quote(name)
+    ));
+    line
 }
 
 /// `remote use`: where the lane's hostnames come from now, and the lane that

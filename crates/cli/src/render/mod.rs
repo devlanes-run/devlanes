@@ -266,6 +266,12 @@ pub(crate) fn event(method: Method, event: &Event, cx: &Ctx<'_>) -> Vec<String> 
             lines.push(other::event_line(&state));
             lines
         }
+        // The last state of a forgotten box; plain output keeps the fields.
+        devlanes_proto::remote::STATE_EVENT
+            if event.data["forgotten"] == true && cx.mode != crate::OutputMode::Plain =>
+        {
+            vec![other::forgotten_event(&event.data, cx)]
+        }
         _ => vec![other::event_line(event)],
     }
 }

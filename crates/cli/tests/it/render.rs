@@ -2858,7 +2858,17 @@ fn daemon_pair_prints_one_code_in_every_mode() {
     );
     assert!(
         unsupported.contains("peer-to-peer pairing is not supported yet")
-            && unsupported.contains("devlanes daemon pair --short"),
+            && unsupported.contains("devlanes daemon pair --short on the box"),
+        "{unsupported}"
+    );
+    // The connect path names the boxes.
+    let unsupported = error(
+        "not_supported_yet",
+        json!({"feature": "peer-to-peer boxes"}),
+    );
+    assert!(
+        unsupported.contains("peer-to-peer boxes are not supported yet")
+            && unsupported.contains("devlanes daemon pair --short on the box"),
         "{unsupported}"
     );
     // An answer with no code at all, which this release's daemon never
@@ -3587,10 +3597,51 @@ fn remote_disconnect_says_what_forgetting_did() {
                         "kept_synced": [{"host": "preview", "reason": "removal_failed"}]});
     assert!(
         render(OutputMode::Human, &failed).contains(
-            "The folders synced from it stay in sync/preview, because removing them failed, and devlanes daemon logs says why."
+            "Removing the folders in sync/preview failed, and devlanes daemon logs says why."
         ),
         "{}",
         render(OutputMode::Human, &failed)
+    );
+    // The last state of a box forgotten while `remote connect` is attached,
+    // or in `events -f`, says the same; plain output keeps the fields.
+    // Agent output shows a connect's result only, so its row is `events -f`.
+    let event = |mode: OutputMode, data: Value| {
+        let method = match mode {
+            OutputMode::Agent => Method::Subscribe,
+            _ => Method::Connect,
+        };
+        runtime(mode)
+            .reporter()
+            .event(
+                method,
+                &Event {
+                    seq: 0,
+                    event: devlanes_proto::remote::STATE_EVENT.into(),
+                    data,
+                },
+            )
+            .expect("event")
+            .stdout
+    };
+    let gone = json!({"host": "preview", "state": "stopped", "forgotten": true,
+                      "removed_synced": true});
+    assert_eq!(
+        event(OutputMode::Human, gone.clone()),
+        "forgot preview and removed the folders synced from it. To use it again, get a new pairing code from the box. devlanes remote connect preview would now take preview as an SSH host or a remote.boxes entry.\n"
+    );
+    assert!(
+        event(OutputMode::Plain, gone).contains("forgotten=true"),
+        "plain keeps the fields"
+    );
+    let held = event(
+        OutputMode::Agent,
+        json!({"host": "preview", "state": "stopped", "forgotten": true,
+               "removed_synced": false, "kept_synced": "removal_failed"}),
+    );
+    assert!(
+        held.starts_with("forgot preview. To use it again")
+            && held.contains("`devlanes daemon logs` says why."),
+        "{held}"
     );
     assert_eq!(
         render(OutputMode::Plain, &forgot),

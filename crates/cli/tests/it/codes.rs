@@ -27,10 +27,6 @@ const INTERNAL: &[&str] = &[
     "applied",
     // Config check warning with its own renderer (`config_check`).
     "unknown_platform",
-    // Fields of the `remote disconnect` answer, rendered by `remote_disconnect`.
-    "forgotten",
-    "kept_synced",
-    "removed_synced",
 ];
 
 /// `.rs` files under `dir`, recursively.

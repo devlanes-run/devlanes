@@ -487,9 +487,15 @@ pub(crate) fn error_message(error: &RpcError) -> (String, Option<Hint>) {
                 _ => Hint::command(["status"]),
             }),
         ),
+        // From `daemon pair` on a box, or from a connect on the other
+        // machine, so the hint names the box rather than "this one".
         "not_supported_yet" if text(data, "feature") == "peer-to-peer pairing" => (
             "peer-to-peer pairing is not supported yet".into(),
-            Some(Hint(SHORT_INSTEAD.into())),
+            Some(Hint(NOT_P2P_HERE.into())),
+        ),
+        "not_supported_yet" if text(data, "feature") == "peer-to-peer boxes" => (
+            "peer-to-peer boxes are not supported yet".into(),
+            Some(Hint(NOT_P2P_HERE.into())),
         ),
         "not_supported_yet" => {
             let feature = data
@@ -936,6 +942,11 @@ pub(crate) fn error_message(error: &RpcError) -> (String, Option<Hint>) {
 /// The way to a short pairing code when no pairing code can be made.
 const SHORT_INSTEAD: &str = "for a machine that reaches this one over SSH or through a command, \
      run devlanes daemon pair --short";
+
+/// The way left when a devlanes, on either machine, has no peer-to-peer
+/// connections.
+const NOT_P2P_HERE: &str = "for a box reached over SSH or through a command, run devlanes daemon \
+     pair --short on the box";
 
 /// What `daemon pair` says when the daemon answered with no code at all,
 /// which this release's daemon never does.
