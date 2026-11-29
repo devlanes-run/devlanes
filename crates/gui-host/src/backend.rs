@@ -49,7 +49,10 @@ impl std::fmt::Debug for Started {
     }
 }
 
-/// How the host reaches a running backend. Dropping it stops the backend.
+/// How the host reaches a running backend. Dropping it stops the backend,
+/// and may block for a moment while the backend's thread ends and removes
+/// what it made (a socket, lock files): `serve` drops it on the blocking
+/// pool, never on an executor thread, and waits for that before it returns.
 pub trait BackendControl: Send {
     /// Hands `command` to the backend. Called on an async executor thread,
     /// so it must not block: queue the command for the backend's own thread

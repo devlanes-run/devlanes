@@ -385,13 +385,19 @@ pub async fn serve<L: Listener>(
         }
     };
     // Readers waiting to hand a message over then fail at once instead of
-    // waiting on an inbox nobody reads.
-    drop(hub);
+    // waiting on an inbox nobody reads. The hub owns the backend's control,
+    // whose drop may wait for the backend's thread, so it is dropped on the
+    // blocking pool while the connections drain, and waited for before
+    // serving ends, so the backend is gone when the caller goes on.
+    let stopped = tokio::task::spawn_blocking(move || drop(hub));
     drop(inbox_tx);
     // The host task closed every write queue; writers send what is left and end.
     let drain = async { while connections.join_next().await.is_some() {} };
     let _ = tokio::time::timeout(SHUTDOWN_GRACE, drain).await;
     connections.shutdown().await;
+    if let Err(error) = stopped.await {
+        tracing::warn!(%error, "stopping the GUI backend failed");
+    }
     result
 }
 
