@@ -226,12 +226,22 @@ struct Network {
     compared: Mutex<Option<PortCheck>>,
 }
 
-/// A port check of `devlanes doctor --p2p`: when it started, and what it
-/// found, `None` while it runs or when it was cut off before the end.
+/// A port check of `devlanes doctor --p2p`: when it started or ended, the
+/// end of its time limit, and what it found. `found` is `None` while it
+/// runs or when it was cut off before the end.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct PortCheck {
     at: tokio::time::Instant,
+    until: tokio::time::Instant,
     found: Option<Compared>,
+}
+
+impl PortCheck {
+    /// Whether the check is still running `now`: it found nothing yet and
+    /// its time limit has not passed. Past the limit it was cut off.
+    fn running(&self, now: tokio::time::Instant) -> bool {
+        self.found.is_none() && now < self.until
+    }
 }
 
 /// How long a port check counts. A router can be replaced or reset while
@@ -1861,6 +1871,7 @@ impl Inner {
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner) = Some(PortCheck {
                 at: tokio::time::Instant::now(),
+                until: deadline,
                 found,
             });
         };
@@ -1984,13 +1995,11 @@ impl Inner {
                 .compared
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner);
-            *compared = still_counts(
-                *compared,
-                tokio::time::Instant::now(),
-                net.global_v4.map(|now| *now.ip()),
-            );
+            let now = tokio::time::Instant::now();
+            *compared = still_counts(*compared, now, net.global_v4.map(|now| *now.ip()));
             if let Some(check) = *compared {
-                report.probe_finished = Some(check.found.is_some());
+                report.probe_running = check.running(now);
+                report.probe_finished = (!report.probe_running).then_some(check.found.is_some());
                 if let Some(found) = check.found {
                     report.probed_v4 = found.varies;
                     report.probed_relays = Some(found.answers);
@@ -2179,7 +2188,11 @@ mod tests {
             answers: 2,
             public: Some(home),
         };
-        let check = |found| PortCheck { at: start, found };
+        let check = |found| PortCheck {
+            at: start,
+            until: start + Duration::from_secs(3),
+            found,
+        };
         let minutes = |n: u64| start + Duration::from_secs(n * 60);
         // (check, now, public address now) and whether it still counts.
         let cases = [
@@ -2227,6 +2240,33 @@ mod tests {
                 counts.then_some(check),
                 "{name}"
             );
+        }
+    }
+
+    /// A port check that found nothing yet is running until its time limit
+    /// and cut off after it. A check that found something is not running.
+    #[test]
+    fn a_port_check_runs_until_its_limit() {
+        let start = tokio::time::Instant::now();
+        let check = |found| PortCheck {
+            at: start,
+            until: start + Duration::from_secs(3),
+            found,
+        };
+        let found = Compared {
+            varies: Some(false),
+            answers: 2,
+            public: None,
+        };
+        let seconds = |n: u64| start + Duration::from_secs(n);
+        // (check, now) and whether it is running.
+        let cases = [
+            ("started, within its limit", check(None), seconds(1), true),
+            ("started, past its limit", check(None), seconds(4), false),
+            ("finished", check(Some(found)), seconds(1), false),
+        ];
+        for (name, check, now, running) in cases {
+            assert_eq!(check.running(now), running, "{name}");
         }
     }
 

@@ -188,8 +188,11 @@ pub struct NetworkReport {
     /// this network.
     pub probed_relays: Option<usize>,
     /// Whether that check finished: `Some(false)` when it ran out of time.
-    /// `None` until it ran on this network, and again an hour after.
+    /// `None` until it ran on this network, while it runs, and again an
+    /// hour after.
     pub probe_finished: Option<bool>,
+    /// Whether that check is running now.
+    pub probe_running: bool,
     /// Whether the router offers a port mapping (UPnP, NAT-PMP or PCP);
     /// `None` with port mapping off or when the probe failed.
     pub port_mapping: Option<bool>,
@@ -316,6 +319,8 @@ impl NetworkReport {
             PortsUnknown::OneRelayConfigured
         } else if !self.udp_v4 {
             PortsUnknown::NeedsIpv4
+        } else if self.probe_running {
+            PortsUnknown::Comparing
         } else {
             match self.probe_finished {
                 None => PortsUnknown::NotComparedYet,
@@ -338,6 +343,8 @@ pub enum PortsUnknown {
     /// iroh's report did not compare two relays, and `devlanes doctor
     /// --p2p` has not compared them on this network in the last hour.
     NotComparedYet,
+    /// The doctor's comparison is running.
+    Comparing,
     /// The doctor's comparison ran out of time.
     DidNotFinish,
     /// Fewer than two relays answered the doctor's comparison.
@@ -355,6 +362,7 @@ impl PortsUnknown {
             Self::OneRelayConfigured => "one_relay_configured",
             Self::NeedsIpv4 => "needs_ipv4",
             Self::NotComparedYet => "not_compared_yet",
+            Self::Comparing => "comparing",
             Self::DidNotFinish => "did_not_finish",
             Self::FewerThanTwoAnswered => "fewer_than_two_answered",
             Self::MappingMayAvoid => "mapping_may_avoid",
@@ -821,6 +829,7 @@ mod tests {
             probed_v4: None,
             probed_relays: None,
             probe_finished: None,
+            probe_running: false,
             port_mapping: Some(false),
             relay_connected: Some(true),
             relay: Some("relay1.devlanes.run".into()),
@@ -1039,6 +1048,7 @@ mod tests {
             probed_v4: None,
             probed_relays: None,
             probe_finished: None,
+            probe_running: false,
             port_mapping: Some(false),
             relay_connected: Some(true),
             relay: Some("relay1.devlanes.run".into()),
@@ -1116,6 +1126,11 @@ mod tests {
                 "the doctor's check ran out of time",
                 with(|r| r.probe_finished = Some(false)),
                 Some(PortsUnknown::DidNotFinish),
+            ),
+            (
+                "the doctor's check is running",
+                with(|r| r.probe_running = true),
+                Some(PortsUnknown::Comparing),
             ),
             (
                 "the check's new socket changed ports, the router offers a mapping",
