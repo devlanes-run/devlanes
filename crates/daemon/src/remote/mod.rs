@@ -1936,9 +1936,10 @@ impl Inner {
                 None => std::mem::take(&mut *hosts).into_values().collect(),
             }
         };
+        // All at once: each close waits up to `sync::STOP_WAIT` for its syncs.
+        futures_util::future::join_all(closing.iter().map(|conn| conn.close())).await;
         let mut names = BTreeSet::new();
         for conn in closing {
-            conn.close().await;
             self.bus.emit(
                 wire::STATE_EVENT,
                 json!({"host": conn.name, "state": "stopped"}),
@@ -1965,7 +1966,8 @@ impl Inner {
         // listed for good. Its link is closed by now, sync tasks included.
         // Only this request does it; shutdown and a re-pair close links
         // without coming here.
-        let (mut forgotten, mut removed_synced) = (Vec::new(), Vec::new());
+        let (mut forgotten, mut removed_synced, mut kept_synced) =
+            (Vec::new(), Vec::new(), Vec::new());
         for name in &names {
             let paired = match self.store.p2p_box(name.clone()).await {
                 Ok(paired) => paired,
@@ -1981,11 +1983,16 @@ impl Inner {
                 key: paired.peer_key,
                 paired_at: paired.paired_at,
             };
-            if self.forget_pairing(name, &pairing, true).await {
-                tracing::info!(host = %name, "forgot an ephemeral box on disconnect and removed the folders synced from it");
-                removed_synced.push(name.clone());
-            } else {
-                tracing::info!(host = %name, "forgot an ephemeral box on disconnect");
+            match self.forget_pairing(name, &pairing, true).await {
+                Some(peer_link::Synced::Removed) => {
+                    tracing::info!(host = %name, "forgot a throwaway box on disconnect and removed the folders synced from it");
+                    removed_synced.push(name.clone());
+                }
+                Some(peer_link::Synced::Kept(reason)) => {
+                    tracing::info!(host = %name, reason, "forgot a throwaway box on disconnect and kept the folders synced from it");
+                    kept_synced.push(json!({"host": name, "reason": reason}));
+                }
+                _ => tracing::info!(host = %name, "forgot a throwaway box on disconnect"),
             }
             forgotten.push(name.clone());
         }
@@ -1995,14 +2002,17 @@ impl Inner {
         self.reconcile_box_ports().await;
         self.reassign();
         self.publish_routes();
-        // `forgotten` and `removed_synced` only when there is one, so the
-        // answer for other boxes stays as it was.
+        // Each list only when it has an entry, so the answer for other boxes
+        // stays as it was.
         let mut answer = json!({"disconnected": names});
-        if !forgotten.is_empty() {
-            answer["forgotten"] = json!(forgotten);
-        }
-        if !removed_synced.is_empty() {
-            answer["removed_synced"] = json!(removed_synced);
+        for (field, list) in [
+            ("forgotten", json!(forgotten)),
+            ("removed_synced", json!(removed_synced)),
+            ("kept_synced", json!(kept_synced)),
+        ] {
+            if list.as_array().is_some_and(|list| !list.is_empty()) {
+                answer[field] = list;
+            }
         }
         Ok(answer)
     }
@@ -2376,9 +2386,8 @@ impl Inner {
             .into_values()
             .collect();
         let run = steps.begin(devlanes_proto::StoppingStep::Remote, hosts.len(), None);
-        for conn in hosts {
-            conn.close().await;
-        }
+        // All at once: each close waits up to `sync::STOP_WAIT` for its syncs.
+        futures_util::future::join_all(hosts.iter().map(|conn| conn.close())).await;
         self.reconcile_box_ports().await;
         if let Some(run) = run {
             steps.done(&run);
@@ -2729,10 +2738,11 @@ async fn watch_link(engine: std::sync::Weak<Inner>, conn: Arc<HostConn>) {
     if was_live && let Some(inner) = engine.upgrade() {
         inner.note_session_end(&conn).await;
     }
-    // Waited for, with the syncs it runs: `close` returns only once nothing
-    // writes into the box's folders.
+    // Waited for, with the syncs it runs, so `close` returns once nothing
+    // writes into the box's folders. Not bounded here: `sync::run` bounds
+    // its own wait by `sync::STOP_WAIT`.
     if let Some(task) = syncing {
-        sync::stop(task).await;
+        let _ = task.await;
     }
 }
 

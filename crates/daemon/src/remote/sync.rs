@@ -17,7 +17,10 @@ use devlanes_proto::remote::{
 use devlanes_sync::{CaseNames, HeldFile, LocalTarget, PartialFile, RelPath, SyncTarget};
 use devlanes_transport::{Session as BoxSession, SyncMessage, SyncSubscription};
 use serde_json::json;
-use tokio::{task::JoinHandle, time::Instant};
+use tokio::{
+    task::{AbortHandle, JoinSet},
+    time::Instant,
+};
 
 use super::{HostConn, now_ms, sync_destination};
 use crate::{engine::Inner, model::lock};
@@ -34,7 +37,8 @@ const RETRY_MAX: Duration = Duration::from_secs(60);
 
 /// A followed entry and when to retry it after a failure.
 struct Followed {
-    task: JoinHandle<bool>,
+    /// The task, which [`run`]'s `JoinSet` owns.
+    task: AbortHandle,
     /// Set once the task ended: whether it failed.
     failed: Option<bool>,
     delay: Duration,
@@ -47,141 +51,154 @@ pub(super) async fn run(engine: Weak<Inner>, conn: Arc<HostConn>, session: BoxSe
         return;
     };
     let mut registry = conn.registry.subscribe();
+    // Owns every follow task. Dropping it, as when this task is aborted,
+    // aborts them all.
+    let mut tasks: JoinSet<bool> = JoinSet::new();
     let mut followed: BTreeMap<String, Followed> = BTreeMap::new();
     let mut entries: Vec<SyncEntry> = Vec::new();
     let mut refused: BTreeMap<String, String> = BTreeMap::new();
     let mut relist = true;
-    loop {
-        if relist {
-            match list(&session).await {
-                Ok(listed) => entries = listed,
-                Err(error) => tracing::debug!(host = %conn.name, %error, "cannot list box syncs"),
+    let following = async {
+        loop {
+            if relist {
+                match list(&session).await {
+                    Ok(listed) => entries = listed,
+                    Err(error) => {
+                        tracing::debug!(host = %conn.name, %error, "cannot list box syncs")
+                    }
+                }
+                relist = false;
+                // An entry whose stream ended cleanly starts again if it is still listed.
+                followed.retain(|_, state| state.failed != Some(false));
+                refused = duplicate_leaves(&entries);
+                for entry in entries
+                    .iter()
+                    .filter(|entry| refused.contains_key(&key(entry)))
+                {
+                    let key = key(entry);
+                    let mut status = Status::new(entry, &PathBuf::new());
+                    status.fail(refused[&key].clone());
+                    status.publish(&conn, &key);
+                }
             }
-            relist = false;
-            // An entry whose stream ended cleanly starts again if it is still listed.
-            followed.retain(|_, state| state.failed != Some(false));
-            refused = duplicate_leaves(&entries);
-            for entry in entries
-                .iter()
-                .filter(|entry| refused.contains_key(&key(entry)))
-            {
-                let key = key(entry);
-                let mut status = Status::new(entry, &PathBuf::new());
-                status.fail(refused[&key].clone());
-                status.publish(&conn, &key);
-            }
-        }
-        for state in followed.values_mut() {
-            if state.failed.is_none() && state.task.is_finished() {
-                let failed = (&mut state.task).await.unwrap_or(true);
+            while let Some(ended) = tasks.try_join_next_with_id() {
+                let (id, failed) = match ended {
+                    Ok((id, failed)) => (id, failed),
+                    Err(error) => (error.id(), true),
+                };
+                // An aborted task's entry is gone already.
+                let Some(state) = followed.values_mut().find(|state| state.task.id() == id) else {
+                    continue;
+                };
                 state.failed = Some(failed);
                 if failed {
                     state.retry_at = Some(Instant::now() + state.delay);
                     state.delay = (state.delay * 2).min(RETRY_MAX);
                 }
             }
-        }
-        let keys: BTreeSet<String> = entries.iter().map(key).collect();
-        followed.retain(|key, entry| {
-            let keep = keys.contains(key) && !refused.contains_key(key);
-            if !keep {
-                entry.task.abort();
+            let keys: BTreeSet<String> = entries.iter().map(key).collect();
+            followed.retain(|key, entry| {
+                let keep = keys.contains(key) && !refused.contains_key(key);
+                if !keep {
+                    entry.task.abort();
+                }
+                keep
+            });
+            let dropped = {
+                let mut syncs = lock(&conn.syncs);
+                let before = syncs.len();
+                syncs.retain(|key, _| keys.contains(key));
+                syncs.len() != before
+            };
+            if dropped {
+                conn.mark_changed();
             }
-            keep
-        });
-        let dropped = {
-            let mut syncs = lock(&conn.syncs);
-            let before = syncs.len();
-            syncs.retain(|key, _| keys.contains(key));
-            syncs.len() != before
-        };
-        if dropped {
-            conn.mark_changed();
-        }
-        let now = Instant::now();
-        let accepted = entries
-            .iter()
-            .filter(|entry| !refused.contains_key(&key(entry)));
-        for (position, entry) in accepted.enumerate() {
-            let key = key(entry);
-            if position >= MAX_FOLLOWED {
-                let mut status = Status::new(entry, &PathBuf::new());
-                status.fail(format!(
-                    "not followed: at most {MAX_FOLLOWED} syncs per box"
-                ));
-                status.publish(&conn, &key);
-                continue;
+            let now = Instant::now();
+            let accepted = entries
+                .iter()
+                .filter(|entry| !refused.contains_key(&key(entry)));
+            for (position, entry) in accepted.enumerate() {
+                let key = key(entry);
+                if position >= MAX_FOLLOWED {
+                    let mut status = Status::new(entry, &PathBuf::new());
+                    status.fail(format!(
+                        "not followed: at most {MAX_FOLLOWED} syncs per box"
+                    ));
+                    status.publish(&conn, &key);
+                    continue;
+                }
+                // A failure waits for its backoff; a clean end waits for the next listing.
+                let start = match followed.get(&key) {
+                    None => true,
+                    Some(state) => {
+                        state.failed == Some(true) && state.retry_at.is_some_and(|at| at <= now)
+                    }
+                };
+                if start {
+                    let delay = followed.get(&key).map_or(RETRY_FIRST, |state| state.delay);
+                    let task = tasks.spawn(follow(
+                        conn.clone(),
+                        session.clone(),
+                        entry.clone(),
+                        home.clone(),
+                    ));
+                    followed.insert(
+                        key,
+                        Followed {
+                            task,
+                            failed: None,
+                            delay,
+                            retry_at: None,
+                        },
+                    );
+                }
             }
-            // A failure waits for its backoff; a clean end waits for the next listing.
-            let start = match followed.get(&key) {
-                None => true,
-                Some(state) => {
-                    state.failed == Some(true) && state.retry_at.is_some_and(|at| at <= now)
+            let next_retry = followed.values().filter_map(|state| state.retry_at).min();
+            let finished = async {
+                loop {
+                    if followed
+                        .values()
+                        .any(|state| state.failed.is_none() && state.task.is_finished())
+                    {
+                        return;
+                    }
+                    tokio::time::sleep(Duration::from_millis(200)).await;
                 }
             };
-            if start {
-                let delay = followed.get(&key).map_or(RETRY_FIRST, |state| state.delay);
-                let task = tokio::spawn(follow(
-                    conn.clone(),
-                    session.clone(),
-                    entry.clone(),
-                    home.clone(),
-                ));
-                followed.insert(
-                    key,
-                    Followed {
-                        task,
-                        failed: None,
-                        delay,
-                        retry_at: None,
-                    },
-                );
+            tokio::select! {
+                _ = session.closed() => break,
+                () = conn.cancel.cancelled() => break,
+                changed = registry.changed() => {
+                    if changed.is_err() {
+                        break;
+                    }
+                    tokio::time::sleep(RELIST_DELAY).await;
+                    relist = true;
+                }
+                () = sleep_until(next_retry) => {}
+                () = finished => {}
             }
         }
-        let next_retry = followed.values().filter_map(|state| state.retry_at).min();
-        let finished = async {
-            loop {
-                if followed
-                    .values()
-                    .any(|state| state.failed.is_none() && state.task.is_finished())
-                {
-                    return;
-                }
-                tokio::time::sleep(Duration::from_millis(200)).await;
-            }
-        };
-        tokio::select! {
-            _ = session.closed() => break,
-            () = conn.cancel.cancelled() => break,
-            changed = registry.changed() => {
-                if changed.is_err() {
-                    break;
-                }
-                tokio::time::sleep(RELIST_DELAY).await;
-                relist = true;
-            }
-            () = sleep_until(next_retry) => {}
-            () = finished => {}
-        }
+    };
+    // Also while it waits on the box outside the select above, as for the
+    // list of entries.
+    tokio::select! {
+        () = following => {}
+        _ = session.closed() => {}
+        () = conn.cancel.cancelled() => {}
     }
-    let tasks = followed.into_values().map(|state| stop(state.task));
-    futures_util::future::join_all(tasks).await;
-}
-
-/// How long stopping a sync waits for it to finish the file it is writing.
-const STOP_WAIT: Duration = Duration::from_secs(5);
-
-/// Waits for `task`, a sync that ends with its session, for up to
-/// [`STOP_WAIT`], then aborts it. Awaited rather than only aborted, so that
-/// once a box's link is closed nothing still writes into its folders, which
-/// forgetting a throwaway box removes next; an abort could leave the
-/// current write running on a blocking thread.
-pub(super) async fn stop<T>(mut task: JoinHandle<T>) {
-    if tokio::time::timeout(STOP_WAIT, &mut task).await.is_err() {
-        task.abort();
-        let _ = task.await;
+    // The syncs end with the session. They get up to `STOP_WAIT` to finish
+    // the file they are writing: forgetting a throwaway box removes its
+    // folders once this returns.
+    let ended = async { while tasks.join_next().await.is_some() {} };
+    if tokio::time::timeout(STOP_WAIT, ended).await.is_err() {
+        tasks.shutdown().await;
     }
 }
+
+/// How long stopping a box's syncs waits for them to finish the file they
+/// are writing.
+pub(super) const STOP_WAIT: Duration = Duration::from_secs(5);
 
 /// Sleeps until `deadline`, or forever when there is none.
 async fn sleep_until(deadline: Option<Instant>) {

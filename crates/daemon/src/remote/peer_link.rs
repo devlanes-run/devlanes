@@ -27,7 +27,7 @@ use devlanes_transport::{
     PeerEndpoint, PeerError, PeerId, Ticket, Transport, TransportError, request_pairing,
 };
 use futures_util::FutureExt as _;
-use serde_json::json;
+use serde_json::{Value, json};
 use tokio::{sync::OwnedMutexGuard, time::Instant};
 use tokio_util::sync::CancellationToken;
 
@@ -71,12 +71,13 @@ pub(super) enum PeerLinkError {
         /// Such as "for 24 hours".
         since: String,
     },
-    /// An ephemeral box stayed unreachable for its window, so it is
-    /// forgotten.
+    /// A throwaway box stayed unreachable for its window, so it is
+    /// forgotten. The text says nothing of its synced folders: the forget
+    /// decides about them after this text is written.
     #[error(
-        "box {name} has not been reachable {since}, so devlanes stopped trying, forgot it and \
-         removed the folders synced from it. To use it again, run `devlanes daemon pair` on the \
-         box, then `devlanes remote connect <ticket>` here."
+        "box {name} has not been reachable {since}. Devlanes stopped trying and forgets this \
+         throwaway box. To use it again, get a new pairing code with `devlanes daemon pair` on \
+         the box. Then run `devlanes remote connect <ticket>` here."
     )]
     GaveUpEphemeral {
         /// The box's name here.
@@ -637,6 +638,9 @@ enum Holder {
     Reached,
     /// An entry of `remote.boxes` in the user config.
     Configured,
+    /// The folder `sync/<name>`, left by an earlier box. It holds the name
+    /// only for a new throwaway pairing, whose forget would delete it.
+    Synced,
 }
 
 impl Holder {
@@ -646,6 +650,7 @@ impl Holder {
             Self::Paired => "p2p",
             Self::Reached => "ssh_or_command",
             Self::Configured => "user_config",
+            Self::Synced => "synced_folder",
         }
     }
 
@@ -655,6 +660,7 @@ impl Holder {
             Self::Paired => "another box paired by ticket",
             Self::Reached => "a box reached over SSH or by a command",
             Self::Configured => "an entry of remote.boxes in the user config",
+            Self::Synced => "folders synced from an earlier box",
         }
     }
 }
@@ -711,6 +717,35 @@ fn pairing_dial_failed(label: &str, error: &TransportError) -> RpcError {
         _ => super::remote_failed(label, reason),
     }
 }
+
+/// What forgetting a throwaway box did with the folders synced from it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Synced {
+    /// They were removed.
+    Removed,
+    /// There were none.
+    Absent,
+    /// They stay, for the reason this `kept_synced` code gives.
+    Kept(&'static str),
+}
+
+impl Synced {
+    /// The fields an answer or event about the forget carries.
+    pub(super) fn fields(self) -> Value {
+        match self {
+            Self::Removed => json!({"removed_synced": true}),
+            Self::Absent => json!({"removed_synced": false}),
+            Self::Kept(reason) => json!({"removed_synced": false, "kept_synced": reason}),
+        }
+    }
+}
+
+/// `kept_synced` reason: another box holds the name, so the folder may be
+/// its own.
+pub(super) const KEPT_NAME_HELD: &str = "name_held";
+
+/// `kept_synced` reason: removing the folder failed. The log has why.
+pub(super) const KEPT_REMOVAL_FAILED: &str = "removal_failed";
 
 /// Removes `dir`, the folder a forgotten box's syncs landed in, when it is
 /// a plain folder directly in the sync root `root` once both are resolved:
@@ -787,8 +822,15 @@ impl Inner {
             if !valid_name(name) {
                 return Err(bad_name(name));
             }
-            if let Some((holder, spelled)) = self.name_holder(name, &key).await? {
-                let message = if holder == Holder::Paired {
+            let throwaway = ticket.ephemeral;
+            if let Some((holder, spelled)) = self.name_holder(name, &key, throwaway).await? {
+                let message = if holder == Holder::Synced {
+                    format!(
+                        "Folders synced from an earlier box named {name} are in {}. Move them, \
+                         or choose another name with `--name`.",
+                        self.synced_dir_text(name)
+                    )
+                } else if holder == Holder::Paired {
                     // A box whose key file was replaced pairs as a new key,
                     // so its old pairing still holds the name.
                     format!(
@@ -869,11 +911,28 @@ impl Inner {
         // Looked up again under the lock: a pairing or a forget since the
         // first look decides which name rule applies.
         let stored = self.paired_key(&key).await?;
+        // A new throwaway box must not take the folder of an earlier box:
+        // its forget would delete it. A box paired before owns its folder.
+        let folders = ephemeral && stored.is_none();
         let mut held_by_pairing = None;
         let name = match (&stored, given) {
             (Some(stored), _) => stored.name.clone(),
-            (None, Some(name)) => match self.name_holder(&name, &key).await? {
+            (None, Some(name)) => match self.name_holder(&name, &key, folders).await? {
                 None => name,
+                Some((Holder::Synced, _)) => {
+                    return Err(name_taken(
+                        &name,
+                        Holder::Synced,
+                        true,
+                        format!(
+                            "Folders synced from an earlier box named {name} are in {}. This \
+                             machine kept no pairing, and the box used up the pairing code. Get \
+                             a new pairing code with `devlanes daemon pair` on the box. Then move \
+                             the folders, or choose another name with `--name`.",
+                            self.synced_dir_text(&name)
+                        ),
+                    ));
+                }
                 Some((holder, spelled)) => {
                     let other = if holder == Holder::Paired {
                         format!(
@@ -899,7 +958,7 @@ impl Inner {
             },
             (None, None) => {
                 let base = derived_name(&answered);
-                let (name, holder) = self.free_name(&base, &key).await?;
+                let (name, holder) = self.free_name(&base, &key, folders).await?;
                 // A box whose key file was replaced pairs as a new key, and
                 // its old pairing holds the plain name: the answer says so,
                 // so a client can offer to forget it.
@@ -1012,17 +1071,23 @@ impl Inner {
             conn.close().await;
             self.remote.wake_others(conn.serial);
         }
-        let removed = self.forget_pairing(name, pairing, true).await;
+        let synced = self
+            .forget_pairing(name, pairing, true)
+            .await
+            .unwrap_or(Synced::Absent);
         drop(connecting);
-        if removed {
-            tracing::info!(host = %name, "forgot an ephemeral box that stayed unreachable and removed the folders synced from it");
-        } else {
-            tracing::info!(host = %name, "forgot an ephemeral box that stayed unreachable");
+        match synced {
+            Synced::Removed => {
+                tracing::info!(host = %name, "forgot a throwaway box that stayed unreachable and removed the folders synced from it")
+            }
+            _ => tracing::info!(host = %name, "forgot a throwaway box that stayed unreachable"),
         }
-        self.bus.emit(
-            devlanes_proto::remote::STATE_EVENT,
-            json!({"host": name, "state": "stopped"}),
-        );
+        // The last state of the box, with what the forget did.
+        let mut event = json!({"host": name, "state": "stopped", "forgotten": true});
+        if let (Some(event), Value::Object(fields)) = (event.as_object_mut(), synced.fields()) {
+            event.extend(fields);
+        }
+        self.bus.emit(devlanes_proto::remote::STATE_EVENT, event);
         self.announce_findings();
         self.reconcile_box_ports().await;
         self.reassign();
@@ -1032,15 +1097,15 @@ impl Inner {
     /// Deletes what forgetting the pairing `pairing` of box `name` deletes,
     /// with the connect lock held and the box's link already closed: its
     /// `p2p` row in `remote_hosts`, its lane choices and that pairing's
-    /// `p2p_boxes` row, and for an `ephemeral` box the folders synced from
-    /// it. True when those folders were removed. A failure is logged and
-    /// stops nothing after it.
+    /// `p2p_boxes` row. For an `ephemeral` box it also removes the folders
+    /// synced from it, and returns what it did with them. A failure is
+    /// logged and stops nothing after it.
     pub(super) async fn forget_pairing(
         &self,
         name: &str,
         pairing: &super::PeerPairing,
         ephemeral: bool,
-    ) -> bool {
+    ) -> Option<Synced> {
         // `remote_hosts` first, so a daemon that stops halfway never
         // restores a box whose pairing is gone, and `p2p_boxes` last, so
         // what is left is a pairing `remote ls` lists and that can be
@@ -1061,7 +1126,10 @@ impl Inner {
             tracing::warn!(%error, host = %name, "cannot forget the pairing with the box");
         }
         lock(&self.remote.restore_errors).remove(name);
-        ephemeral && self.remove_synced(name, &pairing.key).await
+        if !ephemeral {
+            return None;
+        }
+        Some(self.remove_synced(name, &pairing.key).await)
     }
 
     /// Removes `sync/<name>` under the devlanes home, where the syncs of the
@@ -1070,17 +1138,16 @@ impl Inner {
     /// paired peer to peer, a box reached over SSH or through a command, or
     /// a `remote.boxes` entry. A file system that ignores case gives them
     /// one folder.
-    /// True when it was removed.
-    async fn remove_synced(&self, name: &str, key: &str) -> bool {
-        match self.name_holder(name, key).await {
+    async fn remove_synced(&self, name: &str, key: &str) -> Synced {
+        match self.name_holder(name, key, false).await {
             Ok(None) => {}
             Ok(Some((holder, spelled))) => {
                 tracing::info!(host = %name, other = %spelled, "kept the folders synced from a forgotten box: {} has the same name", holder.text());
-                return false;
+                return Synced::Kept(KEPT_NAME_HELD);
             }
             Err(error) => {
                 tracing::warn!(code = %error.code, host = %name, "kept the folders synced from a forgotten box: cannot tell whether another box shares them");
-                return false;
+                return Synced::Kept(KEPT_NAME_HELD);
             }
         }
         let home = self.opts.home.clone();
@@ -1088,38 +1155,50 @@ impl Inner {
             Ok(dir) => dir,
             Err(error) => {
                 tracing::warn!(host = %name, %error, "kept the folders synced from a forgotten box");
-                return false;
+                return Synced::Kept(KEPT_REMOVAL_FAILED);
             }
         };
         let root = home.join("sync");
-        let removed = tokio::task::spawn_blocking(move || remove_synced_folder(&root, &dir)).await;
-        match removed {
-            Ok(Ok(removed)) => removed,
-            Ok(Err(error)) => {
-                tracing::warn!(host = %name, %error, "cannot remove the folders synced from a forgotten box");
-                false
+        let removed = tokio::task::spawn_blocking(move || {
+            // A write that was already on a blocking thread when its sync
+            // was aborted can still hold a file open, or recreate one.
+            let mut result = remove_synced_folder(&root, &dir);
+            for _ in 0..4 {
+                if result.is_ok() {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(250));
+                result = remove_synced_folder(&root, &dir);
             }
-            Err(error) => {
-                tracing::warn!(host = %name, %error, "cannot remove the folders synced from a forgotten box");
-                false
-            }
-        }
+            result
+        })
+        .await;
+        let error = match removed {
+            Ok(Ok(true)) => return Synced::Removed,
+            Ok(Ok(false)) => return Synced::Absent,
+            Ok(Err(error)) => error,
+            Err(error) => error.to_string(),
+        };
+        tracing::warn!(host = %name, %error, "cannot remove the folders synced from a forgotten box");
+        Synced::Kept(KEPT_REMOVAL_FAILED)
     }
 
     /// `base`, or the first of `base-2` to `base-9` no other box here has,
     /// for the box with key `key`, with what holds `base` when a suffix was
     /// needed. When all are taken, `box_name_taken` with `taken_by` the
-    /// holder of `base` itself, the name the box asked for.
+    /// holder of `base` itself, the name the box asked for. With `folders`,
+    /// an existing `sync/<name>` holds a name too.
     async fn free_name(
         &self,
         base: &str,
         key: &str,
+        folders: bool,
     ) -> Result<(String, Option<(Holder, String)>), RpcError> {
-        let Some((holder, spelled)) = self.name_holder(base, key).await? else {
+        let Some((holder, spelled)) = self.name_holder(base, key, folders).await? else {
             return Ok((base.to_owned(), None));
         };
         for candidate in (2..=9).map(|n| format!("{base}-{n}")) {
-            if self.name_holder(&candidate, key).await?.is_none() {
+            if self.name_holder(&candidate, key, folders).await?.is_none() {
                 return Ok((candidate, Some((holder, spelled))));
             }
         }
@@ -1153,10 +1232,14 @@ impl Inner {
     /// With the holder comes the name as it holds it, which may differ from
     /// `name` in case: a hint to forget it must name that spelling, since
     /// the forget looks the name up as stored.
+    ///
+    /// With `folders`, an existing `sync/<name>` holds the name too
+    /// ([`Holder::Synced`]).
     async fn name_holder(
         &self,
         name: &str,
         key: &str,
+        folders: bool,
     ) -> Result<Option<(Holder, String)>, RpcError> {
         let same = |other: &str| other.eq_ignore_ascii_case(name);
         let paired = self
@@ -1187,10 +1270,31 @@ impl Inner {
         if let Some(spelled) = recorded.or_else(live) {
             return Ok(Some((Holder::Reached, spelled)));
         }
-        Ok(self
-            .configured_box(name)
+        if let Some(entry) = self.configured_box(name).await {
+            return Ok(Some((Holder::Configured, entry)));
+        }
+        if folders && self.synced_dir_exists(name).await {
+            return Ok(Some((Holder::Synced, name.to_owned())));
+        }
+        Ok(None)
+    }
+
+    /// Whether `sync/<name>` exists under the devlanes home, as a folder, a
+    /// file or a link. A name that has no such path counts as having none.
+    async fn synced_dir_exists(&self, name: &str) -> bool {
+        let Ok(dir) = super::sync_box_dir(&self.opts.home, name) else {
+            return false;
+        };
+        tokio::task::spawn_blocking(move || std::fs::symlink_metadata(dir).is_ok())
             .await
-            .map(|entry| (Holder::Configured, entry)))
+            .unwrap_or(true)
+    }
+
+    /// `sync/<name>` under the devlanes home, for a message.
+    fn synced_dir_text(&self, name: &str) -> String {
+        super::sync_box_dir(&self.opts.home, name)
+            .map(|dir| dir.display().to_string())
+            .unwrap_or_else(|_| format!("sync/{name}"))
     }
 
     /// The key of the `remote.boxes` entry in the user config named `name`
@@ -1440,7 +1544,7 @@ mod tests {
                 hour,
                 fails,
                 Ends::Stopped(
-                    "for an hour, so devlanes stopped trying, forgot it and removed",
+                    "for an hour. Devlanes stopped trying and forgets this throwaway box",
                     true,
                 ),
             ),
@@ -1499,7 +1603,7 @@ mod tests {
                 RESTORE_GRACE,
                 fails,
                 Ends::Stopped(
-                    "since it was paired 2 hours ago, so devlanes stopped trying, forgot it",
+                    "since it was paired 2 hours ago. Devlanes stopped trying and forgets",
                     true,
                 ),
             ),
@@ -1604,7 +1708,7 @@ mod tests {
         assert!(
             error
                 .to_string()
-                .contains("for an hour, so devlanes stopped trying, forgot it"),
+                .contains("for an hour. Devlanes stopped trying and forgets"),
             "{error}"
         );
         assert!(attempts.gave_up().load(Ordering::SeqCst));
@@ -1854,14 +1958,16 @@ mod tests {
         assert_eq!(kept(&inner, "other").await, [true; 4]);
         assert!(inner.opts.home.join("sync").is_dir(), "the sync root stays");
         assert!(!lock(&inner.remote.hosts).contains_key("acme"));
-        let mut text = None;
+        let (mut text, mut last) = (None, None);
         loop {
             match bus.try_recv() {
-                Ok(event)
-                    if event.event == devlanes_proto::remote::STATE_EVENT
-                        && event.data["state"] == "failed" =>
-                {
-                    text = Some(event.data["error"].to_string());
+                Ok(event) if event.event == devlanes_proto::remote::STATE_EVENT => {
+                    if event.data["state"] == "failed" {
+                        text = Some(event.data["error"].to_string());
+                    }
+                    if event.data["host"] == "acme" {
+                        last = Some(event.data);
+                    }
                 }
                 Ok(_) | Err(tokio::sync::broadcast::error::TryRecvError::Lagged(_)) => {}
                 Err(_) => break,
@@ -1869,11 +1975,13 @@ mod tests {
         }
         assert!(
             text.as_deref()
-                .is_some_and(|text| text.contains("for 20 minutes")
-                    && text.contains("removed the folders synced from it")),
+                .is_some_and(|text| text.contains("for 20 minutes")),
             "{text:?}"
         );
-        let holder = inner.name_holder("acme", &"a".repeat(64)).await;
+        let stopped =
+            json!({"host": "acme", "state": "stopped", "forgotten": true, "removed_synced": true});
+        assert_eq!(last, Some(stopped));
+        let holder = inner.name_holder("acme", &"a".repeat(64), true).await;
         assert_eq!(holder.expect("holder"), None, "the name is free");
     }
 
@@ -1905,6 +2013,39 @@ mod tests {
         queued.await.expect("forget");
         assert_eq!(kept(&inner, "acme").await, [true; 4], "paired again");
 
+        // Another box took the name, paired at the same moment.
+        let again = inner
+            .store
+            .p2p_box("acme".into())
+            .await
+            .expect("row")
+            .expect("paired");
+        let deleted = inner
+            .store
+            .delete_p2p_pairing("acme".into(), again.peer_key.clone(), again.paired_at)
+            .await;
+        deleted.expect("unpaired");
+        let other = P2pBox {
+            peer_key: "f".repeat(64),
+            paired_at: first.paired_at,
+            ..again
+        };
+        inner.store.add_p2p_box(other).await.expect("another box");
+        inner.forget_peer_box("acme", 0, &first).await;
+        assert_eq!(kept(&inner, "acme").await, [true; 4], "another key");
+        let other = inner
+            .store
+            .p2p_box("acme".into())
+            .await
+            .expect("row")
+            .expect("paired");
+        let deleted = inner
+            .store
+            .delete_p2p_pairing("acme".into(), other.peer_key, other.paired_at)
+            .await;
+        deleted.expect("unpaired");
+        pair(&inner, "acme", 'e', true).await;
+
         connect(&inner, "acme").await;
         let serial = lock(&inner.remote.hosts)["acme"].serial;
         let current = pair(&inner, "acme", 'e', true).await;
@@ -1917,9 +2058,10 @@ mod tests {
         assert_eq!(kept(&inner, "acme").await, [true; 4], "shutdown");
     }
 
-    /// `disconnect` forgets a throwaway box, linked or only listed, and
-    /// removes its synced folder unless a `remote.boxes` entry of the same
-    /// name in another case could own it. An ordinary box keeps all.
+    /// `disconnect` forgets a throwaway box, linked, listed or unwanted. It
+    /// removes the box's synced folder unless a `remote.boxes` entry of the
+    /// same name in another case could own it. The answer gives the reason
+    /// for a kept folder. An ordinary box keeps all.
     #[tokio::test(start_paused = true)]
     async fn disconnecting_a_throwaway_box_forgets_it() {
         let home = tempfile::tempdir().expect("home");
@@ -1930,17 +2072,44 @@ mod tests {
         .expect("config");
         let engine = engine(home.path(), EPHEMERAL_RETRY_FOR).await;
         let inner = engine.inner.clone();
-        // (name, key, ephemeral, linked, what stays: pairing, record, choice, file)
+        // (name, key, ephemeral, linked, wanted, what stays: pairing,
+        // record, choice, file)
         let rows = [
-            ("temp", 'a', true, true, [false, false, false, false]),
-            ("listed", 'b', true, false, [false, false, false, false]),
-            ("shared", 'c', true, false, [false, false, false, true]),
-            ("kept", 'd', false, true, [true, true, false, true]),
+            ("temp", 'a', true, true, true, [false, false, false, false]),
+            (
+                "listed",
+                'b',
+                true,
+                false,
+                true,
+                [false, false, false, false],
+            ),
+            (
+                "unwanted",
+                'f',
+                true,
+                false,
+                false,
+                [false, false, false, false],
+            ),
+            (
+                "shared",
+                'c',
+                true,
+                false,
+                true,
+                [false, false, false, true],
+            ),
+            ("kept", 'd', false, true, true, [true, true, false, true]),
         ];
-        for (name, key, ephemeral, linked, stays) in rows {
+        for (name, key, ephemeral, linked, wanted, stays) in rows {
             pair(&inner, name, key, ephemeral).await;
             if linked {
                 connect(&inner, name).await;
+            }
+            if !wanted {
+                let unwanted = inner.store.set_remote_host_wanted(name.into(), false).await;
+                unwanted.expect("unwanted");
             }
             let listed = inner.host_list().await.expect("remote ls");
             let item = listed["items"]
@@ -1961,6 +2130,9 @@ mod tests {
             );
             let removed = answer.get("removed_synced").cloned();
             assert_eq!(removed, named(ephemeral && !stays[3]), "{answer}");
+            let held =
+                (ephemeral && stays[3]).then(|| json!([{"host": name, "reason": "name_held"}]));
+            assert_eq!(answer.get("kept_synced").cloned(), held, "{answer}");
             assert_eq!(kept(&inner, name).await, stays, "{name}");
         }
         // Without a name, every box: a linked throwaway one is forgotten.
@@ -2004,6 +2176,58 @@ mod tests {
             .await
             .expect("a plain connect");
         assert_eq!(retrying["state"], "reconnecting", "{retrying}");
+    }
+
+    /// A new throwaway pairing does not take a name whose `sync/<name>`
+    /// exists, as left by an earlier box or by a removal that failed: a
+    /// derived name moves on, and a given name is refused. A box paired
+    /// before keeps its name and folder, and an ordinary pairing ignores
+    /// folders.
+    #[tokio::test]
+    async fn a_throwaway_pairing_leaves_an_earlier_folder_alone() {
+        let home = tempfile::tempdir().expect("home");
+        let engine = engine(home.path(), EPHEMERAL_RETRY_FOR).await;
+        let inner = engine.inner.clone();
+        let id = MemoryPeers::new().endpoint().id().await.expect("id");
+        let addr = PeerAddr {
+            id,
+            relay: None,
+            direct: Vec::new(),
+        };
+        pair(&inner, "old", 'b', true).await;
+        // A removal that failed halfway leaves part of a folder.
+        std::fs::create_dir_all(home.path().join("sync/acme/app")).expect("leftover");
+        // (key, throwaway, given name, name kept or error code)
+        let rows = [
+            ('c', true, None, Ok("acme-2")),
+            ('d', true, Some("acme"), Err("box_name_taken")),
+            ('b', true, Some("old"), Ok("old")),
+            ('e', false, None, Ok("acme")),
+        ];
+        for (key, throwaway, given, expected) in rows {
+            let key = key.to_string().repeat(64);
+            let given = given.map(str::to_owned);
+            let kept = inner
+                .clone()
+                .keep_pairing(key, addr.clone(), throwaway, given, "acme".into())
+                .await
+                .map(|paired| paired.name);
+            match (kept, expected) {
+                (Ok(name), Ok(expected)) => assert_eq!(name, expected),
+                (Err(error), Err(code)) => {
+                    assert_eq!(error.code, code, "{error:?}");
+                    assert_eq!(error.data["taken_by"], "synced_folder", "{error:?}");
+                    let message = error.data["message"].as_str().unwrap_or_default();
+                    let folder = home.path().join("sync").join("acme");
+                    assert!(message.contains(&folder.display().to_string()), "{message}");
+                }
+                (kept, expected) => panic!("{kept:?} where {expected:?} was due"),
+            }
+        }
+        assert!(
+            synced_file(&inner, "old").exists(),
+            "a re-pair keeps its folder"
+        );
     }
 
     /// The folder of a forgotten box goes only when it is a plain folder

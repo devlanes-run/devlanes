@@ -446,6 +446,76 @@ async fn a_connect_with_once_makes_one_attempt() {
     .expect("timeout");
 }
 
+/// The next `remote.state` or prompt event on `frames`.
+async fn next_event(frames: &mut tokio::sync::mpsc::Receiver<Frame>) -> devlanes_proto::Event {
+    loop {
+        match frames.recv().await {
+            Some(Frame::Control(Control::Event(event))) => return event,
+            Some(_) => {}
+            None => panic!("the session ended"),
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+/// A second `connect` without `once`, made while a link's one attempt
+/// waits on its prompt, turns retrying back on. The attempt then fails, and
+/// the link retries instead of ending `failed`.
+async fn a_plain_connect_turns_retrying_back_on() {
+    tokio::time::timeout(LIMIT, async {
+        let tmp = temp();
+        let side = BoxSide::start(&tmp, "box", "20000-20124").await;
+        let client = ClientSide::start(&tmp, "client", "20125-20249", &side).await;
+        client.controls.sign_in.store(true, Ordering::SeqCst);
+        side.transport.refuse(false);
+        let connect = |id: u64, params: serde_json::Value| {
+            let (session, frames) = Session::local(id);
+            let engine = client.h.engine.clone();
+            let attached = session.clone();
+            let task = tokio::spawn(async move {
+                let request = Request {
+                    id,
+                    method: Method::Connect,
+                    params,
+                    context: Context::default(),
+                };
+                engine.handle(request, attached).await
+            });
+            (session, frames, task)
+        };
+        let once = json!({"host": "box", "background": true, "once": true});
+        let (first, mut first_frames, first_task) = connect(9_307, once);
+        let prompt = next_event(&mut first_frames).await;
+        assert_eq!(prompt.event, PROMPT_EVENT, "{prompt:?}");
+        // Its first event shows the second connect reached the link.
+        let (_second, mut second_frames, second_task) = connect(9_308, json!({"host": "box"}));
+        let first_state = next_event(&mut second_frames).await;
+        assert_eq!(first_state.event, STATE_EVENT, "{first_state:?}");
+
+        let stream = prompt.data["stream_id"].as_u64().expect("stream id");
+        client
+            .h
+            .engine
+            .input(stream, Bytes::from_static(PASSWORD.as_bytes()), first)
+            .await
+            .expect("answer");
+        let state = loop {
+            let event = next_event(&mut second_frames).await;
+            let state = event.data["state"].as_str().unwrap_or_default().to_owned();
+            if event.event == STATE_EVENT && matches!(state.as_str(), "reconnecting" | "failed") {
+                break state;
+            }
+        };
+        assert_eq!(state, "reconnecting");
+        first_task.abort();
+        second_task.abort();
+        client.stop().await;
+        side.stop().await;
+    })
+    .await
+    .expect("timeout");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 /// A `disconnect` while the restarted daemon's restore is about to open the
 /// box wins: the box ends up closed and unwanted, whichever of the two gets
