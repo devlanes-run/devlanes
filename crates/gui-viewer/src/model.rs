@@ -224,9 +224,20 @@ struct Win {
     pointer: Option<Point>,
     /// Since when the window shows Closed.
     closed_since: Option<Instant>,
-    /// It showed Waiting for the app right before Closed: the app closed it
-    /// while the service runs.
+    /// It showed Waiting for the app since it was last Unlocked: once Closed,
+    /// the app closed it while the service runs.
     waited: bool,
+}
+
+/// Whether a window showed Waiting since it was last Unlocked, after it
+/// showed `state`, when it had before (`before`). Other states between
+/// (Reconnecting while the link was silent, say) keep what it was.
+fn waited(before: bool, state: LockState) -> bool {
+    match state {
+        LockState::Waiting => true,
+        LockState::Unlocked => false,
+        _ => before,
+    }
 }
 
 /// The viewer's state and decisions.
@@ -358,9 +369,9 @@ impl Viewer {
     fn take_over(&mut self, index: usize, info: WindowInfo, now: Instant, ui: &mut impl Windows) {
         let win = &mut self.windows[index];
         let size = win.resize.reconnected(info.size, now);
+        win.waited = waited(win.waited, info.lock);
         win.lock = info.lock;
         win.closed_since = None;
-        win.waited = false;
         win.info = info;
         if win.open {
             let local = win.local;
@@ -470,9 +481,7 @@ impl Viewer {
             Event::Lock { window, state } => {
                 if let Some(index) = self.index_of(window) {
                     let win = &mut self.windows[index];
-                    if state == LockState::Closed {
-                        win.waited = win.lock == LockState::Waiting;
-                    }
+                    win.waited = waited(win.waited, state);
                     win.lock = state;
                     win.resize.client_reported();
                 }

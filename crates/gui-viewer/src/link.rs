@@ -355,14 +355,14 @@ fn apply(client: &Client, out: Out, tell: &Tell, check: &Option<UnitCheck>, reco
 /// before the connection's runtime ends the process.
 const BACKSTOP: Duration = Duration::from_secs(5);
 
-/// Ends the process when the window thread did not end the viewer
-/// [`BACKSTOP`] after the end time [`crate::model::CLOSED_LINGER`] set, so a
-/// stuck event loop cannot keep the one-viewer lock. Exit code 0: the
-/// service is gone, which is how a viewer ends.
+/// Ends the process with [`crate::BACKSTOP_EXIT`] when the window thread did
+/// not end the viewer [`BACKSTOP`] after the end time
+/// [`crate::model::CLOSED_LINGER`] set, so a stuck event loop cannot keep
+/// the one-viewer lock.
 async fn backstop() {
     tokio::time::sleep(crate::model::CLOSED_LINGER + BACKSTOP).await;
     tracing::warn!("the viewer did not end after its service was gone; ending the process");
-    std::process::exit(0);
+    std::process::exit(crate::BACKSTOP_EXIT);
 }
 
 /// Runs the unit check in the background and reports its answer.

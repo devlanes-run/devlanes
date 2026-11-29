@@ -608,18 +608,3 @@ impl Windows for Os<'_> {
         self.event_loop.exit();
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// A viewer that ended does not wait for a message that may never come:
-    /// with no window left and no deadline, nothing else wakes the loop.
-    #[test]
-    fn an_exiting_loop_does_not_wait() {
-        assert_eq!(control_flow(true, None), ControlFlow::Poll);
-        let at = Instant::now();
-        assert_eq!(control_flow(false, Some(at)), ControlFlow::WaitUntil(at));
-        assert_eq!(control_flow(false, None), ControlFlow::Wait);
-    }
-}

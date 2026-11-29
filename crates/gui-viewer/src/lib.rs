@@ -31,6 +31,17 @@ use winit::event_loop::EventLoop;
 
 pub use link::UnitCheck;
 
+/// The exit code of a viewer whose window thread had not ended 5 seconds
+/// after the viewer's end time (its service gone), which the connection's
+/// runtime then ends: a stuck event loop, which a test can tell from the
+/// ordinary end (0). It comes 8 seconds after the viewer saw its service
+/// gone. The daemon's auto-open reports a viewer that ended with a failure
+/// only within 10 seconds of its start, so it reports this one (as
+/// `exited` with code 4) only for a service gone within 2 seconds of the
+/// viewer's start, and ignores it otherwise; `devlanes gui open`, which
+/// watches a new viewer for one second, never sees it.
+pub const BACKSTOP_EXIT: i32 = 4;
+
 /// How often the viewer looks for a `devlanes gui open` asking for its windows.
 const SHOW_POLL: Duration = Duration::from_secs(1);
 
@@ -76,7 +87,9 @@ pub enum ViewerError {
 }
 
 /// Runs the viewer on this thread, which must be the main thread, until the
-/// service is gone or the process is ended.
+/// service is gone or the process is ended. When the window thread has not
+/// ended 5 seconds after the viewer's end time, the connection's runtime
+/// ends the process with [`BACKSTOP_EXIT`].
 pub fn run(options: Options) -> Result<(), ViewerError> {
     if !devlanes_gui_client::display::here() {
         return Err(ViewerError::NoDisplay);

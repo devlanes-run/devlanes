@@ -331,7 +331,12 @@ fn a_viewer_whose_app_closed_its_last_window_waits_for_the_next() {
     // The app closes that one too, and the service restarts: its new host
     // is dialed again and its window opens.
     let restart = at(t0, 20_000);
-    for state in [LockState::Waiting, LockState::Closed] {
+    // A silent link shows Reconnecting during the app's grace.
+    for state in [
+        LockState::Waiting,
+        LockState::Reconnecting,
+        LockState::Closed,
+    ] {
         viewer.event(
             Event::Lock {
                 window: WindowId(2),

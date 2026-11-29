@@ -328,11 +328,8 @@ async fn a_viewer_without_windows_ends_with_its_service() {
         let _ = timeout(TIMEOUT, pipe.read_to_string(&mut stderr)).await;
     }
     let status = ended.unwrap_or_else(|_| panic!("the viewer did not end: {stderr}"));
-    assert!(status.expect("waited").success(), "{stderr}");
-    assert!(
-        stderr.contains("event loop returned"),
-        "the viewer ended some other way: {stderr}"
-    );
+    // 0 through its own event loop; the backstop would end it with 4.
+    assert_eq!(status.expect("waited").code(), Some(0), "{stderr}");
 }
 
 /// Stops the host as the runner does on Unix, with SIGTERM, and waits.
