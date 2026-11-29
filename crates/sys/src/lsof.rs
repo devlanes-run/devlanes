@@ -2,7 +2,26 @@
 
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 
-use crate::ListeningSocket;
+use crate::{Error, ListeningSocket};
+
+/// The listeners of an lsof run that exited with `status`. lsof exits 1 for
+/// nothing matched and also for any PID of `-p` it could not find: a process
+/// of the list that exited between the process scan and lsof, which on a busy
+/// machine is common, still leaves the others' sockets in the output. Only
+/// another status, or none (a signal), is a failure.
+pub(crate) fn listeners(
+    status: Option<i32>,
+    stdout: &str,
+    stderr: &str,
+) -> Result<Vec<ListeningSocket>, Error> {
+    match status {
+        Some(0 | 1) => Ok(parse(stdout)),
+        _ => Err(Error::Tool {
+            tool: "lsof",
+            detail: stderr.to_owned(),
+        }),
+    }
+}
 
 /// Parses field-mode output: `p<pid>` starts a process, `f` a file, `t` the address
 /// family and `n` the name, which comes last within each file.
@@ -67,5 +86,20 @@ mod tests {
                 (11, "0.0.0.0:81".into()),
             ]
         );
+    }
+
+    /// A PID of the list that is gone makes lsof exit 1 with the other
+    /// processes' sockets still printed; they count. Another status fails.
+    #[test]
+    fn a_vanished_pid_keeps_the_others_listeners() {
+        let output = "p10\nf5\ntIPv4\nn127.0.0.1:26002\n";
+        // `listeners` here is the test above.
+        let run = super::listeners;
+        let found = run(Some(1), output, "lsof: no process ID 4242\n").expect("listeners");
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].pid, 10);
+        assert!(run(Some(1), "", "").expect("nothing").is_empty());
+        assert!(run(Some(2), output, "lsof: bad option").is_err());
+        assert!(run(None, output, "").is_err());
     }
 }
