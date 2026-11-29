@@ -47,10 +47,10 @@ kind: reference
 | What you see | Cause | Fix |
 |---|---|---|
 | `needs_auth` in `devlanes remote ls` | Reconnecting needs your SSH password, passphrase or host key | `devlanes remote connect BOX` in a terminal |
-| `needs_pairing` in `devlanes remote ls` | The box no longer accepts this machine | [Connect to a box](how-to/remote/connect.md) |
-| `the box is not reachable` when connecting with a ticket | The box's daemon is not running, the ticket is more than 10 minutes old, or the box's address changed | Start the box's daemon and try again; get a new ticket from `devlanes daemon pair` on the box if this one is over 10 minutes old or the box's address changed |
-| `the box is not reachable` for a box paired by ticket that connected before | The box's key changed: its devlanes home or `p2p-key` was replaced | `devlanes remote disconnect BOX --forget`, then `devlanes remote connect <ticket> --name BOX` with a new ticket from `devlanes daemon pair` on the box |
-| `no direct connection to the box formed` | The networks between the two machines allow no direct path, and devlanes does not keep a connection going through a relay | Connect over SSH ([Connect to a box](how-to/remote/connect.md)) or [Tailscale](how-to/remote/tailscale.md) |
+| `needs_pairing` in `devlanes remote ls` | The box no longer accepts this machine | A new code, as [Connect to a box over SSH](how-to/remote/connect-over-ssh.md) shows |
+| `the box is not reachable` when pairing | The box's daemon is not running, the ticket is more than 10 minutes old, or the box's address changed | Start the box's daemon and try again; get a new ticket from `devlanes daemon pair` on the box if this one is over 10 minutes old or the box's address changed |
+| `the box is not reachable` for a box that connected before | The box's key changed: its devlanes home or `p2p-key` was replaced | `devlanes remote disconnect BOX --forget`, then `devlanes remote connect <ticket> --name BOX` with a new ticket from `devlanes daemon pair` on the box |
+| `no direct connection to the box formed` | The networks between the two machines allow no direct path, and devlanes does not keep a connection going through a relay | Connect [over SSH](how-to/remote/connect-over-ssh.md) or [Tailscale](how-to/remote/tailscale.md) |
 | `the box has no pairing ticket open` | The ticket expired, was used already, or the box's daemon restarted since it was printed | A new ticket from `devlanes daemon pair` on the box |
-| `the box's relay HOST is not one this machine uses` | The box uses a relay missing from this machine's `remote.relays` | If you trust that relay, add it to `remote.relays` and run `devlanes daemon restart` ([Connect to a box with a ticket](how-to/remote/connect-by-ticket.md)) |
+| `the box's relay HOST is not one this machine uses` | The box uses a relay missing from this machine's `remote.relays` | If you trust that relay, add it to `remote.relays` and run `devlanes daemon restart` ([Remote mirroring](concepts/remote-mirroring.md#devlanes-runs-two-relays)) |
 | Other states and warnings of `devlanes remote ls` | | [Remote connection states](reference/remote-states.md) |

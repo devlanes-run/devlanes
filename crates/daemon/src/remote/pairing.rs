@@ -661,10 +661,9 @@ impl Inner {
                 .map_err(|_| {
                     RpcError::new(
                         "ticket_not_ready",
-                        json!({"message": "this machine was still reading the clients paired \
-                                           with it by ticket; run devlanes daemon pair again in \
-                                           a few seconds, or devlanes daemon pair --ticket to \
-                                           wait for it"}),
+                        json!({"message": "this machine was still reading its paired clients; \
+                                           run devlanes daemon pair again in a few seconds, or \
+                                           devlanes daemon pair --ticket to wait for it"}),
                         1,
                     )
                 })?,

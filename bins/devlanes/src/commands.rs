@@ -1243,8 +1243,8 @@ fn hint_for(error: &RpcError, request: &Request) -> Option<Hint> {
                 && error.data.get("name").is_none() =>
         {
             Some(Hint(
-                "if this machine's devlanes daemon is older than this devlanes, it cannot pair \
-                 by ticket; run devlanes daemon restart"
+                "if this machine's devlanes daemon is older than this devlanes, it cannot read \
+                 the ticket; run devlanes daemon restart"
                     .into(),
             ))
         }

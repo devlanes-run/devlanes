@@ -4,11 +4,11 @@ description: The main branch of myapp runs on a box, and the browser on your mac
 kind: learn
 ---
 
-The main branch of myapp moves onto a box: a machine that runs lanes of its own, which your machine mirrors under the same hostnames and port numbers. Here the box is devbox, a container you reach with Docker's exec command. A VPS reached over SSH works the same way.
+The main branch of myapp moves onto a box: a machine that runs lanes of its own, which your machine mirrors under the same hostnames and port numbers. Here the box is my-vps, a server with more room than your laptop.
 
 ## The box runs myapp
 
-devbox has devlanes installed, a Docker engine of its own and a clone of myapp on the main branch. [Prepare a box](../how-to/remote/prepare-a-box.md) has the steps.
+my-vps runs devlanes as a login service. It has Docker and a clone of myapp on the main branch. [Prepare a box](../how-to/remote/prepare-a-box.md) has the steps.
 
 ```console title="on the box"
 $ devlanes start --no-ui
@@ -22,30 +22,21 @@ Lane 0 of myapp starts on the box, with its own Postgres container, at `myapp.lo
 $ devlanes daemon pair
 ```
 
-The box prints a one-time pairing code. By default it serves only machines that have paired with it.
-
-On your machine, your user config gets one entry that says how to reach the box: a command that runs devlanes' end of the connection inside the container.
-
-```yaml devlanes-user
-remote:
-  boxes:
-    devbox:
-      command: [docker, exec, -i, devbox, devlanes, tunnel, --stdio]
-```
+The box serves only machines it has paired with. It prints a ticket, which pairs one machine within 10 minutes.
 
 ```console title="~/dev/myapp"
-$ devlanes remote connect devbox --background --code V7G3-AFH2
+$ devlanes remote connect dlp1... --name my-vps --background
 ```
 
-Your daemon connects to the box and keeps the connection. It trades the code for a token, so later connections need no code. A box you reach over SSH needs no entry: `devlanes remote connect` takes the SSH destination.
+Your daemon pairs with the box under the name my-vps and connects to it directly, encrypted end to end. It keeps the connection. Later connects take the name alone.
 
 ## You choose the box's lane
 
 ```console title="~/dev/myapp"
-$ devlanes remote use devbox myapp@0
+$ devlanes remote use my-vps myapp@0
 ```
 
-From then on, the hostnames of myapp's lane 0 lead to devbox. A lane on your own machine with the same hostnames keeps them until you choose the box's lane this way.
+From then on, the hostnames of myapp's lane 0 lead to my-vps. A lane on your own machine with the same hostnames keeps them until you choose the box's lane this way.
 
 ## The browser opens the box's lane
 
@@ -58,12 +49,12 @@ flowchart LR
     browser["Browser<br/>https://myapp.localhost"]
     daemon["devlanes daemon"]
   end
-  subgraph box["devbox, the box"]
+  subgraph box["my-vps, the box"]
     boxdaemon["devlanes daemon"]
     web["myapp lane 0: web"]
   end
   browser --> daemon
-  daemon -- "one connection" --> boxdaemon
+  daemon -- "one direct connection" --> boxdaemon
   boxdaemon --> web
 ```
 
@@ -73,7 +64,7 @@ You start and stop the box's lane in a shell on the box, and work with it from y
 
 - [Prepare a box](../how-to/remote/prepare-a-box.md)
 - [Connect to a box](../how-to/remote/connect.md)
-- [Connect to a box with a ticket](../how-to/remote/connect-by-ticket.md)
+- [Connect to a box over SSH](../how-to/remote/connect-over-ssh.md)
 - [Connect to a box through a command](../how-to/remote/connect-by-command.md)
 - [Work with several boxes](../how-to/remote/several-boxes.md)
 - [Remote mirroring](../concepts/remote-mirroring.md)

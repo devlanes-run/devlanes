@@ -92,7 +92,7 @@ devlanes daemon pair [OPTIONS]
 ```
 
 - `--ticket`: Print only the ticket, with or without a terminal, and make no code.
-- `--ephemeral`: Make a ticket for a throwaway box, which the other machine forgets once it is unreachable for an hour. Implies --ticket.
+- `--ephemeral`: Make a ticket for a throwaway box. The other machine forgets it, with the folders synced from it, once it is unreachable for remote.forget_throwaway_after there (an hour by default), or at once on devlanes remote disconnect. Implies --ticket.
 
 ## devlanes daemon clients
 

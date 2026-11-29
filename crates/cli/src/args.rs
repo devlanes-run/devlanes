@@ -809,11 +809,13 @@ pub enum RemoteCommand {
     /// Connect to a box and mirror its lanes, ports and hostnames here
     ///
     /// With a ticket from `devlanes daemon pair` on the box, this machine pairs
-    /// with the box and connects to it peer to peer, without SSH. It keeps the
-    /// box under a name, printed once paired, and `devlanes remote connect NAME`
-    /// connects to it again later without a ticket.
+    /// with the box and connects to it directly, peer to peer and encrypted end
+    /// to end. It keeps the box under a name and prints it. Later,
+    /// `devlanes remote connect NAME` connects again. A box reached over SSH or
+    /// through a remote.boxes command is named by its SSH destination or
+    /// remote.boxes name, and pairs once with --code.
     Connect {
-        /// A pairing ticket from devlanes daemon pair on the box, a box name paired by ticket or from remote.boxes in the user config, or an SSH destination
+        /// A ticket from devlanes daemon pair on the box, the name of a paired box or of a remote.boxes entry, or an SSH destination
         #[arg(id = "connect_host", value_name = "HOST")]
         host: String,
         /// Return once connected instead of staying attached for prompts
@@ -822,7 +824,7 @@ pub enum RemoteCommand {
         /// One-time pairing code from devlanes daemon pair on the box, for a box reached over SSH or remote.boxes
         #[arg(long, value_name = "CODE")]
         code: Option<String>,
-        /// Name to keep the box under when pairing by ticket [default: the box's own host name]
+        /// Name to keep the box under when pairing with a ticket [default: the box's own host name]
         #[arg(long, value_name = "NAME")]
         name: Option<String>,
     },
@@ -831,7 +833,7 @@ pub enum RemoteCommand {
         /// Box to disconnect [default: every box]
         #[arg(id = "disconnect_host", value_name = "HOST")]
         host: Option<String>,
-        /// Also delete the pairing of a box paired by ticket, so connecting it again needs a new ticket. The box keeps accepting this machine until devlanes daemon revoke there, and folders synced from it stay on disk
+        /// Also delete the pairing of a box connected directly, so the next connect needs a new ticket. The box keeps accepting this machine until devlanes daemon revoke there. Folders synced from it stay on disk. A throwaway box (from daemon pair --ephemeral) is forgotten with its synced folders on any disconnect
         #[arg(long, requires = "disconnect_host")]
         forget: bool,
     },
@@ -1042,7 +1044,7 @@ pub enum DaemonCommand {
         /// Print only the ticket, with or without a terminal, and make no code
         #[arg(long)]
         ticket: bool,
-        /// Make a ticket for a throwaway box, which the other machine forgets once it is unreachable for an hour. Implies --ticket
+        /// Make a ticket for a throwaway box. The other machine forgets it, with the folders synced from it, once it is unreachable for remote.forget_throwaway_after there (an hour by default), or at once on devlanes remote disconnect. Implies --ticket
         #[arg(long)]
         ephemeral: bool,
     },
@@ -1665,7 +1667,7 @@ impl Cli {
                         }),
                         (false, _, Some(_)) => {
                             return Err(Error::Usage(
-                                "--name applies only when pairing by ticket; pass it with the \
+                                "--name applies only when pairing with a ticket; pass it with the \
                                  ticket from `devlanes daemon pair` on the box"
                                     .into(),
                             ));
