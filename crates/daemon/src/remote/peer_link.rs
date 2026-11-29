@@ -8,6 +8,7 @@
 
 use std::{
     net::SocketAddr,
+    path::Path,
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
@@ -38,14 +39,20 @@ use crate::{engine::Inner, model::lock};
 pub(super) const RETRY_FOR: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// [`RETRY_FOR`] for a box paired with an ephemeral ticket, which is then
-/// forgotten.
-pub(super) const EPHEMERAL_RETRY_FOR: Duration = Duration::from_secs(60 * 60);
+/// forgotten: the default of `EngineOptions::ephemeral_window`.
+pub(crate) const EPHEMERAL_RETRY_FOR: Duration = Duration::from_secs(60 * 60);
 
 /// The least a link the restore opens tries before it may give up, also
 /// when the box was last reached longer ago than its window: the time this
 /// machine was off says nothing about the box, and right after a start the
 /// network may not be up yet.
 pub(super) const RESTORE_GRACE: Duration = Duration::from_secs(10 * 60);
+
+/// The shortest window an ephemeral box gets, whatever is configured. A
+/// shorter one would end on one or two attempts: they run up to 2 minutes
+/// apart, a dial to a box that is gone takes up to 30 seconds, and after a
+/// restart or a sleep [`RESTORE_GRACE`] grants this much anyway.
+pub(super) const MIN_EPHEMERAL_WINDOW: Duration = RESTORE_GRACE;
 
 /// Why a link to a box paired by ticket stopped for good. Not a
 /// [`PeerError`]: their texts are about one dial, and wrapping these in one
@@ -67,9 +74,9 @@ pub(super) enum PeerLinkError {
     /// An ephemeral box stayed unreachable for its window, so it is
     /// forgotten.
     #[error(
-        "box {name} has not been reachable {since}, so devlanes stopped trying and forgot it. To \
-         use it again, run `devlanes daemon pair` on the box, then `devlanes remote connect \
-         <ticket>` here."
+        "box {name} has not been reachable {since}, so devlanes stopped trying, forgot it and \
+         removed the folders synced from it. To use it again, run `devlanes daemon pair` on the \
+         box, then `devlanes remote connect <ticket>` here."
     )]
     GaveUpEphemeral {
         /// The box's name here.
@@ -328,6 +335,8 @@ pub(super) struct PeerAttempts {
     inner: Arc<dyn Transport>,
     name: String,
     ephemeral: bool,
+    /// How long the box may stay unreachable.
+    window: Duration,
     /// When the next failed dial ends the link; `None` while the last dial
     /// connected, so the box was reachable then.
     deadline: Mutex<Option<Instant>>,
@@ -354,18 +363,20 @@ pub(super) struct PeerAttempts {
 const ASLEEP_AFTER: Duration = Duration::from_secs(2 * 2 * 60);
 
 impl PeerAttempts {
-    /// Tries box `name` through `inner` for [`RETRY_FOR`], or
-    /// [`EPHEMERAL_RETRY_FOR`] when `ephemeral`. A link the restore opened
-    /// (`restored`) gets what is left of that since the box was last
-    /// reached, and at least [`RESTORE_GRACE`]; one a person started gets it
-    /// all.
+    /// Tries box `name` through `inner` for [`RETRY_FOR`]. A throwaway box
+    /// gets its `ephemeral` window instead, at least
+    /// [`MIN_EPHEMERAL_WINDOW`]. A link the restore opened (`restored`) gets
+    /// what is left of that since the box was last reached, and at least
+    /// [`RESTORE_GRACE`]; one a person started gets it all.
     pub(super) fn new(
         inner: Arc<dyn Transport>,
         name: &str,
-        ephemeral: bool,
+        ephemeral: Option<Duration>,
         restored: Option<Unreached>,
     ) -> Self {
-        let window = Self::window(ephemeral);
+        // The floor is applied here too, where the configured value enters,
+        // so no caller can make a window end on one or two attempts.
+        let window = ephemeral.map_or(RETRY_FOR, |window| window.max(MIN_EPHEMERAL_WINDOW));
         let now = Instant::now();
         let left = match restored {
             Some(unreached) => window.saturating_sub(unreached.away).max(RESTORE_GRACE),
@@ -374,7 +385,8 @@ impl PeerAttempts {
         Self {
             inner,
             name: name.to_owned(),
-            ephemeral,
+            ephemeral: ephemeral.is_some(),
+            window,
             deadline: Mutex::new(Some(now + left)),
             last_attempt: Mutex::new(None),
             restored: Mutex::new(restored.map(|unreached| {
@@ -391,15 +403,6 @@ impl PeerAttempts {
     pub(super) fn stops_with(mut self, shutdown: CancellationToken) -> Self {
         self.shutdown = shutdown;
         self
-    }
-
-    /// How long a box may stay unreachable.
-    fn window(ephemeral: bool) -> Duration {
-        if ephemeral {
-            EPHEMERAL_RETRY_FOR
-        } else {
-            RETRY_FOR
-        }
     }
 
     /// Set once the link stopped trying because the box stayed away.
@@ -452,7 +455,7 @@ impl Transport for PeerAttempts {
             let mut deadline = lock(&self.deadline);
             // The first failure after a connection starts the window: the
             // box was reached until about then.
-            let at = deadline.get_or_insert(now + Self::window(self.ephemeral));
+            let at = deadline.get_or_insert(now + self.window);
             if gap.is_some_and(|gap| gap > ASLEEP_AFTER) {
                 *at = (*at).max(now + RESTORE_GRACE);
             }
@@ -474,7 +477,7 @@ impl Transport for PeerAttempts {
             }
             // At least the window passed since the first failure, also
             // after a gap that granted more.
-            None => format!("for {}", span(Self::window(self.ephemeral))),
+            None => format!("for {}", span(self.window)),
         };
         Err(TransportError::permanent(if self.ephemeral {
             PeerLinkError::GaveUpEphemeral { name, since }
@@ -536,8 +539,9 @@ impl Inner {
             None
         };
         let transport = Arc::new(PeerTransport::new(endpoint, addr));
+        let ephemeral = paired.ephemeral.then_some(self.opts.ephemeral_window);
         Ok(
-            PeerAttempts::new(transport, &paired.name, paired.ephemeral, unreached)
+            PeerAttempts::new(transport, &paired.name, ephemeral, unreached)
                 .stops_with(self.shutdown.clone()),
         )
     }
@@ -706,6 +710,35 @@ fn pairing_dial_failed(label: &str, error: &TransportError) -> RpcError {
         ),
         _ => super::remote_failed(label, reason),
     }
+}
+
+/// Removes `dir`, the folder a forgotten box's syncs landed in, when it is
+/// a plain folder directly in the sync root `root` once both are resolved:
+/// never `root` itself, nor a link or junction, nor anything one points
+/// at. False when there is no such folder. Blocking.
+fn remove_synced_folder(root: &Path, dir: &Path) -> Result<bool, String> {
+    let shown = dir.display();
+    let meta = match std::fs::symlink_metadata(dir) {
+        Ok(meta) => meta,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(error) => return Err(format!("{shown}: {error}")),
+    };
+    if meta.file_type().is_symlink() || !meta.is_dir() {
+        return Err(format!("{shown} is not a plain folder"));
+    }
+    // Resolved and compared, so a junction the check above misses, or a
+    // name that resolves elsewhere, still leaves everything as it is.
+    let resolve = |path: &Path| {
+        std::fs::canonicalize(path).map_err(|error| format!("{}: {error}", path.display()))
+    };
+    let (root, resolved) = (resolve(root)?, resolve(dir)?);
+    if resolved == root || resolved.parent() != Some(root.as_path()) {
+        return Err(format!("{shown} is not directly in the sync folder"));
+    }
+    // `dir`, not what it resolves to: the removal does not follow links,
+    // also below it, should one replace the folder after the checks.
+    crate::files::remove_dir_all(dir).map_err(|error| format!("{shown}: {error}"))?;
+    Ok(true)
 }
 
 /// The `bad_request` for a name a box cannot be given.
@@ -974,9 +1007,40 @@ impl Inner {
             }
         };
         if let Some(conn) = conn {
+            // Waits for the link and its sync tasks, so nothing writes into
+            // the folders the forget removes.
             conn.close().await;
             self.remote.wake_others(conn.serial);
         }
+        let removed = self.forget_pairing(name, pairing, true).await;
+        drop(connecting);
+        if removed {
+            tracing::info!(host = %name, "forgot an ephemeral box that stayed unreachable and removed the folders synced from it");
+        } else {
+            tracing::info!(host = %name, "forgot an ephemeral box that stayed unreachable");
+        }
+        self.bus.emit(
+            devlanes_proto::remote::STATE_EVENT,
+            json!({"host": name, "state": "stopped"}),
+        );
+        self.announce_findings();
+        self.reconcile_box_ports().await;
+        self.reassign();
+        self.publish_routes();
+    }
+
+    /// Deletes what forgetting the pairing `pairing` of box `name` deletes,
+    /// with the connect lock held and the box's link already closed: its
+    /// `p2p` row in `remote_hosts`, its lane choices and that pairing's
+    /// `p2p_boxes` row, and for an `ephemeral` box the folders synced from
+    /// it. True when those folders were removed. A failure is logged and
+    /// stops nothing after it.
+    pub(super) async fn forget_pairing(
+        &self,
+        name: &str,
+        pairing: &super::PeerPairing,
+        ephemeral: bool,
+    ) -> bool {
         // `remote_hosts` first, so a daemon that stops halfway never
         // restores a box whose pairing is gone, and `p2p_boxes` last, so
         // what is left is a pairing `remote ls` lists and that can be
@@ -997,16 +1061,49 @@ impl Inner {
             tracing::warn!(%error, host = %name, "cannot forget the pairing with the box");
         }
         lock(&self.remote.restore_errors).remove(name);
-        drop(connecting);
-        tracing::info!(host = %name, "forgot an ephemeral box that stayed unreachable");
-        self.bus.emit(
-            devlanes_proto::remote::STATE_EVENT,
-            json!({"host": name, "state": "stopped"}),
-        );
-        self.announce_findings();
-        self.reconcile_box_ports().await;
-        self.reassign();
-        self.publish_routes();
+        ephemeral && self.remove_synced(name, &pairing.key).await
+    }
+
+    /// Removes `sync/<name>` under the devlanes home, where the syncs of the
+    /// forgotten box `name`, key `key`, landed, unless another box could
+    /// own it too. Such a box has the same name in any case: another box
+    /// paired peer to peer, a box reached over SSH or through a command, or
+    /// a `remote.boxes` entry. A file system that ignores case gives them
+    /// one folder.
+    /// True when it was removed.
+    async fn remove_synced(&self, name: &str, key: &str) -> bool {
+        match self.name_holder(name, key).await {
+            Ok(None) => {}
+            Ok(Some((holder, spelled))) => {
+                tracing::info!(host = %name, other = %spelled, "kept the folders synced from a forgotten box: {} has the same name", holder.text());
+                return false;
+            }
+            Err(error) => {
+                tracing::warn!(code = %error.code, host = %name, "kept the folders synced from a forgotten box: cannot tell whether another box shares them");
+                return false;
+            }
+        }
+        let home = self.opts.home.clone();
+        let dir = match super::sync_box_dir(&home, name) {
+            Ok(dir) => dir,
+            Err(error) => {
+                tracing::warn!(host = %name, %error, "kept the folders synced from a forgotten box");
+                return false;
+            }
+        };
+        let root = home.join("sync");
+        let removed = tokio::task::spawn_blocking(move || remove_synced_folder(&root, &dir)).await;
+        match removed {
+            Ok(Ok(removed)) => removed,
+            Ok(Err(error)) => {
+                tracing::warn!(host = %name, %error, "cannot remove the folders synced from a forgotten box");
+                false
+            }
+            Err(error) => {
+                tracing::warn!(host = %name, %error, "cannot remove the folders synced from a forgotten box");
+                false
+            }
+        }
     }
 
     /// `base`, or the first of `base-2` to `base-9` no other box here has,
@@ -1343,7 +1440,7 @@ mod tests {
                 hour,
                 fails,
                 Ends::Stopped(
-                    "for an hour, so devlanes stopped trying and forgot it",
+                    "for an hour, so devlanes stopped trying, forgot it and removed",
                     true,
                 ),
             ),
@@ -1402,7 +1499,7 @@ mod tests {
                 RESTORE_GRACE,
                 fails,
                 Ends::Stopped(
-                    "since it was paired 2 hours ago, so devlanes stopped trying and forgot it",
+                    "since it was paired 2 hours ago, so devlanes stopped trying, forgot it",
                     true,
                 ),
             ),
@@ -1420,7 +1517,8 @@ mod tests {
                 outcomes: Mutex::new(VecDeque::from([dial])),
                 memory: memory.clone(),
             });
-            let attempts = PeerAttempts::new(inner, "acme", ephemeral, restored);
+            let window = ephemeral.then_some(EPHEMERAL_RETRY_FOR);
+            let attempts = PeerAttempts::new(inner, "acme", window, restored);
             tokio::time::advance(waited).await;
             let row = format!("{ephemeral} {restored:?} {waited:?}");
             let gave_up = || attempts.gave_up().load(Ordering::SeqCst);
@@ -1477,7 +1575,7 @@ mod tests {
             away: 23 * hour,
             paired: false,
         };
-        let attempts = PeerAttempts::new(inner, "acme", false, Some(restored));
+        let attempts = PeerAttempts::new(inner, "acme", None, Some(restored));
         assert!(attempts.connect().await.is_ok(), "the box answered");
         tokio::time::advance(2 * hour).await;
         let (after, error) = dial_until_stopped(&attempts, 25 * hour).await;
@@ -1496,7 +1594,7 @@ mod tests {
             outcomes: Mutex::new(VecDeque::new()),
             memory,
         });
-        let attempts = PeerAttempts::new(inner, "acme", true, None);
+        let attempts = PeerAttempts::new(inner, "acme", Some(EPHEMERAL_RETRY_FOR), None);
         let first = attempts.connect().await.err().expect("unreachable");
         assert!(!first.is_permanent(), "{first}");
         tokio::time::advance(Duration::from_secs(3 * 60 * 60)).await;
@@ -1506,10 +1604,46 @@ mod tests {
         assert!(
             error
                 .to_string()
-                .contains("for an hour, so devlanes stopped trying and forgot it"),
+                .contains("for an hour, so devlanes stopped trying, forgot it"),
             "{error}"
         );
         assert!(attempts.gave_up().load(Ordering::SeqCst));
+    }
+
+    /// A configured window bounds an ephemeral box and its give-up text
+    /// names it; one under the floor counts as the floor, and a restored
+    /// link's share is taken from the configured window.
+    #[tokio::test(start_paused = true)]
+    async fn a_configured_window_bounds_an_ephemeral_box() {
+        let minute = Duration::from_secs(60);
+        let restored = Some(Unreached {
+            away: 14 * minute,
+            paired: false,
+        });
+        // (configured window, restored, when it gives up, text)
+        let rows = [
+            (20 * minute, None, 20 * minute, "for 20 minutes"),
+            (5 * minute, None, MIN_EPHEMERAL_WINDOW, "for 10 minutes"),
+            (
+                44 * minute,
+                restored,
+                30 * minute,
+                "since it was last connected 44 minutes ago",
+            ),
+        ];
+        let (memory, _listener) = memory_transport();
+        for (window, restored, after, text) in rows {
+            let inner = Arc::new(Scripted {
+                outcomes: Mutex::new(VecDeque::new()),
+                memory: memory.clone(),
+            });
+            let attempts = PeerAttempts::new(inner, "acme", Some(window), restored);
+            let (stopped, error) = dial_until_stopped(&attempts, 2 * window).await;
+            let error = error.expect("the link stops");
+            assert_eq!(stopped, after, "{window:?}: {error}");
+            assert!(error.to_string().contains(text), "{window:?}: {error}");
+            assert!(attempts.gave_up().load(Ordering::SeqCst), "{window:?}");
+        }
     }
 
     /// A dial on an endpoint closed for shutdown neither fails nor counts
@@ -1534,7 +1668,8 @@ mod tests {
             if stopping {
                 shutdown.cancel();
             }
-            let attempts = PeerAttempts::new(inner, "acme", true, None).stops_with(shutdown);
+            let attempts = PeerAttempts::new(inner, "acme", Some(EPHEMERAL_RETRY_FOR), None)
+                .stops_with(shutdown);
             tokio::time::advance(after).await;
             let waited = tokio::time::timeout(Duration::from_secs(60), attempts.connect()).await;
             match waited {
@@ -1560,6 +1695,331 @@ mod tests {
         ];
         for (duration, text) in rows {
             assert_eq!(span(duration), text, "{duration:?}");
+        }
+    }
+
+    /// Runs nothing: the engines below only hold boxes.
+    struct NoUnits;
+
+    #[async_trait]
+    impl crate::integrations::UnitRunner for NoUnits {
+        /// Refuses.
+        async fn spawn(
+            &self,
+            _: devlanes_core::LaunchSpec,
+        ) -> Result<Arc<dyn crate::integrations::ManagedUnit>, devlanes_core::Error> {
+            Err(devlanes_core::Error::Unsupported("units".into()))
+        }
+    }
+
+    /// An engine in `home` whose ephemeral boxes may stay away for
+    /// `window`, dialing on a memory endpoint where no box listens, so
+    /// every dial of a paired box is unreachable.
+    async fn engine(home: &Path, window: Duration) -> crate::Engine {
+        let mut opts = crate::EngineOptions::new(home, home.join("d.sock"));
+        opts.watch = false;
+        opts.ephemeral_window = window;
+        let store = devlanes_state::Store::open(home.join("state.db"))
+            .await
+            .expect("store");
+        let mut integ = crate::integrations::Integrations::with_runner(Arc::new(NoUnits));
+        integ.peer = Some(MemoryPeers::new().endpoint());
+        crate::Engine::new(opts, store, integ, CancellationToken::new())
+    }
+
+    /// Stores a pairing with box `name` (key `key` repeated to 64 digits), a
+    /// `p2p` connection record and a lane choice for it, and a file synced
+    /// from it; returns the pairing.
+    async fn pair(
+        inner: &Inner,
+        name: &str,
+        key: char,
+        ephemeral: bool,
+    ) -> super::super::PeerPairing {
+        let paired = inner
+            .store
+            .add_p2p_box(P2pBox {
+                name: name.into(),
+                peer_key: key.to_string().repeat(64),
+                relay_url: None,
+                direct_addrs: Vec::new(),
+                ephemeral,
+                paired_at: 1_000,
+            })
+            .await
+            .expect("pairing");
+        let record = devlanes_state::RemoteHost {
+            name: name.into(),
+            transport: super::super::P2P.into(),
+            address: name.into(),
+            daemon_version: None,
+            last_connected: None,
+            wanted: true,
+        };
+        inner
+            .store
+            .upsert_remote_host(record)
+            .await
+            .expect("record");
+        let choice = devlanes_state::RemoteLaneChoice {
+            lane: format!("{name}app@0"),
+            host: name.into(),
+            chosen_at: 1_000,
+        };
+        inner
+            .store
+            .set_remote_lane_choice(choice)
+            .await
+            .expect("choice");
+        let synced = synced_file(inner, name);
+        std::fs::create_dir_all(synced.parent().expect("parent")).expect("dirs");
+        std::fs::write(&synced, "from the box").expect("file");
+        super::super::PeerPairing {
+            key: paired.peer_key,
+            paired_at: paired.paired_at,
+        }
+    }
+
+    /// Where a file synced from box `name` lands.
+    fn synced_file(inner: &Inner, name: &str) -> std::path::PathBuf {
+        inner
+            .opts
+            .home
+            .join("sync")
+            .join(name)
+            .join("app/0/data/notes.txt")
+    }
+
+    /// Which of the pairing, the connection record and the lane choice of
+    /// box `name` are still stored, and whether its synced file is.
+    async fn kept(inner: &Inner, name: &str) -> [bool; 4] {
+        let store = &inner.store;
+        [
+            store.p2p_box(name.into()).await.expect("boxes").is_some(),
+            store
+                .remote_hosts()
+                .await
+                .expect("hosts")
+                .iter()
+                .any(|host| host.name == name),
+            store
+                .remote_lane_choices()
+                .await
+                .expect("choices")
+                .iter()
+                .any(|choice| choice.host == name),
+            synced_file(inner, name).exists(),
+        ]
+    }
+
+    /// Opens a link to box `name` as `remote connect NAME` does.
+    async fn connect(inner: &Arc<Inner>, name: &str) {
+        let (session, _frames) = crate::Session::local(1);
+        let _ = inner
+            .connect_method(json!({"host": name, "background": true}), &session)
+            .await;
+        assert!(
+            lock(&inner.remote.hosts).contains_key(name),
+            "{name} has a link"
+        );
+    }
+
+    /// An ephemeral box that stops answering is forgotten once the
+    /// configured window passed, with its connection record, lane choices
+    /// and synced folder, and the `failed` text says so. Another box keeps
+    /// all of its own, and the name is free again.
+    #[tokio::test(start_paused = true)]
+    async fn a_throwaway_box_that_stays_away_is_forgotten() {
+        let home = tempfile::tempdir().expect("home");
+        let minute = Duration::from_secs(60);
+        let engine = engine(home.path(), 20 * minute).await;
+        let inner = engine.inner.clone();
+        pair(&inner, "acme", 'e', true).await;
+        pair(&inner, "other", 'f', false).await;
+        let mut bus = engine.subscribe();
+        let started = Instant::now();
+        connect(&inner, "acme").await;
+        let mut waited = Duration::ZERO;
+        while kept(&inner, "acme").await != [false; 4] && waited < 40 * minute {
+            tokio::time::sleep(minute).await;
+            waited = started.elapsed();
+        }
+        assert_eq!(kept(&inner, "acme").await, [false; 4]);
+        // The first attempt past the window ends the link, up to 2 minutes
+        // later as attempts run, and the loop sees it up to a minute after.
+        assert!(
+            (20 * minute..=24 * minute).contains(&waited),
+            "forgotten after {waited:?}"
+        );
+        assert_eq!(kept(&inner, "other").await, [true; 4]);
+        assert!(inner.opts.home.join("sync").is_dir(), "the sync root stays");
+        assert!(!lock(&inner.remote.hosts).contains_key("acme"));
+        let mut text = None;
+        loop {
+            match bus.try_recv() {
+                Ok(event)
+                    if event.event == devlanes_proto::remote::STATE_EVENT
+                        && event.data["state"] == "failed" =>
+                {
+                    text = Some(event.data["error"].to_string());
+                }
+                Ok(_) | Err(tokio::sync::broadcast::error::TryRecvError::Lagged(_)) => {}
+                Err(_) => break,
+            }
+        }
+        assert!(
+            text.as_deref()
+                .is_some_and(|text| text.contains("for 20 minutes")
+                    && text.contains("removed the folders synced from it")),
+            "{text:?}"
+        );
+        let holder = inner.name_holder("acme", &"a".repeat(64)).await;
+        assert_eq!(holder.expect("holder"), None, "the name is free");
+    }
+
+    /// A forget waiting for the connect lock while the box is paired again
+    /// leaves the new pairing and everything of the box alone, as does one
+    /// for a link that a newer one replaced, and one during shutdown.
+    #[tokio::test(start_paused = true)]
+    async fn a_forget_spares_a_box_paired_again_or_relinked() {
+        let home = tempfile::tempdir().expect("home");
+        let engine = engine(home.path(), EPHEMERAL_RETRY_FOR).await;
+        let inner = engine.inner.clone();
+        let first = pair(&inner, "acme", 'e', true).await;
+
+        let held = inner.remote.connecting.lock().await;
+        let queued = tokio::spawn({
+            let (inner, first) = (inner.clone(), first.clone());
+            async move { inner.forget_peer_box("acme", 0, &first).await }
+        });
+        tokio::task::yield_now().await;
+        let mut again = inner
+            .store
+            .p2p_box("acme".into())
+            .await
+            .expect("row")
+            .expect("paired");
+        again.paired_at = first.paired_at + 1;
+        inner.store.add_p2p_box(again).await.expect("paired again");
+        drop(held);
+        queued.await.expect("forget");
+        assert_eq!(kept(&inner, "acme").await, [true; 4], "paired again");
+
+        connect(&inner, "acme").await;
+        let serial = lock(&inner.remote.hosts)["acme"].serial;
+        let current = pair(&inner, "acme", 'e', true).await;
+        inner.forget_peer_box("acme", serial + 1, &current).await;
+        assert_eq!(kept(&inner, "acme").await, [true; 4], "a newer link");
+        assert!(lock(&inner.remote.hosts).contains_key("acme"));
+
+        inner.shutdown.cancel();
+        inner.forget_peer_box("acme", serial, &current).await;
+        assert_eq!(kept(&inner, "acme").await, [true; 4], "shutdown");
+    }
+
+    /// `disconnect` forgets a throwaway box, linked or only listed, and
+    /// removes its synced folder unless a `remote.boxes` entry of the same
+    /// name in another case could own it. An ordinary box keeps all.
+    #[tokio::test(start_paused = true)]
+    async fn disconnecting_a_throwaway_box_forgets_it() {
+        let home = tempfile::tempdir().expect("home");
+        std::fs::write(
+            home.path().join("config.yaml"),
+            "remote:\n  boxes:\n    Shared:\n      command: [devlanes-no-such-program]\n",
+        )
+        .expect("config");
+        let engine = engine(home.path(), EPHEMERAL_RETRY_FOR).await;
+        let inner = engine.inner.clone();
+        // (name, key, ephemeral, linked, what stays: pairing, record, choice, file)
+        let rows = [
+            ("temp", 'a', true, true, [false, false, false, false]),
+            ("listed", 'b', true, false, [false, false, false, false]),
+            ("shared", 'c', true, false, [false, false, false, true]),
+            ("kept", 'd', false, true, [true, true, false, true]),
+        ];
+        for (name, key, ephemeral, linked, stays) in rows {
+            pair(&inner, name, key, ephemeral).await;
+            if linked {
+                connect(&inner, name).await;
+            }
+            let listed = inner.host_list().await.expect("remote ls");
+            let item = listed["items"]
+                .as_array()
+                .and_then(|items| items.iter().find(|item| item["host"] == name))
+                .cloned()
+                .unwrap_or_default();
+            assert_eq!(item["ephemeral"] == true, ephemeral, "{name}: {item}");
+            let answer = inner
+                .disconnect_method(json!({"host": name}))
+                .await
+                .expect("disconnect");
+            let named = |when: bool| when.then(|| json!([name]));
+            assert_eq!(
+                answer.get("forgotten").cloned(),
+                named(ephemeral),
+                "{answer}"
+            );
+            let removed = answer.get("removed_synced").cloned();
+            assert_eq!(removed, named(ephemeral && !stays[3]), "{answer}");
+            assert_eq!(kept(&inner, name).await, stays, "{name}");
+        }
+        // Without a name, every box: a linked throwaway one is forgotten.
+        pair(&inner, "every", 'e', true).await;
+        connect(&inner, "every").await;
+        let answer = inner
+            .disconnect_method(json!({}))
+            .await
+            .expect("disconnect all");
+        assert_eq!(answer["forgotten"], json!(["every"]), "{answer}");
+        assert_eq!(kept(&inner, "every").await, [false; 4]);
+    }
+
+    /// The folder of a forgotten box goes only when it is a plain folder
+    /// directly in the sync root: a link or junction to elsewhere, the root
+    /// itself and a name that climbs out are refused, and what they point
+    /// at stays.
+    #[test]
+    fn only_a_plain_folder_in_the_sync_root_is_removed() {
+        let home = tempfile::tempdir().expect("home");
+        let root = home.path().join("sync");
+        let outside = home.path().join("outside");
+        std::fs::create_dir_all(root.join("acme/app")).expect("box folder");
+        std::fs::create_dir_all(&outside).expect("outside");
+        std::fs::write(outside.join("keep.txt"), "mine").expect("file");
+        link_folder(&outside, &root.join("linked"));
+
+        assert_eq!(remove_synced_folder(&root, &root.join("acme")), Ok(true));
+        assert!(!root.join("acme").exists() && root.is_dir());
+        assert_eq!(remove_synced_folder(&root, &root.join("gone")), Ok(false));
+        for refused in [root.join("linked"), root.clone(), home.path().to_owned()] {
+            assert!(
+                remove_synced_folder(&root, &refused).is_err(),
+                "{}",
+                refused.display()
+            );
+        }
+        assert!(outside.join("keep.txt").exists() && root.join("linked").exists());
+        assert!(super::super::sync_box_dir(home.path(), "..").is_err());
+    }
+
+    /// Makes `link` a symbolic link to the folder `target`, a junction on
+    /// Windows, which needs no privilege.
+    fn link_folder(target: &Path, link: &Path) {
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(target, link).expect("symlink");
+        #[cfg(windows)]
+        {
+            let cmd = devlanes_sys_windows::file::system_directory()
+                .expect("system directory")
+                .join("cmd.exe");
+            let status = std::process::Command::new(cmd)
+                .args(["/d", "/c", "mklink", "/J"])
+                .arg(link)
+                .arg(target)
+                .stdout(std::process::Stdio::null())
+                .status()
+                .expect("mklink");
+            assert!(status.success(), "mklink");
         }
     }
 }

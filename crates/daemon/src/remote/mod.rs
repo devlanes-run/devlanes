@@ -45,6 +45,7 @@ mod report;
 mod sync;
 
 pub(crate) use assign::Assignment;
+pub(crate) use peer_link::EPHEMERAL_RETRY_FOR;
 pub(crate) use report::{HIDDEN, UnitTarget};
 
 use std::{
@@ -1446,11 +1447,9 @@ fn valid_host(host: &str) -> bool {
         && !host.chars().any(|c| c.is_whitespace() || c.is_control())
 }
 
-/// `$DEVLANES_HOME/sync/<host>/<project>/<lane>/<leaf>` for a box sync entry.
-///
-/// Every component is a single validated path name, so nothing the box sends can
-/// point the destination elsewhere; the box's own `to` is never used.
-fn sync_destination(home: &Path, host: &str, entry: &SyncEntry) -> Result<PathBuf, String> {
+/// `$DEVLANES_HOME/sync/<host>`, the folder every sync of box `host` lands
+/// in: one validated path name under the sync root, never the root itself.
+fn sync_box_dir(home: &Path, host: &str) -> Result<PathBuf, String> {
     let host = host.replace('/', "_");
     // Windows stores the host, which is what the user typed (`ssh://box:2222`
     // suits ssh), under its encoded file name; Unix keeps it as it is. The
@@ -1460,9 +1459,19 @@ fn sync_destination(home: &Path, host: &str, entry: &SyncEntry) -> Result<PathBu
         "." | ".." => return Err(format!("the box sent an unusable host name {host:?}")),
         _ => devlanes_core::paths::name_on_disk(&host).into_owned(),
     };
-    let mut path = home.join("sync");
+    if host.contains('/') || RelPath::new(&host).is_err() {
+        return Err(format!("the box sent an unusable host name {host:?}"));
+    }
+    Ok(home.join("sync").join(host))
+}
+
+/// `$DEVLANES_HOME/sync/<host>/<project>/<lane>/<leaf>` for a box sync entry.
+///
+/// Every component is a single validated path name, so nothing the box sends can
+/// point the destination elsewhere; the box's own `to` is never used.
+fn sync_destination(home: &Path, host: &str, entry: &SyncEntry) -> Result<PathBuf, String> {
+    let mut path = sync_box_dir(home, host)?;
     for (what, part) in [
-        ("host", host.as_str()),
         ("project", entry.project.as_str()),
         ("lane", entry.lane.as_str()),
         ("folder", entry.leaf.as_str()),
@@ -1847,7 +1856,9 @@ impl Inner {
     /// `disconnect [host]`: closes one box or all of them, unmirrors them and
     /// clears `remote_hosts.wanted`, so a restarted daemon leaves them alone.
     /// A wanted box without a connection here, such as one whose restore
-    /// failed or has not reached it yet, is only forgotten.
+    /// failed or has not reached it yet, is only forgotten. A throwaway box is
+    /// forgotten with its pairing and synced folders, whether it has a link
+    /// or is only listed. Its link giving up does the same.
     pub(crate) async fn disconnect_method(
         self: &Arc<Self>,
         value: Value,
@@ -1864,12 +1875,23 @@ impl Inner {
                 BTreeSet::new()
             }
         };
+        // A listed throwaway box with no link is still the user's to
+        // disconnect, which forgets it below.
+        let throwaway = match &args.host {
+            Some(host) => self
+                .store
+                .p2p_box(host.clone())
+                .await
+                .map_err(crate::registry::store_error)?
+                .is_some_and(|paired| paired.ephemeral),
+            None => false,
+        };
         let closing: Vec<Arc<HostConn>> = {
             let mut hosts = lock(&self.remote.hosts);
             match &args.host {
                 Some(host) => match hosts.remove(host) {
                     Some(conn) => vec![conn],
-                    None if wanted.contains(host) => Vec::new(),
+                    None if wanted.contains(host) || throwaway => Vec::new(),
                     None => return Err(not_connected(host)),
                 },
                 None => std::mem::take(&mut *hosts).into_values().collect(),
@@ -1899,13 +1921,51 @@ impl Inner {
             }
             self.forget_choices_of(name).await;
         }
+        // A throwaway box the user disconnects is forgotten, with its
+        // synced folders: nothing would dial it again, so it would stay
+        // listed for good. Its link is closed by now, sync tasks included.
+        // Only this request does it; shutdown and a re-pair close links
+        // without coming here.
+        let (mut forgotten, mut removed_synced) = (Vec::new(), Vec::new());
+        for name in &names {
+            let paired = match self.store.p2p_box(name.clone()).await {
+                Ok(paired) => paired,
+                Err(error) => {
+                    tracing::warn!(%error, host = %name, "cannot read whether a disconnected box is a throwaway one");
+                    continue;
+                }
+            };
+            let Some(paired) = paired.filter(|paired| paired.ephemeral) else {
+                continue;
+            };
+            let pairing = PeerPairing {
+                key: paired.peer_key,
+                paired_at: paired.paired_at,
+            };
+            if self.forget_pairing(name, &pairing, true).await {
+                tracing::info!(host = %name, "forgot an ephemeral box on disconnect and removed the folders synced from it");
+                removed_synced.push(name.clone());
+            } else {
+                tracing::info!(host = %name, "forgot an ephemeral box on disconnect");
+            }
+            forgotten.push(name.clone());
+        }
         drop(connecting);
         let names: Vec<String> = names.into_iter().collect();
         self.announce_findings();
         self.reconcile_box_ports().await;
         self.reassign();
         self.publish_routes();
-        Ok(json!({"disconnected": names}))
+        // `forgotten` and `removed_synced` only when there is one, so the
+        // answer for other boxes stays as it was.
+        let mut answer = json!({"disconnected": names});
+        if !forgotten.is_empty() {
+            answer["forgotten"] = json!(forgotten);
+        }
+        if !removed_synced.is_empty() {
+            answer["removed_synced"] = json!(removed_synced);
+        }
+        Ok(answer)
     }
 
     /// `remote ls`: boxes known from `remote_hosts` and `p2p_boxes` plus live
@@ -1913,7 +1973,8 @@ impl Inner {
     /// ([`HostConn::list_json`]).
     /// A wanted box the restore could not open is `failed` with its error.
     /// Every box lists its `chosen_lanes`, and `yielded_local_lanes` names this
-    /// machine's stopped lanes whose hostnames a chosen box lane serves.
+    /// machine's stopped lanes whose hostnames a chosen box lane serves. A
+    /// throwaway box has `ephemeral: true`.
     pub(crate) async fn host_list(self: &Arc<Self>) -> Result<Value, RpcError> {
         self.load_choices().await;
         let https_port = self.https_port;
@@ -1954,6 +2015,12 @@ impl Inner {
             tracing::warn!(%error, "cannot read the boxes paired by ticket for remote ls");
             Vec::new()
         });
+        // A client asks before a disconnect forgets one of these.
+        let throwaway: BTreeSet<String> = paired
+            .iter()
+            .filter(|paired| paired.ephemeral)
+            .map(|paired| paired.name.clone())
+            .collect();
         for paired in paired {
             items.entry(paired.name.clone()).or_insert_with(|| {
                 json!({
@@ -1986,6 +2053,9 @@ impl Inner {
         }
         for (name, item) in &mut items {
             item["chosen_lanes"] = json!(chosen(name));
+            if throwaway.contains(name) {
+                item["ephemeral"] = json!(true);
+            }
         }
         let yielded: Vec<Value> = self
             .remote
@@ -2619,8 +2689,10 @@ async fn watch_link(engine: std::sync::Weak<Inner>, conn: Arc<HostConn>) {
     if was_live && let Some(inner) = engine.upgrade() {
         inner.note_session_end(&conn).await;
     }
+    // Waited for, with the syncs it runs: `close` returns only once nothing
+    // writes into the box's folders.
     if let Some(task) = syncing {
-        task.abort();
+        sync::stop(task).await;
     }
 }
 

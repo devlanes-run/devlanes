@@ -164,8 +164,22 @@ pub(super) async fn run(engine: Weak<Inner>, conn: Arc<HostConn>, session: BoxSe
             () = finished => {}
         }
     }
-    for state in followed.into_values() {
-        state.task.abort();
+    let tasks = followed.into_values().map(|state| stop(state.task));
+    futures_util::future::join_all(tasks).await;
+}
+
+/// How long stopping a sync waits for it to finish the file it is writing.
+const STOP_WAIT: Duration = Duration::from_secs(5);
+
+/// Waits for `task`, a sync that ends with its session, for up to
+/// [`STOP_WAIT`], then aborts it. Awaited rather than only aborted, so that
+/// once a box's link is closed nothing still writes into its folders, which
+/// forgetting a throwaway box removes next; an abort could leave the
+/// current write running on a blocking thread.
+pub(super) async fn stop<T>(mut task: JoinHandle<T>) {
+    if tokio::time::timeout(STOP_WAIT, &mut task).await.is_err() {
+        task.abort();
+        let _ = task.await;
     }
 }
 
