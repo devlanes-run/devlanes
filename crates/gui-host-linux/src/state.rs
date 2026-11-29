@@ -89,6 +89,9 @@ pub(crate) enum X11 {
     Ready(u32),
     /// Not running, and why.
     Absent(X11Problem),
+    /// Not started: the host was asked to run without it, as tests that
+    /// need no X11 do.
+    Off,
 }
 
 /// The cursor the pointer's app shows.
@@ -387,8 +390,8 @@ impl State {
     }
 
     /// Answers the resizes of window `index` the app has applied: xdg ones
-    /// whose configure it acknowledged, X11 ones the X server reported
-    /// configured.
+    /// whose configure it acknowledged, X11 ones it committed after the X
+    /// server reported them configured.
     pub(crate) fn answer_applied_resizes(&mut self, index: usize) {
         let acked = self.windows[index]
             .surface()
@@ -400,7 +403,7 @@ impl State {
                 .resizes
                 .drain(..)
                 .partition(|resize| match resize.serial {
-                    None => resize.notified,
+                    None => resize.drawn,
                     Some(serial) => acked.is_some_and(|acked| acked >= serial),
                 });
         window.resizes = waiting;
@@ -426,6 +429,9 @@ impl State {
         }
         if let Some(index) = self.index_of_surface(root) {
             self.windows[index].dirty = true;
+            for resize in &mut self.windows[index].resizes {
+                resize.drawn |= resize.notified;
+            }
             self.refresh(index);
         }
         if cursor {

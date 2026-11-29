@@ -39,7 +39,7 @@ One JSON object, written and read with `devlanes_gui_proto::ready::Ready` (featu
 - `remove`: the names of variables the unit must not inherit.
 - `real_desktop`: whether the display is the machine's real desktop, as on a Windows host.
 - `codecs`: left out when empty; the codecs the host lacks here, such as `{"codec":"h264","reason":"missing_library","library":"OpenH264","detail":"..."}`, which the daemon shows as a note on the unit.
-- `x11`: left out when X11 apps can start; otherwise why they cannot, such as `{"reason":"socket_dir_read_only","detail":"/tmp/.X11-unix is read-only"}`. The reasons are `not_installed`, `socket_dir_read_only`, `socket_dir_missing`, `timeout`, `exited`, `wm_failed` and `off`; a reader takes one it does not know as `other`. The detail is for logs, at most 1024 bytes. The daemon shows the reason on the unit, worded by the CLI.
+- `x11`: left out when X11 apps can start; otherwise why they cannot, such as `{"reason":"socket_dir_read_only","detail":"/tmp/.X11-unix is read-only"}`. The reasons are `not_installed`, `socket_dir_read_only`, `socket_dir_missing`, `timeout`, `exited` and `wm_failed`; a reader takes one it does not know as `other`. The detail is for logs, at most 1024 bytes. The daemon shows the reason on the unit, worded by the CLI.
 
 A backend that cannot run here prints `{"unready":1,"devlanes":"0.17.0","protocol":1,"reason":"no_desktop_session","message":"..."}` instead, read with `devlanes_gui_proto::ready::HostLine`. The reasons are `no_desktop_session`, `elevated`, `missing_library`, `unsupported_os` and `other`.
 

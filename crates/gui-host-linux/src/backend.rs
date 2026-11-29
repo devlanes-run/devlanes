@@ -4,7 +4,7 @@ use std::os::fd::OwnedFd;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use devlanes_gui_host::{
     Backend, BackendControl, BackendError, Command, Event, EventSink, Started, Unavailable,
@@ -25,7 +25,21 @@ use crate::typing::Typist;
 use crate::xwayland;
 
 /// The frame timer's period: the refresh of a 60 Hz display.
-const FRAME: Duration = Duration::from_millis(16);
+const FRAME: Duration = Duration::from_micros(16_667);
+
+/// The frame tick after the one due at `deadline`, at `now` or later: one
+/// period after the last deadline, so ticks keep the display's pace however
+/// long a tick took, and the next one on the same grid when a tick ran more
+/// than a period late, so a stall is not made up with a burst.
+fn next_frame(deadline: Instant, now: Instant) -> Instant {
+    let next = deadline + FRAME;
+    if next > now {
+        return next;
+    }
+    let behind = now.duration_since(deadline).as_nanos();
+    let periods = behind / FRAME.as_nanos() + 1;
+    deadline + FRAME * u32::try_from(periods).unwrap_or(u32::MAX)
+}
 
 /// How long dropping the control waits for the compositor's thread to end,
 /// which removes the socket and Xwayland's files on its way out.
@@ -129,6 +143,8 @@ impl Backend for LinuxBackend {
         let (x11_display, x11) = match up.x11 {
             X11::Ready(display) => (Some(display), None),
             X11::Absent(problem) => (None, Some(problem)),
+            // Tests that need no X11: no display, and nothing to report.
+            X11::Off => (None, None),
             // The thread reports only once the start ended one way or the other.
             X11::Starting => (
                 None,
@@ -297,20 +313,15 @@ fn run(
         })
         .map_err(|error| BackendError::Failed(error.to_string().into()))?;
     handle
-        .insert_source(Timer::from_duration(FRAME), |_, _, state| {
+        .insert_source(Timer::from_duration(FRAME), |deadline, _, state| {
             state.drain_inbox();
             state.tick();
-            TimeoutAction::ToDuration(FRAME)
+            TimeoutAction::ToInstant(next_frame(deadline, Instant::now()))
         })
         .map_err(|error| BackendError::Failed(error.to_string().into()))?;
 
     match (xwayland, xwayland::blocker()) {
-        (false, _) => {
-            state.x11 = X11::Absent(X11Problem::new(
-                X11Reason::Off,
-                "Xwayland is turned off for this host",
-            ));
-        }
+        (false, _) => state.x11 = X11::Off,
         (true, Some(problem)) => state.x11 = X11::Absent(problem),
         (true, None) => state.start_xwayland(None),
     }
@@ -342,4 +353,24 @@ fn run(
     state.stop_xwayland();
     tracing::debug!("the compositor stopped");
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Ticks follow the deadlines, not the end of the tick before, and a
+    /// tick more than a period late skips to the next deadline after now.
+    #[test]
+    fn frame_ticks_keep_the_displays_pace() {
+        let start = Instant::now();
+        // A tick that took 5 ms still has the next one a period after its deadline.
+        let late = start + Duration::from_millis(5);
+        assert_eq!(next_frame(start, late), start + FRAME);
+        // Three and a half periods late: the fourth deadline, no burst.
+        let stalled = start + FRAME * 3 + FRAME / 2;
+        assert_eq!(next_frame(start, stalled), start + FRAME * 4);
+        // Exactly on a later deadline: the one after it.
+        assert_eq!(next_frame(start, start + FRAME * 2), start + FRAME * 3);
+    }
 }

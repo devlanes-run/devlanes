@@ -523,7 +523,7 @@ impl XwmHandler for State {
     }
 
     /// A popup moved or a window changed size: the viewers hear of it, and
-    /// the resizes sent before are applied.
+    /// the resizes sent before are answered with the app's next commit.
     fn configure_notify(
         &mut self,
         _xwm: XwmId,

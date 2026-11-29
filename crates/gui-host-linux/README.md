@@ -23,13 +23,13 @@ async fn host(port: u16) -> Result<(), Box<dyn std::error::Error>> {
 
 ## The display
 
-The compositor offers `wl_compositor`, `wl_shm`, a seat with a pointer and a keyboard, the data device for clipboard text, `wl_output` with xdg-output, xdg-shell with popups, the cursor-shape protocol and xwayland-shell. It does not offer xdg-decoration, so every Wayland toolkit draws its own frame and asks to be moved, which the host forwards to viewers; X11 windows keep the viewer's frame unless their Motif hints turn the frame off. Each window and each popup is its own stream, cropped to the window geometry, and is drawn only when something in it committed and someone watches it. A window nobody watches gets frame callbacks about once a second, and every frame again while a frame request waits or for 2 seconds after input reached it, so an animation nobody sees costs little. Popups are kept inside the output or their window, whichever reaches further. Clipboard text moves as UTF-8 only (`text/plain;charset=utf-8`, `UTF8_STRING`).
+The compositor offers `wl_compositor`, `wl_shm`, a seat with a pointer and a keyboard, the data device for clipboard text, `wl_output` with xdg-output, xdg-shell with popups, the cursor-shape protocol and xwayland-shell. It does not offer xdg-decoration, so every Wayland toolkit draws its own frame and asks to be moved, which the host forwards to viewers; X11 windows keep the viewer's frame unless their Motif hints turn the frame off. Each window and each popup is its own stream, cropped to the window geometry, and is drawn only when something in it committed and someone watches it. A window nobody watches gets frame callbacks about once a second, and every frame again while a frame request waits or for 2 seconds after input reached it, so an animation nobody sees costs little. Frame callbacks keep a 60 Hz pace, each tick scheduled from the one before. Popups are kept inside the output or their window, whichever reaches further. Clipboard text moves as UTF-8 only (`text/plain;charset=utf-8`, `UTF8_STRING`).
 
 The unit gets `WAYLAND_DISPLAY` (the socket `devlanes-gui-PORT` in `XDG_RUNTIME_DIR`, or in `devlanes-gui-UID` under the temporary directory when that is unset or not private), `XDG_SESSION_TYPE=wayland`, `WEBKIT_DISABLE_DMABUF_RENDERER=1`, and `DISPLAY` for the host's own Xwayland. It loses an inherited `WAYLAND_SOCKET`, `GDK_BACKEND`, `QT_QPA_PLATFORM`, `XDG_CURRENT_DESKTOP`, `XDG_SESSION_DESKTOP` and the input method choices (`GTK_IM_MODULE`, `QT_IM_MODULE`, `XMODIFIERS`, `SDL_IM_MODULE`, `CLUTTER_IM_MODULE`), and `DISPLAY` when Xwayland does not run.
 
 ## Xwayland
 
-Xwayland starts with the host, listening on a filesystem socket only, and stays up while its window manager is connected, also when the unit's last X11 app exits. When it crashes it is started again on the same display, so `DISPLAY` stays valid; after 3 exits within a minute the host gives X11 up. Why X11 apps cannot start is a typed fact, `Started::x11`: Xwayland not installed, `/tmp/.X11-unix` read-only or missing and not creatable, a start that took over 10 seconds, a server that kept exiting, or a window manager that failed. A host that announced a display and loses it tells its control connection with `X11Lost`.
+Xwayland starts with the host, listening on a filesystem socket only, and stays up while its window manager is connected, also when the unit's last X11 app exits. When it crashes it is started again on the same display, so `DISPLAY` stays valid; after 3 exits in a row that each came within 30 seconds of a start, the host gives X11 up. The display's number stays the unit's until the host exits, also after X11 was given up, so no other host takes it and a later X11 app of the unit gets a refused connection. Why X11 apps cannot start is a typed fact, `Started::x11`: Xwayland not installed, `/tmp/.X11-unix` read-only or missing (the system creates it at boot; the host never does, since a directory every account shares must not belong to this one), a start that took over 10 seconds, a server that kept exiting, or a window manager that failed. A host that announced a display and loses it tells its control connection with `X11Lost`.
 
 ## Typing
 
@@ -42,6 +42,10 @@ The keyboard has a US layout the host owns. `Text` is typed with it as if no mod
 ## Limits
 
 Xwayland runs without an Xauthority cookie, since passing one with Smithay 0.7 takes `unsafe` code, which this crate does not have. Who can connect to the unit's X server is then limited only by the permissions of its socket in `/tmp/.X11-unix`, not by a secret the unit holds.
+
+A hung Xwayland is not killed at the 10 second start timeout: Smithay 0.7 gives the host no handle to the process. The host ends its Wayland connection and ignores it from then on, and it goes when the host exits.
+
+A text that needs several keymaps is typed over several turns of the loop; when the lane freezes in between, the rest of it is dropped, as other input to a frozen lane is.
 
 ## License
 

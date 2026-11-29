@@ -41,11 +41,14 @@ pub(crate) enum Shell {
 pub(crate) struct PendingResize {
     /// The host's id, echoed in `Resized`.
     pub id: u64,
-    /// The configure that carries it; `None` for X11, applied once the X
-    /// server reports the window configured.
+    /// The configure that carries it; `None` for X11, applied with the first
+    /// commit after the X server reports the window configured, which is the
+    /// app's picture at the new size.
     pub serial: Option<Serial>,
     /// For X11: the X server reported the window configured since.
     pub notified: bool,
+    /// For X11: the window committed after that.
+    pub drawn: bool,
     /// When it is answered anyway, for an app that never commits.
     pub deadline: Instant,
 }

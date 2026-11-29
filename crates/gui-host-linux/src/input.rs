@@ -392,6 +392,7 @@ impl State {
                 id,
                 serial,
                 notified: false,
+                drawn: false,
                 deadline: Instant::now() + RESIZE_WAIT,
             }),
             None => self.emit(Event::Resized {
