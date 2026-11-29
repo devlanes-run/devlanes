@@ -23,16 +23,16 @@
 │   error     ssh to gpu failed (255): Permission denied (publickey).                                                                                                                                  │
 │   fix       enter signs in again                                                                                                                                                                     │
 │                                                                                                                                                                                                      │
-│ ✕ studio                                                         ┌───────────────────────────────────────────────────────────────┐                                                      failed · p2p │
-│   link      failed, so nothing is mirrored                       │ Forget studio?                                                │                                                                   │
-│   error     box studio has not been reachable for 24 hours, so de│                                                               │ is back.                                                          │
-│   fix       enter connects again; if the box no longer accepts th│ To connect to it again, you need a new ticket from the box.   │                                                                   │
-│                                                                  │ Its lanes keep running on the box, and folders synced from it │                                                                   │
-│                                                                  │ stay here.                                                    │                                                                   │
-│                                                                  │                                                               │                                                                   │
-│                                                                  │ y forget   n cancel                                           │                                                                   │
-│                                                                  └───────────────────────────────────────────────────────────────┘                                                                   │
-│                                                                                                                                                                                                      │
+│ ✕ studio                                                          ┌──────────────────────────────────────────────────────────────┐                                                      failed · p2p │
+│   link      failed, so nothing is mirrored                        │ Forget studio?                                               │                                                                   │
+│   error     box studio has not been reachable for 24 hours, so dev│                                                              │ is back.                                                          │
+│   fix       enter connects again, or n pairs with a new pairing co│ To connect to it again, you need a new pairing code from the │                                                                   │
+│                                                                   │ box.                                                         │                                                                   │
+│                                                                   │ Its lanes keep running on the box.                           │                                                                   │
+│                                                                   │ Folders synced from it stay here.                            │                                                                   │
+│                                                                   │                                                              │                                                                   │
+│                                                                   │ y forget   n cancel                                          │                                                                   │
+│                                                                   └──────────────────────────────────────────────────────────────┘                                                                   │
 │                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
@@ -55,7 +55,7 @@
 │                                                                                                                                                                                                      │
 └──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
 ┌ this machine ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
-│ No other machine connects here yet. Press p for a ticket and a code.                                                                                                                                 │
+│ No other machine connects here yet. Press p for a pairing code.                                                                                                                                      │
 └──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
  enter connect   d disconnect   f forget   n new box   p pair   j k select   esc back                                                                                             ? all keys   q quit
 
@@ -85,16 +85,16 @@
 22: 0 bold yellow, 4-13 dim, 14-68 yellow, 199 bold yellow
 23: 0 bold yellow, 4-13 dim, 14-33 bold, 199 bold yellow
 24: 0 bold yellow, 199 bold yellow
-25: 0 bold yellow, 2-3 reversed, 4-9 bold reversed, 10-66 reversed, 67-131 bold yellow, 132-197 reversed, 199 bold yellow
-26: 0 bold yellow, 4-13 dim, 14-43 red, 67 bold yellow, 69-82 bold, 131 bold yellow, 199 bold yellow
-27: 0 bold yellow, 4-13 dim, 14-66 red, 67 bold yellow, 131 bold yellow, 132-140 red, 199 bold yellow
-28: 0 bold yellow, 4-13 dim, 14-66 bold, 67 bold yellow, 131 bold yellow, 199 bold yellow
-29: 0 bold yellow, 67 bold yellow, 131 bold yellow, 199 bold yellow
-30: 0 bold yellow, 67 bold yellow, 131 bold yellow, 199 bold yellow
-31: 0 bold yellow, 67 bold yellow, 131 bold yellow, 199 bold yellow
-32: 0 bold yellow, 67 bold yellow, 69 bold, 70-76 dim, 80 bold, 81-87 dim, 131 bold yellow, 199 bold yellow
-33: 0 bold yellow, 67-131 bold yellow, 199 bold yellow
-34: 0 bold yellow, 199 bold yellow
+25: 0 bold yellow, 2-3 reversed, 4-9 bold reversed, 10-67 reversed, 68-131 bold yellow, 132-197 reversed, 199 bold yellow
+26: 0 bold yellow, 4-13 dim, 14-43 red, 68 bold yellow, 70-83 bold, 131 bold yellow, 199 bold yellow
+27: 0 bold yellow, 4-13 dim, 14-67 red, 68 bold yellow, 131 bold yellow, 132-140 red, 199 bold yellow
+28: 0 bold yellow, 4-13 dim, 14-67 bold, 68 bold yellow, 131 bold yellow, 199 bold yellow
+29: 0 bold yellow, 68 bold yellow, 131 bold yellow, 199 bold yellow
+30: 0 bold yellow, 68 bold yellow, 131 bold yellow, 199 bold yellow
+31: 0 bold yellow, 68 bold yellow, 131 bold yellow, 199 bold yellow
+32: 0 bold yellow, 68 bold yellow, 131 bold yellow, 199 bold yellow
+33: 0 bold yellow, 68 bold yellow, 70 bold, 71-77 dim, 81 bold, 82-88 dim, 131 bold yellow, 199 bold yellow
+34: 0 bold yellow, 68-131 bold yellow, 199 bold yellow
 35: 0 bold yellow, 199 bold yellow
 36: 0 bold yellow, 199 bold yellow
 37: 0 bold yellow, 199 bold yellow
@@ -117,6 +117,6 @@
 54: 0 bold yellow, 199 bold yellow
 55: 0-199 bold yellow
 56: 0 darkgray, 1-14 bold, 15-199 darkgray
-57: 0 darkgray, 2-69 dim, 199 darkgray
+57: 0 darkgray, 2-64 dim, 199 darkgray
 58: 0-199 darkgray
 59: 1-5 bold, 6-16 dim, 17 bold, 18-31 dim, 32 bold, 33-42 dim, 43 bold, 44-54 dim, 55 bold, 56-63 dim, 64-66 bold, 67-76 dim, 77-79 bold, 80-87 dim, 178 bold, 179-190 dim, 191 bold, 192-199 dim

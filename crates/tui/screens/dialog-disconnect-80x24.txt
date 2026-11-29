@@ -19,7 +19,7 @@
 │   link      next try in 8s                                                   │
 └──────────────────────────────────────────────────────────────────────────────┘
 ┌ this machine ────────────────────────────────────────────────────────────────┐
-│ No other machine connects here yet. Press p for a ticket and a code.         │
+│ No other machine connects here yet. Press p for a pairing code.              │
 └──────────────────────────────────────────────────────────────────────────────┘
  enter disconnect   n new box   p pair   j k select       ? all keys   q quit
 
@@ -45,6 +45,6 @@
 18: 0 bold yellow, 4-13 dim, 14-27 yellow, 79 bold yellow
 19: 0-79 bold yellow
 20: 0 darkgray, 1-14 bold, 15-79 darkgray
-21: 0 darkgray, 2-69 dim, 79 darkgray
+21: 0 darkgray, 2-64 dim, 79 darkgray
 22: 0-79 darkgray
 23: 1-5 bold, 6-19 dim, 20 bold, 21-31 dim, 32 bold, 33-40 dim, 41-43 bold, 44-53 dim, 58 bold, 59-70 dim, 71 bold, 72-79 dim

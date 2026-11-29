@@ -10,8 +10,8 @@
 │   error     box studio has not been reachable for 24 hours, so devlanes      │
 │             stopped trying. Run devlanes remote connect studio once it is    │
 │             back.                                                            │
-│   fix       enter connects again; if the box no longer accepts this machine, │
-│             n pairs it with a new ticket                                     │
+│   fix       enter connects again, or n pairs with a new pairing code         │
+│                                                                              │
 │                                                                              │
 │                                                                              │
 │                                                                              │
@@ -36,8 +36,8 @@
 9: 0 darkgray, 4-13 dim, 14-72 red, 79 darkgray
 10: 0 darkgray, 4-13 dim, 14-74 red, 79 darkgray
 11: 0 darkgray, 4-13 dim, 14-18 red, 79 darkgray
-12: 0 darkgray, 4-13 dim, 14-77 bold, 79 darkgray
-13: 0 darkgray, 4-13 dim, 14-41 bold, 79 darkgray
+12: 0 darkgray, 4-13 dim, 14-69 bold, 79 darkgray
+13: 0 darkgray, 79 darkgray
 14: 0 darkgray, 79 darkgray
 15: 0 darkgray, 79 darkgray
 16: 0 darkgray, 79 darkgray

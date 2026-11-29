@@ -306,17 +306,17 @@ the boxes view while hetzner waits for this machine to pair again: the box's rea
 - 120x40: [txt](boxes-pairing-120x40.txt) · [png](boxes-pairing-120x40.png) · [ansi](boxes-pairing-120x40.ansi)
 - 80x24: [txt](boxes-pairing-80x24.txt) · [png](boxes-pairing-80x24.png) · [ansi](boxes-pairing-80x24.ansi)
 
-## boxes-ticket-pairing
+## boxes-p2p-pairing
 
-the boxes view on studio, paired by ticket, which no longer accepts this machine's pairing: the daemon's reason, what to do on the box and here, and enter pastes a ticket
+the boxes view on studio, paired peer to peer, which no longer accepts this machine's pairing: the daemon's reason, what to do on the box and here, and enter pairs again
 
-- 200x60: [txt](boxes-ticket-pairing-200x60.txt) · [png](boxes-ticket-pairing-200x60.png) · [ansi](boxes-ticket-pairing-200x60.ansi)
-- 120x40: [txt](boxes-ticket-pairing-120x40.txt) · [png](boxes-ticket-pairing-120x40.png) · [ansi](boxes-ticket-pairing-120x40.ansi)
-- 80x24: [txt](boxes-ticket-pairing-80x24.txt) · [png](boxes-ticket-pairing-80x24.png) · [ansi](boxes-ticket-pairing-80x24.ansi)
+- 200x60: [txt](boxes-p2p-pairing-200x60.txt) · [png](boxes-p2p-pairing-200x60.png) · [ansi](boxes-p2p-pairing-200x60.ansi)
+- 120x40: [txt](boxes-p2p-pairing-120x40.txt) · [png](boxes-p2p-pairing-120x40.png) · [ansi](boxes-p2p-pairing-120x40.ansi)
+- 80x24: [txt](boxes-p2p-pairing-80x24.txt) · [png](boxes-p2p-pairing-80x24.png) · [ansi](boxes-p2p-pairing-80x24.ansi)
 
 ## boxes-long-name
 
-the boxes view with a box paired by ticket under the longest name it can have, 63 characters
+the boxes view with a box paired peer to peer under the longest name it can have, 63 characters
 
 - 200x60: [txt](boxes-long-name-200x60.txt) · [png](boxes-long-name-200x60.png) · [ansi](boxes-long-name-200x60.ansi)
 - 120x40: [txt](boxes-long-name-120x40.txt) · [png](boxes-long-name-120x40.png) · [ansi](boxes-long-name-120x40.ansi)
@@ -324,7 +324,7 @@ the boxes view with a box paired by ticket under the longest name it can have, 6
 
 ## dialog-forget
 
-f on studio, paired by ticket: asks before forgetting it
+f on studio, paired peer to peer: asks before forgetting it
 
 - 200x60: [txt](dialog-forget-200x60.txt) · [png](dialog-forget-200x60.png) · [ansi](dialog-forget-200x60.ansi)
 - 120x40: [txt](dialog-forget-120x40.txt) · [png](dialog-forget-120x40.png) · [ansi](dialog-forget-120x40.ansi)
@@ -354,17 +354,17 @@ a new connection (n, then SSH name at Reach by): a box reached by its SSH name
 - 120x40: [txt](dialog-connect-120x40.txt) · [png](dialog-connect-120x40.png) · [ansi](dialog-connect-120x40.ansi)
 - 80x24: [txt](dialog-connect-80x24.txt) · [png](dialog-connect-80x24.png) · [ansi](dialog-connect-80x24.ansi)
 
-## dialog-connect-ticket
+## dialog-connect-p2p
 
-a new connection (n) with a ticket pasted, shown by its start and length only, and a name typed
+a new connection (n) with a pairing code pasted, shown by its start and length only, and a name typed
 
-- 200x60: [txt](dialog-connect-ticket-200x60.txt) · [png](dialog-connect-ticket-200x60.png) · [ansi](dialog-connect-ticket-200x60.ansi)
-- 120x40: [txt](dialog-connect-ticket-120x40.txt) · [png](dialog-connect-ticket-120x40.png) · [ansi](dialog-connect-ticket-120x40.ansi)
-- 80x24: [txt](dialog-connect-ticket-80x24.txt) · [png](dialog-connect-ticket-80x24.png) · [ansi](dialog-connect-ticket-80x24.ansi)
+- 200x60: [txt](dialog-connect-p2p-200x60.txt) · [png](dialog-connect-p2p-200x60.png) · [ansi](dialog-connect-p2p-200x60.ansi)
+- 120x40: [txt](dialog-connect-p2p-120x40.txt) · [png](dialog-connect-p2p-120x40.png) · [ansi](dialog-connect-p2p-120x40.ansi)
+- 80x24: [txt](dialog-connect-p2p-80x24.txt) · [png](dialog-connect-p2p-80x24.png) · [ansi](dialog-connect-p2p-80x24.ansi)
 
 ## dialog-connect-paired
 
-enter on a pasted ticket of studio, listed already: it was paired before, so it keeps its name and the typed one is ignored; the ticket is gone from the screen
+enter on a pasted pairing code of studio, listed already: it was paired before, so it keeps its name and the typed one is ignored; the pairing code is gone from the screen
 
 - 200x60: [txt](dialog-connect-paired-200x60.txt) · [png](dialog-connect-paired-200x60.png) · [ansi](dialog-connect-paired-200x60.ansi)
 - 120x40: [txt](dialog-connect-paired-120x40.txt) · [png](dialog-connect-paired-120x40.png) · [ansi](dialog-connect-paired-120x40.ansi)
@@ -372,7 +372,7 @@ enter on a pasted ticket of studio, listed already: it was paired before, so it 
 
 ## dialog-connect-empty
 
-the new connection form before anything is typed, with the keys on how the box is reached (shift+tab): the ticket and name placeholders
+the new connection form before anything is typed, with the keys on how the box is reached (shift+tab): the pairing code and name placeholders
 
 - 200x60: [txt](dialog-connect-empty-200x60.txt) · [png](dialog-connect-empty-200x60.png) · [ansi](dialog-connect-empty-200x60.ansi)
 - 120x40: [txt](dialog-connect-empty-120x40.txt) · [png](dialog-connect-empty-120x40.png) · [ansi](dialog-connect-empty-120x40.ansi)
@@ -388,7 +388,7 @@ a new connection reached by a command (shift+tab, left, tab, then tab to the com
 
 ## dialog-connect-code
 
-connecting to a box that asks for a pairing code: the code typed so far
+connecting to a box that asks for a short pairing code: the code typed so far
 
 - 200x60: [txt](dialog-connect-code-200x60.txt) · [png](dialog-connect-code-200x60.png) · [ansi](dialog-connect-code-200x60.ansi)
 - 120x40: [txt](dialog-connect-code-120x40.txt) · [png](dialog-connect-code-120x40.png) · [ansi](dialog-connect-code-120x40.ansi)
@@ -418,6 +418,22 @@ connecting to a box with remote.allow_connections false: the box's reason, enter
 - 120x40: [txt](dialog-connect-refused-120x40.txt) · [png](dialog-connect-refused-120x40.png) · [ansi](dialog-connect-refused-120x40.ansi)
 - 80x24: [txt](dialog-connect-refused-80x24.txt) · [png](dialog-connect-refused-80x24.png) · [ansi](dialog-connect-refused-80x24.ansi)
 
+## dialog-connect-failed
+
+enter on devbox, whose one attempt failed: the error, and enter tries again; nothing retries meanwhile
+
+- 200x60: [txt](dialog-connect-failed-200x60.txt) · [png](dialog-connect-failed-200x60.png) · [ansi](dialog-connect-failed-200x60.ansi)
+- 120x40: [txt](dialog-connect-failed-120x40.txt) · [png](dialog-connect-failed-120x40.png) · [ansi](dialog-connect-failed-120x40.ansi)
+- 80x24: [txt](dialog-connect-failed-80x24.txt) · [png](dialog-connect-failed-80x24.png) · [ansi](dialog-connect-failed-80x24.ansi)
+
+## dialog-disconnect-throwaway
+
+d on studio, paired as throwaway and not connected: asks before forgetting it and deleting the folders synced from it
+
+- 200x60: [txt](dialog-disconnect-throwaway-200x60.txt) · [png](dialog-disconnect-throwaway-200x60.png) · [ansi](dialog-disconnect-throwaway-200x60.ansi)
+- 120x40: [txt](dialog-disconnect-throwaway-120x40.txt) · [png](dialog-disconnect-throwaway-120x40.png) · [ansi](dialog-disconnect-throwaway-120x40.ansi)
+- 80x24: [txt](dialog-disconnect-throwaway-80x24.txt) · [png](dialog-disconnect-throwaway-80x24.png) · [ansi](dialog-disconnect-throwaway-80x24.ansi)
+
 ## dialog-disconnect
 
 enter on a connected box: asks before disconnecting it
@@ -428,7 +444,7 @@ enter on a connected box: asks before disconnecting it
 
 ## dialog-pair
 
-pairing another machine (p): the ticket first with its countdown and what to do there, then the code for SSH and command boxes
+pairing another machine (p): the pairing code with its countdown and what to do there, and s for a short pairing code
 
 - 200x60: [txt](dialog-pair-200x60.txt) · [png](dialog-pair-200x60.png) · [ansi](dialog-pair-200x60.ansi)
 - 120x40: [txt](dialog-pair-120x40.txt) · [png](dialog-pair-120x40.png) · [ansi](dialog-pair-120x40.ansi)
@@ -436,39 +452,31 @@ pairing another machine (p): the ticket first with its countdown and what to do 
 
 ## dialog-pair-long
 
-pairing another machine with a 250-character ticket, as a box with more addresses gives: the code and the keys stay on the modal
+pairing another machine with a 250-character pairing code, as a box with more addresses gives: the keys stay on the modal
 
 - 200x60: [txt](dialog-pair-long-200x60.txt) · [png](dialog-pair-long-200x60.png) · [ansi](dialog-pair-long-200x60.ansi)
 - 120x40: [txt](dialog-pair-long-120x40.txt) · [png](dialog-pair-long-120x40.png) · [ansi](dialog-pair-long-120x40.ansi)
 - 80x24: [txt](dialog-pair-long-80x24.txt) · [png](dialog-pair-long-80x24.png) · [ansi](dialog-pair-long-80x24.ansi)
 
-## dialog-pair-not-ready
+## dialog-pair-short
 
-p while this machine's peer-to-peer networking is still starting, as after an idle stop: the code, and t gets the ticket alone
+s in the pairing modal: the short pairing code below the pairing code, with its own countdown and the command for a box reached over SSH or through a command
 
-- 200x60: [txt](dialog-pair-not-ready-200x60.txt) · [png](dialog-pair-not-ready-200x60.png) · [ansi](dialog-pair-not-ready-200x60.ansi)
-- 120x40: [txt](dialog-pair-not-ready-120x40.txt) · [png](dialog-pair-not-ready-120x40.png) · [ansi](dialog-pair-not-ready-120x40.ansi)
-- 80x24: [txt](dialog-pair-not-ready-80x24.txt) · [png](dialog-pair-not-ready-80x24.png) · [ansi](dialog-pair-not-ready-80x24.ansi)
+- 200x60: [txt](dialog-pair-short-200x60.txt) · [png](dialog-pair-short-200x60.png) · [ansi](dialog-pair-short-200x60.ansi)
+- 120x40: [txt](dialog-pair-short-120x40.txt) · [png](dialog-pair-short-120x40.png) · [ansi](dialog-pair-short-120x40.ansi)
+- 80x24: [txt](dialog-pair-short-80x24.txt) · [png](dialog-pair-short-80x24.png) · [ansi](dialog-pair-short-80x24.ansi)
 
-## dialog-pair-fetched
+## dialog-pair-short-paused
 
-t after a ticket that was not ready: the ticket alone arrived next to the code
+s while 5 wrong short codes keep them paused: the pairing code stays, and how long the short ones stay paused
 
-- 200x60: [txt](dialog-pair-fetched-200x60.txt) · [png](dialog-pair-fetched-200x60.png) · [ansi](dialog-pair-fetched-200x60.ansi)
-- 120x40: [txt](dialog-pair-fetched-120x40.txt) · [png](dialog-pair-fetched-120x40.png) · [ansi](dialog-pair-fetched-120x40.ansi)
-- 80x24: [txt](dialog-pair-fetched-80x24.txt) · [png](dialog-pair-fetched-80x24.png) · [ansi](dialog-pair-fetched-80x24.ansi)
-
-## dialog-pair-codes-paused
-
-p while 5 wrong codes keep codes paused: the ticket alone, and how long codes stay paused
-
-- 200x60: [txt](dialog-pair-codes-paused-200x60.txt) · [png](dialog-pair-codes-paused-200x60.png) · [ansi](dialog-pair-codes-paused-200x60.ansi)
-- 120x40: [txt](dialog-pair-codes-paused-120x40.txt) · [png](dialog-pair-codes-paused-120x40.png) · [ansi](dialog-pair-codes-paused-120x40.ansi)
-- 80x24: [txt](dialog-pair-codes-paused-80x24.txt) · [png](dialog-pair-codes-paused-80x24.png) · [ansi](dialog-pair-codes-paused-80x24.ansi)
+- 200x60: [txt](dialog-pair-short-paused-200x60.txt) · [png](dialog-pair-short-paused-200x60.png) · [ansi](dialog-pair-short-paused-200x60.ansi)
+- 120x40: [txt](dialog-pair-short-paused-120x40.txt) · [png](dialog-pair-short-paused-120x40.png) · [ansi](dialog-pair-short-paused-120x40.ansi)
+- 80x24: [txt](dialog-pair-short-paused-80x24.txt) · [png](dialog-pair-short-paused-80x24.png) · [ansi](dialog-pair-short-paused-80x24.ansi)
 
 ## dialog-pair-old-daemon
 
-p with a daemon older than tickets: the code alone, and how to start this release's daemon
+p with a daemon older than this devlanes, which answers a short code: no pairing code, how to start this release's daemon, and s still works
 
 - 200x60: [txt](dialog-pair-old-daemon-200x60.txt) · [png](dialog-pair-old-daemon-200x60.png) · [ansi](dialog-pair-old-daemon-200x60.ansi)
 - 120x40: [txt](dialog-pair-old-daemon-120x40.txt) · [png](dialog-pair-old-daemon-120x40.png) · [ansi](dialog-pair-old-daemon-120x40.ansi)
@@ -476,19 +484,11 @@ p with a daemon older than tickets: the code alone, and how to start this releas
 
 ## dialog-pair-expired
 
-the pairing modal once its ticket and code expired: p gets new ones
+the pairing modal once its pairing code expired: p gets a new one
 
 - 200x60: [txt](dialog-pair-expired-200x60.txt) · [png](dialog-pair-expired-200x60.png) · [ansi](dialog-pair-expired-200x60.ansi)
 - 120x40: [txt](dialog-pair-expired-120x40.txt) · [png](dialog-pair-expired-120x40.png) · [ansi](dialog-pair-expired-120x40.ansi)
 - 80x24: [txt](dialog-pair-expired-80x24.txt) · [png](dialog-pair-expired-80x24.png) · [ansi](dialog-pair-expired-80x24.ansi)
-
-## dialog-pair-paused
-
-p while 5 wrong codes keep pairing paused, from a daemon older than tickets: how long it stays paused
-
-- 200x60: [txt](dialog-pair-paused-200x60.txt) · [png](dialog-pair-paused-200x60.png) · [ansi](dialog-pair-paused-200x60.ansi)
-- 120x40: [txt](dialog-pair-paused-120x40.txt) · [png](dialog-pair-paused-120x40.png) · [ansi](dialog-pair-paused-120x40.ansi)
-- 80x24: [txt](dialog-pair-paused-80x24.txt) · [png](dialog-pair-paused-80x24.png) · [ansi](dialog-pair-paused-80x24.ansi)
 
 ## dialog-pair-off
 
@@ -714,13 +714,13 @@ revoking laptop (x on a client in the boxes view): asks first, y revokes
 - 120x40: [txt](dialog-revoke-120x40.txt) · [png](dialog-revoke-120x40.png) · [ansi](dialog-revoke-120x40.ansi)
 - 80x24: [txt](dialog-revoke-80x24.txt) · [png](dialog-revoke-80x24.png) · [ansi](dialog-revoke-80x24.ansi)
 
-## dialog-revoke-ticket
+## dialog-revoke-p2p
 
-revoking laptop, paired by ticket: it needs a new ticket to connect again
+revoking laptop, paired peer to peer: it needs a new pairing code to connect again
 
-- 200x60: [txt](dialog-revoke-ticket-200x60.txt) · [png](dialog-revoke-ticket-200x60.png) · [ansi](dialog-revoke-ticket-200x60.ansi)
-- 120x40: [txt](dialog-revoke-ticket-120x40.txt) · [png](dialog-revoke-ticket-120x40.png) · [ansi](dialog-revoke-ticket-120x40.ansi)
-- 80x24: [txt](dialog-revoke-ticket-80x24.txt) · [png](dialog-revoke-ticket-80x24.png) · [ansi](dialog-revoke-ticket-80x24.ansi)
+- 200x60: [txt](dialog-revoke-p2p-200x60.txt) · [png](dialog-revoke-p2p-200x60.png) · [ansi](dialog-revoke-p2p-200x60.ansi)
+- 120x40: [txt](dialog-revoke-p2p-120x40.txt) · [png](dialog-revoke-p2p-120x40.png) · [ansi](dialog-revoke-p2p-120x40.ansi)
+- 80x24: [txt](dialog-revoke-p2p-80x24.txt) · [png](dialog-revoke-p2p-80x24.png) · [ansi](dialog-revoke-p2p-80x24.ansi)
 
 ## dialog-revoke-unpaired
 

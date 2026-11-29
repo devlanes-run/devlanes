@@ -28,14 +28,14 @@
 │   error     box acme-gpu-builder-eu-west-1-a-very-long-box-name-for-the-screens has not been reachable for 24 hours, │
 │             so devlanes stopped trying. Run devlanes remote connect                                                  │
 │             acme-gpu-builder-eu-west-1-a-very-long-box-name-for-the-screens once it is back.                         │
-│   fix       enter connects again; if the box no longer accepts this machine, n pairs it with a new ticket            │
+│   fix       enter connects again, or n pairs with a new pairing code                                                 │
 │                                                                                                                      │
 │                                                                                                                      │
 │                                                                                                                      │
 │                                                                                                                      │
 └──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
 ┌ this machine ────────────────────────────────────────────────────────────────────────────────────────────────────────┐
-│ No other machine connects here yet. Press p for a ticket and a code.                                                 │
+│ No other machine connects here yet. Press p for a pairing code.                                                      │
 └──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
  enter connect   d disconnect   f forget   n new box   p pair   j k select   esc back             ? all keys   q quit
 
@@ -70,13 +70,13 @@
 27: 0 bold yellow, 4-13 dim, 14-117 red, 119 bold yellow
 28: 0 bold yellow, 4-13 dim, 14-68 red, 119 bold yellow
 29: 0 bold yellow, 4-13 dim, 14-93 red, 119 bold yellow
-30: 0 bold yellow, 4-13 dim, 14-106 bold, 119 bold yellow
+30: 0 bold yellow, 4-13 dim, 14-69 bold, 119 bold yellow
 31: 0 bold yellow, 119 bold yellow
 32: 0 bold yellow, 119 bold yellow
 33: 0 bold yellow, 119 bold yellow
 34: 0 bold yellow, 119 bold yellow
 35: 0-119 bold yellow
 36: 0 darkgray, 1-14 bold, 15-119 darkgray
-37: 0 darkgray, 2-69 dim, 119 darkgray
+37: 0 darkgray, 2-64 dim, 119 darkgray
 38: 0-119 darkgray
 39: 1-5 bold, 6-16 dim, 17 bold, 18-31 dim, 32 bold, 33-42 dim, 43 bold, 44-54 dim, 55 bold, 56-63 dim, 64-66 bold, 67-76 dim, 77-79 bold, 80-87 dim, 98 bold, 99-110 dim, 111 bold, 112-119 dim

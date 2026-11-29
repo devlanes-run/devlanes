@@ -26,7 +26,7 @@
 │ ✕ studio                                                                                                                                                                                failed · p2p │
 │   link      failed, so nothing is mirrored                                 ┌────────────────────────────────────────────┐                                                                            │
 │   error     box studio has not been reachable for 24 hours, so devlanes sto│ Disconnect hetzner?                        │o once it is back.                                                          │
-│   fix       enter connects again; if the box no longer accepts this machine│                                            │                                                                            │
+│   fix       enter connects again, or n pairs with a new pairing code       │                                            │                                                                            │
 │                                                                            │ Its ports and hostnames stop working here. │                                                                            │
 │                                                                            │ Its lanes keep running on the box.         │                                                                            │
 │                                                                            │                                            │                                                                            │
@@ -55,7 +55,7 @@
 │                                                                                                                                                                                                      │
 └──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
 ┌ this machine ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
-│ No other machine connects here yet. Press p for a ticket and a code.                                                                                                                                 │
+│ No other machine connects here yet. Press p for a pairing code.                                                                                                                                      │
 └──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
  enter disconnect   n new box   p pair   j k select   esc back                                                                                                                    ? all keys   q quit
 
@@ -88,7 +88,7 @@
 25: 0 bold yellow, 2-3 red, 4-9 bold, 186-191 red, 192-197 dim, 199 bold yellow
 26: 0 bold yellow, 4-13 dim, 14-43 red, 77-122 bold yellow, 199 bold yellow
 27: 0 bold yellow, 4-13 dim, 14-76 red, 77 bold yellow, 79-97 bold, 122 bold yellow, 123-140 red, 199 bold yellow
-28: 0 bold yellow, 4-13 dim, 14-76 bold, 77 bold yellow, 122 bold yellow, 199 bold yellow
+28: 0 bold yellow, 4-13 dim, 14-69 bold, 77 bold yellow, 122 bold yellow, 199 bold yellow
 29: 0 bold yellow, 77 bold yellow, 122 bold yellow, 199 bold yellow
 30: 0 bold yellow, 77 bold yellow, 122 bold yellow, 199 bold yellow
 31: 0 bold yellow, 77 bold yellow, 122 bold yellow, 199 bold yellow
@@ -117,6 +117,6 @@
 54: 0 bold yellow, 199 bold yellow
 55: 0-199 bold yellow
 56: 0 darkgray, 1-14 bold, 15-199 darkgray
-57: 0 darkgray, 2-69 dim, 199 darkgray
+57: 0 darkgray, 2-64 dim, 199 darkgray
 58: 0-199 darkgray
 59: 1-5 bold, 6-19 dim, 20 bold, 21-31 dim, 32 bold, 33-40 dim, 41-43 bold, 44-53 dim, 54-56 bold, 57-64 dim, 178 bold, 179-190 dim, 191 bold, 192-199 dim
