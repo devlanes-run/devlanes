@@ -47,6 +47,7 @@ mod sampler;
 mod screen;
 mod setup;
 mod shared_infra;
+pub mod shared_library;
 mod spawn_error;
 mod stopping;
 mod stream;

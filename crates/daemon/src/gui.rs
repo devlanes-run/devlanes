@@ -187,6 +187,11 @@ impl HostFailure {
         if !stderr.is_empty() {
             data["stderr"] = json!(stderr);
         }
+        // A host the loader could not start names the system library.
+        if let Some(failure) = crate::shared_library::loader_failure(stderr) {
+            data["library"] = json!(failure.library);
+            data["library_problem"] = json!(failure.problem.word());
+        }
         RpcError::new(code, data, 1)
     }
 }
