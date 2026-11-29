@@ -1,6 +1,6 @@
 ---
 title: Connect to a box over SSH
-description: Reach a box over SSH, pair your machine with a one-time code and keep everything devlanes mirrors inside one SSH connection.
+description: Reach a box over SSH, pair your machine with a short pairing code and keep everything devlanes mirrors inside one SSH connection.
 kind: how-to
 ---
 
@@ -22,10 +22,10 @@ Host my-vps
 
 ## Pair and connect
 
-The box serves only machines it has paired with. Get a one-time code on the box:
+The box serves only machines it has paired with. Get a short pairing code on the box:
 
 ```console title="on the box"
-$ devlanes daemon pair
+$ devlanes daemon pair --short
 ```
 
 Connect with it under the name your SSH config gives the box:

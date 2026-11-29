@@ -1,10 +1,10 @@
 ---
 title: Connect to a box
-description: Pair your machine with a box once, connect to it directly and open its lanes in your own browser.
+description: Pair your machine with a box once, connect to it peer to peer and open its lanes in your own browser.
 kind: how-to
 ---
 
-Connecting to a box puts its lanes on your machine, under the hostnames and ports the box gave them. The two machines connect directly, peer to peer, encrypted end to end. The box needs no SSH account for you and no port forwarded on its router.
+Connecting to a box puts its lanes on your machine, under the hostnames and ports the box gave them. The two machines connect peer to peer, encrypted end to end. The box needs no SSH account for you and no port forwarded on its router.
 
 On some networks no direct path forms. Connect [over SSH](connect-over-ssh.md) or [over Tailscale](tailscale.md) there.
 
@@ -12,15 +12,13 @@ Prepare the box first, as [Prepare a box](prepare-a-box.md) describes.
 
 ## Pair and connect
 
-On the box, print a ticket:
+On the box, print a pairing code:
 
 ```console title="on the box"
 $ devlanes daemon pair
 ```
 
-If it prints only a code, run it again a few seconds later.
-
-On your machine, connect with the whole ticket and a name for the box:
+On your machine, connect with the whole pairing code and a name for the box:
 
 ```console title="on your machine"
 $ devlanes remote connect dlp1... --name my-vps
@@ -28,7 +26,7 @@ $ devlanes remote connect dlp1... --name my-vps
 
 The command stays in the terminal until you end it, and the connection carries on after that. `--background` returns once connected.
 
-The ticket works once, within 10 minutes. You or your coding agent can carry it from the box to your machine. Do not post it where someone else could use it first. [Security](../../concepts/security.md#the-first-machine-to-present-the-secret-is-paired) says what it reveals.
+The pairing code works once, within 10 minutes. You or your coding agent can carry it from the box to your machine. Do not post it where someone else could use it first. [Security](../../concepts/security.md#the-first-machine-to-present-the-secret-is-paired) says what it reveals.
 
 ## Reconnect by name
 
@@ -56,7 +54,7 @@ $ devlanes remote use --local myapp@0
 
 ## Disconnect or forget a box
 
-`devlanes remote disconnect` keeps the pairing. `--forget` deletes it, so the next connect needs a new ticket. Folders synced from the box stay in the devlanes home.
+`devlanes remote disconnect` keeps the pairing. `--forget` deletes it, so the next connect needs a new pairing code. Folders synced from the box stay in the devlanes home.
 
 ```console title="on your machine"
 $ devlanes remote disconnect my-vps
@@ -71,19 +69,21 @@ Use `--ephemeral` for a box you create and delete often, such as a cloud worksta
 $ devlanes daemon pair --ephemeral
 ```
 
-With `--output plain` it prints only the ticket, so a script that reaches the box over SSH pairs in one line:
+With `--output plain` it prints only the pairing code, so a script that reaches the box over SSH pairs in one line:
 
 ```console title="on your machine"
 $ devlanes remote connect "$(ssh my-vps '~/.devlanes/bin/devlanes daemon pair --ephemeral --output plain')" --background
 ```
 
-Your machine forgets a throwaway box when you disconnect it, or when the box has not answered for [`remote.forget_throwaway_after`](/docs/reference/config/user/remote/#remote-forget_throwaway_after), an hour by default. If your daemon was off when the box went away, that happens about 10 minutes after the daemon starts again. Forgetting deletes the folders synced from the box, so copy out what you need before you delete the environment. Any other box stays, with its folders, until you forget it.
+Your machine forgets a throwaway box at once when you disconnect it. It also forgets the box when the box has not answered for [`remote.forget_throwaway_after`](/docs/reference/config/user/remote/#remote-forget_throwaway_after), an hour by default. If your daemon was off when the box went away, that happens about 10 minutes after the daemon starts again.
+
+Forgetting a throwaway box deletes the folders synced from it on this machine, so files that existed only on that box are lost unless you copied them elsewhere first. Any other box stays, with its folders, until you forget it.
 
 The box keeps its pairing with your machine until `devlanes daemon revoke` there.
 
 ## Turn a machine away
 
-On the box, list the paired machines and revoke one. It needs a new ticket to connect again.
+On the box, list the paired machines and revoke one. It needs a new pairing code to connect again.
 
 ```console title="on the box"
 $ devlanes daemon clients
@@ -109,7 +109,7 @@ remote:
 $ devlanes daemon restart
 ```
 
-Your machine then finds the box only at the addresses in its ticket. Pair again when the box's IP address changes, or when another program took the box's port. The box's log (`devlanes daemon logs`) says when that happens. On a Windows box, allow devlanes through the firewall.
+Your machine then finds the box only at the addresses in its pairing code. Pair again when the box's IP address changes, or when another program took the box's port. The box's log (`devlanes daemon logs`) says when that happens. On a Windows box, allow devlanes through the firewall.
 
 ## Related
 

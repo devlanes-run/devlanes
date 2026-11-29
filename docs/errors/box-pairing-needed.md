@@ -11,7 +11,7 @@ sidebar:
 
 ```sh
 devlanes remote ls                                # the box shows needs_pairing with its reason
-devlanes daemon pair                              # on the box: prints a code such as K7QM-3XWD
+devlanes daemon pair --short                      # on the box: prints a code such as K7QM-3XWD
 devlanes remote connect my-box --code K7QM-3XWD   # here; without --code it asks for the code
 ```
 

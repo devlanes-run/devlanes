@@ -105,8 +105,8 @@ Read in order. One project, myapp, from one service to lanes on a box.
 | Page | Title | Goal |
 |---|---|---|
 | `prepare-a-box.md` (skill) | Prepare a box | Get a machine ready to be a box. |
-| `connect.md` (skill) | Connect to a box | Pair and connect directly, the box's name, reconnecting, opening the box's lanes, disconnect and forget, a throwaway box, revoke a machine, turn every machine away, no direct path, one network without a relay. |
-| `connect-over-ssh.md` (skill) | Connect to a box over SSH | A box reached over SSH or through a jump host, or a network with no direct path: the SSH entry, pairing with a code, reconnects that need a prompt, serving without pairing. |
+| `connect.md` (skill) | Connect to a box | Pair and connect peer to peer with a pairing code, the box's name, reconnecting, opening the box's lanes, disconnect and forget, a throwaway box, revoke a machine, turn every machine away, no direct path, one network without a relay. |
+| `connect-over-ssh.md` (skill) | Connect to a box over SSH | A box reached over SSH or through a jump host, or a network with no direct path: the SSH entry, pairing with a short pairing code, reconnects that need a prompt, serving without pairing. |
 | `connect-by-command.md` | Connect to a box through a command | A container, pod, WSL distribution or codespace. |
 | `tailscale.md` | Connect over Tailscale | A box on a tailnet. |
 | `cloudflare.md` | Connect through Cloudflare | A box behind Cloudflare. |
@@ -136,7 +136,7 @@ Read in order. One project, myapp, from one service to lanes on a box.
 | `config-and-reload.md` | Config files and reload | How the project file and the local file merge, drift, what a reload does. |
 | `freezing.md` | Throttling and freezing | What happens to a lane nobody uses and what thaws it. |
 | `remote-mirroring.md` | Remote mirroring | Two daemons and one connection, peer to peer first, why a box keeps its hostnames and ports on your machine, and the relays devlanes runs. |
-| `security.md` | Security | Who can reach the daemon, that a lane is not a sandbox, what the CA can sign, what pairing protects, what a ticket grants and what a relay and n0's DNS see, what the browser extension's saved logins expose, the release check. |
+| `security.md` | Security | Who can reach the daemon, that a lane is not a sandbox, what the CA can sign, what a pairing code grants, what pairing protects over SSH, what a relay and n0's DNS see, what the browser extension's saved logins expose, the release check. |
 
 ## Reference (`reference/`)
 
@@ -173,10 +173,10 @@ Read in order. One project, myapp, from one service to lanes on a box.
 | Freezing | `concepts/freezing.md` | `how-to/lanes/many-lanes.md` changes the settings |
 | What the CA can sign | `concepts/security.md` | One sentence in `concepts/hostnames-and-https.md` |
 | What a clean deletes | `how-to/lanes/clean-up.md` | Linked from the infra guides |
-| Pairing: the steps | `how-to/remote/connect.md` (directly), `how-to/remote/connect-over-ssh.md` (over SSH, with a code) | `learn/remote.md` shows it once; the skill's `references/remote.md` |
+| Pairing: the steps | `how-to/remote/connect.md` (peer to peer), `how-to/remote/connect-over-ssh.md` (over SSH, with a short pairing code) | `learn/remote.md` shows it once; the skill's `references/remote.md` |
 | Pairing: what it protects | `concepts/security.md` | Nowhere else |
 | The relays devlanes runs and where | `concepts/remote-mirroring.md` | Linked from `troubleshooting.md` |
-| What a ticket, the relay and n0's DNS reveal | `concepts/security.md` | Nowhere else |
+| What a pairing code, the relay and n0's DNS reveal | `concepts/security.md` | Nowhere else |
 | What a lane page can do with the browser extension's saved logins | `concepts/security.md` | Linked from `how-to/fill-test-logins.md` |
 | Installing devlanes on a box | `how-to/remote/prepare-a-box.md` | Linked from the other remote guides |
 | States and exit codes | `reference/states-and-exit-codes.md` | The skill |

@@ -22,13 +22,13 @@ Lane 0 of myapp starts on the box, with its own Postgres container, at `myapp.lo
 $ devlanes daemon pair
 ```
 
-The box serves only machines it has paired with. It prints a ticket, which pairs one machine within 10 minutes.
+The box serves only machines it has paired with. It prints a pairing code, which pairs one machine within 10 minutes.
 
 ```console title="~/dev/myapp"
 $ devlanes remote connect dlp1... --name my-vps --background
 ```
 
-Your daemon pairs with the box under the name my-vps and connects to it directly, encrypted end to end. It keeps the connection. Later connects take the name alone.
+Your daemon pairs with the box under the name my-vps and connects to it peer to peer, encrypted end to end. It keeps the connection. Later connects take the name alone.
 
 ## You choose the box's lane
 
@@ -54,7 +54,7 @@ flowchart LR
     web["myapp lane 0: web"]
   end
   browser --> daemon
-  daemon -- "one direct connection" --> boxdaemon
+  daemon -- "one peer-to-peer connection" --> boxdaemon
   boxdaemon --> web
 ```
 

@@ -8,7 +8,7 @@ A box is a machine that runs devlanes for its own lanes, such as a server that h
 
 ## Two daemons share one session
 
-Each machine runs its own daemon. The daemon on your machine owns the connection. It opens one session to the box: directly, peer to peer, or over SSH or through a command for a box reached that way. Then it listens on the box's ports, adds the box's hostnames to its proxy and writes the folders the box syncs. The daemon on the box runs the box's lanes as it would with nobody connected.
+Each machine runs its own daemon. The daemon on your machine owns the connection. It opens one session to the box: peer to peer, or over SSH or through a command for a box reached that way. Then it listens on the box's ports, adds the box's hostnames to its proxy and writes the folders the box syncs. The daemon on the box runs the box's lanes as it would with nobody connected.
 
 ```mermaid
 flowchart LR
@@ -28,7 +28,7 @@ flowchart LR
   port -- "one connection, peer to peer, by SSH or a command" --> boxdaemon --> svc
 ```
 
-A direct session is encrypted end to end and runs on the open-source iroh library. A relay helps the two machines find each other and open a path through their routers. devlanes does not keep a session going through the relay. [Connect to a box](../how-to/remote/connect.md) says what to do when no direct path forms.
+A peer-to-peer session is encrypted end to end and runs on the open-source iroh library. A relay helps the two machines find each other and open a path through their routers. devlanes does not keep a session going through the relay. [Connect to a box](../how-to/remote/connect.md) says what to do when no direct path forms.
 
 The session belongs to your daemon and not to a terminal, so it outlives the terminal that opened it and reconnects on its own after the network drops. Run the same devlanes release on both machines; [Prepare a box](../how-to/remote/prepare-a-box.md) covers installing one.
 

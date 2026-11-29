@@ -38,7 +38,7 @@ Each tool runs the devlanes command of the same name and takes that command's op
 | `env_show` | Print the environment of the lane or a unit | `unit`, `explain` |
 | `lane_ls` | List the lanes | |
 | `lane_clean` | Clean a lane and delete its data | `lane`, `dry_run` |
-| `daemon_pair` | Print a one-time ticket and code that pair another machine with this one | |
+| `daemon_pair` | Print a one-time pairing code that pairs another machine with this one | `short` |
 | `doctor` | Check the daemon, Docker, proxy, CA and hostnames | |
 | `devlanes` | Run any other devlanes command | `args` |
 

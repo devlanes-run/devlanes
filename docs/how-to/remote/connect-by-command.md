@@ -69,10 +69,10 @@ $ gh auth login
 
 ## Pair and connect
 
-Get a one-time code from the box through the same tool, then connect with it. Your machine keeps a token, so you need the code once. Opening the box's lanes works as in [Connect to a box](connect.md).
+Get a short pairing code from the box through the same tool, then connect with it. Your machine keeps a token, so you need the code once. Opening the box's lanes works as in [Connect to a box](connect.md).
 
 ```console title="on your machine"
-$ docker exec devbox devlanes daemon pair
+$ docker exec devbox devlanes daemon pair --short
 $ devlanes remote connect devbox --code K7QM-3XWD --background
 ```
 
