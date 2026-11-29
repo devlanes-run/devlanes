@@ -300,8 +300,15 @@ pub enum Method {
     /// Client side, for `devlanes remote connect`: keeps a reconnecting link
     /// to a box and mirrors it, streaming `remote.state` events until the
     /// client detaches, or with `background` answering once the first
-    /// attempt settled. Params `{host, background?, code?}`, or `{ticket,
-    /// name?, background?}` to pair with the box in a peer-to-peer pairing
+    /// attempt settled. Any of the params below may add `once?`. With
+    /// `once: true`, a link the request opens makes one attempt. If that
+    /// attempt fails, the link ends `failed` with the attempt's error. A
+    /// sign-in or pairing prompt still waits for an answer. After one
+    /// connection the link retries as usual. `once: true` never changes a
+    /// link that already exists. A request without `once` turns retrying
+    /// back on for a link still on its one attempt. Params `{host, background?,
+    /// code?}`, or `{ticket, name?, background?}` to pair with the box in a
+    /// peer-to-peer pairing
     /// ticket ([`remote::TICKET_PREFIX`]) first: the box is then kept under
     /// the name it already has here when it was paired before (`name` is
     /// then ignored), else under `name` or its own host name made safe

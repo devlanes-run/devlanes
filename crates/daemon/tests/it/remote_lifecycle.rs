@@ -367,6 +367,86 @@ async fn an_unanswered_prompt_waits_for_sign_in() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+/// `connect` with `once` to a box over SSH that refuses connections fails
+/// with the attempt's error, and the box stays unwanted. A plain `connect`
+/// then retries until the box is back. With a sign-in required and nobody
+/// to answer, `once` waits for the sign-in instead of failing.
+async fn a_connect_with_once_makes_one_attempt() {
+    tokio::time::timeout(LIMIT, async {
+        let tmp = temp();
+        let side = BoxSide::start(&tmp, "box", "20000-20124").await;
+        let client = ClientSide::start(&tmp, "client", "20125-20249", &side).await;
+        side.transport.refuse(false);
+        let mut params = client.connect_params("box").await;
+        params["once"] = json!(true);
+        let failed = client
+            .h
+            .call(Method::Connect, params, Context::default())
+            .await
+            .expect_err("one attempt fails");
+        assert_eq!(failed.code, "remote_failed", "{failed:?}");
+        let message = failed.data["message"].as_str().unwrap_or_default();
+        assert!(message.contains("memory transport refused"), "{failed:?}");
+        let host = client.host().await;
+        assert_eq!(host["state"], "failed", "{host}");
+        assert!(!wanted(&client.h.home, "box").await, "never connected");
+
+        // A background connect answers once connected: it waits meanwhile.
+        let params = client.connect_params("box").await;
+        let engine = client.h.engine.clone();
+        let connecting = tokio::spawn(async move {
+            let (session, _frames) = Session::local(9_306);
+            let request = Request {
+                id: 1,
+                method: Method::Connect,
+                params,
+                context: Context::default(),
+            };
+            engine.handle(request, session).await
+        });
+        let retrying = eventually(SOON, || async {
+            (client.host().await["state"] == "reconnecting").then_some(())
+        })
+        .await;
+        assert!(retrying.is_some(), "retrying: {}", client.host().await);
+        side.transport.accept();
+        let connected = connecting.await.expect("connect task").expect("connect");
+        assert_eq!(connected["state"], "connected", "{connected}");
+        client
+            .h
+            .call(
+                Method::Disconnect,
+                json!({"host": "box"}),
+                Context::default(),
+            )
+            .await
+            .expect("disconnect");
+
+        // A CLI that is gone answers no prompt.
+        client.controls.sign_in.store(true, Ordering::SeqCst);
+        let (gone, frames) = Session::local(9_305);
+        drop(frames);
+        let parked = client
+            .h
+            .call_on(
+                Method::Connect,
+                json!({"host": "box", "background": true, "once": true}),
+                Context::default(),
+                &gone,
+            )
+            .await
+            .expect_err("nobody signs in");
+        assert_eq!(parked.code, "remote_needs_auth", "{parked:?}");
+        let host = client.host().await;
+        assert_eq!(host["state"], "needs_auth", "{host}");
+        client.stop().await;
+        side.stop().await;
+    })
+    .await
+    .expect("timeout");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 /// A `disconnect` while the restarted daemon's restore is about to open the
 /// box wins: the box ends up closed and unwanted, whichever of the two gets
 /// to it first.

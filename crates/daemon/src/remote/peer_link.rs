@@ -1974,6 +1974,38 @@ mod tests {
         assert_eq!(kept(&inner, "every").await, [false; 4]);
     }
 
+    /// `connect` with `once` to a throwaway box paired peer to peer that is
+    /// unreachable fails with the dial's error. The failure forgets nothing.
+    /// A plain `connect` then opens a link that keeps retrying.
+    #[tokio::test(start_paused = true)]
+    async fn a_failed_attempt_by_hand_forgets_nothing() {
+        let home = tempfile::tempdir().expect("home");
+        let engine = engine(home.path(), EPHEMERAL_RETRY_FOR).await;
+        let inner = engine.inner.clone();
+        pair(&inner, "acme", 'e', true).await;
+        let (session, _frames) = crate::Session::local(1);
+        let failed = inner
+            .connect_method(
+                json!({"host": "acme", "background": true, "once": true}),
+                &session,
+            )
+            .await
+            .expect_err("the box is unreachable");
+        assert_eq!(failed.code, "remote_failed", "{failed:?}");
+        let message = failed.data["message"].as_str().unwrap_or_default();
+        assert!(message.contains("not reachable"), "{failed:?}");
+        // The clock is paused, so it moves only once every task is idle: a
+        // forget the failure started has finished by the time this returns.
+        tokio::time::sleep(Duration::from_secs(60)).await;
+        assert_eq!(kept(&inner, "acme").await, [true; 4]);
+
+        let retrying = inner
+            .connect_method(json!({"host": "acme", "background": true}), &session)
+            .await
+            .expect("a plain connect");
+        assert_eq!(retrying["state"], "reconnecting", "{retrying}");
+    }
+
     /// The folder of a forgotten box goes only when it is a plain folder
     /// directly in the sync root: a link or junction to elsewhere, the root
     /// itself and a name that climbs out are refused, and what they point

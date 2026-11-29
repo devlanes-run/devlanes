@@ -737,6 +737,14 @@ impl HostConn {
         matches!(*self.state.borrow(), LinkState::NeedsPairing { .. })
     }
 
+    /// Makes a link that makes one attempt retry like any other
+    /// ([`Link::keep_retrying`]).
+    async fn keep_retrying(&self) {
+        if let Some(link) = self.link.lock().await.as_ref() {
+            link.keep_retrying();
+        }
+    }
+
     /// Makes a link waiting for a sign-in, a pairing or its next attempt try
     /// again, now that a CLI can answer its prompts, gave a code or asked to
     /// connect. Does nothing otherwise; true when it resumed the link.
@@ -1369,6 +1377,10 @@ struct ConnectParams {
     /// The name to keep a box paired by ticket under.
     #[serde(default)]
     name: Option<String>,
+    /// A link this request opens makes one attempt (`Link::spawn_once`).
+    /// Without it, a link still on its one attempt goes back to retrying.
+    #[serde(default)]
+    once: bool,
 }
 
 /// `disconnect` parameters; no host means every box.
@@ -1561,7 +1573,14 @@ impl Inner {
             value
         };
         let (conn, _watching) = self
-            .ensure_host(&args.host, Some(session), opening, held, code.clone())
+            .ensure_host(
+                &args.host,
+                Some(session),
+                opening,
+                held,
+                code.clone(),
+                args.once,
+            )
             .await?;
         let _forget = code.map(|code| ForgetCode {
             slot: conn.code.clone(),
@@ -1622,7 +1641,8 @@ impl Inner {
     /// ticket replaces a live one too, so the new link dials what the new
     /// ticket says. `held` is [`Remotes::connecting`] when the caller holds
     /// it already. `code` is a pairing code for the next time the box asks
-    /// for one.
+    /// for one. With `once`, a new link makes one attempt. Without it, a
+    /// live link on its one attempt goes back to retrying.
     async fn ensure_host(
         self: &Arc<Self>,
         host: &str,
@@ -1630,6 +1650,7 @@ impl Inner {
         opening: Opening,
         held: Option<tokio::sync::OwnedMutexGuard<()>>,
         code: Option<String>,
+        once: bool,
     ) -> Result<(Arc<HostConn>, Option<WatchGuard>), RpcError> {
         let identity = self.client_identity().await?;
         self.load_choices().await;
@@ -1637,13 +1658,22 @@ impl Inner {
             Some(held) => held,
             None => self.remote.connecting.clone().lock_owned().await,
         };
-        self.replace_host(host, identity, watcher, opening, None, code)
+        if !once {
+            // Before `replace_host` looks at the link: its one attempt has
+            // either failed by then, and the link is replaced, or it retries.
+            let live = lock(&self.remote.hosts).get(host).cloned();
+            if let Some(live) = live {
+                live.keep_retrying().await;
+            }
+        }
+        self.replace_host(host, identity, watcher, opening, None, code, once)
             .await
     }
 
     /// [`Inner::ensure_host`]'s work, with [`Remotes::connecting`] held.
     /// `recorded` is the transport `remote_hosts` holds for a restored box
-    /// (see [`Inner::open_host`]).
+    /// (see [`Inner::open_host`]). With `once`, a new link makes one attempt.
+    #[allow(clippy::too_many_arguments)]
     async fn replace_host(
         self: &Arc<Self>,
         host: &str,
@@ -1652,6 +1682,7 @@ impl Inner {
         opening: Opening,
         recorded: Option<&str>,
         code: Option<String>,
+        once: bool,
     ) -> Result<(Arc<HostConn>, Option<WatchGuard>), RpcError> {
         let old = {
             let mut hosts = lock(&self.remote.hosts);
@@ -1672,7 +1703,7 @@ impl Inner {
             self.announce_findings();
         }
         let (conn, guard) = self
-            .open_host(host, identity, watcher, opening, recorded, code)
+            .open_host(host, identity, watcher, opening, recorded, code, once)
             .await?;
         lock(&self.remote.restore_errors).remove(host);
         Ok((conn, guard))
@@ -1714,7 +1745,9 @@ impl Inner {
     /// stored key ([`peer_link`]); one that is also a `remote.boxes` entry
     /// fails with `box_name_ambiguous`, and one `recorded` as reached that
     /// way, or just paired (`Opening::Paired`), without a pairing left
-    /// fails with `box_pairing_missing`.
+    /// fails with `box_pairing_missing`. With `once`, the link makes one
+    /// attempt ([`Link::spawn_once`]).
+    #[allow(clippy::too_many_arguments)]
     async fn open_host(
         self: &Arc<Self>,
         host: &str,
@@ -1723,6 +1756,7 @@ impl Inner {
         opening: Opening,
         recorded: Option<&str>,
         code: Option<String>,
+        once: bool,
     ) -> Result<(Arc<HostConn>, Option<WatchGuard>), RpcError> {
         let board = Arc::new(PromptBoard::default());
         let prompter = Arc::new(HostPrompter {
@@ -1810,7 +1844,12 @@ impl Inner {
         options.client_id = identity.id;
         options.client_name = identity.name;
         options.pairing = reach.pairing;
-        let link = Link::spawn(reach.transport, options, self.integ.remote.backoff());
+        let backoff = self.integ.remote.backoff();
+        let link = if once {
+            Link::spawn_once(reach.transport, options, backoff)
+        } else {
+            Link::spawn(reach.transport, options, backoff)
+        };
         let conn = Arc::new(HostConn {
             name: host.to_owned(),
             kind: reach.kind,
@@ -2286,6 +2325,7 @@ impl Inner {
                     Opening::Restored,
                     Some(&transport),
                     None,
+                    false,
                 )
                 .await
             {

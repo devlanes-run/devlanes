@@ -1,5 +1,6 @@
 //! Keeps a session alive across transport failures.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
@@ -94,9 +95,10 @@ pub enum LinkState {
         /// so a wait shown later is still right.
         retry_at: Option<std::time::SystemTime>,
     },
-    /// Stopped because retrying cannot help, such as a protocol mismatch.
+    /// Stopped because retrying cannot help, such as a protocol mismatch. A
+    /// link from [`Link::spawn_once`] also stops here when its attempt fails.
     Failed {
-        /// The permanent failure.
+        /// The failure that stopped the link.
         error: String,
     },
     /// Stopped by [`Link::shutdown`] or drop.
@@ -129,22 +131,49 @@ pub struct Link {
     registry: ClientRegistry,
     cancel: CancellationToken,
     task: Option<JoinHandle<()>>,
+    /// Set while a failed attempt ends the link instead of being retried.
+    once: Arc<AtomicBool>,
 }
 
 impl Link {
     /// Starts connecting in the background.
     pub fn spawn(transport: Arc<dyn Transport>, options: SessionOptions, backoff: Backoff) -> Self {
+        Self::start(transport, options, backoff, false)
+    }
+
+    /// [`Link::spawn`] for a link that makes one attempt. An attempt that
+    /// fails before the first connection ends the link in
+    /// [`LinkState::Failed`] with its error. A sign-in or pairing still parks
+    /// it. The first connection turns this off, and the link then retries
+    /// like any other. [`Link::keep_retrying`] turns it off sooner.
+    pub fn spawn_once(
+        transport: Arc<dyn Transport>,
+        options: SessionOptions,
+        backoff: Backoff,
+    ) -> Self {
+        Self::start(transport, options, backoff, true)
+    }
+
+    /// Starts the supervisor, which makes one attempt when `once` is set.
+    fn start(
+        transport: Arc<dyn Transport>,
+        options: SessionOptions,
+        backoff: Backoff,
+        once: bool,
+    ) -> Self {
         let (state_tx, state) = watch::channel(LinkState::Connecting { attempt: 1 });
         let state_tx = Arc::new(state_tx);
         let weak = Arc::downgrade(&state_tx);
         let cancel = CancellationToken::new();
         let registry = options.registry.clone();
+        let once = Arc::new(AtomicBool::new(once));
         let task = tokio::spawn(supervise(
             transport,
             options,
             backoff,
             state_tx,
             cancel.clone(),
+            once.clone(),
         ));
         Self {
             state,
@@ -152,7 +181,22 @@ impl Link {
             registry,
             cancel,
             task: Some(task),
+            once,
         }
+    }
+
+    /// Makes a link from [`Link::spawn_once`] retry failed attempts like any
+    /// other link. The supervisor decides under the state's lock, so a
+    /// failure either comes before this and has ended the link already, or
+    /// comes after and is retried.
+    pub fn keep_retrying(&self) {
+        let Some(state_tx) = self.state_tx.upgrade() else {
+            return;
+        };
+        state_tx.send_if_modified(|_| {
+            self.once.store(false, Ordering::SeqCst);
+            false
+        });
     }
 
     /// Subscribes to state changes.
@@ -236,13 +280,15 @@ fn waits_for_person(state: &LinkState) -> bool {
 /// Connect, wait for the session to end, back off, repeat. A failure that
 /// needs a person parks the link in [`LinkState::NeedsAuth`] or
 /// [`LinkState::NeedsPairing`] until [`Link::resume`] moves it on, which
-/// also ends a backoff wait early.
+/// also ends a backoff wait early. While `once` is set, a failed attempt
+/// ends the link in [`LinkState::Failed`] instead of being retried.
 async fn supervise(
     transport: Arc<dyn Transport>,
     options: SessionOptions,
     mut backoff: Backoff,
     state: Arc<watch::Sender<LinkState>>,
     cancel: CancellationToken,
+    once: Arc<AtomicBool>,
 ) {
     let mut attempt = 0u32;
     loop {
@@ -265,6 +311,7 @@ async fn supervise(
         };
         let error = match result {
             Ok(session) => {
+                once.store(false, Ordering::SeqCst);
                 backoff.reset();
                 attempt = 0;
                 state.send_replace(LinkState::Connected(session.clone()));
@@ -313,7 +360,23 @@ async fn supervise(
                 attempt = 0;
                 continue;
             }
-            Err(error) => error.to_string(),
+            Err(error) => {
+                let error = error.to_string();
+                // Under the state's lock, as `Link::keep_retrying` clears it.
+                let stopped = state.send_if_modified(|current| {
+                    if !once.load(Ordering::SeqCst) {
+                        return false;
+                    }
+                    *current = LinkState::Failed {
+                        error: error.clone(),
+                    };
+                    true
+                });
+                if stopped {
+                    return;
+                }
+                error
+            }
         };
         let delay = backoff.next_delay();
         tracing::debug!("reconnecting in {delay:?}: {error}");
@@ -595,6 +658,121 @@ mod tests {
         assert!(matches!(*state.borrow(), LinkState::Failed { .. }));
         assert!(!link.resume());
         link.shutdown().await;
+        Ok(())
+    }
+
+    /// A transport that connects over `memory` on its first attempt and then
+    /// fails as an unreachable box does, counting attempts. An attempt waits
+    /// for `go` first when one is set.
+    struct OnceThenGone {
+        memory: crate::memory::MemoryTransport,
+        attempts: std::sync::atomic::AtomicU32,
+        connects: bool,
+        go: Option<Arc<tokio::sync::Notify>>,
+    }
+
+    #[async_trait::async_trait]
+    impl Transport for OnceThenGone {
+        async fn connect(&self) -> Result<crate::BoxConnection, crate::TransportError> {
+            let attempt = self.attempts.fetch_add(1, Ordering::SeqCst);
+            if let Some(go) = &self.go {
+                go.notified().await;
+            }
+            if self.connects && attempt == 0 {
+                return self.memory.connect().await;
+            }
+            Err(crate::TransportError::transient("connection timed out"))
+        }
+    }
+
+    /// Serves every connection `listener` accepts as a box until the
+    /// returned task is aborted, which ends them.
+    fn serve_box(mut listener: crate::memory::MemoryListener) -> JoinHandle<()> {
+        tokio::spawn(async move {
+            let mut served = tokio::task::JoinSet::new();
+            while let Some(stream) = listener.accept().await {
+                let services = crate::BoxServices {
+                    registry: Arc::new(crate::SharedRegistry::new(
+                        crate::RegistrySnapshot::default(),
+                        4,
+                    )),
+                    dialer: Arc::new(crate::LoopbackDialer),
+                    sync: Arc::new(crate::NoSync),
+                    pairing: Arc::new(crate::NoPairing),
+                };
+                served.spawn(crate::serve(
+                    stream,
+                    services,
+                    crate::ServeOptions::new("box"),
+                ));
+            }
+        })
+    }
+
+    /// A link that makes one attempt ends `Failed` with the error of a first
+    /// attempt that fails, and makes no other. One that connected first
+    /// retries when the session drops. `keep_retrying` during the attempt
+    /// makes its failure a retry. A sign-in parks it without failing.
+    #[tokio::test]
+    async fn a_link_that_makes_one_attempt() -> Result<(), Box<dyn std::error::Error>> {
+        let short = Backoff::new(Duration::from_millis(10), Duration::from_millis(10));
+        let gone = |connects: bool, go: Option<Arc<tokio::sync::Notify>>| {
+            let (memory, listener) = crate::memory::memory_transport();
+            let transport = Arc::new(OnceThenGone {
+                memory,
+                attempts: std::sync::atomic::AtomicU32::new(0),
+                connects,
+                go,
+            });
+            (transport, listener)
+        };
+        let retrying = |state: &LinkState| matches!(state, LinkState::Retrying { .. });
+        tokio::time::timeout(Duration::from_secs(10), async {
+            let (failing, _listener) = gone(false, None);
+            let link = Link::spawn_once(failing.clone(), SessionOptions::new("c"), short.clone());
+            let mut state = link.state();
+            while state.changed().await.is_ok() {}
+            let ended = match &*state.borrow() {
+                LinkState::Failed { error } => error.clone(),
+                other => format!("{other:?}"),
+            };
+            assert!(ended.contains("connection timed out"), "{ended}");
+            assert_eq!(failing.attempts.load(Ordering::SeqCst), 1);
+
+            let (connecting, listener) = gone(true, None);
+            let serving = serve_box(listener);
+            let link =
+                Link::spawn_once(connecting.clone(), SessionOptions::new("c"), short.clone());
+            link.connected().await?;
+            serving.abort();
+            // Retrying once after the session ended, then after an attempt.
+            let mut state = link.state();
+            let again = || connecting.attempts.load(Ordering::SeqCst) >= 2;
+            while !(again() && retrying(&state.borrow_and_update())) {
+                state.changed().await?;
+            }
+
+            let go = Arc::new(tokio::sync::Notify::new());
+            let (held, _listener) = gone(false, Some(go.clone()));
+            let link = Link::spawn_once(held.clone(), SessionOptions::new("c"), short.clone());
+            while held.attempts.load(Ordering::SeqCst) == 0 {
+                tokio::task::yield_now().await;
+            }
+            link.keep_retrying();
+            go.notify_one();
+            link.state().wait_for(retrying).await?;
+
+            let signing = Arc::new(SignInRequired::default());
+            let link = Link::spawn_once(signing.clone(), SessionOptions::new("c"), short.clone());
+            let mut state = link.state();
+            needs_auth(&mut state).await;
+            assert!(link.resume());
+            state.borrow_and_update();
+            needs_auth(&mut state).await;
+            assert_eq!(signing.attempts.load(Ordering::SeqCst), 2);
+            Ok::<_, Box<dyn std::error::Error>>(())
+        })
+        .await??;
         Ok(())
     }
 
