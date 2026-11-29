@@ -860,12 +860,14 @@ fn alt_is_a_shortcut_except_on_macos() {
     }
 }
 
-/// A shortcut on a letter key goes as the US key of its letter, since the
-/// host types physical keys through a US layout: Ctrl+Z on AZERTY is Ctrl+Z
-/// in the app, wherever the layout puts Z. Every other key keeps its
-/// position: the digit row (AZERTY's 4 and 6 type `'` and `-`), punctuation,
-/// a non-Latin letter, keys that type nothing. Text is untouched. Each row
-/// goes through the viewer's own key and label mapping.
+/// A shortcut on a key that types a Latin letter goes as the US key of that
+/// letter, since the host types physical keys through a US layout: Ctrl+Z
+/// on AZERTY and Ctrl+V on Dvorak reach the app as such, wherever the
+/// layout puts the letter. Every other key keeps its position: the digit row
+/// (AZERTY's 4 and 6 type `'` and `-`), punctuation, a non-Latin letter,
+/// keys that type nothing. A code another held key sends already goes by
+/// position instead. Text is untouched. Each row goes through the viewer's
+/// own key and label mapping.
 #[test]
 fn shortcuts_go_by_their_label_on_any_layout() {
     use winit::keyboard::{Key, KeyCode as P, NamedKey};
@@ -927,10 +929,37 @@ fn shortcuts_go_by_their_label_on_any_layout() {
             physical(digit(b'4')),
         ),
         (
-            "typed with Shift on US: AZERTY Ctrl+!",
+            "a letter on punctuation: AZERTY Ctrl+M",
+            P::Semicolon,
+            typed("m"),
+            "\r",
+            Os::Windows,
+            ctrl,
+            physical(letter(b'm')),
+        ),
+        (
+            "a letter on punctuation: Dvorak Ctrl+V",
+            P::Period,
+            typed("v"),
+            "\u{16}",
+            Os::Windows,
+            ctrl,
+            physical(letter(b'v')),
+        ),
+        (
+            "a letter on punctuation: Dvorak Ctrl+S",
+            P::Semicolon,
+            typed("s"),
+            "\u{13}",
+            Os::Linux,
+            ctrl,
+            physical(letter(b's')),
+        ),
+        (
+            "a punctuation label: German Ctrl+- on the Slash key",
             P::Slash,
-            typed("!"),
-            "!",
+            typed("-"),
+            "-",
             Os::Windows,
             ctrl,
             physical(keys::SLASH),
@@ -952,15 +981,6 @@ fn shortcuts_go_by_their_label_on_any_layout() {
             Os::Windows,
             ctrl,
             physical(keys::function(5).expect("f5")),
-        ),
-        (
-            "US punctuation: Ctrl+;",
-            P::Semicolon,
-            typed(";"),
-            ";",
-            Os::Linux,
-            ctrl,
-            physical(keys::SEMICOLON),
         ),
         (
             "Cmd on macOS: AZERTY Cmd+A",
@@ -1011,6 +1031,26 @@ fn shortcuts_go_by_their_label_on_any_layout() {
     viewer.key(main, z.clone(), ctrl, t0);
     viewer.key(main, release(&z), Modifiers::default(), t0);
     assert_eq!(viewer.take_out(), physical(letter(b'z')));
+
+    // A collision on AZERTY: the M key types `,` and goes by its position,
+    // KeyM; held, the key with M on it (US `;`) would send KeyM too, so it
+    // goes by its position, and each release names its own press's code.
+    let (mut viewer, _, main) = one_window(Os::Windows, false);
+    let comma = press(P::KeyM, &typed(","), ",");
+    let m = press(P::Semicolon, &typed("m"), "\r");
+    viewer.key(main, comma.clone(), ctrl, t0);
+    viewer.key(main, m.clone(), ctrl, t0);
+    viewer.key(main, release(&comma), ctrl, t0);
+    viewer.key(main, release(&m), ctrl, t0);
+    assert_eq!(
+        viewer.take_out(),
+        [
+            Out::Key(id, letter(b'm'), true),
+            Out::Key(id, keys::SEMICOLON, true),
+            Out::Key(id, letter(b'm'), false),
+            Out::Key(id, keys::SEMICOLON, false),
+        ]
+    );
 }
 
 /// A key keeps the way its press went out until its release, whatever the

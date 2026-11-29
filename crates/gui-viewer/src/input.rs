@@ -184,19 +184,14 @@ pub fn navigation(key: Physical, logical: &Key) -> Option<KeyCode> {
     })
 }
 
-/// For a letter key whose label is a Latin letter, that letter, lowercase,
-/// from `unmodified` (winit's key without any modifier): what the key is
-/// called in a shortcut. `None` for every other key, which keeps its
-/// position.
-///
-/// Only letters move, because Latin layouts move letters among the letter
-/// keys and a shortcut's letter then lands on a key that moved away too.
-/// Digits and punctuation stay put: AZERTY's digit keys type `'` and `-`,
-/// which would make Control+4 Control+Quote and Control+6 the same code as
-/// the Minus key, and a German Slash key types `-` beside a Minus key that
-/// types `ß`. A letter key whose label is punctuation (Dvorak's Q types `'`)
-/// keeps its position too, which can be the code another letter key moves
-/// to (Dvorak's `q`), a limit of not knowing the whole layout.
+/// For a key of the letter or punctuation block whose character without
+/// modifiers (`unmodified`, winit's key without any) is a Latin letter, that
+/// letter, lowercase: what the key is called in a shortcut, wherever the
+/// layout put it (AZERTY's M sits where US has `;`, Dvorak's V where US has
+/// `.`). `None` for every other key, which keeps its position: the digit row
+/// on every layout (AZERTY's 4 and 6 type `'` and `-`), punctuation labels
+/// (a German Slash key types `-`), non-Latin letters and keys that type
+/// nothing. Two keys that would send one code are told apart by the model.
 pub fn label(key: Physical, unmodified: &Key) -> Option<char> {
     use Physical as P;
     let letter_key = matches!(
@@ -227,6 +222,18 @@ pub fn label(key: Physical, unmodified: &Key) -> Option<char> {
             | P::KeyX
             | P::KeyY
             | P::KeyZ
+            | P::Minus
+            | P::Equal
+            | P::BracketLeft
+            | P::BracketRight
+            | P::Backslash
+            | P::Semicolon
+            | P::Quote
+            | P::Backquote
+            | P::Comma
+            | P::Period
+            | P::Slash
+            | P::IntlBackslash
     );
     let Key::Character(text) = unmodified else {
         return None;
@@ -300,7 +307,7 @@ mod tests {
         // German: the Slash key types -, next to a Minus key that types ß.
         assert_eq!(label(P::Slash, &character("-")), None);
         // AZERTY's M sits where US has ;, and its M key types ,.
-        assert_eq!(label(P::Semicolon, &character("m")), None);
+        assert_eq!(label(P::Semicolon, &character("m")), Some('m'));
         assert_eq!(label(P::KeyM, &character(",")), None);
         assert_eq!(label(P::KeyC, &character("с")), None, "Cyrillic");
         assert_eq!(label(P::NumpadSubtract, &character("-")), None);
