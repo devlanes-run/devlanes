@@ -1,6 +1,7 @@
-// The pairing card: the one-time code `daemon pair` made, the command to run on the
+// The pairing card: the pairing code `daemon pair` made, the command to run on the
 // other machine, a countdown and a copy button. The tool's text carries the code too,
-// so hosts that show no card still give it to the person.
+// so hosts that show no card still give it to the person. `daemon pair --short`
+// answers a short pairing code, shown the same way with its own command.
 
 import { useEffect, useState } from 'preact/hooks';
 import { textOf } from '../../bridge';
@@ -55,11 +56,13 @@ export function PairingCard() {
   }, []);
 
   const data = pairing.data || {};
-  const code = data.code;
+  const code = data.p2p_code ?? data.code;
   // From the time the code arrived, so the countdown needs no clock shared with the box.
   const left = (data.valid_ms ?? 0) - (Date.now() - pairing.at);
   const expired = !code || left <= 0;
-  const command = `devlanes remote connect BOX --code ${code}`;
+  const command = data.p2p_code
+    ? `devlanes remote connect ${code}`
+    : `devlanes remote connect BOX --code ${code}`;
   const renew = async () => {
     const out = await act('pair', undefined);
     if (out && !out.exit_code && out.data) {
@@ -90,7 +93,10 @@ export function PairingCard() {
         title="Pair a machine"
         pill={expired ? <Pill>Expired</Pill> : <Pill>Expires in {countdown(left)}</Pill>}
       />
-      <p class={`code${expired ? ' expired' : ''}`} aria-live="polite">
+      <p
+        class={`code${data.p2p_code ? ' long' : ''}${expired ? ' expired' : ''}`}
+        aria-live="polite"
+      >
         {code}
       </p>
       {!expired && <p class="well cmd">{command}</p>}

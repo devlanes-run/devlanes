@@ -22,12 +22,13 @@ const ASKING: &[&[&str]] = &[
     &["config", "unset", "remote.require_pairing"],
 ];
 
-/// The command lines the fake ran for `args`, without the dry runs.
+/// The command lines the fake ran for `args`, without the dry runs and the
+/// `remote ls` a disconnect question reads throwaway boxes from.
 fn ran(harness: &crate::Harness) -> Vec<String> {
     harness
         .lines()
         .into_iter()
-        .filter(|line| !line.ends_with("--dry-run"))
+        .filter(|line| !line.ends_with("--dry-run") && !line.ends_with("remote ls"))
         .collect()
 }
 
@@ -175,16 +176,16 @@ async fn named_tools_ask_too() {
 }
 
 #[tokio::test]
-/// Pairing by ticket asks about the box in the ticket without showing the
-/// ticket, a secret, and runs with it after a yes; neither the result's
-/// structured content nor a declined answer shows it, nor a usage error
-/// about half of it. Only the box of a remote command is hidden: a URL with
-/// a ticket-like run, a lane name or a program's argument of ticket-like
-/// letters is shown whole.
-async fn a_ticket_is_never_shown_in_the_question() {
+/// Pairing peer to peer asks about the box in the pairing code without
+/// showing the pairing code, a secret, and runs with it after a yes. Neither
+/// the result's structured content nor a declined answer shows it, nor a
+/// usage error about half of it. Only the box of a remote command is
+/// hidden: a URL with a run like a pairing code, a lane name or a program's
+/// argument of such letters is shown whole.
+async fn a_p2p_code_is_never_shown_in_the_question() {
     tokio::time::timeout(LIMIT, async {
         // Made up: right prefix and letters, nothing a box would accept.
-        let ticket = format!("dlp1{}", "example".repeat(20));
+        let p2p_code = format!("dlp1{}", "example".repeat(20));
         let harness = connect(
             TestClient::new().answering(ElicitationAction::Accept),
             Lifecycle::Initialize,
@@ -192,33 +193,34 @@ async fn a_ticket_is_never_shown_in_the_question() {
         )
         .await;
         let result = harness
-            .call("devlanes", &["remote", "connect", &ticket])
+            .call("devlanes", &["remote", "connect", &p2p_code])
             .await;
         assert!(!failed(&result), "{}", text(&result));
         let questions = harness.handler.questions();
         assert_eq!(questions.len(), 1);
         assert!(
-            questions[0].contains("Pair with the box in this ticket")
-                && questions[0].contains("devlanes remote connect <ticket>"),
+            questions[0].contains("Pair with the box in this pairing code")
+                && questions[0].contains("devlanes remote connect <pairing-code>"),
             "{}",
             questions[0]
         );
-        assert!(!questions[0].contains(&ticket), "{}", questions[0]);
+        assert!(!questions[0].contains(&p2p_code), "{}", questions[0]);
         assert_eq!(
             ran(&harness),
-            [format!("--output agent remote connect {ticket} --yes")]
+            [format!("--output agent remote connect {p2p_code} --yes")]
         );
         // `data` is the fake's echo of what it ran, which a real connect
-        // does not print; the server's own fields must not hold the ticket.
+        // does not print; the server's own fields must not hold the pairing
+        // code.
         let structured = result.structured_content.clone().unwrap_or_default();
         assert!(
-            !structured["args"].to_string().contains(&ticket),
+            !structured["args"].to_string().contains(&p2p_code),
             "{structured}"
         );
         assert!(
             structured["args"]
                 .as_array()
-                .is_some_and(|args| args.iter().any(|arg| arg == "<ticket>")),
+                .is_some_and(|args| args.iter().any(|arg| arg == "<pairing-code>")),
             "{structured}"
         );
 
@@ -229,21 +231,21 @@ async fn a_ticket_is_never_shown_in_the_question() {
         )
         .await;
         let result = declining
-            .call("devlanes", &["remote", "connect", &ticket])
+            .call("devlanes", &["remote", "connect", &p2p_code])
             .await;
         assert!(failed(&result));
-        assert!(!text(&result).contains(&ticket), "{}", text(&result));
+        assert!(!text(&result).contains(&p2p_code), "{}", text(&result));
 
-        // A ticket split in two by a paste is a usage error that does not
+        // A pairing code split in two by a paste is a usage error that does not
         // quote the second half back to the model.
-        let (first, second) = ticket.split_at(70);
+        let (first, second) = p2p_code.split_at(70);
         let result = declining
             .call("devlanes", &["remote", "connect", first, second])
             .await;
         assert!(failed(&result));
         assert!(!text(&result).contains(second), "{}", text(&result));
 
-        // Text that only contains a ticket-like run is shown whole: hiding
+        // Text that only contains a run like a pairing code is shown whole: hiding
         // it would hide what the user agrees to.
         let url = format!("https://relay.example.invalid/{}", "a".repeat(64));
         let asking = connect(
@@ -257,13 +259,13 @@ async fn a_ticket_is_never_shown_in_the_question() {
             .await;
         let questions = asking.handler.questions();
         assert!(
-            questions
-                .first()
-                .is_some_and(|question| question.contains(&url) && !question.contains("<ticket>")),
+            questions.first().is_some_and(
+                |question| question.contains(&url) && !question.contains("<pairing-code>")
+            ),
             "{questions:?}"
         );
 
-        // Ticket-like text anywhere but a remote command's box is shown
+        // Text like a pairing code anywhere but a remote command's box is shown
         // whole: a lane to clean, a program's argument.
         let lane = "b".repeat(64);
         let cleaning = connect(
@@ -275,9 +277,9 @@ async fn a_ticket_is_never_shown_in_the_question() {
         cleaning.call("devlanes", &["lane", "clean", &lane]).await;
         let questions = cleaning.handler.questions();
         assert!(
-            questions
-                .first()
-                .is_some_and(|question| question.contains(&lane) && !question.contains("<ticket>")),
+            questions.first().is_some_and(
+                |question| question.contains(&lane) && !question.contains("<pairing-code>")
+            ),
             "{questions:?}"
         );
         let file = "c".repeat(64);
@@ -303,18 +305,20 @@ async fn a_ticket_is_never_shown_in_the_question() {
         )
         .await;
         let result = confirming
-            .call("devlanes", &["remote", "use", &ticket, "acme@0"])
+            .call("devlanes", &["remote", "use", &p2p_code, "acme@0"])
             .await;
         assert!(!failed(&result), "{}", text(&result));
         let questions = confirming.handler.questions();
         assert!(
             questions
                 .iter()
-                .any(|question| question.contains("devlanes remote use <ticket> acme@0")),
+                .any(|question| question.contains("devlanes remote use <pairing-code> acme@0")),
             "{questions:?}"
         );
         assert!(
-            questions.iter().all(|question| !question.contains(&ticket)),
+            questions
+                .iter()
+                .all(|question| !question.contains(&p2p_code)),
             "{questions:?}"
         );
     })
