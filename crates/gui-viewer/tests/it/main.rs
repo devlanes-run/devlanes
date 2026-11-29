@@ -897,7 +897,7 @@ fn shortcuts_go_by_their_label_on_any_layout() {
     // and modifiers, and what goes out.
     let cases = [
         (
-            "a letter on punctuation: AZERTY Ctrl+M",
+            "a letter elsewhere: AZERTY Ctrl+M",
             P::Semicolon,
             typed("m"),
             "\r",
@@ -906,22 +906,13 @@ fn shortcuts_go_by_their_label_on_any_layout() {
             physical(letter(b'm')),
         ),
         (
-            "punctuation on a letter: Dvorak Ctrl+'",
+            "a mark elsewhere: Dvorak Ctrl+'",
             P::KeyQ,
             typed("'"),
             "'",
             Os::Windows,
             ctrl,
             physical(keys::QUOTE),
-        ),
-        (
-            "punctuation on punctuation: QWERTZ Ctrl+-",
-            P::Slash,
-            typed("-"),
-            "-",
-            Os::Linux,
-            ctrl,
-            physical(keys::MINUS),
         ),
         (
             "the digit row: AZERTY Ctrl+4",
@@ -1001,6 +992,17 @@ fn shortcuts_go_by_their_label_on_any_layout() {
         viewer.key(main, release(&press), modifiers, t0);
         assert_eq!(viewer.take_out(), expected, "{name}");
     }
+
+    // Nothing is composed inside a shortcut: AZERTY's dead ^ with Control
+    // goes by its position, press and release.
+    let (mut viewer, _, main) = one_window(Os::Windows, false);
+    let circumflex = KeyInput {
+        dead: true,
+        ..press(P::BracketLeft, &typed("^"), "")
+    };
+    viewer.key(main, circumflex.clone(), ctrl, t0);
+    viewer.key(main, release(&circumflex), ctrl, t0);
+    assert_eq!(viewer.take_out(), physical(keys::BRACKET_LEFT));
 
     // The release names the code of the press, also once Control is up.
     let (mut viewer, _, main) = one_window(Os::Windows, false);

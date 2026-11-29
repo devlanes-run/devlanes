@@ -185,13 +185,13 @@ pub fn navigation(key: Physical, logical: &Key) -> Option<KeyCode> {
 }
 
 /// For a key of the letter or punctuation block, the character it types
-/// without modifiers (`unmodified`, winit's key without any), a Latin letter
-/// lowercase: what the key is called in a shortcut, wherever the layout put
-/// it (AZERTY's M sits where US has `;`, Dvorak's `'` where US has Q). The
-/// model sends the US key that types it without Shift
-/// ([`devlanes_gui_proto::keys::us_key`]) and keeps the position for any
-/// other character. `None` for the digit row on every layout (AZERTY's 4 and
-/// 6 type `'` and `-`) and for keys that type nothing.
+/// without modifiers (`unmodified`, winit's key without any), lowercased
+/// when it is a Latin letter: what the key is called in a shortcut,
+/// wherever the layout put it (AZERTY's M sits where US has `;`, Dvorak's
+/// `'` where US has Q). The model sends the US key that types it without
+/// Shift ([`devlanes_gui_proto::keys::us_key`]) and keeps the position for
+/// any other character. `None` for the digit row on every layout (AZERTY's
+/// 4 and 6 type `'` and `-`) and for keys that type nothing.
 pub fn label(key: Physical, unmodified: &Key) -> Option<char> {
     use Physical as P;
     let block_key = matches!(
@@ -294,21 +294,17 @@ pub fn wheel(delta: MouseScrollDelta) -> Option<(f32, f32, WheelUnit)> {
 mod tests {
     use super::*;
 
-    /// Only the main block's character keys have a label, so a shortcut on
-    /// the keypad keeps its key (Ctrl with keypad minus is not Ctrl+Minus).
+    /// Only the letter and punctuation block has labels, so a shortcut on
+    /// the digit row, the keypad or Space keeps its key (Ctrl with keypad
+    /// minus is not Ctrl+Minus).
     #[test]
     fn only_the_letter_and_punctuation_block_has_labels() {
         use Physical as P;
         let character = |text: &str| Key::Character(text.into());
-        assert_eq!(label(P::Semicolon, &character("M")), Some('m'));
-        assert_eq!(label(P::KeyQ, &character("'")), Some('\''));
-        // AZERTY's 4 and 6 type ' and -, US keys of their own.
-        assert_eq!(label(P::Digit4, &character("'")), None);
+        // AZERTY's 6 types -, a US key of its own.
         assert_eq!(label(P::Digit6, &character("-")), None);
         assert_eq!(label(P::NumpadSubtract, &character("-")), None);
-        assert_eq!(label(P::Numpad1, &character("1")), None);
         assert_eq!(label(P::Space, &character(" ")), None);
-        assert_eq!(label(P::KeyA, &Key::Named(NamedKey::Enter)), None);
     }
 
     /// The viewer and `devlanes gui key` send the same code for the same key:

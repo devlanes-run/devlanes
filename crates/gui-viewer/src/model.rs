@@ -865,17 +865,18 @@ impl Viewer {
     /// Windows and Linux with Alt without Control (menu mnemonics; Option
     /// types characters on macOS). One whose key types a Latin letter, or a
     /// mark a US layout types without Shift ([`crate::input::label`]), goes
-    /// as the US key that types it; any other keeps its position. A code another held key sends already
-    /// makes the press go by its position, or, held too, drops it and its
-    /// release. A key keeps the
-    /// way its press went out until its release, whatever the modifiers do
-    /// meanwhile. Space and keys that type nothing go out as physical keys,
-    /// a keypad key that types nothing as the navigation key it means; the
-    /// app repeats a held one itself. Caps Lock and Num Lock stay local: text
+    /// as the US key that types it; any other keeps its position. A code
+    /// another held key sends already makes the press go by its position,
+    /// or, held too, drops it and its release. A key keeps the way its press
+    /// went out until its release, whatever the modifiers do meanwhile.
+    /// Space and keys that type nothing go out as physical keys, a keypad
+    /// key that types nothing as the navigation key it means; the app
+    /// repeats a held one itself. Caps Lock and Num Lock stay local: text
     /// already has their effect, and the host types text as given. A dead
-    /// key sends nothing; its character comes as the text of the next press.
-    /// Presses go out only while the window is unlocked; releases of held
-    /// keys always do.
+    /// key sends nothing, its character coming as the text of the next
+    /// press, unless a shortcut modifier is held: then it goes by its
+    /// position. Presses go out only while the window is unlocked; releases
+    /// of held keys always do.
     pub fn key(&mut self, local: LocalId, input: KeyInput, modifiers: Modifiers, now: Instant) {
         let Some(index) = self.index_of_local(local) else {
             return;
@@ -911,11 +912,13 @@ impl Viewer {
         {
             return;
         }
-        if self.shown(&self.windows[index], now) != LockState::Unlocked || input.dead {
+        let shortcut = self.is_shortcut(modifiers);
+        // Nothing is composed inside a shortcut: there a dead key is a key.
+        if self.shown(&self.windows[index], now) != LockState::Unlocked || (input.dead && !shortcut)
+        {
             return;
         }
         let text = self.text_of(&input, modifiers);
-        let shortcut = self.is_shortcut(modifiers);
         let win = &mut self.windows[index];
         if let Some(text) = text {
             if !win.texted.contains(&code) {
@@ -929,12 +932,15 @@ impl Viewer {
         }
         // A shortcut is named by what its key types, as the app's menus name
         // it: the US key that types that without Shift, since the host types
-        // physical keys through a US layout. Any other key keeps its
-        // position. A code
-        // another key holds already is not sent twice: the press goes by its
-        // position, or, when that is held too, not at all (nor its release).
+        // physical keys through a US layout. Any other key, a dead key
+        // included, keeps its position. A code another key holds already is
+        // not sent twice: the press goes by its position, or, when that is
+        // held too, not at all (nor its release).
         let position = input.navigation.unwrap_or(code);
-        let labelled = input.label.filter(|_| shortcut).and_then(keys::us_key);
+        let labelled = input
+            .label
+            .filter(|_| shortcut && !input.dead)
+            .and_then(keys::us_key);
         let held = |sent: KeyCode| win.keys.iter().any(|(_, other)| *other == sent);
         let sent = match labelled {
             Some(letter) if !held(letter) => letter,
