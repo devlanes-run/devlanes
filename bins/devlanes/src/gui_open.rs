@@ -29,8 +29,9 @@ const NO_DISPLAY_EXIT: i32 = 3;
 
 /// Opens `services` of `found`: the ones the command `named`, each of which
 /// must run, or else every GUI service of the lane, of which the running
-/// ones open. Returns `{lane, box, items: [{unit, address, viewer, windows}]}`,
-/// where `windows` counts the windows the host has open.
+/// ones open. Returns `{lane, box, items: [{unit, address, viewer,
+/// open_windows}]}`, where `open_windows` counts the windows the host has
+/// open.
 pub(crate) async fn open(
     found: &Found,
     services: Vec<Service>,
@@ -108,7 +109,7 @@ pub(crate) async fn open(
             "unit": service.unit,
             "address": address.to_string(),
             "viewer": state,
-            "windows": windows,
+            "open_windows": windows,
         }));
     }
     Ok(json!({"lane": found.lane, "box": found.host_box, "items": items}))

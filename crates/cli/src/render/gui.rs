@@ -128,7 +128,7 @@ fn open(data: &Value) -> Vec<String> {
             if !host.is_empty() {
                 target.push_str(&format!(" on box {host}"));
             }
-            let none = int(item, "windows") == Some(0);
+            let none = int(item, "open_windows") == Some(0);
             match (text(item, "viewer").as_str(), none) {
                 ("already_open", false) => {
                     format!("{target} is open already; its windows come to the front")

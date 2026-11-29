@@ -2426,13 +2426,19 @@ fn gui_command_error(code: &str, data: &Value) -> (String, Option<Hint>) {
                 .and_then(Value::as_u64)
                 .map(|ms| ms.div_ceil(1000));
             let (why, hint) = match (lock.as_str(), waited) {
-                // The command's input asked the lane to wake, as a click in a
-                // viewer does; `gui ls` shows when the window takes input.
+                // The command's input asked the lane to thaw, as a click in a
+                // viewer does. Here `debug thaw` thaws a local lane; a box's
+                // lane is the box's daemon's, and `gui ls` shows when its
+                // window takes input again.
                 ("frozen", Some(seconds)) => (
                     format!(
-                        "its lane is frozen for inactivity and did not wake within {seconds} seconds of the input; run the command again once the window is unlocked"
+                        "its lane is frozen for inactivity and did not thaw within {seconds} seconds of the input"
                     ),
-                    Some(ls()),
+                    Some(if host.is_empty() {
+                        Hint::command(["debug", "thaw", &text(data, "lane")])
+                    } else {
+                        ls()
+                    }),
                 ),
                 ("waiting", _) => ("its app is opening it again".to_owned(), None),
                 ("resizing", _) => ("it is resizing".to_owned(), None),

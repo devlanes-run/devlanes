@@ -89,10 +89,11 @@ pub enum GuiOutput {
     /// windows: [{id, title, app_id, width, height, kind, lock, parent}]}]}`.
     /// `encoders` are the host's, in its order of preference.
     Ls,
-    /// `gui open`: `{lane, box, items: [{unit, address, viewer, windows}]}`,
-    /// where `viewer` is `opened` or `already_open` (its windows came to the
-    /// front) and `windows` counts the windows the service has open; with
-    /// none, the viewer shows the next one the app opens.
+    /// `gui open`: `{lane, box, items: [{unit, address, viewer,
+    /// open_windows}]}`, where `viewer` is `opened` or `already_open` (its
+    /// windows came to the front) and `open_windows` counts the windows the
+    /// service has open; with none, the viewer shows the next one the app
+    /// opens.
     Open,
     /// `gui screenshot`: `{lane, unit, box, window: {id, title}, path, width, height}`.
     Screenshot,

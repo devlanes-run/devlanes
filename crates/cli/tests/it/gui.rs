@@ -143,10 +143,10 @@ fn fixtures() -> Vec<(&'static str, GuiOutput, Value)> {
             "open",
             GuiOutput::Open,
             json!({"lane": "acme@2", "box": "hetzner", "items": [
-                {"unit": "desktop", "address": "127.0.0.1:26012", "viewer": "opened", "windows": 1},
-                {"unit": "settings", "address": "127.0.0.1:26014", "viewer": "already_open", "windows": 2},
-                {"unit": "splash", "address": "127.0.0.1:26016", "viewer": "opened", "windows": 0},
-                {"unit": "wizard", "address": "127.0.0.1:26018", "viewer": "already_open", "windows": 0},
+                {"unit": "desktop", "address": "127.0.0.1:26012", "viewer": "opened", "open_windows": 1},
+                {"unit": "settings", "address": "127.0.0.1:26014", "viewer": "already_open", "open_windows": 2},
+                {"unit": "splash", "address": "127.0.0.1:26016", "viewer": "opened", "open_windows": 0},
+                {"unit": "wizard", "address": "127.0.0.1:26018", "viewer": "already_open", "open_windows": 0},
             ]}),
         ),
         (
@@ -266,6 +266,12 @@ fn gui_errors_are_worded() {
         RpcError::new(
             "gui_window_locked",
             json!({"lane": "acme@2", "unit": "desktop", "box": null,
+                   "window": {"id": 1, "title": "Test pattern 1"}, "lock": "frozen", "waited_ms": 5000}),
+            1,
+        ),
+        RpcError::new(
+            "gui_window_locked",
+            json!({"lane": "acme@2", "unit": "desktop", "box": "hetzner",
                    "window": {"id": 1, "title": "Test pattern 1"}, "lock": "frozen", "waited_ms": 5000}),
             1,
         ),
