@@ -143,8 +143,10 @@ fn fixtures() -> Vec<(&'static str, GuiOutput, Value)> {
             "open",
             GuiOutput::Open,
             json!({"lane": "acme@2", "box": "hetzner", "items": [
-                {"unit": "desktop", "address": "127.0.0.1:26012", "viewer": "opened"},
-                {"unit": "settings", "address": "127.0.0.1:26014", "viewer": "already_open"},
+                {"unit": "desktop", "address": "127.0.0.1:26012", "viewer": "opened", "windows": 1},
+                {"unit": "settings", "address": "127.0.0.1:26014", "viewer": "already_open", "windows": 2},
+                {"unit": "splash", "address": "127.0.0.1:26016", "viewer": "opened", "windows": 0},
+                {"unit": "wizard", "address": "127.0.0.1:26018", "viewer": "already_open", "windows": 0},
             ]}),
         ),
         (

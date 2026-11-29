@@ -435,6 +435,13 @@ impl Viewer {
                     if win.open {
                         ui.close(win.local);
                     }
+                    // The host removes a window it showed Closed only while
+                    // the service runs (the app closed it); a stopped
+                    // service keeps its windows until the connection ends.
+                    // Without windows left, the viewer waits for the app's
+                    // next one.
+                    self.closed_by_host = !self.windows.is_empty()
+                        && self.windows.iter().all(|win| win.lock == LockState::Closed);
                 }
             }
             Event::Frame(decoded) => {

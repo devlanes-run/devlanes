@@ -300,6 +300,56 @@ fn the_viewer_ends_when_the_service_is_gone() {
     );
 }
 
+/// An app that closes its last window while the service runs (the host
+/// shows it Waiting, then Closed, then removes it) leaves a viewer that stays
+/// connected and opens the next window the app opens; a restart of the
+/// service then reconnects and shows the new host's window, where it used to
+/// count as the service's end.
+#[test]
+fn a_viewer_whose_app_closed_its_last_window_waits_for_the_next() {
+    let t0 = Instant::now();
+    let (mut viewer, mut ui, main) = one_window(Os::Windows, true);
+    viewer.event(lock(LockState::Waiting), t0, &mut ui);
+    viewer.event(lock(LockState::Closed), at(t0, 5000), &mut ui);
+    viewer.event(Event::WindowRemoved(WindowId(1)), at(t0, 5000), &mut ui);
+    assert_eq!(ui.take(), [Call::Close(main)]);
+    viewer.tick(at(t0, 9000), &mut ui);
+    assert_eq!(ui.take(), [], "no exit while the service runs");
+
+    // The app opens its main window later, as after a splash window.
+    viewer.event(
+        Event::WindowAdded(window(2, "later")),
+        at(t0, 10_000),
+        &mut ui,
+    );
+    let [Call::Open(later, _)] = ui.take()[..] else {
+        panic!("the next window opens");
+    };
+
+    // The app closes that one too, and the service restarts: its new host
+    // is dialed again and its window opens.
+    let restart = at(t0, 20_000);
+    viewer.event(
+        Event::Lock {
+            window: WindowId(2),
+            state: LockState::Closed,
+        },
+        restart,
+        &mut ui,
+    );
+    viewer.event(Event::WindowRemoved(WindowId(2)), restart, &mut ui);
+    assert_eq!(ui.take(), [Call::Close(later)]);
+    viewer.disconnected(restart, &mut ui);
+    assert_eq!(viewer.take_out(), [], "it keeps reconnecting");
+    viewer.tick(restart + CLOSED_LINGER, &mut ui);
+    assert_eq!(ui.take(), []);
+    viewer.connected(vec![window(1, "again")], restart + CLOSED_LINGER, &mut ui);
+    assert!(
+        matches!(ui.take()[..], [Call::Open(_, ref title)] if title == "again"),
+        "the new host's window opens"
+    );
+}
+
 /// The outer close button closes only the local window when the app has a
 /// frame of its own inside, and it stays closed when the host describes the
 /// window again, until `gui open` asks; without the app's frame it asks the

@@ -88,8 +88,10 @@ pub enum GuiOutput {
     /// real_desktop, unmirrored, error, windows: [{id, title, app_id, width, height,
     /// kind, lock, parent}]}]}`.
     Ls,
-    /// `gui open`: `{lane, box, items: [{unit, address, viewer}]}`, where
-    /// `viewer` is `opened` or `already_open` (its windows came to the front).
+    /// `gui open`: `{lane, box, items: [{unit, address, viewer, windows}]}`,
+    /// where `viewer` is `opened` or `already_open` (its windows came to the
+    /// front) and `windows` counts the windows the service has open; with
+    /// none, the viewer shows the next one the app opens.
     Open,
     /// `gui screenshot`: `{lane, unit, box, window: {id, title}, path, width, height}`.
     Screenshot,
