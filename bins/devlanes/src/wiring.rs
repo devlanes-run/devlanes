@@ -275,10 +275,17 @@ pub async fn engine(
     options.idle = idle;
     options.round_trips = round_trips;
     options.ci = devlanes_daemon::update::ci_detected(|name| std::env::var(name).ok());
-    options.ephemeral_window = user.remote.forget_throwaway_after.0;
-    options.user = user;
+    set_user(&mut options, user);
     let engine: Arc<dyn Handler> = Arc::new(Engine::new(options, store, integ, shutdown));
     Ok(engine)
+}
+
+/// Gives the engine the user config and the settings read from it that
+/// are options of their own. The engine reads them once, so a change
+/// applies at the next daemon start.
+fn set_user(options: &mut EngineOptions, user: devlanes_config::UserConfig) {
+    options.ephemeral_window = user.remote.forget_throwaway_after.0;
+    options.user = user;
 }
 
 /// Bound on the startup `*.localhost` probe; past it the resolver counts as failing.
@@ -2981,6 +2988,23 @@ mod tests {
         ContainerInfra::plain_states(&mut targets, &[managed]);
         let states: Vec<Option<&str>> = targets.iter().map(|t| t.state.as_deref()).collect();
         assert_eq!(states, [Some("running"), Some("missing"), Some("healthy")]);
+    }
+
+    /// `remote.forget_throwaway_after` reaches the engine; without a value
+    /// it gets the default.
+    #[test]
+    fn the_throwaway_window_comes_from_the_user_config() {
+        let window = |source: &str| {
+            let user = devlanes_config::parse_user(source).expect("user config");
+            let mut options = EngineOptions::new(Path::new("/home"), Path::new("/home/d.sock"));
+            set_user(&mut options, user);
+            options.ephemeral_window
+        };
+        assert_eq!(
+            window("remote:\n  forget_throwaway_after: 20m\n"),
+            Duration::from_secs(20 * 60)
+        );
+        assert_eq!(window(""), devlanes_config::DEFAULT_FORGET_THROWAWAY_AFTER);
     }
 
     /// The command transport's list of devlanes' own variables names the
