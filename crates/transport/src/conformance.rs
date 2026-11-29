@@ -302,7 +302,7 @@ pub struct Peers {
 
 /// An admission that lets in the peers in its set, each for the protocols
 /// listed with it, as the daemon lets in pinned keys for sessions and any key
-/// for pairing while a ticket is outstanding.
+/// for pairing while a pairing code is valid.
 struct Allowed(Mutex<HashSet<(PeerId, Alpn)>>);
 
 impl Allowed {
@@ -472,7 +472,7 @@ pub async fn close_peer_ends_only_that_peers_connections(peers: Peers) -> CheckR
 /// A listener that stopped refuses new dials as a transient failure, since
 /// it may listen again, and admits again once it does. The connection made
 /// before keeps carrying bytes both ways through both changes, as a paired
-/// client's session does when the box mints a ticket or one expires.
+/// client's session does when the box makes a pairing code or one expires.
 pub async fn a_listener_that_stopped_accepts_nothing(peers: Peers) -> CheckResult {
     let [dialer, _] = &peers.dialers;
     let listener = &*peers.listener;
