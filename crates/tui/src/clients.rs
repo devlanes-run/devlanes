@@ -36,7 +36,7 @@ pub struct Client {
     pub paired_at_ms: Option<u64>,
     pub last_seen_ms: Option<u64>,
     pub connections: Vec<Connection>,
-    /// `p2p` when one of its pairings is by ticket.
+    /// `p2p` when one of its pairings is peer to peer.
     pub transport: Option<String>,
 }
 

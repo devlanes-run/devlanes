@@ -1,5 +1,5 @@
 //! What the TUI's daemon client sends, read off a fake daemon's socket: the
-//! params of the requests that pair by ticket, which the in-memory
+//! params of the requests that pair and connect, which the in-memory
 //! `FakeApi` of the other tests never sees.
 
 use std::time::Duration;
@@ -7,7 +7,7 @@ use std::time::Duration;
 use devlanes_client::{Frame, Hello, Method, Paths};
 use devlanes_ipc::{Connection, local::LocalListener};
 use devlanes_proto::{Control, Outcome, Response};
-use devlanes_tui::{ClientApi, ConnectEvent, DaemonApi, connect::TicketText};
+use devlanes_tui::{ClientApi, ConnectEvent, ConnectSession, DaemonApi, connect::P2pCodeText};
 use serde_json::{Value, json};
 use tokio::{sync::mpsc, time::timeout};
 
@@ -55,10 +55,22 @@ async fn record(
     }
 }
 
-/// `p` asks for a ticket and a code, `t` for the ticket alone, the form
-/// pairs with `{ticket, name}` and forgetting a box sends `forget`: the
-/// params the daemon reads, as `Method::RemotePair`, `Method::Connect` and
-/// `Method::Disconnect` document them.
+/// Reads `session` until the request ends.
+async fn finish(mut session: ConnectSession) -> TestResult {
+    while let Some(event) = session.events.recv().await {
+        if let ConnectEvent::Done(result) = event {
+            result?;
+            break;
+        }
+    }
+    Ok(())
+}
+
+/// `p` asks for a pairing code, `s` for a short one, the form pairs with
+/// `{p2p_code, name}`, Enter and the form connect with `once`, and
+/// forgetting a box sends `forget`: the params the daemon reads, as
+/// `Method::RemotePair`, `Method::Connect` and `Method::Disconnect`
+/// document them.
 #[tokio::test]
 async fn pairing_requests_carry_the_params_the_daemon_reads() -> TestResult {
     timeout(Duration::from_secs(20), async {
@@ -70,31 +82,29 @@ async fn pairing_requests_carry_the_params_the_daemon_reads() -> TestResult {
         let server = tokio::spawn(record(listener, seen_tx));
         let api = ClientApi::connect(paths, None, None).await?;
         api.pair().await?;
-        api.mint_ticket().await?;
-        let mut session = api
-            .pair_ticket(TicketText::new("dlp1exampleticket"), Some("acme".into()))
-            .await?;
-        while let Some(event) = session.events.recv().await {
-            if let ConnectEvent::Done(result) = event {
-                result?;
-                break;
-            }
-        }
+        api.mint_short_code().await?;
+        finish(
+            api.pair_p2p(P2pCodeText::new("dlp1examplecode"), Some("acme".into()))
+                .await?,
+        )
+        .await?;
+        finish(api.connect("hetzner".into()).await?).await?;
         api.forget("acme".into()).await?;
         let mut requests = Vec::new();
-        for _ in 0..4 {
+        for _ in 0..5 {
             requests.push(seen.recv().await.ok_or("the fake daemon stopped")?);
         }
         server.abort();
         assert_eq!(
             requests,
             [
-                (Method::RemotePair, json!({"ticket": true})),
-                (Method::RemotePair, json!({"ticket": true, "code": false})),
+                (Method::RemotePair, json!({"p2p_code": true})),
+                (Method::RemotePair, json!({})),
                 (
                     Method::Connect,
-                    json!({"ticket": "dlp1exampleticket", "name": "acme"})
+                    json!({"p2p_code": "dlp1examplecode", "name": "acme", "once": true})
                 ),
+                (Method::Connect, json!({"host": "hetzner", "once": true})),
                 (Method::Disconnect, json!({"host": "acme", "forget": true})),
             ]
         );

@@ -1,6 +1,6 @@
 # devlanes-tui
 
-The terminal UI opened by bare `devlanes`, `devlanes ui` and `devlanes start` on a terminal. It is a daemon client like the CLI: it talks to the daemon through `devlanes-client` and shows each project's lanes with a live terminal for the selected unit, a resource monitor, a daemon page, and the lanes of connected boxes, read-only. Its boxes view (`B`) connects, signs in to, pairs with and disconnects boxes, pairs by a pasted ticket, forgets a box paired by ticket (`f`), shows a pairing ticket and code for another machine, and lists and revokes the clients of this machine as a box.
+The terminal UI opened by bare `devlanes`, `devlanes ui` and `devlanes start` on a terminal. It is a daemon client like the CLI: it talks to the daemon through `devlanes-client` and shows each project's lanes with a live terminal for the selected unit, a resource monitor, a daemon page, and the lanes of connected boxes, read-only. Its boxes view (`B`) connects, signs in to, pairs with and disconnects boxes, pairs with a pasted pairing code, forgets a box paired peer to peer (`f`), shows a pairing code for another machine and a short one on request, and lists and revokes the clients of this machine as a box.
 
 ## Usage
 
@@ -35,7 +35,7 @@ async fn main() -> Result<(), devlanes_tui::Error> {
 - `app::App::update` turns messages into effects without I/O; `ui::render` draws an `App`.
 - `tree` builds a lane's rows; `monitor` sorts, filters and groups the monitor's rows; `graph` draws braille graphs, sparklines and meters in the load gradient.
 - `boxes` reads `host.list` and turns each connected box's registry into read-only lanes (`acme@1 @hetzner` in project `acme`), each a `BoxLane` that names its box; `clients` reads `remote.clients`.
-- `connect` holds the boxes view's modals: the new connection form, the prompts of an attached `connect` and the pairing ticket and code.
+- `connect` holds the boxes view's modals: the new connection form, the prompts of an attached `connect` and the pairing codes.
 - `keys` holds the key and mouse event types the app takes: crossterm's natively, copies of them in the browser build.
 
 ## Browser build
@@ -66,7 +66,7 @@ Moving through the list watches a unit without resizing its PTY. Enter, a double
 
 A unit's pane is one surface: the lines that left the unit's screen above the screen itself, both from the daemon's `attach.view` events, and above those the unit's log, read a page at a time as scrolling nears the top of what the pane keeps. Scrolling moves over all of it alike.
 
-Connecting a box from the boxes view sends `connect` on a connection of its own and stays attached while the link settles, so the daemon relays ssh's prompts and the box's pairing code to the TUI, as it does to `remote connect`. Answers go back as binary frames on that connection. Esc drops it, and the daemon keeps the connection to the box. A box reached by a command is first saved as `remote.boxes.<name>.command` in `config.yaml`, with the same edit `devlanes config set` makes.
+Connecting a box from the boxes view sends `connect` with `once` on a connection of its own and stays attached while the link settles, so the daemon relays ssh's prompts and the box's short pairing code prompt to the TUI, as it does to `remote connect`. Answers go back as binary frames on that connection. A link this opens makes one attempt: if it fails, the box shows `failed` with the error and nothing retries, and Enter tries again. After one success the link reconnects like any other. Esc drops the connection to the daemon, which finishes the attempt. A box reached by a command is first saved as `remote.boxes.<name>.command` in `config.yaml`, with the same edit `devlanes config set` makes.
 
 A box lane joins the tab of the project with its name, and a project only boxes run gets one tab. In a tab with box lanes the chips go by number, this machine's lane first, then the boxes by name: `@0  @0 fork-a  @0 fork-b  @1`. When lanes clash on hostnames, the daemon mirrors one of them, and the others are grey: dim, with a hollow dot, or in parentheses with ascii glyphs. `m` on a grey lane sends `remote.use` to make it the one in use. While this machine's lane runs, `m` asks first, stops that lane and switches once it stopped. In the boxes view, `m` works on a box's skipped lane row too.
 

@@ -231,7 +231,7 @@ async fn this_machine_at_58_columns_drops_the_pairing_and_the_id() -> TestResult
 /// why when invalid remote settings turned them off.
 #[tokio::test]
 async fn no_clients_says_how_to_pair_one() -> TestResult {
-    let empty = "No other machine connects here yet. Press p for a ticket and a code.";
+    let empty = "No other machine connects here yet. Press p for a pairing code.";
     let off = "Connections to this machine are off";
     for (value, expected, absent) in [
         (list(true, Vec::new()), empty, off),
@@ -281,7 +281,7 @@ async fn a_daemon_without_remote_clients_lists_none() -> TestResult {
     );
     let text = screen(&render(&app)?);
     assert!(!text.contains("laptop"), "{text}");
-    assert!(text.contains("Press p for a ticket and a code."), "{text}");
+    assert!(text.contains("Press p for a pairing code."), "{text}");
     Ok(())
 }
 
@@ -358,12 +358,15 @@ async fn x_asks_before_revoking_the_selected_client() -> TestResult {
         "{effects:?}"
     );
 
-    // With pairing required it needs a new code.
+    // With pairing required it needs a new short pairing code.
     let mut app = with_clients(80, 24, clients(true)).await?;
     app.update(key(KeyCode::Char('x')));
     match &app.dialog {
         Some(Dialog::Confirm { detail, .. }) => {
-            assert_eq!(detail[1], "It needs a new pairing code to connect again.");
+            assert_eq!(
+                detail[1],
+                "It needs a new short pairing code to connect again."
+            );
         }
         other => return Err(format!("no confirm dialog: {other:?}").into()),
     }
@@ -371,7 +374,7 @@ async fn x_asks_before_revoking_the_selected_client() -> TestResult {
     assert_clean(&buffer, "revoke dialog at 80x24");
     let text = screen(&buffer);
     assert!(
-        text.contains("It needs a new pairing code to connect again."),
+        text.contains("It needs a new short pairing code to connect again."),
         "{text}"
     );
     Ok(())

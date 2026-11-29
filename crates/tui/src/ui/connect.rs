@@ -12,8 +12,8 @@ use super::dialog::keys;
 use super::fit;
 use crate::app::App;
 use crate::connect::{
-    ConnectDialog, Field, NoTicket, Offer, PairDialog, PairState, Prompt, Reach, Step, countdown,
-    row_shown, ticket_shown,
+    ConnectDialog, Field, NoP2pCode, Offer, PairDialog, PairState, Prompt, Reach, Short, Step,
+    countdown, p2p_code_shown, row_shown,
 };
 use crate::text::{self, clean};
 use crate::theme::{Glyph, Glyphs, Theme, Tone};
@@ -125,7 +125,7 @@ fn input_row(
     fit(spans, width)
 }
 
-/// `▌ Reach by    (•) ticket  ( ) SSH name  ( ) command`: how the box is
+/// `▌ Reach by    (•) pairing code  ( ) SSH name  ( ) command`: how the box is
 /// reached, the choice in bold. While the row has the keys it is selected and the choice
 /// is cut out of the selection like a field.
 fn reach_row(theme: &Theme, reach: Reach, focused: bool, width: usize) -> Line<'static> {
@@ -145,7 +145,7 @@ fn reach_row(theme: &Theme, reach: Reach, focused: bool, width: usize) -> Line<'
         theme.quiet()
     };
     for (index, (option, label)) in [
-        (Reach::Ticket, "ticket"),
+        (Reach::P2p, "pairing code"),
         (Reach::Ssh, "SSH name"),
         (Reach::Command, "command"),
     ]
@@ -253,7 +253,8 @@ pub(super) fn connect(app: &App, dialog: &ConnectDialog, width: usize) -> Parts 
             if let Some(hint) = &worded.hint {
                 body.extend(wrapped(&format!("run: {hint}"), width, theme.quiet()));
             }
-            // A ticket is not kept once sent, so trying again means pasting it.
+            // A pairing code is not kept once sent, so trying again means
+            // pasting it.
             let again = if dialog.pastes_again() {
                 "paste again"
             } else {
@@ -271,23 +272,24 @@ fn form(theme: &Theme, dialog: &ConnectDialog, width: usize) -> Parts {
     let form = &dialog.form;
     let focused = form.field == Field::Reach;
     let mut body = vec![reach_row(theme, form.reach, focused, width)];
-    if form.reach == Reach::Ticket {
-        // The ticket is a secret, so the row shows its start and length.
+    if form.reach == Reach::P2p {
+        // The pairing code is a secret, so the row shows its start and
+        // length.
         body.push(input_row(
             theme,
-            "Ticket",
-            &ticket_shown(form.ticket.expose()),
+            "Code",
+            &p2p_code_shown(form.p2p_code.expose()),
             "paste it here",
-            form.field == Field::Ticket,
+            form.field == Field::P2pCode,
             width,
         ));
     }
     let name_hint = match form.reach {
-        Reach::Ticket => "optional, the box's own name if empty",
+        Reach::P2p => "optional, the box's own name if empty",
         Reach::Ssh => "hetzner or me@203.0.113.4",
         Reach::Command => "a name for it, like acme",
     };
-    // A ticket typed into the other rows is masked there too.
+    // A pairing code typed into the other rows is masked there too.
     let name_shown = row_shown(&form.name, false);
     body.push(input_row(
         theme,
@@ -313,11 +315,11 @@ fn form(theme: &Theme, dialog: &ConnectDialog, width: usize) -> Parts {
         name => name,
     };
     let about = match form.reach {
-        Reach::Ticket => vec![
-            "Get a ticket on the box: press p in its Boxes view, or run devlanes daemon pair \
-             there."
+        Reach::P2p => vec![
+            "Press p in the box's Boxes view to get a pairing code, or run devlanes daemon \
+             pair there."
                 .to_owned(),
-            "devlanes pairs with the box and reaches it peer to peer, without SSH.".to_owned(),
+            "devlanes pairs with the box and connects to it without SSH.".to_owned(),
         ],
         Reach::Ssh => vec![format!(
             "devlanes runs ssh {name}, so your SSH config applies."
@@ -345,7 +347,7 @@ fn form(theme: &Theme, dialog: &ConnectDialog, width: usize) -> Parts {
         body.push(Line::from(""));
         body.extend(wrapped(error, width, theme.tone(Tone::Attention)));
     }
-    if let Some(note) = form.ticket_note() {
+    if let Some(note) = form.p2p_code_note() {
         let tone = if note == crate::connect::READY_TO_PAIR {
             Tone::Ok
         } else {
@@ -358,7 +360,7 @@ fn form(theme: &Theme, dialog: &ConnectDialog, width: usize) -> Parts {
     if focused {
         pairs.push(("space", "switch"));
     }
-    let enter = if form.reach == Reach::Ticket {
+    let enter = if form.reach == Reach::P2p {
         "pair"
     } else {
         "connect"
@@ -373,8 +375,8 @@ fn waiting(app: &App, dialog: &ConnectDialog, width: usize) -> Parts {
     let theme = &app.theme;
     let link = &dialog.link;
     // Until the box is named, the daemon is pairing with it.
-    let words = if dialog.by_ticket && dialog.paired.is_none() {
-        "pairing with the box in the ticket…".to_owned()
+    let words = if dialog.p2p && dialog.paired.is_none() {
+        "pairing with the box…".to_owned()
     } else {
         link.words()
     };
@@ -399,7 +401,7 @@ fn waiting(app: &App, dialog: &ConnectDialog, width: usize) -> Parts {
     }
     body.push(Line::from(""));
     body.extend(wrapped(
-        "The daemon keeps connecting if you close this.",
+        "If you close this, the daemon finishes the attempt.",
         width,
         theme.quiet(),
     ));
@@ -410,8 +412,9 @@ fn waiting(app: &App, dialog: &ConnectDialog, width: usize) -> Parts {
     (title, body, vec![keys(theme, &[("esc", "close")])])
 }
 
-/// A question of the box's link: a pairing code in this modal's words,
-/// anything else as ssh asked it, with the answer masked for a secret.
+/// A question of the box's link: a short pairing code in this modal's
+/// words, anything else as ssh asked it, with the answer masked for a
+/// secret.
 fn question(theme: &Theme, host: &str, prompt: &Prompt, width: usize) -> Parts {
     let bold = Style::new().add_modifier(Modifier::BOLD);
     let mut body = Vec::new();
@@ -421,14 +424,14 @@ fn question(theme: &Theme, host: &str, prompt: &Prompt, width: usize) -> Parts {
             .first()
             .is_some_and(|line| line.starts_with("new "));
         let lead = if new {
-            format!("{host} needs a new pairing code.")
+            format!("{host} needs a new short pairing code.")
         } else {
-            format!("{host} needs a pairing code.")
+            format!("{host} needs a short pairing code.")
         };
         body.extend(wrapped(&lead, width, bold));
         for line in [
-            format!("On {host}, press p in its Boxes view."),
-            "Or run devlanes daemon pair there.".to_owned(),
+            format!("On {host}, press p, then s, in its Boxes view."),
+            "Or run devlanes daemon pair --short there.".to_owned(),
         ] {
             body.extend(wrapped(&line, width, theme.quiet()));
         }
@@ -459,241 +462,219 @@ fn question(theme: &Theme, host: &str, prompt: &Prompt, width: usize) -> Parts {
     (format!("connect {host}"), body, tail)
 }
 
-/// The code alone, as a daemon without a ticket gives it: the code with its
-/// countdown and what to run on the other machine.
-fn code_alone(theme: &Theme, code: &str, left: Option<u64>, width: usize) -> Vec<Line<'static>> {
+/// The short pairing code with its countdown and what to run on the other
+/// machine.
+fn short_code_lines(theme: &Theme, code: &str, left: u64, width: usize) -> Vec<Line<'static>> {
     let bold = Style::new().add_modifier(Modifier::BOLD);
-    // The code is what the person reads out or types, so it stands alone
-    // in the middle, in the attention color.
-    let mut body = vec![
-        Line::from(""),
-        Line::styled(code.to_owned(), bold.patch(theme.tone(Tone::Attention))).centered(),
-    ];
-    let expires = match left {
-        Some(ms) => format!("It works once and expires in {}.", countdown(ms)),
-        None => "It works once.".to_owned(),
-    };
-    body.extend(
-        wrapped(&expires, width, theme.quiet())
-            .into_iter()
-            .map(Line::centered),
-    );
-    body.push(Line::from(""));
-    body.extend(wrapped("On the other machine, run", width, Style::new()));
+    // The code is what the person reads out or types, so it stands in the
+    // attention color.
+    let mut body = vec![Line::from(vec![
+        Span::raw("Short pairing code: "),
+        Span::styled(code.to_owned(), bold.patch(theme.tone(Tone::Attention))),
+    ])];
+    body.extend(wrapped(
+        &format!("It works once and expires in {}.", countdown(left)),
+        width,
+        theme.quiet(),
+    ));
+    body.extend(wrapped(
+        "On a machine that reaches this one over SSH or through a command, run:",
+        width,
+        Style::new(),
+    ));
     body.extend(wrapped(
         &format!("  devlanes remote connect <box> --code {code}"),
         width,
         theme.key(),
     ));
-    for line in [
+    body.extend(wrapped(
         "<box> is this machine's SSH name there.",
-        "Or press n in its Boxes view and type the code.",
-    ] {
-        body.extend(wrapped(line, width, theme.quiet()));
-    }
+        width,
+        theme.quiet(),
+    ));
     body
 }
 
-/// Why there is no ticket, in the modal's words, and what `t` does about it.
-fn no_ticket_lines(
+/// The short pairing code part of the modal: how to ask for it, the
+/// request in flight, the code, the pause after wrong codes, or the error.
+fn short_lines(
     app: &App,
-    no_ticket: &NoTicket,
-    can_fetch: bool,
+    dialog: &PairDialog,
+    short: Option<&Short>,
     width: usize,
 ) -> Vec<Line<'static>> {
     let theme = &app.theme;
-    let attention = theme.tone(Tone::Attention);
-    let mut lines = match no_ticket {
-        NoTicket::OldDaemon => wrapped(
-            "No ticket: the devlanes daemon running here is older than this devlanes and makes \
-             no tickets. Close this, then press D, then R to restart it.",
+    let bold = Style::new().add_modifier(Modifier::BOLD);
+    match short {
+        None => wrapped(
+            "A machine that reaches this one over SSH or through a command needs a short pairing \
+             code. Press s to get one.",
             width,
-            attention,
+            theme.quiet(),
         ),
-        // The daemon's own text names CLI commands and differs by cause
-        // (its relay, or the clients paired by ticket); here `t` waits.
-        NoTicket::NotReady => wrapped("No ticket yet.", width, attention),
-        NoTicket::NeedsRestart { reason, when } => wrapped(
-            &format!(
-                "No ticket: {reason}. Close this, then press D, then R to restart the \
-                 daemon{when}."
-            ),
-            width,
-            attention,
-        ),
-        NoTicket::Fetching => vec![Line::from(vec![
+        Some(Short::Asking) => vec![Line::from(vec![
             Span::styled(
                 format!("{} ", theme.spinner(app.spin)),
                 theme.tone(Tone::Busy),
             ),
-            Span::styled(
-                "getting the ticket, which can take a few seconds…",
-                theme.quiet(),
-            ),
+            Span::styled("getting a short pairing code…", theme.quiet()),
         ])],
-        NoTicket::Failed { message, .. } => {
-            wrapped(&format!("No ticket: {message}"), width, attention)
+        Some(Short::Code {
+            code,
+            valid_ms,
+            since,
+        }) => match dialog.short_code() {
+            Some(_) => short_code_lines(theme, code, dialog.left_since(*valid_ms, *since), width),
+            None => wrapped(
+                "This short pairing code expired. Press s for a new one.",
+                width,
+                bold,
+            ),
+        },
+        Some(Short::Paused { wait_ms, since }) => {
+            let left = dialog.left_since(*wait_ms, *since);
+            let mut lines = wrapped(
+                "Short pairing codes are paused after 5 wrong codes.",
+                width,
+                theme.tone(Tone::Attention),
+            );
+            let again = if left > 0 {
+                format!("Press s again in {}.", countdown(left))
+            } else {
+                "Press s to get one now.".to_owned()
+            };
+            lines.extend(wrapped(&again, width, theme.quiet()));
+            lines
         }
+        Some(Short::Failed(worded)) => {
+            let mut lines = wrapped(
+                &format!("No short pairing code: {}", worded.summary),
+                width,
+                theme.tone(Tone::Failure),
+            );
+            for detail in &worded.detail {
+                lines.extend(wrapped(detail, width, theme.quiet()));
+            }
+            lines
+        }
+    }
+}
+
+/// Why there is no pairing code, in the modal's words, and the TUI's keys
+/// for a restart where the daemon names the CLI's.
+fn no_p2p_code_lines(theme: &Theme, no_p2p_code: &NoP2pCode, width: usize) -> Vec<Line<'static>> {
+    let attention = theme.tone(Tone::Attention);
+    let (why, fix) = match no_p2p_code {
+        NoP2pCode::OldDaemon => (
+            "No pairing code: the daemon running here is older than this devlanes.".to_owned(),
+            Some("Close this, then press D, then R to restart it.".to_owned()),
+        ),
+        NoP2pCode::NeedsRestart { reason, when } => (
+            format!("No pairing code: {reason}."),
+            Some(format!(
+                "Close this, then press D, then R to restart the daemon{when}."
+            )),
+        ),
+        NoP2pCode::Failed { message, .. } => (format!("No pairing code: {message}"), None),
     };
-    if can_fetch {
-        lines.extend(wrapped(
-            "Press t to wait for the ticket.",
-            width,
-            theme.quiet(),
-        ));
+    let mut lines = wrapped(&why, width, attention);
+    if let Some(fix) = fix {
+        lines.extend(wrapped(&fix, width, theme.quiet()));
     }
     lines
 }
 
-/// The ticket and the code side by side: the ticket first, with what to do
-/// with it on the other machine, then the code for a machine that reaches
-/// this one over SSH or a command.
+/// The pairing code first, with what to do with it on the other machine,
+/// or why there is none. The short pairing code for a machine that reaches
+/// this one over SSH or through a command follows.
 fn offer(app: &App, dialog: &PairDialog, offer: &Offer, width: usize) -> Parts {
     let theme = &app.theme;
     let bold = Style::new().add_modifier(Modifier::BOLD);
-    let ticket = offer.ticket.as_ref().filter(|_| dialog.ticket().is_some());
-    let code = dialog.code();
+    let p2p_code = dialog.p2p_code();
+    let short = dialog.short_code();
     let mut body = Vec::new();
-    if let Some(ticket) = ticket {
-        // A mouse copy of the wrapped ticket brings the modal's borders and
+    if let (Some(text), Some(offered)) = (p2p_code, &offer.p2p_code) {
+        // A mouse copy of the wrapped code brings the modal's borders and
         // line breaks, which the connect form drops; `y` copies it whole.
         body.extend(wrapped(
-            "Press y to copy this ticket. On the other machine, paste it into n in its Boxes \
-             view, or after devlanes remote connect:",
+            "Press y to copy this pairing code.",
+            width,
+            Style::new(),
+        ));
+        body.extend(wrapped(
+            "On the other machine, press n in its Boxes view and paste it. Or paste it after \
+             devlanes remote connect in a shell there.",
             width,
             Style::new(),
         ));
         body.push(Line::from(""));
         body.extend(wrapped(
-            ticket.text.expose(),
+            text,
             width,
             bold.patch(theme.tone(Tone::Attention)),
         ));
         body.push(Line::from(""));
         body.extend(wrapped(
             &format!(
-                "It works once, within {}. That machine reaches this one only while the daemon \
-                 here runs.",
-                countdown(dialog.ticket_left(ticket))
+                "It works once and expires in {}.",
+                countdown(dialog.left(offered.valid_ms))
             ),
             width,
             theme.quiet(),
         ));
         body.extend(wrapped(
-            "If your terminal does not copy, run devlanes daemon pair --ticket in a shell here.",
+            "The other machine reaches this one only while the daemon here runs.",
             width,
             theme.quiet(),
         ));
-        if let Some(code) = code {
-            body.push(Line::from(""));
-            body.extend(wrapped(
-                &format!(
-                    "A machine that reaches this one over SSH or a command uses the code {code} \
-                     instead:"
-                ),
-                width,
-                Style::new(),
-            ));
-            body.extend(wrapped(
-                &format!("  devlanes remote connect <box> --code {code}"),
-                width,
-                theme.key(),
-            ));
-        }
-    } else {
-        let expired = match (
-            offer.ticket.is_some(),
-            offer.code.is_some() && code.is_none(),
-        ) {
-            (true, true) => Some("This ticket and code expired."),
-            (true, false) => Some("This ticket expired."),
-            (false, true) => Some("This code expired."),
-            (false, false) => None,
-        };
-        if let Some(no_ticket) = &offer.no_ticket {
-            body.extend(no_ticket_lines(
-                app,
-                no_ticket,
-                dialog.may_fetch_ticket(),
-                width,
-            ));
-        }
-        if let Some(expired) = expired {
-            body.extend(wrapped(expired, width, bold));
-        }
-        if let Some(code) = code {
-            let left = offer.valid_ms.map(|valid| dialog.left(valid));
-            body.extend(code_alone(theme, code, left, width));
-        }
-    }
-    if let Some(paused) = offer.code_paused_ms {
-        let left = dialog.left(paused);
-        body.push(Line::from(""));
         body.extend(wrapped(
-            &if left > 0 {
-                format!(
-                    "Pairing codes are paused after 5 wrong codes, for {} more.",
-                    countdown(left)
-                )
-            } else {
-                "Pairing codes were paused after 5 wrong codes. Press p for a code.".to_owned()
-            },
+            "If y does not copy, run devlanes daemon pair in a shell here.",
             width,
-            theme.tone(Tone::Attention),
+            theme.quiet(),
+        ));
+    } else if offer.p2p_code.is_some() {
+        body.extend(wrapped(
+            "This pairing code expired. Press p for a new one.",
+            width,
+            bold,
         ));
     }
+    if let Some(no_p2p_code) = &offer.no_p2p_code {
+        body.extend(no_p2p_code_lines(theme, no_p2p_code, width));
+    }
+    body.push(Line::from(""));
+    body.extend(short_lines(app, dialog, offer.short.as_ref(), width));
     let mut pairs = Vec::new();
-    match (ticket.is_some(), code.is_some()) {
-        (true, true) => pairs.extend([("y", "copy ticket"), ("c", "copy code")]),
-        (true, false) => pairs.push(("y", "copy ticket")),
-        (false, true) => pairs.push(("y", "copy code")),
+    match (p2p_code.is_some(), short.is_some()) {
+        (true, true) => pairs.extend([("y", "copy"), ("c", "copy short code")]),
+        (true, false) => pairs.push(("y", "copy")),
+        (false, true) => pairs.push(("y", "copy short code")),
         (false, false) => {}
     }
-    if dialog.may_fetch_ticket() {
-        pairs.push(("t", "wait for ticket"));
+    if !dialog.asking() {
+        pairs.push(("s", "short code"));
     }
-    let new = if ticket.is_some() || offer.no_ticket != Some(NoTicket::OldDaemon) {
-        "new ticket"
-    } else {
-        "new code"
-    };
-    pairs.extend([("p", new), ("esc", "close")]);
-    (pair_title(offer), body, vec![keys(theme, &pairs)])
+    pairs.extend([("p", "new code"), ("esc", "close")]);
+    (
+        "pair another machine".to_owned(),
+        body,
+        vec![keys(theme, &pairs)],
+    )
 }
 
-/// The modal's title: what it offers.
-fn pair_title(offer: &Offer) -> String {
-    if offer.no_ticket == Some(NoTicket::OldDaemon) {
-        "pairing code".to_owned()
-    } else {
-        "pair another machine".to_owned()
-    }
-}
-
-/// The pairing modal: the ticket and the code with their countdown and what
-/// to run on the other machine, the wait while pairing is paused, or why
-/// this machine gives neither.
+/// The pairing modal: the pairing code with its countdown and what to run
+/// on the other machine, the short pairing code once asked for, or why this
+/// machine gives none.
 pub(super) fn pair(app: &App, dialog: &PairDialog, width: usize) -> Parts {
     let theme = &app.theme;
     let bold = Style::new().add_modifier(Modifier::BOLD);
     let close = ("esc", "close");
     let (body, pairs) = match &dialog.state {
         PairState::Loading => (
-            vec![Line::styled("getting a ticket and a code…", theme.quiet())],
+            vec![Line::styled("getting a pairing code…", theme.quiet())],
             vec![close],
         ),
         PairState::Offer(state) => return offer(app, dialog, state, width),
-        PairState::Paused { wait_ms } => {
-            let left = dialog.left(*wait_ms);
-            let mut body = wrapped("Pairing is paused after 5 wrong codes.", width, bold);
-            let again = if left > 0 {
-                format!("You can get a code again in {}.", countdown(left))
-            } else {
-                "You can get a code again now.".to_owned()
-            };
-            body.extend(wrapped(&again, width, Style::new()));
-            (body, vec![("p", "try again"), close])
-        }
         PairState::Off { invalid } => {
             let mut body = wrapped("Connections to this machine are off.", width, bold);
             let why = if *invalid {

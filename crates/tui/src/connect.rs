@@ -1,8 +1,8 @@
-//! The boxes view's modals: connecting to a box by a pairing ticket, its SSH
+//! The boxes view's modals: connecting to a box with a pairing code, its SSH
 //! name or a command, with each question its link asks on the way (an ssh
-//! passphrase, a host key, a pairing code), and the ticket and code another
-//! machine needs to connect to this one. They hold what the modal shows and
-//! turn keys into [`Action`]s; the app runs the effects.
+//! passphrase, a host key, a short pairing code), and the pairing code
+//! another machine needs to connect to this one. They hold what the modal
+//! shows and turn keys into [`Action`]s; the app runs the effects.
 
 use std::collections::BTreeMap;
 
@@ -12,13 +12,22 @@ use crate::keys::{KeyCode, KeyEvent, KeyModifiers};
 use crate::text;
 use crate::words::Worded;
 
+// The branches below this one rename these. Until they merge, the old names
+// are spelled here only.
+pub(crate) use devlanes_cli::{cut_ticket as is_cut_p2p_code, is_ticket as is_p2p_code};
+pub(crate) use devlanes_proto::remote::{
+    TICKET_PREFIX as P2P_CODE_PREFIX, TICKET_TEXT_MAX as P2P_CODE_TEXT_MAX,
+    holds_ticket as holds_p2p_code, is_ticket_text as is_p2p_code_text,
+    is_whole_ticket as is_whole_p2p_code,
+};
+
 /// How a new box is reached.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Reach {
-    /// A pairing ticket from `devlanes daemon pair` on the box: this
-    /// machine pairs with the box and reaches it peer to peer.
+    /// A pairing code from `devlanes daemon pair` on the box: this machine
+    /// pairs with the box and reaches it peer to peer.
     #[default]
-    Ticket,
+    P2p,
     /// The name is an SSH destination, as `ssh <name>` takes it.
     Ssh,
     /// A command runs `devlanes tunnel --stdio` in the box, saved as
@@ -29,7 +38,7 @@ pub enum Reach {
 impl Reach {
     /// The next way in the reach row, `-1` for the one before, wrapping.
     fn step(self, delta: i8) -> Self {
-        const ALL: [Reach; 3] = [Reach::Ticket, Reach::Ssh, Reach::Command];
+        const ALL: [Reach; 3] = [Reach::P2p, Reach::Ssh, Reach::Command];
         let at = ALL.iter().position(|reach| *reach == self).unwrap_or(0);
         let next = if delta < 0 {
             at + ALL.len() - 1
@@ -43,62 +52,62 @@ impl Reach {
 /// The row of the form that takes keys.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Field {
-    /// Ticket, SSH name or command.
+    /// Pairing code, SSH name or command.
     Reach,
-    /// Where the ticket is pasted, the first row a new form types into.
+    /// Where the pairing code is pasted, the first row a new form types
+    /// into.
     #[default]
-    Ticket,
+    P2pCode,
     Name,
     Command,
 }
 
-/// A pairing ticket as pasted or sent. A ticket is a secret until it is
-/// used or expires, so debug output shows its length only.
+/// A pairing code as pasted or sent. It is a secret until it is used or
+/// expires, so debug output shows its length only.
 #[derive(Clone, Default, PartialEq, Eq)]
-pub struct TicketText(String);
+pub struct P2pCodeText(String);
 
-impl TicketText {
+impl P2pCodeText {
     /// `text`, as sent to the daemon.
     pub fn new(text: impl Into<String>) -> Self {
         Self(text.into())
     }
 
-    /// The ticket itself, for the request that sends it and the clipboard.
+    /// The pairing code itself, for the request that sends it and the
+    /// clipboard.
     pub fn expose(&self) -> &str {
         &self.0
     }
 }
 
-impl std::fmt::Debug for TicketText {
+impl std::fmt::Debug for P2pCodeText {
     /// The length only.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "TicketText({} chars)", self.0.chars().count())
+        write!(f, "P2pCodeText({} chars)", self.0.chars().count())
     }
 }
 
-/// The ticket field as the form shows it: the prefix and the length, never
+/// The pairing code row as the form shows it: the prefix and the length, never
 /// the rest, so the secret is not left on screen. `dlp1… 177 characters`,
 /// counted as it will be sent.
-pub fn ticket_shown(typed: &str) -> String {
-    let typed = pasted_ticket(typed);
+pub fn p2p_code_shown(typed: &str) -> String {
+    let typed = pasted_p2p_code(typed);
     let count = typed.chars().count();
-    if count <= devlanes_proto::remote::TICKET_PREFIX.len() {
+    if count <= P2P_CODE_PREFIX.len() {
         return text::clean(&typed);
     }
-    let start: String = typed
-        .chars()
-        .take(devlanes_proto::remote::TICKET_PREFIX.len())
-        .collect();
+    let start: String = typed.chars().take(P2P_CODE_PREFIX.len()).collect();
     format!("{}… {count} characters", text::clean(&start))
 }
 
-/// A ticket as pasted: no whitespace or box-drawing characters anywhere,
-/// since a terminal that wraps a long line adds line breaks or spaces
-/// inside it, a mouse copy from the pair dialog picks up its borders (`│`,
-/// or `|` with ASCII glyphs), and no ticket holds any of them; and without
+/// A pairing code as pasted: no whitespace or box-drawing characters
+/// anywhere, since a terminal that wraps a long line adds line breaks or
+/// spaces inside it, a mouse copy from the pair dialog picks up its borders
+/// (`│`, or `|` with ASCII glyphs), and no pairing code holds any of them;
+/// and without
 /// the quotes or backticks a copy from Markdown brings at its ends, as the
 /// CLI trims them.
-fn pasted_ticket(typed: &str) -> String {
+fn pasted_p2p_code(typed: &str) -> String {
     let joined: String = typed
         .chars()
         .filter(|c| !c.is_whitespace() && !('\u{2500}'..='\u{257f}').contains(c) && *c != '|')
@@ -106,17 +115,17 @@ fn pasted_ticket(typed: &str) -> String {
     devlanes_cli::pasted(&joined).to_owned()
 }
 
-/// Whether typed text holds a ticket or the start of one, cleaned as
-/// [`pasted_ticket`] cleans it: what no row may show or send as a name.
+/// Whether typed text holds a pairing code or the start of one, cleaned as
+/// [`pasted_p2p_code`] cleans it: what no row may show or send as a name.
 /// The prefix counts anywhere when 20 or more base32 characters follow,
-/// so text in front of a ticket (`it:dlp1…`) does not hide it.
-fn ticket_like(typed: &str) -> bool {
-    let cleaned = pasted_ticket(typed);
-    if devlanes_proto::remote::holds_ticket(&cleaned) || devlanes_cli::cut_ticket(&cleaned) {
+/// so text in front of a pairing code (`it:dlp1…`) does not hide it.
+fn p2p_code_like(typed: &str) -> bool {
+    let cleaned = pasted_p2p_code(typed);
+    if holds_p2p_code(&cleaned) || is_cut_p2p_code(&cleaned) {
         return true;
     }
     let lower = cleaned.to_ascii_lowercase();
-    let prefix = devlanes_proto::remote::TICKET_PREFIX;
+    let prefix = P2P_CODE_PREFIX;
     lower.match_indices(prefix).any(|(at, _)| {
         lower[at + prefix.len()..]
             .chars()
@@ -127,68 +136,71 @@ fn ticket_like(typed: &str) -> bool {
 }
 
 /// A name or command row's text as the form shows it: masked like the
-/// ticket row when it holds a ticket, so a ticket typed or pasted there is
-/// never on screen. The command row is checked as typed, words apart, so a
-/// long command never reads as a ticket.
+/// pairing code row when it holds a pairing code, so one typed or pasted
+/// there is never on screen. The command row is checked as typed, words
+/// apart, so a long command never reads as a pairing code.
 pub fn row_shown(typed: &str, command: bool) -> String {
     let masked = if command {
-        devlanes_proto::remote::holds_ticket(typed)
+        holds_p2p_code(typed)
     } else {
-        ticket_like(typed)
+        p2p_code_like(typed)
     };
     if masked {
-        ticket_shown(typed)
+        p2p_code_shown(typed)
     } else {
         typed.to_owned()
     }
 }
 
-/// Characters the ticket row takes: twice the longest ticket, which leaves
-/// room for the borders and line breaks of a copy and keeps the cleaning of
-/// each typed character cheap when a huge paste arrives as key presses.
-const TICKET_ROW_MAX: usize = 2 * devlanes_proto::remote::TICKET_TEXT_MAX;
+/// Characters the pairing code row takes: twice the longest pairing code,
+/// which leaves room for the borders and line breaks of a copy and keeps
+/// the cleaning of each typed character cheap when a huge paste arrives as
+/// key presses.
+const P2P_CODE_ROW_MAX: usize = 2 * P2P_CODE_TEXT_MAX;
 
-/// Whether `ticket`, cleaned, starts with the ticket prefix.
-fn prefixed(ticket: &str) -> bool {
-    let prefix = devlanes_proto::remote::TICKET_PREFIX;
-    ticket
+/// Whether `p2p_code`, cleaned, starts with the pairing code prefix.
+fn prefixed(p2p_code: &str) -> bool {
+    let prefix = P2P_CODE_PREFIX;
+    p2p_code
         .get(..prefix.len())
         .is_some_and(|start| start.eq_ignore_ascii_case(prefix))
 }
 
-/// The ticket row's text cleaned, and what the row's note says about it.
-fn ticket_note(typed: &str) -> Option<&'static str> {
-    let ticket = pasted_ticket(typed);
-    if ticket.len() > devlanes_proto::remote::TICKET_TEXT_MAX {
+/// The pairing code row's text cleaned, and what the row's note says
+/// about it.
+fn p2p_code_note(typed: &str) -> Option<&'static str> {
+    let p2p_code = pasted_p2p_code(typed);
+    if p2p_code.len() > P2P_CODE_TEXT_MAX {
         return Some(
-            "This is longer than any ticket. Press ctrl+u to clear it, then paste the ticket again.",
+            "This is longer than any pairing code. Press ctrl+u to clear it, then paste the \
+             pairing code again.",
         );
     }
-    if !prefixed(&ticket) {
+    if !prefixed(&p2p_code) {
         return None;
     }
-    if devlanes_proto::remote::is_whole_ticket(&ticket) {
+    if is_whole_p2p_code(&p2p_code) {
         return Some(READY_TO_PAIR);
     }
-    (devlanes_cli::cut_ticket(&ticket) || devlanes_cli::is_ticket(&ticket)).then_some(NOT_WHOLE)
+    (is_cut_p2p_code(&p2p_code) || is_p2p_code(&p2p_code)).then_some(NOT_WHOLE)
 }
 
-/// The note on a whole ticket.
+/// The note on a whole pairing code.
 pub const READY_TO_PAIR: &str = "Press enter to pair.";
 
-/// The note on a ticket that starts right but is not whole: cut short, or
-/// as long as one with a character changed, which the checksum cannot tell
-/// apart.
-const NOT_WHOLE: &str = "This ticket is incomplete or damaged. Paste the rest, or copy it again on the box (y in its \
-     pair dialog).";
+/// The note on a pairing code that starts right but is not whole: cut
+/// short, or as long as one with a character changed, which the checksum
+/// cannot tell apart.
+const NOT_WHOLE: &str = "This pairing code is incomplete or damaged. Paste the rest, or copy it \
+     again on the box (y in its pair dialog).";
 
 /// The new connection form.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Form {
     pub reach: Reach,
     pub field: Field,
-    /// The pasted ticket, sent once and then dropped from the form.
-    pub ticket: TicketText,
+    /// The pasted pairing code, sent once and then dropped from the form.
+    pub p2p_code: P2pCodeText,
     pub name: String,
     /// The command as typed, split like a shell line when sent.
     pub command: String,
@@ -211,15 +223,16 @@ pub(crate) enum Submit {
     Connect(String),
     /// Save the box's new command to the user config, then connect.
     Save(String, Vec<String>),
-    /// Pair with the box in the ticket, under `name` or the box's own name.
-    Pair(TicketText, Option<String>),
+    /// Pair with the box the pairing code names, under `name` or the box's
+    /// own name.
+    Pair(P2pCodeText, Option<String>),
 }
 
 impl Form {
     /// The rows Tab moves through, top to bottom.
     fn fields(&self) -> Vec<Field> {
         match self.reach {
-            Reach::Ticket => vec![Field::Reach, Field::Ticket, Field::Name],
+            Reach::P2p => vec![Field::Reach, Field::P2pCode, Field::Name],
             Reach::Ssh => vec![Field::Reach, Field::Name],
             Reach::Command => vec![Field::Reach, Field::Name, Field::Command],
         }
@@ -231,25 +244,25 @@ impl Form {
         self.replace = None;
         match self.field {
             Field::Reach => None,
-            Field::Ticket => Some(&mut self.ticket.0),
+            Field::P2pCode => Some(&mut self.p2p_code.0),
             Field::Name => Some(&mut self.name),
             Field::Command => Some(&mut self.command),
         }
     }
 
-    /// After an edit of the ticket row: what Enter said last is gone, and
+    /// After an edit of the pairing code row: what Enter said last is gone, and
     /// the row's note says what the text is now.
     fn edited(&mut self) {
-        if self.field == Field::Ticket {
+        if self.field == Field::P2pCode {
             self.error = None;
         }
     }
 
-    /// What the ticket row's note says while nothing else is shown: whether
-    /// the text is a whole ticket yet.
-    pub fn ticket_note(&self) -> Option<&'static str> {
-        (self.reach == Reach::Ticket && self.error.is_none())
-            .then(|| ticket_note(&self.ticket.0))
+    /// What the pairing code row's note says while nothing else is shown:
+    /// whether the text is a whole pairing code yet.
+    pub fn p2p_code_note(&self) -> Option<&'static str> {
+        (self.reach == Reach::P2p && self.error.is_none())
+            .then(|| p2p_code_note(&self.p2p_code.0))
             .flatten()
     }
 
@@ -258,49 +271,52 @@ impl Form {
     pub fn configured(&self) -> Option<&Vec<String>> {
         match self.reach {
             Reach::Ssh => self.known.get(self.name.trim()),
-            Reach::Ticket | Reach::Command => None,
+            Reach::P2p | Reach::Command => None,
         }
     }
 
-    /// What Enter sends for a ticket, or what is wrong in words. Nothing
-    /// here repeats what was pasted, which may be most of a ticket. The name
-    /// follows the daemon's rule for names of boxes paired by ticket; the
-    /// daemon words what it refuses beyond that.
-    fn submit_ticket(&mut self) -> Result<Submit, String> {
-        let ticket = pasted_ticket(&self.ticket.0);
-        if ticket.is_empty() {
+    /// What Enter sends for a pairing code, or what is wrong in words.
+    /// Nothing here repeats what was pasted, which may be most of a pairing
+    /// code. The name follows the daemon's rule for names of paired boxes;
+    /// the daemon words what it refuses beyond that.
+    fn submit_p2p_code(&mut self) -> Result<Submit, String> {
+        let p2p_code = pasted_p2p_code(&self.p2p_code.0);
+        if p2p_code.is_empty() {
             return Err(
-                "Paste the ticket from the box here: p in its Boxes view gives one.".into(),
+                "Paste the pairing code from the box here. Press p in the box's Boxes \
+                        view to get one."
+                    .into(),
             );
         }
         // The form opens on this row, so a typed SSH name lands here first.
-        if !prefixed(&ticket) && !devlanes_proto::remote::holds_ticket(&ticket) {
-            self.name = self.ticket.0.trim().to_owned();
-            self.ticket = TicketText::default();
+        if !prefixed(&p2p_code) && !holds_p2p_code(&p2p_code) {
+            self.name = self.p2p_code.0.trim().to_owned();
+            self.p2p_code = P2pCodeText::default();
             self.reach = Reach::Ssh;
             self.field = Field::Name;
             return Err(
-                "That is not a ticket, so it is now the SSH name. Press enter to connect over SSH."
+                "That is not a pairing code. It moved to the SSH name row. Press enter \
+                        to connect over SSH."
                     .into(),
             );
         }
-        // Only a whole ticket goes out; Enter on part of one says so.
-        if let Some(note) = ticket_note(&self.ticket.0).filter(|note| *note != READY_TO_PAIR) {
+        // Only a whole pairing code goes out; Enter on part of one says so.
+        if let Some(note) = p2p_code_note(&self.p2p_code.0).filter(|note| *note != READY_TO_PAIR) {
             return Err(note.into());
         }
-        // A mistyped prefix in front of most of a ticket.
-        if !prefixed(&ticket) {
+        // A mistyped prefix in front of most of a pairing code.
+        if !prefixed(&p2p_code) {
             return Err(
-                "This is not a pairing ticket, which starts with dlp1. Copy the whole ticket \
-                 again on the box (y in its pair dialog)."
+                "This is not a pairing code. A pairing code starts with dlp1. Copy it \
+                        again on the box (y in its pair dialog)."
                     .into(),
             );
         }
-        if !devlanes_proto::remote::is_whole_ticket(&ticket) {
+        if !is_whole_p2p_code(&p2p_code) {
             return Err(
-                "This starts like a pairing ticket but is too short for one. Copy the whole \
-                 ticket again on the box (y in its pair dialog), or choose SSH name in the Reach \
-                 by row for a box called that."
+                "This starts like a pairing code but is too short. Copy it again on \
+                        the box (y in its pair dialog). For a box with this SSH name, choose SSH \
+                        name in the Reach by row."
                     .into(),
             );
         }
@@ -319,34 +335,33 @@ impl Form {
             );
         }
         let name = (!name.is_empty()).then(|| name.to_owned());
-        self.ticket = TicketText::default();
-        Ok(Submit::Pair(TicketText(ticket), name))
+        self.p2p_code = P2pCodeText::default();
+        Ok(Submit::Pair(P2pCodeText(p2p_code), name))
     }
 
     /// What Enter sends, or what is wrong in words. A command that would
     /// replace the configured one is asked about first, and a box with a link
     /// keeps its command until it is disconnected, so it is not saved then.
     pub(crate) fn submit(&mut self) -> Result<Submit, String> {
-        if self.reach == Reach::Ticket {
-            return self.submit_ticket();
+        if self.reach == Reach::P2p {
+            return self.submit_p2p_code();
         }
-        // A ticket typed or pasted as key presses into the name or the
-        // command row would be shown and sent as a host: it moves to its row.
-        // A command moves only when it is nothing but ticket text, so one
-        // that carries a long token keeps what was typed.
-        let in_command = devlanes_proto::remote::is_ticket_text(self.command.trim());
-        if ticket_like(&self.name) || in_command {
+        // A pairing code typed or pasted as key presses into the name or
+        // the command row would be shown and sent as a host: it moves to its
+        // row. A command moves only when it is nothing but pairing code
+        // text, so one that carries a long token keeps what was typed.
+        let in_command = is_p2p_code_text(self.command.trim());
+        if p2p_code_like(&self.name) || in_command {
             let text = if in_command {
                 std::mem::take(&mut self.command)
             } else {
                 std::mem::take(&mut self.name)
             };
-            self.ticket = TicketText(pasted_ticket(&text));
-            self.reach = Reach::Ticket;
-            self.field = Field::Ticket;
+            self.p2p_code = P2pCodeText(pasted_p2p_code(&text));
+            self.reach = Reach::P2p;
+            self.field = Field::P2pCode;
             return Err(
-                "That is a pairing ticket, so it is now in the Ticket row. Press enter to pair \
-                 with it."
+                "That is a pairing code. It moved to the Code row. Press enter to pair with it."
                     .into(),
             );
         }
@@ -483,7 +498,7 @@ impl Link {
             },
             "reconnecting" => next_try(self.retry_in_ms, self.age),
             "needs_auth" => "waiting for a sign-in…".into(),
-            "needs_pairing" => "waiting for a pairing code…".into(),
+            "needs_pairing" => "waiting to pair again…".into(),
             "connected" => "connected".into(),
             state => text::clean(&state.replace('_', " ")),
         }
@@ -526,14 +541,15 @@ pub struct ConnectDialog {
     pub form: Form,
     pub link: Link,
     pub step: Step,
-    /// The `connect` pairs by ticket; [`ConnectDialog::host`] stays empty
+    /// The `connect` pairs with a pairing code; [`ConnectDialog::host`] stays empty
     /// until its first state names the box.
-    pub by_ticket: bool,
+    pub p2p: bool,
     /// What the pairing answered, once the box has a name here.
     pub paired: Option<Paired>,
 }
 
-/// `paired` of a `connect` by ticket: the name the box is kept under here.
+/// `paired` of a `connect` with a pairing code: the name the box is kept
+/// under here.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Paired {
     pub name: String,
@@ -541,7 +557,7 @@ pub struct Paired {
     pub kept: bool,
     /// A typed name was ignored for the kept one.
     pub name_ignored: bool,
-    /// The name the box would have had, which an earlier pairing by ticket
+    /// The name the box would have had, which an earlier pairing
     /// holds, so this one got a suffix; `None` from older daemons too.
     pub held_by_pairing: Option<String>,
 }
@@ -581,8 +597,8 @@ impl Paired {
             format!(
                 "{held} is kept by an earlier pairing. If that was this box before its key \
                  changed, select {held} in the Boxes view and press f to forget it. This box \
-                 stays {name}; to have it as {wanted}, forget {name} too and pair again with a \
-                 new ticket."
+                 stays {name}. To have it as {wanted}, forget {name} too and pair again with a \
+                 new pairing code."
             )
         })
     }
@@ -614,9 +630,9 @@ pub enum Action {
     Connect,
     /// Save the command for [`ConnectDialog::host`], then connect.
     Save(Vec<String>),
-    /// Pair with the box in `ticket` under `name`, then connect it.
+    /// Pair with the box `p2p_code` names, under `name`, then connect it.
     Pair {
-        ticket: TicketText,
+        p2p_code: P2pCodeText,
         name: Option<String>,
     },
     /// Send `answer` for the prompt on `stream_id`.
@@ -635,15 +651,15 @@ impl ConnectDialog {
             form: Form::default(),
             link: Link::default(),
             step: Step::Form,
-            by_ticket: false,
+            p2p: false,
             paired: None,
         }
     }
 
     /// Whether Enter on a failed pairing goes back to the form for the
-    /// ticket again: the box has no name here to connect to yet.
+    /// pairing code again: the box has no name here to connect to yet.
     pub fn pastes_again(&self) -> bool {
-        self.by_ticket && self.paired.is_none()
+        self.p2p && self.paired.is_none()
     }
 
     /// Following a `connect` to `host` from the start, for a box the view
@@ -718,7 +734,7 @@ impl ConnectDialog {
             Step::Failed(_) => match key.code {
                 KeyCode::Enter if self.pastes_again() => {
                     self.step = Step::Form;
-                    self.form.field = Field::Ticket;
+                    self.form.field = Field::P2pCode;
                     self.form.error = None;
                     Action::Stay
                 }
@@ -754,19 +770,19 @@ impl ConnectDialog {
                     return match submit {
                         Submit::Connect(host) => {
                             self.host = host;
-                            self.by_ticket = false;
+                            self.p2p = false;
                             Action::Connect
                         }
                         Submit::Save(host, command) => {
                             self.host = host;
-                            self.by_ticket = false;
+                            self.p2p = false;
                             Action::Save(command)
                         }
-                        Submit::Pair(ticket, name) => {
+                        Submit::Pair(p2p_code, name) => {
                             self.host = String::new();
-                            self.by_ticket = true;
+                            self.p2p = true;
                             self.paired = None;
-                            Action::Pair { ticket, name }
+                            Action::Pair { p2p_code, name }
                         }
                     };
                 }
@@ -787,8 +803,8 @@ impl ConnectDialog {
             // A huge paste that arrives as key presses stops at the limit.
             KeyCode::Char(_)
                 if !ctrl
-                    && form.field == Field::Ticket
-                    && form.ticket.0.chars().count() >= TICKET_ROW_MAX => {}
+                    && form.field == Field::P2pCode
+                    && form.p2p_code.0.chars().count() >= P2P_CODE_ROW_MAX => {}
             KeyCode::Char(c) if !ctrl => {
                 if let Some(text) = form.text() {
                     text.push(c);
@@ -801,35 +817,36 @@ impl ConnectDialog {
     }
 
     /// Pasted text, into the field or answer that takes typing; line breaks
-    /// are left out so a paste never sends. A ticket pasted anywhere on the
-    /// form goes to the ticket row, so it is never shown in the name.
+    /// are left out so a paste never sends. A pairing code pasted anywhere
+    /// on the form goes to its row, so it is never shown in the name.
     pub fn paste(&mut self, pasted: &str) {
         let pasted: String = pasted.chars().filter(|c| !c.is_control()).collect();
         match &mut self.step {
-            Step::Form if devlanes_proto::remote::holds_ticket(&pasted_ticket(&pasted)) => {
+            Step::Form if holds_p2p_code(&pasted_p2p_code(&pasted)) => {
                 let form = &mut self.form;
-                form.reach = Reach::Ticket;
-                form.field = Field::Ticket;
+                form.reach = Reach::P2p;
+                form.field = Field::P2pCode;
                 form.error = None;
-                form.ticket = TicketText(
-                    pasted_ticket(&pasted)
+                form.p2p_code = P2pCodeText(
+                    pasted_p2p_code(&pasted)
                         .chars()
-                        .take(TICKET_ROW_MAX)
+                        .take(P2P_CODE_ROW_MAX)
                         .collect(),
                 );
             }
             Step::Form => {
-                let ticket_row = self.form.field == Field::Ticket;
+                let code_row = self.form.field == Field::P2pCode;
                 if let Some(text) = self.form.text() {
                     text.push_str(&pasted);
-                    if ticket_row && text.chars().count() > TICKET_ROW_MAX {
-                        *text = text.chars().take(TICKET_ROW_MAX).collect();
+                    if code_row && text.chars().count() > P2P_CODE_ROW_MAX {
+                        *text = text.chars().take(P2P_CODE_ROW_MAX).collect();
                     }
                 }
                 self.form.edited();
             }
-            // A ticket is never an answer to ssh, which may be a passphrase.
-            Step::Prompt(_) if devlanes_proto::remote::holds_ticket(&pasted) => {}
+            // A pairing code is never an answer to ssh, which may be a
+            // passphrase.
+            Step::Prompt(_) if holds_p2p_code(&pasted) => {}
             Step::Prompt(prompt) => prompt.input.push_str(&pasted),
             _ => {}
         }
@@ -861,10 +878,10 @@ impl ConnectDialog {
     }
 
     /// Whether a `remote.state` event's data is about this modal's box. A
-    /// pairing by ticket learns the box's name from its first state, which
+    /// pairing with a pairing code learns the box's name from its first state, which
     /// carries `paired`.
     pub fn follows(&mut self, data: &Value) -> bool {
-        if self.by_ticket
+        if self.p2p
             && self.paired.is_none()
             && let Some(paired) = Paired::of(data)
         {
@@ -974,15 +991,11 @@ fn unclosed() -> String {
 /// The pairing modal's content.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PairState {
-    /// `remote.pair` is out.
+    /// `remote.pair` for the pairing code is out.
     Loading,
-    /// What another machine pairs with: a ticket, a code or both.
+    /// The pairing code or why there is none, and the short pairing code
+    /// once asked for.
     Offer(Offer),
-    /// Wrong codes paused pairing for `wait_ms` from when it arrived; only
-    /// a daemon older than tickets answers so.
-    Paused {
-        wait_ms: u64,
-    },
     /// This machine turns clients away. `invalid` says the remote settings
     /// are invalid rather than `remote.allow_connections` being false.
     Off {
@@ -994,43 +1007,52 @@ pub enum PairState {
 /// What `remote.pair` gave, as the modal shows it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Offer {
-    pub code: Option<String>,
-    /// How long the code was valid for when it arrived.
-    pub valid_ms: Option<u64>,
-    pub ticket: Option<OfferedTicket>,
-    /// Why there is no ticket, while there is none.
-    pub no_ticket: Option<NoTicket>,
-    /// Wrong codes paused codes for this long from when the answer came.
-    pub code_paused_ms: Option<u64>,
+    pub p2p_code: Option<OfferedP2pCode>,
+    /// Why there is no pairing code, while there is none.
+    pub no_p2p_code: Option<NoP2pCode>,
+    /// The short pairing code, once `s` asked for it.
+    pub short: Option<Short>,
 }
 
-/// A ticket for another machine and how long it is valid.
+/// A pairing code for another machine and how long it is valid.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct OfferedTicket {
-    pub text: TicketText,
+pub struct OfferedP2pCode {
+    pub text: P2pCodeText,
     pub valid_ms: u64,
-    /// [`PairDialog::age`] when it arrived: a ticket asked for alone comes
-    /// after the code.
-    pub since: u64,
 }
 
-/// Why the modal shows no ticket.
+/// Why the modal shows no pairing code.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum NoTicket {
-    /// The daemon answered without a ticket and without saying why, as
-    /// daemons from before tickets do.
+pub enum NoP2pCode {
+    /// The daemon answered without a pairing code, as a daemon older than
+    /// this devlanes does.
     OldDaemon,
-    /// The ticket was not ready within the daemon's short wait, as after a
-    /// start or after the peer-to-peer networking stopped while idle.
-    NotReady,
-    /// The ticket alone is being asked for, which waits for it.
-    Fetching,
     /// The daemon could not make one: its code and words.
     Failed { code: String, message: String },
-    /// The daemon makes no ticket until it restarts, as when it cannot read
-    /// the clients paired with it by ticket: its words around the CLI's
-    /// restart command, the reason and when to restart.
+    /// The daemon makes no pairing code until it restarts, as when it cannot
+    /// read the clients paired with it: its reason and when to restart,
+    /// without the CLI's restart command.
     NeedsRestart { reason: String, when: String },
+}
+
+/// The short pairing code of the modal, which `s` asks for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Short {
+    /// The request is out.
+    Asking,
+    /// The code, how long it was valid for and [`PairDialog::age`] when it
+    /// arrived.
+    Code {
+        code: String,
+        valid_ms: u64,
+        since: u64,
+    },
+    /// Wrong short codes paused them for `wait_ms` from `since`.
+    Paused {
+        wait_ms: u64,
+        since: u64,
+    },
+    Failed(Worded),
 }
 
 /// The pairing modal (`p` in the boxes view).
@@ -1046,47 +1068,38 @@ pub struct PairDialog {
 }
 
 /// How long `p` waits after an answer before it asks again. Each request
-/// mints a ticket and a code, and crossterm on Windows reports no key
-/// repeat, so a held `p` would ask again after every answer, about ten
-/// times a second; nobody reads a ticket in less than this.
+/// mints a pairing code, and crossterm on Windows reports no key repeat, so
+/// a held `p` would ask again after every answer, about ten times a second.
+/// Nobody reads a pairing code in less than this.
 pub const PAIR_AGAIN_AFTER: std::time::Duration = std::time::Duration::from_secs(1);
 
-/// `remote.pair`'s `ticket` in `value`, valid for its `valid_ms` from now.
-fn ticket_of(value: &Value, since: u64) -> Option<OfferedTicket> {
-    let text = value.get("ticket").and_then(Value::as_str)?;
-    Some(OfferedTicket {
-        text: TicketText(text::clean(text)),
-        valid_ms: value
-            .get("valid_ms")
-            .and_then(Value::as_u64)
-            .unwrap_or(devlanes_proto::remote::PAIRING_CODE_TTL_MS),
-        since,
-    })
+/// How long a code in `value` is valid from its arrival: its `valid_ms`.
+fn valid_ms(value: &Value) -> u64 {
+    value
+        .get("valid_ms")
+        .and_then(Value::as_u64)
+        .unwrap_or(devlanes_proto::remote::PAIRING_CODE_TTL_MS)
 }
 
-/// Why a ticket failed, from `{code, message}` (`ticket_error`, or the
-/// error of a request).
-fn no_ticket(code: &str, message: &str) -> NoTicket {
-    if code == "ticket_not_ready" {
-        return NoTicket::NotReady;
-    }
+/// Why there is no pairing code, from the error of the request.
+fn no_p2p_code(code: &str, message: &str) -> NoP2pCode {
     let message = text::clean(message).replace('`', "");
     // Asking again cannot help until the daemon restarts, which the TUI
     // does with `D`, then `R`.
     if code == "p2p_unavailable"
         && let Some((reason, when)) = message.split_once("; run devlanes daemon restart")
     {
-        // "No ticket:" already says what a ", so ..." clause would; a
+        // "No pairing code:" already says what a ", so ..." clause would. A
         // reason without one is kept whole.
         let reason = reason
             .split_once(", so ")
             .map_or(reason, |(cause, _)| cause);
-        return NoTicket::NeedsRestart {
+        return NoP2pCode::NeedsRestart {
             reason: reason.to_owned(),
             when: when.trim_end_matches('.').to_owned(),
         };
     }
-    NoTicket::Failed {
+    NoP2pCode::Failed {
         code: text::clean(code),
         message,
     }
@@ -1110,88 +1123,64 @@ impl PairDialog {
             .is_some_and(|at| now.saturating_duration_since(at) < PAIR_AGAIN_AFTER)
     }
 
-    /// Whether a request of this modal is out: the first one, or `t`'s.
+    /// Whether a request of this modal is out: the pairing code's, or the
+    /// short pairing code's.
     pub fn asking(&self) -> bool {
         match &self.state {
             PairState::Loading => true,
-            PairState::Offer(offer) => offer.no_ticket == Some(NoTicket::Fetching),
+            PairState::Offer(offer) => offer.short == Some(Short::Asking),
             _ => false,
         }
     }
 
-    /// Takes `remote.pair`'s answer to a request for a ticket and a code. A
-    /// code always shows, with a note for a ticket that is missing; an
-    /// answer with neither is an error. `connections_off` and an old
-    /// daemon's `pairing_paused` are states of their own, other errors are
-    /// shown in words.
+    /// Takes `remote.pair`'s answer to a request for a pairing code. An
+    /// answer without one comes from a daemon older than this devlanes,
+    /// which ignores the request's `p2p_code`. A refusal that leaves the
+    /// short pairing code possible keeps the modal open for `s`.
+    /// `connections_off` is a state of its own, other errors are shown in
+    /// words.
     pub fn answered(&mut self, result: Result<Value, crate::ApiError>) {
         self.age = 0;
-        // An answer with neither while codes are paused reads as the CLI's
-        // `pairing_paused`; with neither and no pause, as its empty answer.
-        let result = match result {
-            Ok(value) => match devlanes_cli::nothing_minted(&value) {
-                Some(error) if error.code != "pairing_empty" => Err(crate::ApiError::Rpc(error)),
-                _ => Ok(value),
-            },
-            error => error,
-        };
         self.state = match result {
             Ok(value) => {
-                let code = value.get("code").and_then(Value::as_str).map(text::clean);
-                let ticket = ticket_of(&value, 0);
-                let reason = value.get("ticket_error").map(|error| {
-                    let field = |key| error.get(key).and_then(Value::as_str).unwrap_or_default();
-                    no_ticket(field("code"), field("message"))
-                });
-                if code.is_none() && ticket.is_none() {
-                    PairState::Failed(Worded::local("the daemon sent neither a ticket nor a code"))
-                } else {
-                    PairState::Offer(Offer {
-                        no_ticket: if ticket.is_some() {
-                            None
-                        } else {
-                            Some(reason.unwrap_or(NoTicket::OldDaemon))
-                        },
-                        valid_ms: code.as_ref().map(|_| {
-                            value
-                                .get("valid_ms")
-                                .and_then(Value::as_u64)
-                                .unwrap_or(devlanes_proto::remote::PAIRING_CODE_TTL_MS)
+                let p2p_code = value.get("p2p_code").and_then(Value::as_str);
+                PairState::Offer(match p2p_code {
+                    Some(text) => Offer {
+                        p2p_code: Some(OfferedP2pCode {
+                            text: P2pCodeText(text::clean(text)),
+                            valid_ms: valid_ms(&value),
                         }),
-                        code,
-                        ticket,
-                        code_paused_ms: value.get("code_paused_ms").and_then(Value::as_u64),
-                    })
-                }
+                        ..Offer::default()
+                    },
+                    None => Offer {
+                        no_p2p_code: Some(NoP2pCode::OldDaemon),
+                        ..Offer::default()
+                    },
+                })
             }
-            // Codes are paused and the ticket failed too, so nothing went
-            // out; the ticket alone may still come.
-            Err(crate::ApiError::Rpc(error))
-                if error.data.get("code_paused_ms").is_some()
-                    && matches!(
-                        error.code.as_str(),
-                        "ticket_not_ready" | "p2p_unavailable" | "random_failed"
-                    ) =>
-            {
-                let message = error
-                    .data
-                    .get("message")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default();
+            // An old daemon makes a short code for the request, and wrong
+            // ones pause it.
+            Err(crate::ApiError::Rpc(error)) if error.code == "pairing_paused" => {
                 PairState::Offer(Offer {
-                    no_ticket: Some(no_ticket(&error.code, message)),
-                    code_paused_ms: error.data.get("code_paused_ms").and_then(Value::as_u64),
+                    no_p2p_code: Some(NoP2pCode::OldDaemon),
                     ..Offer::default()
                 })
             }
-            Err(crate::ApiError::Rpc(error)) if error.code == "pairing_paused" => {
-                PairState::Paused {
-                    wait_ms: error
-                        .data
-                        .get("retry_after_ms")
-                        .and_then(Value::as_u64)
-                        .unwrap_or(10 * 60_000),
-                }
+            Err(crate::ApiError::Rpc(error))
+                if matches!(
+                    error.code.as_str(),
+                    "p2p_unavailable" | "not_supported_yet" | "random_failed"
+                ) =>
+            {
+                let worded = crate::words::rpc(&error);
+                let message = match error.data.get("message").and_then(Value::as_str) {
+                    Some(message) => message.to_owned(),
+                    None => worded.summary,
+                };
+                PairState::Offer(Offer {
+                    no_p2p_code: Some(no_p2p_code(&error.code, &message)),
+                    ..Offer::default()
+                })
             }
             Err(crate::ApiError::Rpc(error)) if error.code == "connections_off" => PairState::Off {
                 invalid: error.data.get("invalid").and_then(Value::as_bool) == Some(true),
@@ -1205,92 +1194,81 @@ impl PairDialog {
         total.saturating_sub(self.age * 1000)
     }
 
-    /// Milliseconds left of the ticket's validity.
-    pub fn ticket_left(&self, ticket: &OfferedTicket) -> u64 {
-        ticket
-            .valid_ms
-            .saturating_sub(self.age.saturating_sub(ticket.since) * 1000)
+    /// Milliseconds left of `total` from `since` to [`PairDialog::age`].
+    pub fn left_since(&self, total: u64, since: u64) -> u64 {
+        total.saturating_sub(self.age.saturating_sub(since) * 1000)
     }
 
-    /// The code shown, while it has not expired.
-    pub fn code(&self) -> Option<&str> {
+    /// The pairing code shown, while it has not expired.
+    pub fn p2p_code(&self) -> Option<&str> {
         match &self.state {
             PairState::Offer(Offer {
-                code: Some(code),
-                valid_ms,
+                p2p_code: Some(p2p_code),
                 ..
-            }) if valid_ms.is_none_or(|valid| self.left(valid) > 0) => Some(code),
+            }) if self.left(p2p_code.valid_ms) > 0 => Some(p2p_code.text.expose()),
             _ => None,
         }
     }
 
-    /// The ticket shown, while it has not expired.
-    pub fn ticket(&self) -> Option<&str> {
+    /// The short pairing code shown, while it has not expired.
+    pub fn short_code(&self) -> Option<&str> {
         match &self.state {
             PairState::Offer(Offer {
-                ticket: Some(ticket),
+                short:
+                    Some(Short::Code {
+                        code,
+                        valid_ms,
+                        since,
+                    }),
                 ..
-            }) if self.ticket_left(ticket) > 0 => Some(ticket.text.expose()),
+            }) if self.left_since(*valid_ms, *since) > 0 => Some(code),
             _ => None,
         }
     }
 
-    /// Whether `t` asks for the ticket alone: while there is none and the
-    /// daemon may still make one. A daemon older than tickets or built
-    /// without them never does.
-    pub fn may_fetch_ticket(&self) -> bool {
-        let PairState::Offer(offer) = &self.state else {
+    /// `s`: marks the short pairing code as asked for; true when the
+    /// request should go. One request at a time, and only once the modal
+    /// shows the pairing code or why there is none.
+    pub fn ask_short(&mut self) -> bool {
+        if self.asking() {
+            return false;
+        }
+        let PairState::Offer(offer) = &mut self.state else {
             return false;
         };
-        match &offer.no_ticket {
-            Some(NoTicket::NotReady) => true,
-            Some(NoTicket::Failed { code, .. }) => code != "not_supported_yet",
-            _ => false,
-        }
-    }
-
-    /// `t`: marks the ticket as asked for; true when the request should go.
-    pub fn fetch_ticket(&mut self) -> bool {
-        if !self.may_fetch_ticket() {
-            return false;
-        }
-        if let PairState::Offer(offer) = &mut self.state {
-            offer.no_ticket = Some(NoTicket::Fetching);
-        }
+        offer.short = Some(Short::Asking);
         true
     }
 
-    /// Takes the answer to a request for the ticket alone, which only the
-    /// modal that asked waits for. The code shown stays as it is, so an
-    /// error never takes its place.
-    pub fn ticket_answered(&mut self, result: Result<Value, crate::ApiError>) {
-        let age = self.age;
+    /// Takes the answer to a request for the short pairing code. The
+    /// pairing code shown stays as it is, so an error never takes its place.
+    pub fn short_answered(&mut self, result: Result<Value, crate::ApiError>) {
+        let since = self.age;
         let PairState::Offer(offer) = &mut self.state else {
             return;
         };
-        if offer.no_ticket != Some(NoTicket::Fetching) {
+        if offer.short != Some(Short::Asking) {
             return;
         }
-        match result {
-            Ok(value) => match ticket_of(&value, age) {
-                Some(ticket) => {
-                    offer.ticket = Some(ticket);
-                    offer.no_ticket = None;
-                }
-                None => offer.no_ticket = Some(NoTicket::OldDaemon),
+        offer.short = Some(match result {
+            Ok(value) => match value.get("code").and_then(Value::as_str) {
+                Some(code) => Short::Code {
+                    code: text::clean(code),
+                    valid_ms: valid_ms(&value),
+                    since,
+                },
+                None => Short::Failed(Worded::local("the daemon sent no short pairing code")),
             },
-            Err(crate::ApiError::Rpc(error)) if error.data.get("message").is_some() => {
-                let message = error.data["message"].as_str().unwrap_or_default();
-                offer.no_ticket = Some(no_ticket(&error.code, message));
-            }
-            Err(error) => {
-                let worded = crate::words::api(&error);
-                offer.no_ticket = Some(NoTicket::Failed {
-                    code: worded.code.unwrap_or_default(),
-                    message: worded.summary,
-                });
-            }
-        }
+            Err(crate::ApiError::Rpc(error)) if error.code == "pairing_paused" => Short::Paused {
+                wait_ms: error
+                    .data
+                    .get("retry_after_ms")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(10 * 60_000),
+                since,
+            },
+            Err(error) => Short::Failed(crate::words::api(&error)),
+        });
     }
 }
 
@@ -1385,7 +1363,7 @@ mod tests {
         );
         assert!(form(Reach::Command, "me@box", "x").is_err());
         assert!(form(Reach::Command, "acme", "  ").is_err());
-        // A ticket behind other text is still a ticket, never an SSH host.
+        // A pairing code behind other text is still one, never an SSH host.
         let behind = format!("it:dlp1{}", "a".repeat(25));
         let mut moved = Form {
             reach: Reach::Ssh,
@@ -1393,7 +1371,7 @@ mod tests {
             ..Form::default()
         };
         assert!(moved.submit().is_err());
-        assert_eq!((moved.reach, moved.name.as_str()), (Reach::Ticket, ""));
+        assert_eq!((moved.reach, moved.name.as_str()), (Reach::P2p, ""));
         // A command that carries a long token keeps what was typed.
         let token = format!("acme-run --token {}", "a".repeat(70));
         assert_eq!(
@@ -1407,19 +1385,19 @@ mod tests {
         );
     }
 
-    /// The ticket row takes no more than twice the longest ticket, so a huge
+    /// The pairing code row takes no more than twice the longest pairing code, so a huge
     /// paste that arrives as key presses stops there.
     #[test]
-    fn the_ticket_row_stops_at_its_limit() {
+    fn the_p2p_code_row_stops_at_its_limit() {
         let mut dialog = ConnectDialog::new();
-        dialog.form.ticket = TicketText("a".repeat(TICKET_ROW_MAX));
+        dialog.form.p2p_code = P2pCodeText("a".repeat(P2P_CODE_ROW_MAX));
         dialog.key(KeyEvent::new(KeyCode::Char('b'), KeyModifiers::NONE));
-        assert_eq!(dialog.form.ticket.0.len(), TICKET_ROW_MAX);
+        assert_eq!(dialog.form.p2p_code.0.len(), P2P_CODE_ROW_MAX);
         assert!(
             dialog
                 .form
-                .ticket_note()
-                .is_some_and(|note| note.starts_with("This is longer than any ticket."))
+                .p2p_code_note()
+                .is_some_and(|note| note.starts_with("This is longer than any pairing code."))
         );
     }
 
@@ -1476,7 +1454,7 @@ mod tests {
     fn form_keys() {
         let key = |code| KeyEvent::new(code, KeyModifiers::NONE);
         let mut dialog = ConnectDialog::new();
-        assert_eq!(dialog.form.field, Field::Ticket);
+        assert_eq!(dialog.form.field, Field::P2pCode);
         dialog.key(key(KeyCode::BackTab));
         assert_eq!(dialog.form.field, Field::Reach);
         dialog.key(key(KeyCode::Left));
@@ -1522,7 +1500,7 @@ mod tests {
         assert_eq!(dialog.prompt(&secret), None);
         dialog.key(key(KeyCode::Char('h')));
         dialog.key(key(KeyCode::Char('i')));
-        // A ticket pasted by mistake never joins a passphrase.
+        // A pairing code pasted by mistake never joins a passphrase.
         dialog.paste(&format!("dlp1{}", "a".repeat(70)));
         assert!(matches!(&dialog.step, Step::Prompt(p) if p.masked() && p.input == "hi"));
         assert!(!format!("{:?}", dialog.step).contains("hi\""));
@@ -1537,7 +1515,7 @@ mod tests {
         assert!(!format!("{answer:?}").contains("hi"), "{answer:?}");
     }
 
-    /// A name with a suffix says which name an earlier pairing by ticket
+    /// A name with a suffix says which name an earlier pairing
     /// holds and how to forget it; without the field, from an older daemon
     /// or for a free name, nothing more is said.
     #[test]
@@ -1559,8 +1537,8 @@ mod tests {
             Some(
                 "acme is kept by an earlier pairing. If that was this box before its key \
                  changed, select acme in the Boxes view and press f to forget it. This box \
-                 stays acme-2; to have it as acme, forget acme-2 too and pair again with a \
-                 new ticket."
+                 stays acme-2. To have it as acme, forget acme-2 too and pair again with a \
+                 new pairing code."
             )
         );
         // The holder's spelling names the holder; the name to get back is
@@ -1571,8 +1549,8 @@ mod tests {
             Some(
                 "Acme is kept by an earlier pairing. If that was this box before its key \
                  changed, select Acme in the Boxes view and press f to forget it. This box \
-                 stays acme-2; to have it as acme, forget acme-2 too and pair again with a \
-                 new ticket."
+                 stays acme-2. To have it as acme, forget acme-2 too and pair again with a \
+                 new pairing code."
             )
         );
         // Without the daemon's suffix, the holder's spelling is the one.
@@ -1582,7 +1560,7 @@ mod tests {
         assert!(
             unsuffixed
                 .held_words()
-                .is_some_and(|words| words.contains("to have it as Acme,")),
+                .is_some_and(|words| words.contains("To have it as Acme,")),
             "{unsuffixed:?}"
         );
         for absent in [json!({}), json!({"held_by_pairing": null})] {
@@ -1607,127 +1585,103 @@ mod tests {
         assert_eq!(dialog.step, Step::Waiting, "the attempt ended");
     }
 
-    /// The pairing modal counts its code down from when it arrived and has
-    /// states of its own for a pause and for connections being off.
+    /// The pairing modal shows one pairing code and counts it down from its
+    /// arrival. The short pairing code comes from a second request, counts
+    /// down from its own arrival and leaves the pairing code as it is.
     #[test]
     fn pairing_states() {
+        let rpc = |code: &str, data: Value| {
+            Err(crate::ApiError::Rpc(devlanes_proto::RpcError::new(
+                code, data, 1,
+            )))
+        };
         let mut dialog = PairDialog::loading();
+        assert!(!dialog.ask_short(), "nothing to ask beside yet");
         dialog.answered(Ok(json!({
-            "code": "K7QM-3XWD",
+            "p2p_code": "dlp1abc",
             "expires_at_ms": 1_793_000_600_000_u64,
             "valid_ms": devlanes_proto::remote::PAIRING_CODE_TTL_MS,
         })));
         dialog.age = 2;
         assert_eq!(countdown(dialog.left(600_000)), "9m 58s");
-        assert_eq!(dialog.code(), Some("K7QM-3XWD"));
-        dialog.age = 600;
-        assert_eq!(dialog.code(), None, "an expired code is not offered");
-
-        // A ticket that was not ready leaves the code in place, and `t`
-        // asks for the ticket alone, whose countdown starts when it comes;
-        // a failure of that request keeps the code too.
-        let code_and = |extra: Value| {
-            let mut answer = json!({"code": "K7QM-3XWD", "valid_ms": 600_000});
-            if let (Some(answer), Some(extra)) = (answer.as_object_mut(), extra.as_object()) {
-                answer.extend(extra.clone());
-            }
-            let mut dialog = PairDialog::loading();
-            dialog.answered(Ok(answer));
-            dialog
-        };
-        let mut dialog = code_and(json!({"ticket_error": {"code": "ticket_not_ready",
-            "message": "this machine was still reaching its relay"}}));
-        assert_eq!(dialog.code(), Some("K7QM-3XWD"));
-        assert!(dialog.fetch_ticket());
-        assert!(!dialog.fetch_ticket(), "one request per t");
+        assert_eq!(dialog.p2p_code(), Some("dlp1abc"));
+        assert!(dialog.ask_short());
+        assert!(!dialog.ask_short(), "one request at a time");
         dialog.age = 30;
-        dialog.ticket_answered(Ok(json!({"ticket": "dlp1abc", "valid_ms": 600_000})));
-        assert_eq!(dialog.ticket(), Some("dlp1abc"));
+        dialog.short_answered(Ok(json!({"code": "K7QM-3XWD", "valid_ms": 600_000})));
+        assert_eq!(dialog.short_code(), Some("K7QM-3XWD"));
         dialog.age = 600;
-        assert_eq!(dialog.code(), None);
-        assert_eq!(dialog.ticket(), Some("dlp1abc"), "the ticket came later");
-        let mut dialog = code_and(json!({"ticket_error": {"code": "ticket_not_ready",
-            "message": "not yet"}}));
-        dialog.fetch_ticket();
-        dialog.ticket_answered(Err(crate::ApiError::Rpc(devlanes_proto::RpcError::new(
-            "p2p_unavailable",
-            json!({"message": "this machine has no network address"}),
-            1,
-        ))));
-        assert_eq!(dialog.code(), Some("K7QM-3XWD"));
-        assert!(matches!(
-            &dialog.state,
-            PairState::Offer(Offer { no_ticket: Some(NoTicket::Failed { message, .. }), .. })
-                if message == "this machine has no network address"
-        ));
-        // Not ready while the daemon reads its paired clients: `t` waits,
-        // as for a relay.
-        let dialog = code_and(json!({"ticket_error": {"code": "ticket_not_ready",
-            "message": "this machine was still reading the clients paired with it by ticket; \
-                        run devlanes daemon pair again in a few seconds, or devlanes daemon \
-                        pair --ticket to wait for it"}}));
+        assert_eq!(dialog.p2p_code(), None, "an expired code is not offered");
+        assert_eq!(dialog.short_code(), Some("K7QM-3XWD"), "it came later");
+
+        // Wrong short codes pause them; the pairing code stays.
+        let mut dialog = PairDialog::loading();
+        dialog.answered(Ok(json!({"p2p_code": "dlp1abc", "valid_ms": 600_000})));
+        dialog.ask_short();
+        dialog.short_answered(rpc("pairing_paused", json!({"retry_after_ms": 252_000})));
+        assert_eq!(dialog.p2p_code(), Some("dlp1abc"));
         assert!(matches!(
             &dialog.state,
             PairState::Offer(Offer {
-                no_ticket: Some(NoTicket::NotReady),
+                short: Some(Short::Paused {
+                    wait_ms: 252_000,
+                    since: 0
+                }),
                 ..
             })
         ));
-        assert!(dialog.may_fetch_ticket());
-        // Unreadable paired clients: no ticket until a restart, so no `t`.
-        let dialog = code_and(json!({"ticket_error": {"code": "p2p_unavailable",
-            "message": "this machine cannot read the clients paired with it by ticket, so it \
-                        hands out no ticket; run `devlanes daemon restart` once the state \
-                        database is readable"}}));
-        assert!(matches!(
-            &dialog.state,
-            PairState::Offer(Offer { no_ticket: Some(NoTicket::NeedsRestart { reason, when }), .. })
-                if reason == "this machine cannot read the clients paired with it by ticket"
-                    && when == " once the state database is readable"
-        ));
-        assert!(!dialog.may_fetch_ticket());
-        // Without a ticket or a reason, the daemon is older than tickets;
-        // built without them, it never makes one.
-        let dialog = code_and(json!({}));
-        assert!(matches!(
-            &dialog.state,
-            PairState::Offer(Offer {
-                no_ticket: Some(NoTicket::OldDaemon),
-                ..
-            })
-        ));
-        assert!(!dialog.may_fetch_ticket());
-        let dialog = code_and(json!({"ticket_error": {"code": "not_supported_yet",
-            "message": "pairing by ticket is not supported yet"}}));
-        assert!(!dialog.may_fetch_ticket());
-        // Paused codes: the ticket alone, or nothing but the wait and `t`.
-        let mut dialog = PairDialog::loading();
-        dialog.answered(Ok(
-            json!({"ticket": "dlp1abc", "valid_ms": 600_000, "code_paused_ms": 252_000}),
-        ));
-        assert_eq!((dialog.ticket(), dialog.code()), (Some("dlp1abc"), None));
-        let mut dialog = PairDialog::loading();
-        dialog.answered(Err(crate::ApiError::Rpc(devlanes_proto::RpcError::new(
-            "ticket_not_ready",
-            json!({"message": "not yet", "code_paused_ms": 252_000}),
-            1,
-        ))));
-        assert!(dialog.may_fetch_ticket());
-        let refused = |code: &str, data| {
+
+        // No pairing code: the modal says why and still takes `s`.
+        let no_code = |result| {
             let mut dialog = PairDialog::loading();
-            dialog.answered(Err(crate::ApiError::Rpc(devlanes_proto::RpcError::new(
-                code, data, 4,
-            ))));
-            dialog.state
+            dialog.answered(result);
+            let reason = match &dialog.state {
+                PairState::Offer(offer) => offer.no_p2p_code.clone(),
+                _ => None,
+            };
+            (reason, dialog.ask_short())
         };
+        // A daemon older than this devlanes ignores `p2p_code` and answers
+        // a short code, which is not shown.
+        for old in [
+            Ok(json!({"code": "K7QM-3XWD", "valid_ms": 600_000})),
+            rpc("pairing_paused", json!({"retry_after_ms": 252_000})),
+        ] {
+            assert_eq!(no_code(old), (Some(NoP2pCode::OldDaemon), true));
+        }
         assert_eq!(
-            refused("pairing_paused", json!({"retry_after_ms": 252_000})),
-            PairState::Paused { wait_ms: 252_000 }
+            no_code(rpc(
+                "p2p_unavailable",
+                json!({"message": "this machine cannot read the clients paired with it peer to \
+                                   peer, so it hands out no pairing code; run `devlanes daemon \
+                                   restart` once the state database is readable"})
+            )),
+            (
+                Some(NoP2pCode::NeedsRestart {
+                    reason: "this machine cannot read the clients paired with it peer to peer"
+                        .into(),
+                    when: " once the state database is readable".into(),
+                }),
+                true
+            )
         );
         assert_eq!(
-            refused("connections_off", json!({"invalid": false})),
-            PairState::Off { invalid: false }
+            no_code(rpc(
+                "not_supported_yet",
+                json!({"feature": "peer-to-peer pairing"})
+            )),
+            (
+                Some(NoP2pCode::Failed {
+                    code: "not_supported_yet".into(),
+                    message: "peer-to-peer pairing is not supported yet".into(),
+                }),
+                true
+            )
         );
+        let mut dialog = PairDialog::loading();
+        dialog.answered(rpc("connections_off", json!({"invalid": false})));
+        assert_eq!(dialog.state, PairState::Off { invalid: false });
+        assert!(!dialog.ask_short());
         assert_eq!(countdown(45_000), "45s");
         assert_eq!(countdown(120_000), "2m");
         assert_eq!(next_try(Some(4_000), 0), "next try in 4s");

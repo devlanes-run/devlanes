@@ -591,8 +591,9 @@ pub trait DaemonApi: Send + Sync {
     async fn host_list(&self) -> Result<Value, ApiError> {
         Ok(json!({"items": []}))
     }
-    /// `connect` for `host`, attached: the daemon relays the link's prompts
-    /// to this connection until it is dropped.
+    /// `connect` for `host` with `once`, attached: the daemon relays the
+    /// link's prompts to this connection until it is dropped. A link this
+    /// request opens makes one attempt and ends `failed` if it fails.
     async fn connect(&self, _host: String) -> Result<ConnectSession, ApiError> {
         Err(ApiError::Rpc(RpcError::new(
             "unknown_method",
@@ -600,13 +601,13 @@ pub trait DaemonApi: Send + Sync {
             2,
         )))
     }
-    /// `connect` with `{ticket, name}`, attached: pairs with the box in the
-    /// ticket under `name` or its own name, then follows its link as
-    /// [`DaemonApi::connect`] does. The first `remote.state` event names the
-    /// box in `host` and `paired`.
-    async fn pair_ticket(
+    /// `connect` with `{p2p_code, name, once}`, attached: pairs with the box
+    /// the pairing code names, under `name` or its own name, then follows
+    /// its link as [`DaemonApi::connect`] does. The first `remote.state`
+    /// event names the box in `host` and `paired`.
+    async fn pair_p2p(
         &self,
-        _ticket: crate::connect::TicketText,
+        _p2p_code: crate::connect::P2pCodeText,
         _name: Option<String>,
     ) -> Result<ConnectSession, ApiError> {
         Err(ApiError::Rpc(RpcError::new(
@@ -616,7 +617,10 @@ pub trait DaemonApi: Send + Sync {
         )))
     }
     /// `disconnect` for `host`: unmirrors it and forgets to connect it again.
-    /// Call it only after the user confirmed.
+    /// A throwaway box is forgotten with the folders synced from it, and the
+    /// answer has `forgotten`, `removed_synced` and `kept_synced: [{host,
+    /// reason}]`, each only when it has an entry. Call it only after the
+    /// user confirmed.
     async fn disconnect(&self, _host: String) -> Result<Value, ApiError> {
         Err(ApiError::Rpc(RpcError::new(
             "unknown_method",
@@ -624,10 +628,10 @@ pub trait DaemonApi: Send + Sync {
             2,
         )))
     }
-    /// `disconnect` with `forget` for `host`, a box paired by ticket: also
-    /// deletes the pairing, so connecting it again needs a new ticket.
+    /// `disconnect` with `forget` for `host`, a box paired peer to peer: also
+    /// deletes the pairing, so connecting it again needs a new pairing code.
     /// Answers `{disconnected, forgotten}`; other boxes fail with
-    /// `box_not_paired_by_ticket`. Call it only after the user confirmed.
+    /// `box_not_p2p`. Call it only after the user confirmed.
     async fn forget(&self, _host: String) -> Result<Value, ApiError> {
         Err(ApiError::Rpc(RpcError::new(
             "unknown_method",
@@ -648,11 +652,10 @@ pub trait DaemonApi: Send + Sync {
             2,
         )))
     }
-    /// `remote.pair` with `ticket`: a one-time pairing ticket and code for
-    /// another machine, with `valid_ms`, how long they are valid from the
-    /// reply. A ticket that is not ready within about a second is left out
-    /// with `ticket_error`. Asking for a ticket starts this machine's
-    /// peer-to-peer networking, so only a person's request calls it.
+    /// `remote.pair` with `p2p_code`: a one-time pairing code for another
+    /// machine, answered as `{p2p_code, expires_at_ms, valid_ms}`. Asking
+    /// for one starts this machine's peer-to-peer networking, so only a
+    /// person's request calls it.
     async fn pair(&self) -> Result<Value, ApiError> {
         Err(ApiError::Rpc(RpcError::new(
             "unknown_method",
@@ -660,10 +663,11 @@ pub trait DaemonApi: Send + Sync {
             2,
         )))
     }
-    /// `remote.pair` for the ticket alone, which waits for it, for a
-    /// [`DaemonApi::pair`] answer whose ticket was not ready. Like that one,
-    /// only a person's request calls it.
-    async fn mint_ticket(&self) -> Result<Value, ApiError> {
+    /// `remote.pair` without params: a one-time short pairing code, for a
+    /// machine that reaches this one over SSH or through a command,
+    /// answered as `{code, expires_at_ms, valid_ms}`. Fails with
+    /// `pairing_paused` after wrong short codes.
+    async fn mint_short_code(&self) -> Result<Value, ApiError> {
         Err(ApiError::Rpc(RpcError::new(
             "unknown_method",
             json!({"method": "remote.pair"}),
@@ -1495,17 +1499,18 @@ impl DaemonApi for ClientApi {
     /// Calls `connect` on its own connection and pumps its events; prompt
     /// answers go back on that connection, whose stream ids they name.
     async fn connect(&self, host: String) -> Result<ConnectSession, ApiError> {
-        self.attach_connect(json!({"host": host})).await
+        self.attach_connect(json!({"host": host, "once": true}))
+            .await
     }
 
-    /// Calls `connect` with the ticket on its own connection, as
+    /// Calls `connect` with the pairing code on its own connection, as
     /// [`ClientApi::connect`] does with a host.
-    async fn pair_ticket(
+    async fn pair_p2p(
         &self,
-        ticket: crate::connect::TicketText,
+        p2p_code: crate::connect::P2pCodeText,
         name: Option<String>,
     ) -> Result<ConnectSession, ApiError> {
-        self.attach_connect(json!({"ticket": ticket.expose(), "name": name}))
+        self.attach_connect(json!({"p2p_code": p2p_code.expose(), "name": name, "once": true}))
             .await
     }
 
@@ -1542,27 +1547,23 @@ impl DaemonApi for ClientApi {
         .await
     }
 
-    /// Calls `remote.pair` with `ticket` on its own connection: the daemon
-    /// waits up to a second for the ticket, which the polls on the shared
+    /// Calls `remote.pair` with `p2p_code` on its own connection: the daemon
+    /// may wait seconds for the pairing code, which the polls on the shared
     /// connection should not wait behind.
     async fn pair(&self) -> Result<Value, ApiError> {
         self.oneshot(
             Method::RemotePair,
-            json!({"ticket": true}),
+            json!({"p2p_code": true}),
             self.context(None, false),
         )
         .await
     }
 
-    /// Calls `remote.pair` for the ticket alone on its own connection; the
-    /// daemon waits seconds for it.
-    async fn mint_ticket(&self) -> Result<Value, ApiError> {
-        self.oneshot(
-            Method::RemotePair,
-            json!({"ticket": true, "code": false}),
-            self.context(None, false),
-        )
-        .await
+    /// Calls `remote.pair` without params on its own connection, as
+    /// [`ClientApi::pair`] does.
+    async fn mint_short_code(&self) -> Result<Value, ApiError> {
+        self.oneshot(Method::RemotePair, json!({}), self.context(None, false))
+            .await
     }
 
     /// Calls `remote.clients` on the shared connection and adds
