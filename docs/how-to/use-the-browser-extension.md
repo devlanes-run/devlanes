@@ -8,7 +8,7 @@ The devlanes browser extension lists your projects and lanes with their URLs in 
 
 ## Install the extension
 
-Open the [devlanes extension on the Chrome Web Store](https://chromewebstore.google.com/detail/devlanes/konofbnhgejkgkonkleipkkpkphbfgee) in Chrome, Brave or Edge and add it to the browser. In Edge, the store page first asks you to "Allow extensions from other stores". Select "Allow", then add the extension.
+Open the [devlanes extension on the Chrome Web Store](https://chromewebstore.google.com/detail/devlanes/konofbnhgejkgkonkleipkkpkphbfgee) in Chrome, Brave or Edge and add it to the browser. In Edge, selecting "Get" may show an "Allow extensions from other stores" prompt. Select "Allow" to continue.
 
 To change the extension, build it from source as the [devlanes-run/browser README](https://github.com/devlanes-run/browser#build-and-load) shows.
 
