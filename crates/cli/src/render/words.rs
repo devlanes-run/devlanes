@@ -2200,6 +2200,41 @@ pub(crate) fn gui_x11_note(gui: &devlanes_proto::GuiStatus) -> Option<String> {
     Some(format!("X11 apps cannot start in it: {why}"))
 }
 
+/// Why auto-open's viewer of the GUI service `label` (`lane:unit`) did not
+/// open its windows, and what opens them.
+pub(crate) fn gui_viewer_note(gui: &devlanes_proto::GuiStatus, label: &str) -> Option<String> {
+    let problem = gui.viewer.as_ref()?;
+    let open = format!("devlanes gui open {label}");
+    let why = match problem.reason.as_str() {
+        "no_display" => format!(
+            "the daemon has no display (DISPLAY and WAYLAND_DISPLAY were not set where it started); run {open} from a desktop terminal"
+        ),
+        "no_desktop_session" => format!(
+            "the daemon runs outside the desktop session, such as over SSH or as a service; run {open} from a terminal on the desktop"
+        ),
+        "exited" => {
+            let code = problem
+                .exit_code
+                .map(|code| format!(" with code {code}"))
+                .unwrap_or_default();
+            let log = problem
+                .log
+                .as_deref()
+                .map(|log| format!("; its log {log} says why"))
+                .unwrap_or_default();
+            format!("the viewer ended at once{code}{log}; {open} tries again")
+        }
+        "not_started" => format!(
+            "the viewer did not start ({}); {open} tries again",
+            problem.message.as_deref().unwrap_or("no reason given")
+        ),
+        _ => format!("{open} opens them"),
+    };
+    Some(format!(
+        "gui: its windows did not open by themselves: {why}"
+    ))
+}
+
 /// For a GUI service whose host did not start, why (the end of `couldn't
 /// start: ...`) and the command that helps, for the CLI and the TUI; `None`
 /// for any other error.

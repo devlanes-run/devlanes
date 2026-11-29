@@ -231,6 +231,7 @@ async fn a_gui_host_starts_before_its_unit_and_stops_after_it() {
                 real_desktop: Some(false),
                 codecs: Vec::new(),
                 x11: None,
+                viewer: None,
             })
         );
         assert!(unit(&h, &main, "api").await.gui.is_none());
@@ -677,6 +678,74 @@ async fn a_daemon_restart_keeps_auto_opened_viewers_and_a_stop_ends_them() {
             }
         }
         let _ = viewer.wait().await;
+    })
+    .await
+    .expect("timeout");
+}
+
+/// A program that ends at once with a failure, whatever its arguments,
+/// standing in for a viewer that cannot open windows.
+fn failing_program() -> PathBuf {
+    #[cfg(windows)]
+    {
+        let system = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
+        PathBuf::from(format!(r"{system}\System32\where.exe"))
+    }
+    #[cfg(unix)]
+    {
+        ["/bin/false", "/usr/bin/false"]
+            .into_iter()
+            .map(PathBuf::from)
+            .find(|path| path.is_file())
+            .expect("false")
+    }
+}
+
+/// When auto-open's viewer cannot open windows, the unit says why instead
+/// of the daemon log alone: a daemon without a display or desktop session
+/// says so before it starts one, and a viewer that ends at once with a
+/// failure is reported with its exit code and log. Either way it is not
+/// started again in the same run.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_viewer_that_cannot_open_windows_shows_on_its_unit() {
+    tokio::time::timeout(LIMIT, async {
+        let tmp = temp();
+        let main = repo(&tmp.path, "r", CONFIG);
+        let setup = Setup {
+            auto_open: true,
+            ..Setup::default()
+        };
+        // The host is the fake runner's; only the viewer runs this program.
+        let h = gui_harness_at(
+            &tmp.path.join("home"),
+            "12450-12499",
+            Some("test-pattern"),
+            failing_program(),
+            setup,
+        )
+        .await;
+        h.call(Method::Start, json!({}), cx(&main))
+            .await
+            .expect("start");
+        let problem = eventually(Duration::from_secs(20), || async {
+            unit(&h, &main, "desktop").await.gui?.viewer
+        })
+        .await
+        .expect("the unit says why no window opened");
+        let reasons = [
+            devlanes_proto::GUI_VIEWER_EXITED,
+            devlanes_proto::GUI_VIEWER_NO_DISPLAY,
+            devlanes_proto::GUI_VIEWER_NO_DESKTOP,
+        ];
+        assert!(reasons.contains(&problem.reason.as_str()), "{problem:?}");
+        if problem.reason == devlanes_proto::GUI_VIEWER_EXITED {
+            assert!(
+                problem.exit_code.is_some_and(|code| code != 0),
+                "{problem:?}"
+            );
+            assert!(problem.log.is_some(), "{problem:?}");
+        }
+        h.close().await;
     })
     .await
     .expect("timeout");

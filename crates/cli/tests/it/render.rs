@@ -1133,6 +1133,32 @@ fn gui_libraries_and_x11_are_worded() {
         ),
         "{no_dir}"
     );
+
+    // Auto-open's viewer did not open the windows: the reason and the
+    // command that does, with the unit's label.
+    for (viewer, says) in [
+        (
+            json!({"reason": "no_desktop_session"}),
+            "the daemon runs outside the desktop session",
+        ),
+        (json!({"reason": "no_display"}), "the daemon has no display"),
+        (
+            json!({"reason": "exited", "exit_code": 1, "log": "/home/u/.devlanes/logs/v.log"}),
+            "the viewer ended at once with code 1; its log /home/u/.devlanes/logs/v.log says why",
+        ),
+    ] {
+        let mut desktop = unit("desktop", "ready");
+        desktop["gui"] = json!({"host": "running", "real_desktop": false, "viewer": viewer});
+        let status = render_text(
+            Method::Status,
+            &json!({"items": [lane(Some(2), "main", "running", vec![desktop])], "truncated": false, "next_cursor": null}),
+        );
+        assert!(status.contains(says), "{status}");
+        assert!(
+            status.contains("devlanes gui open acme@2:desktop"),
+            "{status}"
+        );
+    }
 }
 
 /// Windows facts: an elevated daemon or terminal and a terminal job that kills

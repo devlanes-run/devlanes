@@ -43,7 +43,7 @@ use devlanes_gui_proto::{
     Role, Token, X11Problem,
     ready::{CodecProblem, HostLine, MAX_READY_LINE, Ready, ReadyError, UnavailableReason},
 };
-use devlanes_proto::{GuiCodecProblem, GuiStatus, GuiX11Problem, RpcError};
+use devlanes_proto::{GuiCodecProblem, GuiStatus, GuiViewerProblem, GuiX11Problem, RpcError};
 use serde_json::{Value, json};
 use tokio::sync::{OnceCell, broadcast};
 
@@ -224,6 +224,8 @@ struct Facts {
     /// The unit is being restarted, so its host goes without telling viewers
     /// the service closed.
     restarting: bool,
+    /// Why auto-open's viewer of this run did not open its windows.
+    viewer: Option<GuiViewerProblem>,
 }
 
 /// A GUI service run's host as status and `debug why` read it.
@@ -262,7 +264,13 @@ impl GuiState {
             died: None,
             stderr: String::new(),
             restarting: false,
+            viewer: None,
         })))
+    }
+
+    /// Records why auto-open's viewer of this run did not open its windows.
+    pub(crate) fn viewer_failed(&self, problem: GuiViewerProblem) {
+        self.facts().viewer = Some(problem);
     }
 
     /// Marks the run as stopped for a restart, of the unit or of the daemon:
@@ -305,6 +313,7 @@ impl GuiState {
                 false => Vec::new(),
             },
             x11: facts.x11.clone().filter(|_| running),
+            viewer: facts.viewer.clone().filter(|_| running),
         }
     }
 
