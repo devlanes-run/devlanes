@@ -1396,7 +1396,7 @@ fn doctor_words_each_p2p_state() {
                 json!({"relays_answered": 0, "udp_v4": false, "relay_connected": false, "captive_portal": true}),
             ),
             "warn",
-            "no relay answered, so whether direct connections work across networks is unknown",
+            "no relay answered: whether direct connections work across networks is unknown",
             Some(
                 "check this machine's internet connection and that the relays in remote.relays \
                  are up, or connect over SSH or Tailscale",
@@ -1413,7 +1413,7 @@ fn doctor_words_each_p2p_state() {
             "no UDP",
             report("blocked", json!("no_udp"), json!({"udp_v4": false})),
             "warn",
-            "direct connections are unlikely from this network",
+            "direct connections are unlikely: this network blocks UDP",
             Some(
                 "ask whoever runs this network to allow outgoing UDP, or connect over SSH or Tailscale",
             ),
@@ -1426,8 +1426,11 @@ fn doctor_words_each_p2p_state() {
                 json!({"varies_by_destination_v4": true}),
             ),
             "warn",
-            "direct connections may fail: the router gives each destination a different port",
-            Some("turn on UPnP or NAT-PMP on the router, or connect over SSH or Tailscale"),
+            "direct connections may fail: the router changes the port for each destination",
+            Some(
+                "if the box has no public address or forwarded port, turn on UPnP or NAT-PMP on \
+                 the router, or connect over SSH or Tailscale",
+            ),
         ),
         (
             "changing ports behind a router that offers a mapping",
@@ -1437,8 +1440,11 @@ fn doctor_words_each_p2p_state() {
                 json!({"varies_by_destination_v4": true, "port_mapping": true}),
             ),
             "warn",
-            "direct connections may fail: the router gives each destination a different port",
-            Some("if connecting fails, connect over SSH or Tailscale"),
+            "direct connections may fail: the router changes the port for each destination",
+            Some(
+                "if the box has no public address or forwarded port and connecting fails, connect \
+                 over SSH or Tailscale",
+            ),
         ),
         (
             "listener failure",
@@ -1446,14 +1452,14 @@ fn doctor_words_each_p2p_state() {
                 json!({"clients": 2, "listen_error": "peer-to-peer key /u/.devlanes/p2p-key: denied"}),
             ),
             "fail",
-            "this box is not listening, so 2 machines paired by ticket cannot connect: peer-to-peer key",
+            "this box is not listening: peer-to-peer key /u/.devlanes/p2p-key: denied",
             Some("fix what the error names, then devlanes daemon restart"),
         ),
         (
             "failed load",
             with(json!({"load_failed": true})),
             "fail",
-            "the daemon could not read which machines are paired with it by ticket",
+            "the daemon could not read its paired machines, so none of them can connect",
             Some("devlanes daemon restart once the state database is readable"),
         ),
         (
@@ -1522,12 +1528,15 @@ fn doctor_words_each_p2p_state() {
     let rows = [
         (
             "not compared yet",
-            with(json!({}), json!("one_relay_answered_both")),
+            with(json!({}), json!("not_compared_yet")),
             "ports not compared yet: devlanes doctor --p2p compares them",
         ),
         (
             "compared by the doctor",
-            with(json!({"probed_v4": false, "probed_relays": 2}), Value::Null),
+            with(
+                json!({"probed_v4": false, "probed_relays": 2, "probe_finished": true}),
+                Value::Null,
+            ),
             "one port for all destinations over IPv4 (IPv6 not compared)",
         ),
         (
@@ -1536,14 +1545,26 @@ fn doctor_words_each_p2p_state() {
             "ports not compared: remote.relays has one relay",
         ),
         (
-            "one relay answered",
-            with(json!({"probed_relays": 1}), json!("one_relay_answered")),
-            "ports not compared: only one relay answered",
+            "no relay answered the comparison",
+            with(
+                json!({"probed_relays": 0, "probe_finished": true}),
+                json!("fewer_than_two_answered"),
+            ),
+            "ports not compared: fewer than two relays answered",
         ),
         (
-            "one answer per version",
-            with(json!({}), json!("one_answer_per_version")),
-            "ports not compared: the relays answered over different IP versions",
+            "the comparison was cut off",
+            with(json!({"probe_finished": false}), json!("did_not_finish")),
+            "ports not compared: the comparison ran out of time",
+        ),
+        (
+            "the test socket's ports changed, the router offers a mapping",
+            with(
+                json!({"probed_v4": true, "probed_relays": 2, "probe_finished": true,
+                       "port_mapping": true}),
+                json!("mapping_may_avoid"),
+            ),
+            "a test socket got a new port per destination; the router's mapping may avoid that",
         ),
         (
             "iroh's answer and the doctor's disagree",
@@ -1561,10 +1582,15 @@ fn doctor_words_each_p2p_state() {
             ),
             "one port for all destinations over IPv6; the box needs IPv6 too",
         ),
+        (
+            "IPv6 alone, not compared",
+            with(json!({"udp_v4": false}), json!("needs_ipv4")),
+            "ports not compared: the comparison needs IPv4",
+        ),
     ];
     for (name, p2p, ports) in rows {
         let text = doctor_in(OutputMode::Agent, &json!({"running": false, "p2p": p2p}));
-        let head = if name == "IPv6 alone" {
+        let head = if name.starts_with("IPv6 alone") {
             head.replace("IPv4 and IPv6", "IPv6")
         } else {
             head.to_owned()
