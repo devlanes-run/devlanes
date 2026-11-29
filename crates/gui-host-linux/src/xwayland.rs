@@ -26,7 +26,7 @@ use std::collections::VecDeque;
 use std::io::BufRead;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use devlanes_gui_host::Event;
@@ -34,7 +34,11 @@ use devlanes_gui_proto::{X11Problem, X11Reason};
 use smithay::reexports::calloop::RegistrationToken;
 use smithay::reexports::wayland_server::Client;
 use smithay::reexports::wayland_server::backend::DisconnectReason;
-use smithay::xwayland::{X11Wm, XWayland, XWaylandEvent};
+use smithay::wayland::selection::SelectionTarget;
+use smithay::wayland::selection::data_device::{
+    clear_data_device_selection, current_data_device_selection_userdata,
+};
+use smithay::xwayland::{X11Surface, X11Wm, XWayland, XWaylandEvent};
 
 use crate::state::{State, X11};
 use crate::windows::Shell;
@@ -48,7 +52,8 @@ pub(crate) const START_TIMEOUT: Duration = Duration::from_secs(10);
 /// How many of Xwayland's last lines of standard error are kept.
 const LOG_LINES: usize = 64;
 
-/// How long the host waits for a dead Xwayland's last lines to be read.
+/// How long the host waits, over turns of its loop, for a dead Xwayland's
+/// last lines to be read before it reports the death without them.
 const LOG_WAIT: Duration = Duration::from_millis(500);
 
 /// Xwayland's last lines of standard error, read on a thread of its own
@@ -56,7 +61,6 @@ const LOG_WAIT: Duration = Duration::from_millis(500);
 #[derive(Debug, Default)]
 pub(crate) struct Log {
     state: Mutex<LogState>,
-    ended: Condvar,
 }
 
 /// See [`Log`].
@@ -81,7 +85,6 @@ impl Log {
                     reading.push(line);
                 }
                 reading.lock().ended = true;
-                reading.ended.notify_all();
             });
         if let Err(error) = spawned {
             tracing::warn!(%error, "cannot read Xwayland's output");
@@ -105,15 +108,14 @@ impl Log {
         state.lines.push_back(line);
     }
 
-    /// The server's own first error, waiting up to `wait` for the pipe to
-    /// close so the last lines are in.
-    fn first_error(&self, wait: Duration) -> Option<String> {
-        let state = self.lock();
-        let (state, _) = self
-            .ended
-            .wait_timeout_while(state, wait, |state| !state.ended)
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        first_error(state.lines.iter().map(String::as_str))
+    /// Whether the pipe closed, so every line is in.
+    fn ended(&self) -> bool {
+        self.lock().ended
+    }
+
+    /// The server's own first error among the lines read so far.
+    fn first_error(&self) -> Option<String> {
+        first_error(self.lock().lines.iter().map(String::as_str))
     }
 }
 
@@ -150,12 +152,29 @@ fn first_error<'a>(lines: impl Iterator<Item = &'a str> + Clone) -> Option<Strin
 /// output has one, which the CLI quotes, else `what`. The host's log has
 /// both.
 fn exited_detail(what: &str, log: Option<&Arc<Log>>) -> String {
-    match log.and_then(|log| log.first_error(LOG_WAIT)) {
+    match log.and_then(|log| log.first_error()) {
         Some(error) => {
             tracing::warn!(%error, "{what}");
             error
         }
         None => what.to_owned(),
+    }
+}
+
+/// Makes the compositor's clipboard X11's: the window manager owns
+/// `CLIPBOARD` with `mimes`, or gives it up for `None`. Smithay's
+/// `new_selection` only queues the request on its X connection, which it
+/// flushes when it handles X events, so with X quiet the X server would never
+/// hear of it and every X11 app would read an empty clipboard. Restacking no
+/// window is the public call that flushes the connection without waiting
+/// for a reply.
+pub(crate) fn offer_selection(xwm: &mut X11Wm, mimes: Option<Vec<String>>) {
+    if let Err(error) = xwm.new_selection(SelectionTarget::Clipboard, mimes) {
+        tracing::debug!(?error, "cannot offer the clipboard to X11 apps");
+        return;
+    }
+    if let Err(error) = xwm.update_stacking_order_upwards(std::iter::empty::<&X11Surface>()) {
+        tracing::debug!(%error, "cannot send the clipboard to the X server");
     }
 }
 
@@ -219,6 +238,9 @@ pub(crate) struct Server {
     pub client: Option<Client>,
     /// Its standard error.
     pub log: Option<Arc<Log>>,
+    /// When the server of the current start was seen to die, before it was
+    /// ready.
+    pub died_at: Option<Instant>,
     /// The display it runs on, kept for starting it again.
     pub display: Option<u32>,
     /// When the current start began, for the timeout.
@@ -315,6 +337,7 @@ impl State {
         };
         self.xwayland.client = Some(client.clone());
         self.xwayland.log = log;
+        self.xwayland.died_at = None;
         let inserted = self
             .handle
             .clone()
@@ -329,28 +352,9 @@ impl State {
                             return;
                         }
                         match X11Wm::start_wm(state.handle.clone(), x11_socket, client.clone()) {
-                            Ok(mut wm) => {
-                                // Text a viewer set before this server came up
-                                // (or before it was started again) is offered to
-                                // X11 apps as it is to Wayland ones.
-                                let host_text = matches!(
-                                    smithay::wayland::selection::data_device::current_data_device_selection_userdata(&state.seat)
-                                        .map(|data| data.clone()),
-                                    Some(crate::clipboard::Selection::Host(_))
-                                );
-                                if host_text {
-                                    let mimes = crate::clipboard::TEXT_TYPES
-                                        .iter()
-                                        .map(|mime| (*mime).to_owned())
-                                        .collect();
-                                    if let Err(error) = wm.new_selection(
-                                        smithay::wayland::selection::SelectionTarget::Clipboard,
-                                        Some(mimes),
-                                    ) {
-                                        tracing::debug!(?error, "cannot offer the clipboard to X11 apps");
-                                    }
-                                }
+                            Ok(wm) => {
                                 state.xwm = Some(wm);
+                                state.offer_clipboard_to_x11();
                                 state.xwayland.display = Some(display_number);
                                 state.xwayland.started = None;
                                 state.xwayland.up_since = Some(Instant::now());
@@ -362,12 +366,9 @@ impl State {
                             )),
                         }
                     }
+                    // Reported by the next turns' check, once its output is in.
                     XWaylandEvent::Error => {
-                        let detail = exited_detail(
-                            "Xwayland exited while it started",
-                            state.xwayland.log.as_ref(),
-                        );
-                        state.x11_failed(X11Problem::new(X11Reason::Exited, detail));
+                        state.xwayland.died_at.get_or_insert_with(Instant::now);
                     }
                 }
             });
@@ -396,6 +397,7 @@ impl State {
     /// it no longer works.
     pub(crate) fn x11_failed(&mut self, problem: X11Problem) {
         tracing::warn!(reason = problem.reason.word(), detail = %problem.detail, "X11 apps cannot start in this GUI service");
+        self.forget_x11_selection();
         self.retire_wm();
         if let Some(client) = self.xwayland.client.take() {
             self.dh
@@ -414,6 +416,35 @@ impl State {
         self.x11 = X11::Absent(problem.clone());
         if announced {
             self.emit(Event::X11Lost(problem));
+        }
+    }
+
+    /// Offers the clipboard as it is to a server that just came up (or came
+    /// up again): a viewer's text, or a Wayland app's selection with its
+    /// types.
+    fn offer_clipboard_to_x11(&mut self) {
+        let ours = current_data_device_selection_userdata(&self.seat).map(|data| data.clone());
+        let mimes: Option<Vec<String>> = match ours {
+            Some(crate::clipboard::Selection::Host(_)) => Some(
+                crate::clipboard::TEXT_TYPES
+                    .iter()
+                    .map(|mime| (*mime).to_owned())
+                    .collect(),
+            ),
+            Some(crate::clipboard::Selection::X11) => None,
+            None => self.wayland_selection.clone(),
+        };
+        if let (Some(mimes), Some(xwm)) = (mimes, self.xwm.as_mut()) {
+            offer_selection(xwm, Some(mimes));
+        }
+    }
+
+    /// The clipboard of an X11 app that went with its server is gone:
+    /// Wayland apps pasting it would get nothing.
+    fn forget_x11_selection(&mut self) {
+        let ours = current_data_device_selection_userdata(&self.seat).map(|data| data.clone());
+        if matches!(ours, Some(crate::clipboard::Selection::X11)) {
+            clear_data_device_selection(&self.dh, &self.seat);
         }
     }
 
@@ -462,15 +493,24 @@ impl State {
         if self.x11 != X11::Starting || self.xwayland.started.is_none() {
             return;
         }
-        let died = self.xwayland.client.as_ref().is_some_and(|client| {
+        let gone = self.xwayland.client.as_ref().is_some_and(|client| {
             self.dh
                 .backend_handle()
                 .get_client_data(client.id())
                 .is_err()
         });
-        if died {
+        if gone {
             // Its client is gone already: nothing to end.
             self.xwayland.client = None;
+            self.xwayland.died_at.get_or_insert_with(Instant::now);
+        }
+        if let Some(died_at) = self.xwayland.died_at {
+            // Its last lines may still be on their way through the pipe: the
+            // next turns look again, so the loop never waits for them.
+            let read = self.xwayland.log.as_ref().is_none_or(|log| log.ended());
+            if !read && died_at.elapsed() < LOG_WAIT {
+                return;
+            }
             let detail = exited_detail(
                 "Xwayland exited while it started",
                 self.xwayland.log.as_ref(),
@@ -496,6 +536,7 @@ impl State {
     /// before the new server takes the lock again.
     pub(crate) fn xwayland_exited(&mut self) {
         tracing::warn!("Xwayland exited");
+        self.forget_x11_selection();
         let gone: Vec<usize> = self
             .windows
             .iter()

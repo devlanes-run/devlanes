@@ -40,3 +40,6 @@ tokio-util.workspace = true
 # toolkit does not reach: xdg popups and the clipboard.
 wayland-client = "0.31"
 wayland-protocols = { version = "0.32", features = ["client"] }
+# A small X11 client of its own for the X clipboard, which needs no toolkit
+# and no libxkbcommon-x11, so it runs wherever Xwayland does.
+x11rb = "0.13"

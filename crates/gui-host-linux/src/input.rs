@@ -30,7 +30,6 @@ use smithay::reexports::wayland_server::Resource;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::utils::{Rectangle, SERIAL_COUNTER, Transform};
 use smithay::wayland::compositor::with_states;
-use smithay::wayland::selection::SelectionTarget;
 use smithay::wayland::selection::data_device::set_data_device_selection;
 use smithay::xwayland::xwm::ResizeEdge as X11ResizeEdge;
 
@@ -497,10 +496,9 @@ impl State {
             mimes.clone(),
             Selection::Host(Arc::from(text)),
         );
-        if let Some(xwm) = self.xwm.as_mut()
-            && let Err(error) = xwm.new_selection(SelectionTarget::Clipboard, Some(mimes))
-        {
-            tracing::debug!(?error, "cannot offer the clipboard to X11 apps");
+        self.wayland_selection = None;
+        if let Some(xwm) = self.xwm.as_mut() {
+            crate::xwayland::offer_selection(xwm, Some(mimes));
         }
     }
 

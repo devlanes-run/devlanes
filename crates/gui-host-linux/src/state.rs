@@ -158,6 +158,9 @@ pub(crate) struct State {
     pub yielded: Option<Instant>,
     /// Where clipboard threads hand the text they read to the loop.
     pub clipboard: smithay::reexports::calloop::channel::Sender<String>,
+    /// The types of a Wayland app's clipboard while it is the seat's, for
+    /// offering it to an Xwayland that comes up later.
+    pub wayland_selection: Option<Vec<String>>,
 }
 
 impl std::fmt::Debug for State {
@@ -246,6 +249,7 @@ impl State {
             stopping: false,
             yielded: None,
             clipboard,
+            wayland_selection: None,
         };
         // The same layout the typing keymaps extend, so keys keep their
         // symbols when a keymap with spare keys replaces it.

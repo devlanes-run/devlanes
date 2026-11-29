@@ -324,10 +324,10 @@ impl SelectionHandler for State {
             return;
         }
         let mimes = source.map(|source| source.mime_types());
-        if let Some(xwm) = self.xwm.as_mut()
-            && let Err(error) = xwm.new_selection(ty, mimes.clone())
-        {
-            tracing::debug!(?error, "cannot offer an app's clipboard to X11 apps");
+        // Kept for an Xwayland that comes up (again) later.
+        self.wayland_selection = mimes.clone();
+        if let Some(xwm) = self.xwm.as_mut() {
+            crate::xwayland::offer_selection(xwm, mimes.clone());
         }
         let Some(mime) = mimes.as_deref().and_then(clipboard::text_type) else {
             return;
@@ -584,6 +584,7 @@ impl XwmHandler for State {
             return;
         }
         let mime = clipboard::text_type(&mime_types);
+        self.wayland_selection = None;
         set_data_device_selection(&self.dh, &self.seat, mime_types, Selection::X11);
         let Some(mime) = mime else {
             return;

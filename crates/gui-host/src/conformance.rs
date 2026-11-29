@@ -489,14 +489,21 @@ pub async fn check_clipboard(
     viewer.clipboard(ours)?;
     let deadline = tokio::time::Instant::now() + STEP_TIMEOUT;
     loop {
-        // The host passes clipboard text on at most every 200 ms.
-        if app.paste().await? == ours {
-            break;
-        }
+        // The text reaches the app's display some time after the viewer sent
+        // it: the host passes clipboard text on at most every 200 ms, and an
+        // X server hears of it after the host. Until then the app reads the
+        // old text, or none, which some toolkits report as an error.
+        let last = match app.paste().await {
+            Ok(text) if text == ours => break,
+            Ok(text) => format!("the app read {text:?}"),
+            Err(AppError::Failed(error)) => format!("the app reports: {error}"),
+            Err(error) => return Err(error.into()),
+        };
         if tokio::time::Instant::now() >= deadline {
-            return Err(ConformanceError::Timeout(
-                "the viewer's clipboard in the app",
-            ));
+            return Err(ConformanceError::Unexpected(format!(
+                "the viewer's clipboard never reached the app within {} s; last, {last}",
+                STEP_TIMEOUT.as_secs()
+            )));
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
     }

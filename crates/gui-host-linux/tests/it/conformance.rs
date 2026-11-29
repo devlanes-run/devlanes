@@ -3,7 +3,7 @@
 //! test's own or a real toolkit can show.
 
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use devlanes_gui_client::{ClientOptions, Event, connect};
 use devlanes_gui_codec::RawBackend;
@@ -219,6 +219,94 @@ async fn the_fixture_passes_the_suite_on_x11() {
         failures.len(),
         failures.join("\n- ")
     );
+}
+
+/// The X display of `host`, when Xwayland runs.
+fn x11_display(host: &Host) -> Option<String> {
+    host.env
+        .iter()
+        .find(|(name, _)| name == "DISPLAY")
+        .and_then(|(_, value)| value.clone())
+}
+
+/// An X11 client reads the text a viewer set, and a viewer gets the text an
+/// X11 client set: the clipboard bridge with no toolkit in between, so a
+/// failure shows what the X server answered (owner, targets, each text).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_x11_clipboard_goes_both_ways() {
+    use crate::x11::X11Client;
+    let host = Host::start(true, Vec::new()).await;
+    if !host.has_x11() {
+        host.stop().await;
+        return;
+    }
+    let display = x11_display(&host).expect("a display");
+    let (viewer, mut events) = host.connect(Role::Viewer).await;
+
+    let ours = "acme from a viewer é";
+    let reader = display.clone();
+    let (go, sent_at) = std::sync::mpsc::channel::<Instant>();
+    let read = tokio::task::spawn_blocking(move || {
+        // Connected before the viewer sends, so the first read comes right
+        // after it, as an app that pastes at once reads.
+        let client = X11Client::connect(&reader);
+        let sent = sent_at.recv().expect("the viewer sent");
+        let end = Instant::now() + PATIENCE;
+        let mut attempts = 0;
+        loop {
+            let read = client.read();
+            attempts += 1;
+            if read.utf8() == Some(ours) || Instant::now() > end {
+                // The viewer's text reaches the X server some time after the
+                // viewer sent it (the host passes clipboard text on at most
+                // every 200 ms): an app that pastes at once finds the old one.
+                eprintln!(
+                    "read after {:?} and {attempts} attempts: owner {:#x}",
+                    sent.elapsed(),
+                    read.owner
+                );
+                return read;
+            }
+            if attempts == 1 {
+                eprintln!(
+                    "the first read, {:?} after the viewer sent: {read:?}",
+                    sent.elapsed()
+                );
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    });
+    // Give the reader time to connect.
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    viewer.clipboard(ours).expect("sends");
+    go.send(Instant::now()).expect("the reader waits");
+    let read = read.await.expect("the reader ran");
+    assert_eq!(
+        read.utf8(),
+        Some(ours),
+        "an X11 client did not read the viewer's text; CLIPBOARD's owner is window {:#x}, and the X server answered {read:?}",
+        read.owner
+    );
+
+    let theirs = "acme from an X11 client ü";
+    let owner = tokio::task::spawn_blocking(move || {
+        X11Client::connect(&display).own(theirs, Instant::now() + PATIENCE);
+    });
+    let got = tokio::time::timeout(PATIENCE, async {
+        loop {
+            match events.next().await {
+                Some(Event::Clipboard(text)) if text == theirs => return text,
+                Some(_) => {}
+                None => panic!("the connection closed"),
+            }
+        }
+    })
+    .await
+    .expect("the viewer gets the X11 client's text");
+    assert_eq!(got, theirs);
+    // Xwayland goes with the host, which ends the owner's connection.
+    host.stop().await;
+    let _ = tokio::time::timeout(PATIENCE, owner).await;
 }
 
 /// The pid of the Xwayland this test's host runs. nextest runs each test in

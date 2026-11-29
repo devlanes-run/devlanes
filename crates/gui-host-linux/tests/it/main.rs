@@ -10,6 +10,7 @@
 
 mod client;
 mod conformance;
+mod x11;
 
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
