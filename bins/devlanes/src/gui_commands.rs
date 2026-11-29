@@ -323,12 +323,12 @@ fn note_boxes_away(error: &mut RpcError, boxes: &Value) {
 
 /// Whether an error or a lane's reason is the daemon refusing `gui` keys,
 /// which a daemon released before GUI services does, for example one left
-/// running by an update. Its message has [`devlanes_config::GUI_UNSUPPORTED`],
+/// running by an update. Its message has [`devlanes_proto::GUI_UNSUPPORTED`],
 /// the only sign of that in what such a daemon answers.
 fn gui_off_in_daemon(error: &RpcError) -> bool {
     error.data["message"]
         .as_str()
-        .is_some_and(|message| message.contains(devlanes_config::GUI_UNSUPPORTED))
+        .is_some_and(|message| message.contains(devlanes_proto::GUI_UNSUPPORTED))
 }
 
 /// `gui_off_in_daemon`: the daemon is of a release without GUI services.

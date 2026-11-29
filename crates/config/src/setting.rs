@@ -278,6 +278,7 @@ mod tests {
             "terminal.progress",
             "tls.trust",
             "startup.max",
+            "gui.auto_open",
         ] {
             assert!(keys.iter().any(|k| k == key), "{key}: {keys:?}");
         }
@@ -342,6 +343,10 @@ mod tests {
             "auto"
         );
         assert_eq!(setting(&config, "startup.max").expect("known"), Value::Null);
+        assert_eq!(
+            setting(&config, "gui.auto_open").expect("known"),
+            json!(true)
+        );
         assert!(setting(&config, "tui.colour").is_err());
         let boxes = crate::parse_user("remote:\n  boxes:\n    acme:\n      command: [wsl.exe]\n")
             .expect("valid");

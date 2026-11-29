@@ -1009,7 +1009,7 @@ expression: tools
           },
           "minItems": 2,
           "maxItems": 2,
-          "description": "Where the pointer is while it scrolls, as X Y in window pixels [default: the window's middle]"
+          "description": "Where the pointer is while it scrolls, in window pixels [default: the window's middle]"
         },
         "window": {
           "type": "string",

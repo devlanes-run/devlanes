@@ -148,6 +148,27 @@ fn candidates(data: &Value) -> String {
     }
 }
 
+/// What a daemon of a release without GUI services means by refusing `gui`.
+pub(crate) const DAEMON_WITHOUT_GUI: &str =
+    "the running daemon is from a release without GUI services; restart it to run this release";
+
+/// A `config_error` and its hint. A daemon released before GUI services
+/// refuses a project with `gui: true` ([`devlanes_proto::GUI_UNSUPPORTED`])
+/// although this CLI's `config check` passes it, so that one says to restart
+/// the daemon.
+fn config_error(data: &Value) -> (String, Option<Hint>) {
+    if text(data, "message").contains(devlanes_proto::GUI_UNSUPPORTED) {
+        return (
+            DAEMON_WITHOUT_GUI.into(),
+            Some(Hint::command(["daemon", "restart"])),
+        );
+    }
+    (
+        config_invalid(data),
+        Some(Hint::command(["config", "check"])),
+    )
+}
+
 /// `devlanes.yaml is invalid at line 2, column 1: unknown field`, the TUI's
 /// wording of `config_error` (`devlanes-tui` `words.rs`). Line 0 means the
 /// file could not be read, so it is left out.
@@ -513,10 +534,7 @@ pub(crate) fn error_message(error: &RpcError) -> (String, Option<Hint>) {
             (format!("{feature} is not supported yet"), None)
         }
         code if is_gui_command_error(code) => gui_command_error(code, data),
-        "config_error" => (
-            config_invalid(data),
-            Some(Hint::command(["config", "check"])),
-        ),
+        "config_error" => config_error(data),
         // 0.12.0 daemons send `lane_env_unresolved` for the lane env.
         "unresolved_value" | "lane_env_unresolved" => (unresolved_value(data), None),
         // `config get|set|unset` with a key the user config does not have.
@@ -2245,7 +2263,7 @@ fn gui_command_error(code: &str, data: &Value) -> (String, Option<Hint>) {
             format!(
                 "{unit} has no GUI host on this machine, so its windows open on this machine's desktop"
             ),
-            Some(Hint::command(["doctor"])),
+            None,
         ),
         "gui_host_down" => (
             format!(
@@ -2349,8 +2367,7 @@ fn gui_command_error(code: &str, data: &Value) -> (String, Option<Hint>) {
             None,
         ),
         "gui_off_in_daemon" => (
-            "the running daemon is of an older release without GUI services; restart it to run this one"
-                .into(),
+            DAEMON_WITHOUT_GUI.into(),
             Some(Hint::command(["daemon", "restart"])),
         ),
         "gui_bad_reference" => (
@@ -2451,6 +2468,21 @@ pub(crate) fn gui_cause(code: &str, data: &Value) -> (String, Option<Hint>) {
             },
             Some(Hint::command(["doctor"])),
         ),
+        // The loader could not start it: which system library, and the
+        // packages that bring it, as doctor words them.
+        _ if !text(data, "library").is_empty() => {
+            let state = match text(data, "library_problem").as_str() {
+                "too_old" => "is too old",
+                _ => "is missing",
+            };
+            (
+                format!(
+                    "its GUI host cannot start: the system library {} {state}",
+                    field(data, "library")
+                ),
+                Some(Hint(GUI_LIBRARIES_INSTALL.to_owned())),
+            )
+        }
         _ => {
             let cause = match text(data, "reason").as_str() {
                 "exited" => match (int(data, "exit_code"), int(data, "signal")) {
@@ -2514,10 +2546,7 @@ pub(crate) fn reason(code: &str, data: &Value, lane: &str, unit: &str) -> (Strin
             "the daemon restarted and lost this lane's shell environment".into(),
             Some(Hint::command(["start", "--lane", lane])),
         ),
-        "config_error" => (
-            config_invalid(data),
-            Some(Hint::command(["config", "check"])),
-        ),
+        "config_error" => config_error(data),
         "unresolved_value" => (unresolved_value(data), None),
         "port_in_use" => (
             match data.get("pid").filter(|pid| !pid.is_null()) {

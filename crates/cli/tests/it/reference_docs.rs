@@ -473,14 +473,18 @@ fn argument(arg: &Arg, usage: &str) -> String {
             }
             let mut text = flags.join(", ");
             if takes_value {
-                text.push_str(&format!(" <{}>", value_name(arg)));
+                text.push_str(&format!(" {}", placeholders(arg)));
             }
             text
         }
     };
-    if arg
-        .get_num_args()
-        .is_some_and(|range| range.max_values() > 1)
+    // A flag with one name per value, such as `--at <X> <Y>`, already shows
+    // how many it takes.
+    let named_each = arg.get_value_names().is_some_and(|names| names.len() > 1);
+    if !named_each
+        && arg
+            .get_num_args()
+            .is_some_and(|range| range.max_values() > 1)
     {
         name.push_str("...");
     }
@@ -518,6 +522,18 @@ fn argument(arg: &Arg, usage: &str) -> String {
     }
     item.push('\n');
     item
+}
+
+/// A flag's values as `<X>`, or `<X> <Y>` for one with a name per value.
+fn placeholders(arg: &Arg) -> String {
+    match arg.get_value_names() {
+        Some(names) if names.len() > 1 => names
+            .iter()
+            .map(|name| format!("<{name}>"))
+            .collect::<Vec<_>>()
+            .join(" "),
+        _ => format!("<{}>", value_name(arg)),
+    }
 }
 
 /// The value placeholder: clap's value name, or the argument id in capitals.

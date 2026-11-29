@@ -943,6 +943,11 @@ pub struct UnitSummary {
 /// the protocol crate has no dependency on core to share it from.
 pub const GUI_PORT: &str = "devlanes_gui";
 
+/// What the config loader of daemons released before GUI services says for
+/// `gui`, inside a `config_error` message. Clients match it to tell that the
+/// daemon is one of those, so it must not change.
+pub const GUI_UNSUPPORTED: &str = "`gui` is not supported yet";
+
 /// The variables a Linux viewer needs to reach the desktop and show its
 /// cursor theme, each with the name the CLI hands it to a daemon it spawns
 /// under. The daemon passes them to the viewers it starts and to nothing

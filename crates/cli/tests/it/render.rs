@@ -967,8 +967,10 @@ fn doctor_without_a_daemon() {
 }
 
 /// A `devlanes-gui` that is missing, or lacks a system library, fails
-/// doctor only when the daemon knows a `gui: true` service; without one it
-/// is a warning, so a machine that never uses GUI services passes.
+/// doctor only when the daemon knows a `gui: true` service and this machine
+/// has a GUI backend. With such a service and no backend (macOS, Windows) it
+/// warns; without one it is a fact with no install lines, and codec problems
+/// are left out, so a machine that never uses GUI services passes clean.
 #[test]
 fn a_missing_devlanes_gui_fails_doctor_only_for_gui_services() {
     let doctor = |gui: Value, services: Option<bool>| {
@@ -993,10 +995,28 @@ fn a_missing_devlanes_gui_fails_doctor_only_for_gui_services() {
         for services in [None, Some(false)] {
             let text = doctor(gui.clone(), services);
             assert!(text.contains("--- plain (exit 0)"), "{text}");
+            assert!(
+                !text.contains("warn gui") && !text.contains("apt install"),
+                "a fact without install lines: {text}"
+            );
         }
-        let text = doctor(gui, Some(true));
+        let text = doctor(gui.clone(), Some(true));
         assert!(text.contains("--- plain (exit 1)"), "{text}");
+        let mut no_backend = gui;
+        no_backend["backend"] = Value::Null;
+        let text = doctor(no_backend, Some(true));
+        assert!(text.contains("--- plain (exit 0)"), "{text}");
+        assert!(text.contains("warn gui"), "{text}");
     }
+    // OpenH264 missing on a machine without GUI services: no row about it.
+    let codecs = json!({"path": "/opt/devlanes/devlanes-gui", "installed": true,
+                        "version": "0.3.0", "expected": "0.3.0", "backend": "linux",
+                        "fix": "devlanes update", "codecs": {"h264": {}, "problems": [
+                            {"codec": "h264", "side": "encode", "reason": "missing_library",
+                             "library": "OpenH264"}]}});
+    let text = doctor(codecs.clone(), None);
+    assert!(!text.contains("OpenH264"), "{text}");
+    assert!(doctor(codecs, Some(true)).contains("OpenH264"));
 }
 
 /// A GUI host that cannot encode H.264 is noted on its unit in status;
@@ -1020,6 +1040,7 @@ fn missing_h264_is_worded_in_status_and_doctor() {
             "socket": "/home/u/.devlanes/run/daemon.sock", "db_path": "/home/u/.devlanes/state.db",
             "home_check": {"path": "/home/u/.devlanes", "exists": true, "mode": "700", "problem": null},
             "sandbox": {"codex_sandbox": false, "app_sandbox": false},
+            "gui_services": true,
             "gui": {"path": "/opt/devlanes/devlanes-gui", "installed": true, "version": "0.3.0",
                     "expected": "0.3.0", "error": null, "backend": "test-pattern",
                     "fix": "devlanes update", "codecs": codecs},
@@ -2469,6 +2490,19 @@ fn daemon_errors_are_worded_with_hints() {
         RpcError::new(
             "config_error",
             json!({"message": "unknown field `serivces`", "file": "devlanes.yaml", "line": 2, "column": 1}),
+            1,
+        ),
+        // A daemon released before GUI services refuses the key.
+        RpcError::new(
+            "config_error",
+            json!({"message": "`gui` is not supported yet", "file": "devlanes.yaml", "line": 5, "column": 10}),
+            1,
+        ),
+        RpcError::new(
+            "gui_host_failed",
+            json!({"lane": "acme@2", "unit": "desktop", "reason": "exited", "exit_code": 127,
+                   "library": "libpixman-1.so.0", "library_problem": "missing",
+                   "stderr": "devlanes-gui: error while loading shared libraries: libpixman-1.so.0: cannot open shared object file"}),
             1,
         ),
         RpcError::new("needs_env", json!({"lane": "acme@2"}), 1),

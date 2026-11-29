@@ -856,7 +856,7 @@ pub(crate) fn reserved_port_names<E: Extensions>(
 /// The error for a project naming a port devlanes keeps for itself.
 fn reserved_port(name: &str) -> String {
     format!(
-        "port `{name}`: names starting with `{}` are reserved for devlanes",
+        "port `{name}`: names starting with `{}` are reserved for devlanes; rename the port",
         devlanes_core::ports::RESERVED_PORT_PREFIX
     )
 }

@@ -45,7 +45,7 @@ Each window of the service gets a window here that shows it and takes your mouse
 devlanes gui open [OPTIONS] [UNIT]
 ```
 
-- `[UNIT]`: GUI service (unit or lane:unit, such as desktop or acme@2:desktop) [default: every running GUI service of the lane].
+- `[UNIT]`: GUI service ([lane:]unit, such as desktop or acme@2:desktop) [default: every running GUI service of the lane].
 
 ## devlanes gui screenshot
 
@@ -115,7 +115,7 @@ devlanes gui scroll [OPTIONS] <UNIT> <DX> <DY>
 - `<UNIT>`: GUI service ([lane:]unit, such as desktop or 2:desktop).
 - `<DX>`: Lines to scroll right; negative scrolls left.
 - `<DY>`: Lines to scroll down; negative scrolls up.
-- `--at <X>...`: Where the pointer is while it scrolls, as X Y in window pixels [default: the window's middle].
+- `--at <X> <Y>`: Where the pointer is while it scrolls, in window pixels [default: the window's middle].
 - `--window <WINDOW>`: Window id or title, as gui ls prints them [default: the first main window].
 
 ## devlanes gui resize

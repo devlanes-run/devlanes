@@ -764,7 +764,7 @@ pub enum GuiCommand {
     /// Open a GUI service's windows on this machine's desktop, or bring them to the front
     #[command(long_about = GUI_OPEN_ABOUT)]
     Open {
-        /// GUI service (unit or lane:unit, such as desktop or acme@2:desktop) [default: every running GUI service of the lane]
+        /// GUI service ([lane:]unit, such as desktop or acme@2:desktop) [default: every running GUI service of the lane]
         #[arg(value_name = "UNIT")]
         unit: Option<String>,
     },
@@ -838,7 +838,7 @@ pub enum GuiCommand {
         /// Lines to scroll down; negative scrolls up
         #[arg(value_name = "DY", allow_negative_numbers = true)]
         dy: i32,
-        /// Where the pointer is while it scrolls, as X Y in window pixels [default: the window's middle]
+        /// Where the pointer is while it scrolls, in window pixels [default: the window's middle]
         #[arg(long, num_args = 2, value_names = ["X", "Y"])]
         at: Option<Vec<u32>>,
         /// Window id or title, as gui ls prints them [default: the first main window]
