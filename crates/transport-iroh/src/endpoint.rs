@@ -1807,18 +1807,19 @@ impl Inner {
         }
         let checked = (relays == 0 || net.is_some())
             && (!self.options.port_mapping || port_mapping.is_some());
+        let home = bound
+            .endpoint
+            .home_relay_status()
+            .get()
+            .into_iter()
+            .find(|relay| relay.is_connected())
+            .map(|relay| relay.url().clone());
         let mut report = NetworkReport {
             relays,
             checked,
             port_mapping: port_mapping.flatten(),
-            relay_connected: (relays > 0).then(|| {
-                bound
-                    .endpoint
-                    .home_relay_status()
-                    .get()
-                    .iter()
-                    .any(|relay| relay.is_connected())
-            }),
+            relay_connected: (relays > 0).then_some(home.is_some()),
+            relay: home.as_ref().map(|url| relay_host(url.as_str())),
             ..NetworkReport::default()
         };
         (
@@ -1826,13 +1827,19 @@ impl Inner {
             report.varies_by_destination_v6,
         ) = bound.network.varies();
         if let Some(net) = net {
-            let nearest = net
-                .relay_latency
-                .iter()
-                .map(|(_, _, latency)| latency)
-                .min();
+            // The home relay's own round trip; the nearest one before it has one.
+            let latencies = || net.relay_latency.iter();
+            let latency = home
+                .as_ref()
+                .and_then(|home| {
+                    latencies()
+                        .filter(|(_, url, _)| *url == home)
+                        .map(|(_, _, latency)| latency)
+                        .min()
+                })
+                .or_else(|| latencies().map(|(_, _, latency)| latency).min());
             report.relay_latency_ms =
-                nearest.map(|latency| u64::try_from(latency.as_millis()).unwrap_or(u64::MAX));
+                latency.map(|latency| u64::try_from(latency.as_millis()).unwrap_or(u64::MAX));
             report.udp_v4 = net.udp_v4;
             report.udp_v6 = net.udp_v6;
             // Who answered comes from the fullest recent report: the later,

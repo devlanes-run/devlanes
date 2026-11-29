@@ -273,9 +273,14 @@ fn two_daemons_pair_by_ticket() -> Result<()> {
     for (key, value) in expected.as_object().into_iter().flatten() {
         assert_eq!(&p2p[key], value, "doctor's p2p.{key}: {p2p}");
     }
+    // Without a relay there is no home relay to name.
     assert_eq!(
-        (&p2p["report"]["relays"], &p2p["report"]["checked"]),
-        (&json!(0), &json!(true)),
+        (
+            &p2p["report"]["relays"],
+            &p2p["report"]["checked"],
+            &p2p["report"]["relay"]
+        ),
+        (&json!(0), &json!(true), &Value::Null),
         "{p2p}"
     );
     assert!(p2p.get("check_error").is_none(), "{p2p}");

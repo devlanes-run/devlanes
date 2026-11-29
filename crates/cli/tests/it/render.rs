@@ -1334,7 +1334,8 @@ fn doctor_words_each_p2p_state() {
         let mut report = json!({
             "relays": 2, "checked": true, "relays_answered": 2, "udp_v4": true, "udp_v6": false,
             "varies_by_destination_v4": false, "varies_by_destination_v6": null,
-            "port_mapping": false, "relay_connected": true, "relay_latency_ms": 20,
+            "port_mapping": false, "relay_connected": true, "relay": "relay1.devlanes.run",
+            "relay_latency_ms": 20,
             "captive_portal": false,
         });
         for (key, value) in extra.as_object().expect("object") {
@@ -1537,6 +1538,11 @@ fn doctor_words_each_p2p_state() {
             text.contains(&format!(
                 "whether the router changes ports per destination is unknown: {said}"
             )),
+            "{code}: {text}"
+        );
+        // The home relay by name, with its round trip.
+        assert!(
+            text.contains("UDP over IPv4 and IPv6; connected to relay1.devlanes.run, 20 ms;"),
             "{code}: {text}"
         );
     }

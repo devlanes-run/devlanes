@@ -184,7 +184,12 @@ pub struct NetworkReport {
     /// Whether the endpoint holds a connection to a relay, the proof that a
     /// real relay answered; `None` without relays.
     pub relay_connected: Option<bool>,
-    /// The round trip to the nearest relay that answered.
+    /// The host (and port, when not the default) of the relay the endpoint
+    /// is connected to, its home relay, cleaned of control characters;
+    /// `None` while it is connected to none.
+    pub relay: Option<String>,
+    /// The round trip to the home relay, or to the nearest relay that
+    /// answered while there is no home relay.
     pub relay_latency_ms: Option<u64>,
     /// Whether web requests to a relay were answered by something else, as
     /// on a network with a sign-in page.
@@ -765,6 +770,7 @@ mod tests {
             varies_by_destination_v6: None,
             port_mapping: Some(false),
             relay_connected: Some(true),
+            relay: Some("relay1.devlanes.run".into()),
             relay_latency_ms: Some(20),
             captive_portal: Some(false),
         };
@@ -946,6 +952,7 @@ mod tests {
             varies_by_destination_v6: None,
             port_mapping: Some(false),
             relay_connected: Some(true),
+            relay: Some("relay1.devlanes.run".into()),
             relay_latency_ms: Some(211),
             captive_portal: Some(false),
         };

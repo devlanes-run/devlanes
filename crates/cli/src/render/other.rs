@@ -1239,7 +1239,7 @@ fn p2p_network_check(p2p: &Value) -> Check {
 }
 
 /// What the endpoint measured, as one line, without any address: UDP, the
-/// nearest relay, whether ports change per destination (and why that is
+/// home relay and its round trip, whether ports change per destination (and why that is
 /// unknown, from `p2p`'s `ports_unknown`) and the router's port mapping.
 /// Relay findings only once a relay is connected, the proof that a relay
 /// answered. `None` when nothing was measured.
@@ -1258,8 +1258,13 @@ fn p2p_findings(p2p: &Value) -> Option<String> {
             }
             .to_owned(),
         );
-        if let Some(ms) = int(report, "relay_latency_ms") {
-            parts.push(format!("nearest relay {ms} ms"));
+        match (text(report, "relay"), int(report, "relay_latency_ms")) {
+            (relay, Some(ms)) if !relay.is_empty() => {
+                parts.push(format!("connected to {relay}, {ms} ms"));
+            }
+            (relay, None) if !relay.is_empty() => parts.push(format!("connected to {relay}")),
+            (_, Some(ms)) => parts.push(format!("nearest relay {ms} ms")),
+            _ => {}
         }
         // Only versions with UDP count, as in the outlook.
         let varies = |udp: bool, key: &str| flag(key).filter(|_| udp);
