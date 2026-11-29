@@ -350,6 +350,13 @@ fn run(
             }));
         }
     }
+    // A client killed in the last turn (Xwayland's, when X11 was given up)
+    // is disconnected by a dispatch. Removing its source kills it again,
+    // and Smithay's client data panics on a second disconnect, so the
+    // dispatch comes first.
+    if let Err(error) = display.dispatch_clients(&mut state) {
+        tracing::debug!(%error, "dispatching Wayland clients on the way out failed");
+    }
     state.stop_xwayland();
     tracing::debug!("the compositor stopped");
     Ok(())

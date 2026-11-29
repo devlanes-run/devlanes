@@ -317,6 +317,70 @@ jobs:
         run: |
           kache stats --full
           kache daemon stop
+  # devlanes-gui as build.yml builds it for release, on the same ubuntu-22.04
+  # runner with the same packages, profile and flags (kache keeps it cheap,
+  # with the entries the release builds of main's push runs upload), which
+  # pull requests otherwise never run: it must link against 22.04's Pixman
+  # and xkbcommon, start, and need no glibc newer than the 2.35 the release
+  # promises. GitHub retires the 22.04 runners on 17 April 2027, with
+  # brownouts in March and April; this job moves with build.yml before then.
+  gui-release-linux:
+    needs: changes
+    # Skipped when no Rust changed, or when the tests that run leave out
+    # devlanes-gui, which every crate it builds from leads to.
+    if: >-
+      needs.changes.outputs.rust == 'true' && (needs.changes.outputs.tests == ''
+      || contains(needs.changes.outputs.tests, 'package(=devlanes-gui)'))
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    env:
+      TARGET: x86_64-unknown-linux-gnu
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install pinned toolchain
+        run: |
+          rustup toolchain install
+          rustup target add "$TARGET"
+      - uses: ./.github/actions/kache
+        with:
+          s3-bucket: ${{ vars.KACHE_S3_BUCKET }}
+          s3-endpoint: ${{ vars.KACHE_S3_ENDPOINT }}
+          s3-region: ${{ vars.KACHE_S3_REGION }}
+          s3-access-key: ${{ secrets.KACHE_S3_ACCESS_KEY }}
+          s3-secret-key: ${{ secrets.KACHE_S3_SECRET_KEY }}
+      # As in build.yml's Linux jobs.
+      - name: Install the GUI host's libraries
+        run: |
+          install() {
+            sudo apt-get update -qq &&
+              sudo apt-get install -y -qq --no-install-recommends libpixman-1-dev libxkbcommon-dev pkg-config
+          }
+          install || { sleep 15; install; }
+      # build.yml's command and profile variables, without the official build ID.
+      - name: Build devlanes-gui for release
+        env:
+          CARGO_PROFILE_RELEASE_DEBUG: line-tables-only
+          CARGO_PROFILE_RELEASE_SPLIT_DEBUGINFO: 'off'
+          CARGO_PROFILE_RELEASE_STRIP: none
+        run: cargo build --release --locked --target "$TARGET" -p devlanes-gui
+      - name: Check what it needs
+        run: |
+          bin=target/$TARGET/release/devlanes-gui
+          "$bin" version | grep -F "build=release"
+          readelf -d "$bin" | grep NEEDED
+          glibc=$(objdump -T "$bin" | grep -o 'GLIBC_[0-9.]*' | sed 's/GLIBC_//' | sort -uV | tail -n 1)
+          echo "highest glibc symbol version: $glibc"
+          if [ "$(printf '%s\n' "$glibc" 2.35 | sort -V | tail -n 1)" != 2.35 ]; then
+            echo "::error::devlanes-gui needs glibc $glibc; releases promise 2.35"
+            exit 1
+          fi
+      - name: kache stats
+        if: ${{ !cancelled() }}
+        run: |
+          kache stats --full
+          kache daemon stop
   packaging:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -560,7 +624,7 @@ jobs:
   # can't affect them, and a skipped job passes; a failed or cancelled one fails this.
   ci:
     if: always()
-    needs: [changes, lint, web, rust, openh264, packaging, prose, packaging-windows, e2e, ssh, mcp-ui]
+    needs: [changes, lint, web, rust, openh264, gui-release-linux, packaging, prose, packaging-windows, e2e, ssh, mcp-ui]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

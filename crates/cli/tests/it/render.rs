@@ -1114,7 +1114,9 @@ fn gui_libraries_and_x11_are_worded() {
     );
     let no_dir = status("socket_dir_missing");
     assert!(
-        no_dir.contains("create it as root with mode 1777"),
+        no_dir.contains(
+            "/tmp/.X11-unix is missing there; the system normally creates it at boot. Create it as root with mode 1777"
+        ),
         "{no_dir}"
     );
 }

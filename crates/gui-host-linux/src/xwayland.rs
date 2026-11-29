@@ -42,10 +42,6 @@ const EARLY_EXIT: Duration = Duration::from_secs(30);
 /// soon after every start does not loop.
 const MAX_EARLY_EXITS: usize = 3;
 
-/// How many window managers of exited servers are kept for Smithay to
-/// finish transfers with; older ones are long done.
-const MAX_RETIRED: usize = 4;
-
 /// Why Xwayland cannot start here, checked before trying: the binary missing
 /// from `PATH`, or a socket directory that is missing or read-only. A
 /// missing directory is left to the system: it is shared by every account,
@@ -107,10 +103,53 @@ pub(crate) struct Server {
     /// The source of a server given up, kept disabled so its display's lock
     /// and socket stay until the host exits.
     pub given_up: Option<RegistrationToken>,
-    /// Window managers of servers that exited, at most [`MAX_RETIRED`].
-    /// Smithay may still call into one for a transfer that was under way,
-    /// and finds it here.
+    /// Window managers of servers that exited, all of them: Smithay may
+    /// still call into one for a transfer that was under way and must find
+    /// it here. Each is a few KB, and the early-exit rule bounds how fast
+    /// they come.
     pub retired: Vec<X11Wm>,
+    /// A lock file this host made for its display when a restart could not
+    /// take the number back, removed when the host exits.
+    pub placeholder: Option<Placeholder>,
+}
+
+/// An X server lock file for a display, `/tmp/.X{N}-lock`, made by this host
+/// and removed when dropped. It holds this process's pid the way X servers
+/// and Smithay write and read it, so they take the number as in use while
+/// the host runs. It binds no socket: an X11 app of the unit gets a refused
+/// connection.
+#[derive(Debug)]
+pub(crate) struct Placeholder {
+    path: PathBuf,
+}
+
+impl Placeholder {
+    /// Creates the lock file of `display` in `dir`; fails when it exists.
+    fn create(dir: &Path, display: u32) -> std::io::Result<Self> {
+        use std::io::Write;
+        let path = dir.join(format!(".X{display}-lock"));
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)?;
+        let written = writeln!(file, "{:>10}", std::process::id());
+        if let Err(error) = written {
+            let _ = std::fs::remove_file(&path);
+            return Err(error);
+        }
+        // Readable by every account, as an X server's lock is.
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o444))?;
+        Ok(Self { path })
+    }
+}
+
+impl Drop for Placeholder {
+    /// Removes the lock file.
+    fn drop(&mut self) {
+        if let Err(error) = std::fs::remove_file(&self.path) {
+            tracing::debug!(%error, path = %self.path.display(), "cannot remove an X11 lock file");
+        }
+    }
 }
 
 impl State {
@@ -133,6 +172,7 @@ impl State {
         let (xwayland, client) = match spawned {
             Ok(spawned) => spawned,
             Err(error) => {
+                self.hold_display(display);
                 return self.x11_failed(X11Problem::new(
                     X11Reason::Exited,
                     format!("Xwayland did not start: {error}"),
@@ -179,10 +219,16 @@ impl State {
                 self.xwayland.started = Some(Instant::now());
                 self.x11 = X11::Starting;
             }
-            Err(error) => self.x11_failed(X11Problem::new(
-                X11Reason::Exited,
-                format!("Xwayland did not start: {error}"),
-            )),
+            Err(error) => {
+                // The source was dropped with the error, which ended its
+                // client and freed the lock.
+                self.xwayland.client = None;
+                self.hold_display(display);
+                self.x11_failed(X11Problem::new(
+                    X11Reason::Exited,
+                    format!("Xwayland did not start: {error}"),
+                ));
+            }
         }
     }
 
@@ -213,15 +259,11 @@ impl State {
         }
     }
 
-    /// Keeps the window manager of a server that is gone, dropping the
-    /// oldest beyond [`MAX_RETIRED`].
+    /// Keeps the window manager of a server that is gone. None is ever
+    /// dropped, so `xwm_state` always finds the one Smithay asks for.
     fn retire_wm(&mut self) {
         if let Some(xwm) = self.xwm.take() {
-            let retired = &mut self.xwayland.retired;
-            retired.push(xwm);
-            if retired.len() > MAX_RETIRED {
-                retired.remove(0);
-            }
+            self.xwayland.retired.push(xwm);
         }
     }
 
@@ -234,7 +276,22 @@ impl State {
         {
             self.handle.remove(token);
         }
+        self.xwayland.placeholder = None;
         self.xwayland.started = None;
+    }
+
+    /// Holds display `display` with a lock file of this host's when a
+    /// restart lost it: the old server's lock went with its source, and the
+    /// new one could not take it again.
+    fn hold_display(&mut self, display: Option<u32>) {
+        // Named apart from `display`, which tracing's macros take as theirs.
+        let Some(number) = display else { return };
+        match Placeholder::create(Path::new("/tmp"), number) {
+            Ok(placeholder) => self.xwayland.placeholder = Some(placeholder),
+            Err(error) => {
+                tracing::warn!(%error, number, "cannot hold the X11 display's number; another X server may take it");
+            }
+        }
     }
 
     /// Ends a start that took too long, so no server comes up after the unit
@@ -315,6 +372,24 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A placeholder lock holds this process's pid as X servers write it,
+    /// is never made over another's, and goes when dropped.
+    #[test]
+    fn a_placeholder_lock_holds_the_pid_until_dropped() {
+        let dir = tempfile::tempdir().expect("a directory");
+        let placeholder = Placeholder::create(dir.path(), 7).expect("a lock");
+        let path = dir.path().join(".X7-lock");
+        let text = std::fs::read_to_string(&path).expect("the lock");
+        assert_eq!(text, format!("{:>10}\n", std::process::id()));
+        assert_eq!(text.len(), 11);
+        assert!(
+            Placeholder::create(dir.path(), 7).is_err(),
+            "made over a lock"
+        );
+        drop(placeholder);
+        assert!(!path.exists(), "the lock stayed");
+    }
 
     /// A missing socket directory is reported, not made: it belongs to the
     /// system.

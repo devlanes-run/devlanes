@@ -2171,7 +2171,7 @@ pub(crate) fn gui_x11_note(gui: &devlanes_proto::GuiStatus) -> Option<String> {
             "/tmp/.X11-unix is read-only there, as on WSLg, so Xwayland cannot make its socket".to_owned()
         }
         "socket_dir_missing" => {
-            "/tmp/.X11-unix is missing there, which the system normally creates at boot; create it as root with mode 1777 (sudo install -d -m 1777 /tmp/.X11-unix) or install an X server package that does, then restart the service".to_owned()
+            "/tmp/.X11-unix is missing there; the system normally creates it at boot. Create it as root with mode 1777 (sudo install -d -m 1777 /tmp/.X11-unix), or install an X server package that does, then restart the service".to_owned()
         }
         "timeout" => "Xwayland did not start in time".to_owned(),
         "exited" => "Xwayland exited and could not be started again; restart the service".to_owned(),

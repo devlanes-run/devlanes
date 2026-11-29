@@ -794,7 +794,9 @@ pub enum X11Reason {
 }
 
 impl X11Reason {
-    /// Reasons in wire order; a reason's wire value is its index.
+    /// Reasons in wire order; a reason's wire value is its index. Once a
+    /// release carries them, no value may move: a new reason gets the next
+    /// free index, after `Other`, which older readers take as `Other`.
     const ALL: [X11Reason; 7] = [
         Self::NotInstalled,
         Self::SocketDirReadOnly,
