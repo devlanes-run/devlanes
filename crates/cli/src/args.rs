@@ -813,7 +813,8 @@ pub enum RemoteCommand {
     /// without SSH. It keeps the box under a name and prints it. Later,
     /// `devlanes remote connect NAME` connects again. A box reached over SSH or
     /// through a remote.boxes command is named by its SSH destination or
-    /// remote.boxes name. It pairs once with --code.
+    /// remote.boxes name. It pairs once with --code and a short pairing code
+    /// from `devlanes daemon pair --short` on the box.
     Connect {
         /// A pairing code from devlanes daemon pair on the box, the name of a box this machine paired with or one from remote.boxes in the user config, or an SSH destination
         #[arg(id = "connect_host", value_name = "BOX")]

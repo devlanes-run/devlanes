@@ -14,7 +14,7 @@ devlanes remote [OPTIONS] <COMMAND>
 
 Connect to a box and mirror its lanes, ports and hostnames here.
 
-With a pairing code from `devlanes daemon pair` on the box, this machine pairs with the box and connects to it peer to peer, encrypted end to end, without SSH. It keeps the box under a name and prints it. Later, `devlanes remote connect NAME` connects again. A box reached over SSH or through a remote.boxes command is named by its SSH destination or remote.boxes name. It pairs once with --code.
+With a pairing code from `devlanes daemon pair` on the box, this machine pairs with the box and connects to it peer to peer, encrypted end to end, without SSH. It keeps the box under a name and prints it. Later, `devlanes remote connect NAME` connects again. A box reached over SSH or through a remote.boxes command is named by its SSH destination or remote.boxes name. It pairs once with --code and a short pairing code from `devlanes daemon pair --short` on the box.
 
 ```text
 devlanes remote connect [OPTIONS] <BOX>
