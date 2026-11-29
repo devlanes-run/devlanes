@@ -73,7 +73,7 @@ pub struct UserConfig {
     /// The daemon's lifetime: whether it stops on its own once nothing runs and no TUI
     /// is open.
     pub daemon: DaemonConfig,
-    /// Settings for `devlanes remote connect`: boxes reached by a command, and how this
+    /// Settings for `devlanes remote connect`: boxes reached through a command, and how this
     /// machine serves clients when it is a box.
     pub remote: RemoteConfig,
 }
@@ -461,7 +461,7 @@ impl Default for DaemonConfig {
     }
 }
 
-/// Settings for `devlanes remote connect`: boxes reached by a command, and how this
+/// Settings for `devlanes remote connect`: boxes reached through a command, and how this
 /// machine serves clients when it is a box.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]

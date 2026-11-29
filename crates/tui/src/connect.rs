@@ -111,7 +111,7 @@ impl Form {
                 .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
         {
             return Err(
-                "A box reached by a command needs a name of 1 to 63 letters, digits, - and _."
+                "A box reached through a command needs a name of 1 to 63 letters, digits, - and _."
                     .into(),
             );
         }
