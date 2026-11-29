@@ -184,8 +184,8 @@ enum GuiRunError {
     /// loader failed (exit status 127) without naming it.
     MissingLibrary(String),
     /// A shared library it links is older than the one it was built
-    /// against: the library and the version it lacks, such as `libc.so.6`
-    /// and `GLIBC_2.39`.
+    /// against: the library and the version it lacks, such as
+    /// `libxkbcommon.so.0` and `V_1.0.0`.
     OldLibrary { library: String, version: String },
     /// Anything else, as text.
     Other(String),
@@ -206,8 +206,8 @@ fn missing_library(stderr: &str) -> Option<String> {
 }
 
 /// The library and version the dynamic loader names in `stderr` when a
-/// library is too old: `PROGRAM: /lib/.../libc.so.6: version `GLIBC_2.39'
-/// not found (required by PROGRAM)`, also untranslated.
+/// library is too old: `PROGRAM: /lib/.../libxkbcommon.so.0: version
+/// `V_1.0.0' not found (required by PROGRAM)`, also untranslated.
 fn old_library(stderr: &str) -> Option<(String, String)> {
     let (before, rest) = stderr.split_once(": version `")?;
     let (version, _) = rest.split_once("' not found")?;
@@ -465,10 +465,10 @@ mod tests {
         let stderr = "/usr/local/bin/devlanes-gui: error while loading shared libraries: libpixman-1.so.0: cannot open shared object file: No such file or directory\n";
         assert_eq!(missing_library(stderr).as_deref(), Some("libpixman-1.so.0"));
         assert_eq!(missing_library("devlanes-gui: unknown GUI backend\n"), None);
-        let stderr = "/usr/local/bin/devlanes-gui: /lib/x86_64-linux-gnu/libc.so.6: version `GLIBC_2.39' not found (required by /usr/local/bin/devlanes-gui)\n";
+        let stderr = "/usr/local/bin/devlanes-gui: /lib/x86_64-linux-gnu/libxkbcommon.so.0: version `V_1.0.0' not found (required by /usr/local/bin/devlanes-gui)\n";
         assert_eq!(
             old_library(stderr),
-            Some(("libc.so.6".to_owned(), "GLIBC_2.39".to_owned()))
+            Some(("libxkbcommon.so.0".to_owned(), "V_1.0.0".to_owned()))
         );
         assert_eq!(old_library("devlanes-gui: unknown GUI backend\n"), None);
     }

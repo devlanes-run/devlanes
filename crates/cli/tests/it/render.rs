@@ -1084,24 +1084,38 @@ fn gui_libraries_and_x11_are_worded() {
         unnamed.contains("a system library it needs is missing"),
         "{unnamed}"
     );
-    let old = doctor(json!({"old_library": {"library": "libc.so.6", "version": "GLIBC_2.39"}}));
+    let old =
+        doctor(json!({"old_library": {"library": "libxkbcommon.so.0", "version": "V_1.0.0"}}));
     assert!(old.contains("--- plain (exit 1)"), "{old}");
     assert!(
-        old.contains("the system's libc.so.6 is too old (it needs GLIBC_2.39)")
+        old.contains("the system's libxkbcommon.so.0 is too old (it needs V_1.0.0)")
             && old.contains("apt upgrade"),
         "{old}"
     );
 
-    let mut desktop = unit("desktop", "ready");
-    desktop["gui"] = json!({"host": "running", "real_desktop": false, "codecs": [],
-        "x11": {"reason": "socket_dir_read_only"}});
-    let status = render_text(
-        Method::Status,
-        &json!({"items": [lane(Some(2), "main", "running", vec![desktop])], "truncated": false, "next_cursor": null}),
-    );
+    let status = |reason: &str| {
+        let mut desktop = unit("desktop", "ready");
+        desktop["gui"] = json!({"host": "running", "real_desktop": false, "codecs": [],
+            "x11": {"reason": reason}});
+        render_text(
+            Method::Status,
+            &json!({"items": [lane(Some(2), "main", "running", vec![desktop])], "truncated": false, "next_cursor": null}),
+        )
+    };
+    let read_only = status("socket_dir_read_only");
     assert!(
-        status.contains("X11 apps cannot start in it: /tmp/.X11-unix is read-only"),
-        "{status}"
+        read_only.contains("X11 apps cannot start in it: /tmp/.X11-unix is read-only"),
+        "{read_only}"
+    );
+    let missing = status("not_installed");
+    assert!(
+        missing.contains("Xwayland is not installed on the machine that runs it; install it (apt install xwayland, dnf install xorg-x11-server-Xwayland, pacman -S xorg-xwayland), then restart the service"),
+        "{missing}"
+    );
+    let no_dir = status("socket_dir_missing");
+    assert!(
+        no_dir.contains("create it as root with mode 1777"),
+        "{no_dir}"
     );
 }
 

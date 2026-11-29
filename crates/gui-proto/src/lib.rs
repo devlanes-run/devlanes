@@ -65,7 +65,7 @@ pub use pacer::{
 pub use types::{
     Buttons, CodecId, CodecOffer, CursorImage, CursorShape, Edge, KeyCode, LockState, MAX_APP_ID,
     MAX_CURSOR_SIDE, MAX_DETAIL, MAX_DIMENSION, MAX_TITLE, Point, Role, SessionId, Size, Token,
-    WheelUnit, WindowId, WindowInfo, WindowKind, X11Problem, X11Reason, truncate,
+    WheelUnit, WindowId, WindowInfo, WindowKind, X11Problem, X11Reason,
 };
 pub use wire::{HEADER_LEN, MAX_UNKNOWN_BODY};
 

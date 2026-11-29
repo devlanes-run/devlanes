@@ -780,7 +780,7 @@ pub enum X11Reason {
     NotInstalled,
     /// `/tmp/.X11-unix` is read-only, as on WSLg.
     SocketDirReadOnly,
-    /// `/tmp/.X11-unix` is missing and cannot be created.
+    /// `/tmp/.X11-unix` is missing; the system makes it, not the host.
     SocketDirMissing,
     /// Xwayland did not come up in time.
     Timeout,
@@ -788,8 +788,6 @@ pub enum X11Reason {
     Exited,
     /// Xwayland ran, but its window manager did not start.
     WmFailed,
-    /// The host runs without Xwayland by choice (tests).
-    Off,
     /// Anything else; the detail says what.
     #[cfg_attr(feature = "serde", serde(other))]
     Other,
@@ -797,14 +795,13 @@ pub enum X11Reason {
 
 impl X11Reason {
     /// Reasons in wire order; a reason's wire value is its index.
-    const ALL: [X11Reason; 8] = [
+    const ALL: [X11Reason; 7] = [
         Self::NotInstalled,
         Self::SocketDirReadOnly,
         Self::SocketDirMissing,
         Self::Timeout,
         Self::Exited,
         Self::WmFailed,
-        Self::Off,
         Self::Other,
     ];
 
@@ -817,7 +814,6 @@ impl X11Reason {
             Self::Timeout => "timeout",
             Self::Exited => "exited",
             Self::WmFailed => "wm_failed",
-            Self::Off => "off",
             Self::Other => "other",
         }
     }
@@ -874,7 +870,7 @@ impl X11Problem {
 }
 
 /// `text` cut to at most `max` bytes on a character boundary.
-pub fn truncate(mut text: String, max: usize) -> String {
+pub(crate) fn truncate(mut text: String, max: usize) -> String {
     if text.len() > max {
         let mut cut = max;
         while !text.is_char_boundary(cut) {

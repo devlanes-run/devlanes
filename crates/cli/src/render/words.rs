@@ -2164,19 +2164,18 @@ pub(crate) fn gui_x11_note(gui: &devlanes_proto::GuiStatus) -> Option<String> {
     let reason = gui.x11.as_ref()?.reason.as_str();
     let why = match reason {
         "not_installed" => format!(
-            "Xwayland is not installed on the machine that runs it ({}), then restart the service",
+            "Xwayland is not installed on the machine that runs it; install it ({}), then restart the service",
             xwayland_install()
         ),
         "socket_dir_read_only" => {
             "/tmp/.X11-unix is read-only there, as on WSLg, so Xwayland cannot make its socket".to_owned()
         }
         "socket_dir_missing" => {
-            "/tmp/.X11-unix is missing there and cannot be created, so Xwayland cannot make its socket".to_owned()
+            "/tmp/.X11-unix is missing there, which the system normally creates at boot; create it as root with mode 1777 (sudo install -d -m 1777 /tmp/.X11-unix) or install an X server package that does, then restart the service".to_owned()
         }
         "timeout" => "Xwayland did not start in time".to_owned(),
         "exited" => "Xwayland exited and could not be started again; restart the service".to_owned(),
         "wm_failed" => "Xwayland's window manager did not start; restart the service".to_owned(),
-        "off" => "its GUI host runs without Xwayland".to_owned(),
         _ => "devlanes-gui reports Xwayland unavailable".to_owned(),
     };
     Some(format!("X11 apps cannot start in it: {why}"))

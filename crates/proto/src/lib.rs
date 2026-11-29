@@ -985,7 +985,7 @@ pub struct GuiStatus {
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct GuiX11Problem {
     /// `not_installed`, `socket_dir_read_only`, `socket_dir_missing`,
-    /// `timeout`, `exited`, `wm_failed`, `off` or `other`, as the host's
+    /// `timeout`, `exited`, `wm_failed` or `other`, as the host's
     /// `devlanes_gui_proto::X11Reason` spells it; clients word it.
     pub reason: String,
 }

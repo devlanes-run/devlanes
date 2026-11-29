@@ -99,9 +99,32 @@ pub struct CodecProblem {
     /// The versions devlanes uses on that side, such as `2.2 to 2.7`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub supported: Option<String>,
-    /// The loader's or the OS's own message, for logs.
+    /// The loader's or the OS's own message, for logs; at most
+    /// [`MAX_DETAIL`] bytes when made with [`CodecProblem::new`].
     #[serde(default)]
     pub detail: String,
+}
+
+impl CodecProblem {
+    /// A problem of `codec` on `side` without library or versions, with
+    /// `detail` cut to [`MAX_DETAIL`] bytes on a character boundary, since a
+    /// loader's message has no bound and the ready line has one.
+    pub fn new(
+        codec: impl Into<String>,
+        side: CodecSide,
+        reason: CodecReason,
+        detail: impl Into<String>,
+    ) -> Self {
+        Self {
+            codec: codec.into(),
+            side,
+            reason,
+            library: None,
+            found: None,
+            supported: None,
+            detail: crate::types::truncate(detail.into(), MAX_DETAIL),
+        }
+    }
 }
 
 /// Why a codec is missing. Unknown words read as [`CodecReason::Other`].
