@@ -29,8 +29,8 @@
 //! mirrors, `status` lists the tunnels serving clients with their reports,
 //! `url` and `hosts` add the URLs each client opens, and `sync.status` lists
 //! the sync entries a tunnel may stream. `remote.pair`, `remote.pairing.*`,
-//! `remote.clients` and `remote.revoke` manage pairings. Clients that paired
-//! by ticket are served over the peer-to-peer endpoint instead ([`peer`]).
+//! `remote.clients` and `remote.revoke` manage pairings. Clients paired peer
+//! to peer are served over the peer-to-peer endpoint instead ([`peer`]).
 
 mod assign;
 mod choice;
@@ -145,11 +145,11 @@ pub(crate) struct Remotes {
     /// `clients`, where a newer connection of a client replaces the entry
     /// while the older feed may still run.
     feeds: Mutex<BTreeMap<u64, (String, CancellationToken)>>,
-    /// Box side: outstanding pairing codes and tickets and recent failed
+    /// Box side: valid short codes and pairing codes and recent failed
     /// attempts. Shared with the peer admission, which reads it on the
     /// endpoint's accept path.
     codes: Arc<Mutex<pairing::Codes>>,
-    /// Box side: clients paired by ticket and the endpoint's listener.
+    /// Box side: clients paired peer to peer and the endpoint's listener.
     peer: peer::PeerState,
     /// What this machine sends every box, read from disk on the first connect.
     identity: tokio::sync::OnceCell<identity::ClientIdentity>,
@@ -216,11 +216,11 @@ struct BoxPortProblem {
 const RANGE_OVERLAP: &str = "ports_range_overlap";
 
 impl Remotes {
-    /// No box is connected, no tunnel serves a client, no pairing code or
-    /// ticket is outstanding and the peer-to-peer endpoint does not listen,
+    /// No box is connected, no tunnel serves a client, no short code or
+    /// pairing code is valid and the peer-to-peer endpoint does not listen,
     /// so an idle exit would cut nobody off or void a code someone is about
-    /// to type. Nothing starts a box daemon again when a client paired by
-    /// ticket dials, so a listening daemon is never idle. A box counts as
+    /// to type. Nothing starts a box daemon again when a client paired peer
+    /// to peer dials, so a listening daemon is never idle. A box counts as
     /// connected while its link reconnects or waits for a sign-in or
     /// pairing, and while a starting daemon restores it, so a daemon with
     /// wanted boxes stays up for them. A box whose link failed for good does

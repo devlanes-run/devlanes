@@ -101,7 +101,7 @@ async fn engine_with(
     engine_with_peer(home, ports, remote, routes, None).await
 }
 
-/// [`engine_with`], serving clients paired by ticket over `peer` when set.
+/// [`engine_with`], serving clients paired peer to peer over `peer` when set.
 async fn engine_with_peer(
     home: &Path,
     ports: &str,
@@ -217,7 +217,7 @@ impl BoxSide {
         .await
     }
 
-    /// [`BoxSide::start`] for a box that also pairs by ticket and serves
+    /// [`BoxSide::start`] for a box that also pairs peer to peer and serves
     /// the clients paired that way over `peer`, as the binary wires it.
     async fn start_peer(tmp: &Temp, name: &str, ports: &str, peer: Arc<dyn PeerEndpoint>) -> Self {
         Self::start_full(tmp, name, ports, None, None, true, None, Some(peer)).await
@@ -226,7 +226,7 @@ impl BoxSide {
     /// [`BoxSide::start_with`], with the HTTPS port the box reports in the
     /// handshake when `https_port` is set, serving only paired clients with
     /// `require_pairing`, as a box does by default, or no client at all with
-    /// a `refusal`, and clients paired by ticket over `peer`.
+    /// a `refusal`, and clients paired peer to peer over `peer`.
     #[allow(clippy::too_many_arguments)]
     async fn start_full(
         tmp: &Temp,

@@ -29,7 +29,7 @@ use devlanes_proto::{
     },
 };
 use devlanes_state::{P2pClient, RemotePairing, Store};
-use devlanes_transport::{BoxError, PairingClient, PairingReason, Ticket, TicketSecret};
+use devlanes_transport::{BoxError, P2pCode, P2pCodeSecret, PairingClient, PairingReason};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -121,14 +121,14 @@ struct Code {
     expires: Instant,
 }
 
-/// One outstanding ticket's secret, from `remote.pair` with `ticket`.
-struct TicketEntry {
+/// The secret of one valid pairing code, from `remote.pair` with `p2p_code`.
+struct P2pCodeEntry {
     secret: [u8; 16],
     expires: Instant,
     ephemeral: bool,
 }
 
-impl Drop for TicketEntry {
+impl Drop for P2pCodeEntry {
     /// Zeroes the secret, so a used or expired one does not stay in freed memory.
     fn drop(&mut self) {
         self.secret.zeroize();
@@ -153,15 +153,16 @@ pub(crate) enum MintError {
     Random(io::Error),
 }
 
-/// The box's outstanding codes and ticket secrets and recent failures, in
-/// memory only. The times are monotonic, so a clock change neither revives
-/// nor voids a code; every method takes the time, so tests choose it. Only
-/// wrong codes count towards the limit, and it refuses codes only.
+/// The box's valid short codes, the secrets of its valid pairing codes and
+/// its recent failures, in memory only. The times are monotonic, so a clock
+/// change neither revives nor voids a code. Every method takes the time, so
+/// tests choose it. Only wrong short codes count towards the limit, and it
+/// refuses short codes only.
 #[derive(Default)]
 pub(crate) struct Codes {
     codes: Vec<Code>,
-    /// Secrets of the outstanding tickets, at most [`MAX_CODES`].
-    tickets: Vec<TicketEntry>,
+    /// Secrets of the valid pairing codes, at most [`MAX_CODES`].
+    p2p_codes: Vec<P2pCodeEntry>,
     /// Times of failed attempts within [`FAILURE_WINDOW`], oldest first.
     failures: VecDeque<Instant>,
 }
@@ -188,16 +189,16 @@ impl Codes {
         Ok(display(&value))
     }
 
-    /// A new ticket secret, valid for [`CODE_TTL`] from `now`, with the
-    /// ticket's `ephemeral` flag. Wrong codes do not stop it: their pause
-    /// guards codes, and a ticket's 128 bits gain nothing from one.
-    pub(crate) fn mint_ticket(&mut self, ephemeral: bool, now: Instant) -> io::Result<[u8; 16]> {
+    /// A new pairing code's secret, valid for [`CODE_TTL`] from `now`, with
+    /// the code's `ephemeral` flag. Wrong short codes do not stop it. Their
+    /// pause guards short codes, and 128 random bits gain nothing from one.
+    pub(crate) fn mint_p2p_code(&mut self, ephemeral: bool, now: Instant) -> io::Result<[u8; 16]> {
         let mut secret = [0u8; 16];
         getrandom::fill(&mut secret).map_err(|error| io::Error::other(error.to_string()))?;
-        if self.tickets.len() >= MAX_CODES {
-            self.tickets.remove(0);
+        if self.p2p_codes.len() >= MAX_CODES {
+            self.p2p_codes.remove(0);
         }
-        self.tickets.push(TicketEntry {
+        self.p2p_codes.push(P2pCodeEntry {
             secret,
             expires: now + CODE_TTL,
             ephemeral,
@@ -205,10 +206,10 @@ impl Codes {
         Ok(secret)
     }
 
-    /// Takes back a ticket that was minted but never handed out, because
-    /// the request failed after minting it.
-    pub(crate) fn drop_ticket(&mut self, secret: &[u8; 16]) {
-        self.tickets.retain(|ticket| !same(&ticket.secret, secret));
+    /// Takes back a pairing code that was minted but never handed out,
+    /// because the request failed after minting it.
+    pub(crate) fn drop_p2p_code(&mut self, secret: &[u8; 16]) {
+        self.p2p_codes.retain(|entry| !same(&entry.secret, secret));
     }
 
     /// Uses `input` up when it matches an outstanding code. A failure voids
@@ -251,67 +252,74 @@ impl Codes {
         Some((*oldest + FAILURE_WINDOW).saturating_duration_since(now))
     }
 
-    /// Where the outstanding ticket whose secret is `secret` is. `None` is
-    /// also a secret that was not 16 bytes. Every ticket is compared, so the
-    /// time does not tell which one matched.
-    fn find_ticket(&mut self, secret: Option<&[u8; 16]>, now: Instant) -> Option<usize> {
+    /// Where the valid pairing code whose secret is `secret` is. `None` is
+    /// also a secret that was not 16 bytes. Every pairing code is compared,
+    /// so the time does not tell which one matched.
+    fn find_p2p_code(&mut self, secret: Option<&[u8; 16]>, now: Instant) -> Option<usize> {
         self.prune(now);
         let candidate = secret.copied().unwrap_or([0; 16]);
         let mut found = None;
-        for (index, ticket) in self.tickets.iter().enumerate() {
-            if same(&ticket.secret, &candidate) {
+        for (index, entry) in self.p2p_codes.iter().enumerate() {
+            if same(&entry.secret, &candidate) {
                 found = Some(index);
             }
         }
         found.filter(|_| secret.is_some())
     }
 
-    /// Whether `secret` is an outstanding ticket's, without using it up, so
-    /// the box answers a wrong secret before it says anything else.
-    pub(crate) fn holds_ticket(&mut self, secret: Option<&[u8; 16]>, now: Instant) -> bool {
-        self.find_ticket(secret, now).is_some()
+    /// Whether `secret` belongs to a valid pairing code, without using it
+    /// up. The box then answers a wrong secret before it says anything else.
+    pub(crate) fn p2p_code_outstanding(&mut self, secret: Option<&[u8; 16]>, now: Instant) -> bool {
+        self.find_p2p_code(secret, now).is_some()
     }
 
-    /// Uses up the outstanding ticket whose secret is `secret` and says
-    /// whether it was ephemeral; `None` for a wrong, malformed, expired or
-    /// used secret. A miss counts nowhere and voids nothing: 128 random bits
-    /// are not guessed, so a pause or a void would only let anyone who knows
+    /// Uses up the valid pairing code whose secret is `secret` and says
+    /// whether it was ephemeral. `None` for a wrong, malformed, expired or
+    /// used secret. A miss counts nowhere and voids nothing. Nobody guesses
+    /// 128 random bits, so a pause or a void would only let anyone who knows
     /// the box's id stop the owner's pairing.
-    pub(crate) fn claim_ticket(&mut self, secret: Option<&[u8; 16]>, now: Instant) -> Option<bool> {
-        let index = self.find_ticket(secret, now)?;
-        Some(self.tickets.remove(index).ephemeral)
+    pub(crate) fn claim_p2p_code(
+        &mut self,
+        secret: Option<&[u8; 16]>,
+        now: Instant,
+    ) -> Option<bool> {
+        let index = self.find_p2p_code(secret, now)?;
+        Some(self.p2p_codes.remove(index).ephemeral)
     }
 
-    /// Whether a ticket is outstanding, which is when the box admits pairing
-    /// connections from keys it does not know. Wrong codes do not close it.
-    pub(crate) fn takes_tickets(&mut self, now: Instant) -> bool {
+    /// Whether a pairing code is valid. Only then does the box admit pairing
+    /// connections from keys it does not know. Wrong short codes change
+    /// nothing here.
+    pub(crate) fn takes_p2p_codes(&mut self, now: Instant) -> bool {
         self.prune(now);
-        !self.tickets.is_empty()
+        !self.p2p_codes.is_empty()
     }
 
-    /// When the last outstanding ticket expires; `None` without one.
-    pub(crate) fn tickets_until(&mut self, now: Instant) -> Option<Instant> {
+    /// When the last valid pairing code expires. `None` without one.
+    pub(crate) fn p2p_codes_until(&mut self, now: Instant) -> Option<Instant> {
         self.prune(now);
-        self.tickets.iter().map(|ticket| ticket.expires).max()
+        self.p2p_codes.iter().map(|entry| entry.expires).max()
     }
 
-    /// Whether a code or a ticket is still valid, which keeps an idle daemon
-    /// running so it does not vanish with it.
+    /// Whether a short code or a pairing code is still valid. That keeps an
+    /// idle daemon running, so the code does not vanish with it.
     pub(crate) fn outstanding(&mut self, now: Instant) -> bool {
         self.prune(now);
-        !self.codes.is_empty() || !self.tickets.is_empty()
+        !self.codes.is_empty() || !self.p2p_codes.is_empty()
     }
 
-    /// Voids every outstanding code and ticket; recent failures still count.
+    /// Voids every valid short code and pairing code. Recent failures still
+    /// count.
     pub(crate) fn void(&mut self) {
         self.codes.clear();
-        self.tickets.clear();
+        self.p2p_codes.clear();
     }
 
-    /// Forgets expired codes and tickets and failures older than the window.
+    /// Forgets expired short codes and pairing codes, and failures older
+    /// than the window.
     fn prune(&mut self, now: Instant) {
         self.codes.retain(|code| code.expires > now);
-        self.tickets.retain(|ticket| ticket.expires > now);
+        self.p2p_codes.retain(|entry| entry.expires > now);
         while self
             .failures
             .front()
@@ -371,13 +379,14 @@ fn client_address(ssh: Option<&str>) -> Option<String> {
         .map(str::to_owned)
 }
 
-/// `remote.pair` parameters. Without `ticket` only a code is minted, as
-/// before tickets existed, so a client that asks for none opens no listener.
+/// `remote.pair` parameters. Without `p2p_code` only a short code is minted,
+/// as before peer-to-peer pairing existed, so such a request opens no
+/// listener.
 #[derive(Debug, Default, Deserialize)]
 struct PairParams {
-    /// Mint a pairing ticket too.
+    /// Mint a pairing code instead of a short code.
     #[serde(default)]
-    ticket: bool,
+    p2p_code: bool,
     /// The client forgets the box once it stays unreachable for an hour.
     #[serde(default)]
     ephemeral: bool,
@@ -402,11 +411,11 @@ struct Paired {
     paired_at: i64,
     last_seen: Option<i64>,
     pairings: usize,
-    /// The short form of the most recently used of its ticket keys.
+    /// The short form of the most recently used of its peer-to-peer keys.
     p2p_key: Option<String>,
 }
 
-/// Token `pairings` and the clients `p2p` paired by ticket, grouped by
+/// Token `pairings` and the clients `p2p` paired peer to peer, grouped by
 /// client id, in the order of each client's first appearance there.
 fn by_client(pairings: &[RemotePairing], p2p: &[P2pClient]) -> Vec<Paired> {
     let mut clients: Vec<Paired> = Vec::new();
@@ -418,7 +427,7 @@ fn by_client(pairings: &[RemotePairing], p2p: &[P2pClient]) -> Vec<Paired> {
             pairing.last_seen,
         )
     });
-    let tickets = p2p.iter().map(|client| {
+    let keys = p2p.iter().map(|client| {
         (
             &client.client_id,
             &client.name,
@@ -426,7 +435,7 @@ fn by_client(pairings: &[RemotePairing], p2p: &[P2pClient]) -> Vec<Paired> {
             client.last_seen,
         )
     });
-    for (id, name, paired_at, last_seen) in tokens.chain(tickets) {
+    for (id, name, paired_at, last_seen) in tokens.chain(keys) {
         let recent = last_seen.unwrap_or(paired_at);
         match clients.iter_mut().find(|c| c.id == *id) {
             Some(client) => {
@@ -492,13 +501,13 @@ pub(super) fn allow_connections(home: &std::path::Path) -> (bool, bool) {
 }
 
 impl Inner {
-    /// `remote.pair`: a new one-time code, and with `ticket` a pairing ticket
-    /// too, which starts the peer-to-peer listener until it is used or
-    /// expires. `connections_off` when this machine's user config turns
-    /// clients away, `pairing_paused` while wrong codes refuse every code,
-    /// `p2p_unavailable` when the endpoint cannot listen or tell its address.
-    /// While codes are paused a ticket still goes out, without a code and
-    /// with `code_paused_ms`. Neither the code nor the ticket is logged.
+    /// `remote.pair`: a new one-time short code. With `p2p_code` it mints a
+    /// pairing code instead, which starts the peer-to-peer listener until it
+    /// is used or expires. Errors: `connections_off` when this machine's user
+    /// config turns clients away, `pairing_paused` while wrong short codes
+    /// refuse every short code, and `p2p_unavailable` when the endpoint
+    /// cannot listen or tell its address. The pause does not stop a pairing
+    /// code. Neither kind of code is logged.
     pub(crate) async fn pair_method(self: &Arc<Self>, value: Value) -> Result<Value, RpcError> {
         let args: PairParams = params(value)?;
         let home = self.opts.home.clone();
@@ -509,54 +518,37 @@ impl Inner {
             return Err(connections_off(invalid));
         }
         let expires_at_ms = now_ms().saturating_add(PAIRING_CODE_TTL_MS);
-        if !args.ticket {
-            let minted = lock(&self.remote.codes).mint(Instant::now());
-            let code = match minted {
-                Ok(code) => code,
-                Err(MintError::Paused(wait)) => return Err(paused(wait)),
-                Err(MintError::Random(error)) => return Err(random_error(error)),
-            };
-            tracing::info!(expires_at_ms, "issued a pairing code");
+        if args.p2p_code {
+            let p2p_code = self.mint_p2p_code(args.ephemeral).await?;
+            tracing::info!(
+                expires_at_ms,
+                "issued a pairing code for peer-to-peer pairing"
+            );
             return Ok(json!({
-                "code": code,
+                "p2p_code": p2p_code,
                 "expires_at_ms": expires_at_ms,
                 "valid_ms": PAIRING_CODE_TTL_MS,
             }));
         }
-        // The ticket first: a code minted before a failed ticket would stay
-        // valid with nobody to type it.
-        let (ticket, secret) = self.mint_ticket(args.ephemeral).await?;
-        let mut answer = json!({
-            "ticket": ticket,
+        let minted = lock(&self.remote.codes).mint(Instant::now());
+        let code = match minted {
+            Ok(code) => code,
+            Err(MintError::Paused(wait)) => return Err(paused(wait)),
+            Err(MintError::Random(error)) => return Err(random_error(error)),
+        };
+        tracing::info!(expires_at_ms, "issued a pairing code");
+        Ok(json!({
+            "code": code,
             "expires_at_ms": expires_at_ms,
             "valid_ms": PAIRING_CODE_TTL_MS,
-        });
-        let minted = lock(&self.remote.codes).mint(Instant::now());
-        match minted {
-            Ok(code) => answer["code"] = Value::from(code),
-            // Wrong codes pause codes only: the ticket goes out without one.
-            Err(MintError::Paused(wait)) => answer["code_paused_ms"] = Value::from(millis(wait)),
-            Err(MintError::Random(error)) => {
-                self.take_back_ticket(&secret).await;
-                return Err(random_error(error));
-            }
-        }
-        tracing::info!(
-            expires_at_ms,
-            code = answer.get("code").is_some(),
-            "issued a pairing ticket"
-        );
-        Ok(answer)
+        }))
     }
 
-    /// A ticket for `remote.pair`, as text with its secret: mints the
-    /// secret, listens and reads the address to put in it. A failure takes
-    /// the secret back and applies the listening rule again, so a ticket
-    /// nobody got leaves no listener behind.
-    async fn mint_ticket(
-        self: &Arc<Self>,
-        ephemeral: bool,
-    ) -> Result<(String, [u8; 16]), RpcError> {
+    /// A pairing code for `remote.pair`, as text. Mints the secret, listens
+    /// and reads the address to put in it. A failure takes the secret back
+    /// and applies the listening rule again, so a pairing code nobody got
+    /// leaves no listener behind.
+    async fn mint_p2p_code(self: &Arc<Self>, ephemeral: bool) -> Result<String, RpcError> {
         let Some(endpoint) = self
             .integ
             .peer
@@ -565,49 +557,52 @@ impl Inner {
         else {
             return Err(RpcError::new(
                 "not_supported_yet",
-                json!({"feature": "pairing by ticket"}),
+                json!({"feature": "peer-to-peer pairing"}),
                 1,
             ));
         };
         // Listening before the paired keys are pinned, or without them after
-        // a failed load, would refuse those clients for good; unreachable,
+        // a failed load, would refuse those clients for good. Unreachable,
         // they keep trying.
         if self.remote.peer.load_failed().await {
-            tracing::warn!("refused a pairing ticket: the clients paired by ticket cannot be read");
+            tracing::warn!(
+                "refused to mint a pairing code: the clients paired peer to peer cannot be read"
+            );
             return Err(RpcError::new(
                 "p2p_unavailable",
-                json!({"message": super::peer::LOAD_FAILED_TICKET}),
+                json!({"message": super::peer::LOAD_FAILED_P2P_CODE}),
                 1,
             ));
         }
-        let minted = lock(&self.remote.codes).mint_ticket(ephemeral, Instant::now());
+        let minted = lock(&self.remote.codes).mint_p2p_code(ephemeral, Instant::now());
         let secret = minted.map_err(random_error)?;
         let addr = match self.refresh_listening().await {
             Ok(()) => endpoint.addr().await.map_err(|error| error.to_string()),
             Err(error) => Err(error.to_string()),
         };
-        // A ticket without its relay works on a LAN only and fails across
-        // NATs with a reason that points elsewhere, so it is not handed out.
+        // A pairing code without its relay works on a LAN only. Across NATs
+        // it fails with a reason that points elsewhere, so it is not handed
+        // out.
         let addr = addr.and_then(|addr| match &addr.relay {
-            Some(relay) if relay.len() > Ticket::MAX_RELAY => Err(format!(
-                "the relay URL {relay} is longer than {} bytes, so a ticket cannot hold it; \
-                 shorten remote.relays",
-                Ticket::MAX_RELAY
+            Some(relay) if relay.len() > P2pCode::MAX_RELAY => Err(format!(
+                "the relay URL {relay} is longer than {} bytes, so a pairing code cannot hold \
+                 it; shorten remote.relays",
+                P2pCode::MAX_RELAY
             )),
             _ => Ok(addr),
         });
         match addr {
             Ok(addr) => {
-                let ticket = Ticket {
+                let p2p_code = P2pCode {
                     addr,
-                    secret: TicketSecret(secret),
+                    secret: P2pCodeSecret(secret),
                     ephemeral,
                 };
-                Ok((ticket.encode(), secret))
+                Ok(p2p_code.encode())
             }
             Err(message) => {
-                self.take_back_ticket(&secret).await;
-                tracing::warn!(%message, "cannot hand out a pairing ticket");
+                self.take_back_p2p_code(&secret).await;
+                tracing::warn!(%message, "cannot hand out a pairing code");
                 Err(RpcError::new(
                     "p2p_unavailable",
                     json!({"message": message}),
@@ -617,12 +612,12 @@ impl Inner {
         }
     }
 
-    /// Takes back a minted ticket nobody got, then applies the listening
-    /// rule, so it leaves no listener behind.
-    async fn take_back_ticket(self: &Arc<Self>, secret: &[u8; 16]) {
-        lock(&self.remote.codes).drop_ticket(secret);
+    /// Takes back a minted pairing code nobody got, then applies the
+    /// listening rule, so it leaves no listener behind.
+    async fn take_back_p2p_code(self: &Arc<Self>, secret: &[u8; 16]) {
+        lock(&self.remote.codes).drop_p2p_code(secret);
         if let Err(error) = self.refresh_listening().await {
-            tracing::debug!(%error, "cannot stop listening after a failed ticket");
+            tracing::debug!(%error, "cannot stop listening after a failed pairing code");
         }
     }
 
@@ -752,7 +747,7 @@ impl Inner {
                     "last_seen_ms": client.last_seen,
                     "connections": [],
                 });
-                // Only on clients paired by ticket, so other answers stay as they were.
+                // Only on clients paired peer to peer, so other answers stay as they were.
                 if let Some(key) = client.p2p_key {
                     item["transport"] = Value::from("p2p");
                     item["key"] = Value::from(key);
@@ -801,7 +796,7 @@ impl Inner {
     /// order: a feed that starts meanwhile finds the pairing gone
     /// ([`RegistryParams::paired`](devlanes_proto::remote::RegistryParams::paired)).
     /// A client connected without pairing cannot be revoked; the answer says
-    /// so (`unpaired`). A client paired by ticket loses its pinned key too,
+    /// so (`unpaired`). A client paired peer to peer loses its pinned key too,
     /// and its sessions are closed with the refused-key reason.
     pub(crate) async fn revoke_method(self: &Arc<Self>, value: Value) -> Result<Value, RpcError> {
         let args: RevokeParams = required(value)?;
@@ -847,7 +842,7 @@ impl Inner {
             .remote
             .end_feeds(|id| ids.iter().any(|revoked| revoked == id));
         self.close_peers(&keys);
-        // Last: with no client and no ticket left the endpoint stops
+        // Last: with no client and no pairing code left the endpoint stops
         // listening, after `close_peer` sent the refusal while it listened.
         if let Err(error) = self.refresh_listening().await {
             tracing::warn!(%error, "cannot apply the listening rule after a revoke");
@@ -864,8 +859,8 @@ impl Inner {
     }
 
     /// After `daemon reset-state` deleted every pairing while holding `rule`,
-    /// the guard of [`Inner::pairing_rule`]: voids the outstanding codes and
-    /// tickets, unpins every key and ends every client's session, so no
+    /// the guard of [`Inner::pairing_rule`]: voids the valid short codes and
+    /// pairing codes, unpins every key and ends every client's session, so no
     /// client keeps a box that no longer knows it, then stops listening.
     /// Recent failed attempts still count.
     pub(crate) async fn forget_pairings(self: &Arc<Self>, rule: tokio::sync::MutexGuard<'_, ()>) {
@@ -1076,83 +1071,85 @@ mod tests {
         Ok(())
     }
 
-    /// A ticket's secret works once, with the ticket's flag, and not after
-    /// it expired; until then it opens pairing to unknown keys.
+    /// A pairing code's secret works once, with the code's flag, and not
+    /// after it expired. Until then it opens pairing to unknown keys.
     #[test]
-    fn a_ticket_is_used_once_and_expires() {
+    fn a_p2p_code_is_used_once_and_expires() {
         let start = Instant::now();
         let mut codes = Codes::default();
-        let secret = codes.mint_ticket(true, start).expect("ticket");
-        assert!(codes.takes_tickets(start));
+        let secret = codes.mint_p2p_code(true, start).expect("pairing code");
+        assert!(codes.takes_p2p_codes(start));
         assert!(codes.outstanding(start), "keeps an idle daemon up");
         assert!(
-            codes.holds_ticket(Some(&secret), start),
+            codes.p2p_code_outstanding(Some(&secret), start),
             "checked, not used"
         );
         assert_eq!(
-            codes.claim_ticket(Some(&secret), start + MINUTE),
+            codes.claim_p2p_code(Some(&secret), start + MINUTE),
             Some(true)
         );
-        assert!(!codes.takes_tickets(start + MINUTE));
+        assert!(!codes.takes_p2p_codes(start + MINUTE));
         assert_eq!(
-            codes.claim_ticket(Some(&secret), start + MINUTE),
+            codes.claim_p2p_code(Some(&secret), start + MINUTE),
             None,
             "used up"
         );
 
-        let late = codes.mint_ticket(false, start).expect("ticket");
-        assert_eq!(codes.tickets_until(start), Some(start + CODE_TTL));
-        assert!(codes.takes_tickets(start + CODE_TTL - Duration::from_millis(1)));
-        assert_eq!(codes.tickets_until(start + CODE_TTL), None);
-        assert!(!codes.holds_ticket(Some(&late), start + CODE_TTL));
+        let late = codes.mint_p2p_code(false, start).expect("pairing code");
+        assert_eq!(codes.p2p_codes_until(start), Some(start + CODE_TTL));
+        assert!(codes.takes_p2p_codes(start + CODE_TTL - Duration::from_millis(1)));
+        assert_eq!(codes.p2p_codes_until(start + CODE_TTL), None);
+        assert!(!codes.p2p_code_outstanding(Some(&late), start + CODE_TTL));
         assert_eq!(
-            codes.claim_ticket(Some(&late), start + CODE_TTL),
+            codes.claim_p2p_code(Some(&late), start + CODE_TTL),
             None,
             "expired"
         );
     }
 
     /// Wrong or malformed secrets, however many, count nowhere and void
-    /// nothing: the ticket and a code minted before them still work, and
-    /// codes are not paused.
+    /// nothing. The pairing code and a short code minted before them still
+    /// work, and short codes are not paused.
     #[test]
     fn wrong_secrets_pause_and_void_nothing() {
         let start = Instant::now();
         let mut codes = Codes::default();
         let code = codes.mint(start).expect("code");
-        let secret = codes.mint_ticket(false, start).expect("ticket");
+        let secret = codes.mint_p2p_code(false, start).expect("pairing code");
         let mut wrong = secret;
         wrong[0] ^= 1;
         for _ in 0..MAX_FAILURES * 2 {
-            assert_eq!(codes.claim_ticket(Some(&wrong), start), None);
-            assert_eq!(codes.claim_ticket(None, start), None);
+            assert_eq!(codes.claim_p2p_code(Some(&wrong), start), None);
+            assert_eq!(codes.claim_p2p_code(None, start), None);
         }
         assert!(codes.failures.is_empty());
         assert_eq!(codes.locked_for(start), None);
         assert_eq!(codes.claim(&code, start), Ok(()), "the code still works");
-        assert_eq!(codes.claim_ticket(Some(&secret), start), Some(false));
+        assert_eq!(codes.claim_p2p_code(Some(&secret), start), Some(false));
     }
 
-    /// Wrong codes pause codes only: pairing connections are still let in,
-    /// a ticket minted before or during the pause works, and a wrong code
-    /// voids no ticket.
+    /// Wrong short codes pause short codes only. Pairing connections are
+    /// still let in, and a pairing code minted before or during the pause
+    /// works. A wrong short code voids no pairing code.
     #[test]
-    fn wrong_codes_pause_codes_and_leave_tickets_usable() {
+    fn wrong_short_codes_pause_them_and_leave_p2p_codes_usable() {
         let start = Instant::now();
         let mut codes = Codes::default();
-        let before = codes.mint_ticket(false, start).expect("ticket");
+        let before = codes.mint_p2p_code(false, start).expect("pairing code");
         for _ in 0..MAX_FAILURES {
             assert_eq!(codes.claim("0000-0000", start), Err(Refusal::Wrong));
         }
         assert!(matches!(codes.mint(start), Err(MintError::Paused(_))));
-        assert!(codes.takes_tickets(start));
-        let during = codes.mint_ticket(true, start).expect("ticket while paused");
+        assert!(codes.takes_p2p_codes(start));
+        let during = codes
+            .mint_p2p_code(true, start)
+            .expect("pairing code while paused");
         assert_eq!(
-            codes.claim_ticket(Some(&before), start + MINUTE),
+            codes.claim_p2p_code(Some(&before), start + MINUTE),
             Some(false)
         );
         assert_eq!(
-            codes.claim_ticket(Some(&during), start + MINUTE),
+            codes.claim_p2p_code(Some(&during), start + MINUTE),
             Some(true)
         );
     }
@@ -1186,9 +1183,9 @@ mod tests {
         Ok(())
     }
 
-    /// A client's pairings, by token and by ticket, make one entry: the name
-    /// of the one used last, the first pairing time, the last connection,
-    /// their count and the key of its ticket pairing.
+    /// A client's pairings, by token and peer to peer, make one entry. It
+    /// has the name of the one used last, the first pairing time, the last
+    /// connection, their count and the key of its peer-to-peer pairing.
     #[test]
     fn pairings_are_grouped_by_client() {
         let pairing =
@@ -1199,7 +1196,7 @@ mod tests {
                 paired_at,
                 last_seen,
             };
-        let ticket = |id: &str, name: &str, key: char, paired_at: i64| P2pClient {
+        let p2p = |id: &str, name: &str, key: char, paired_at: i64| P2pClient {
             peer_key: key.to_string().repeat(64),
             client_id: id.into(),
             name: name.into(),
@@ -1213,14 +1210,14 @@ mod tests {
                 pairing("dl_cid_b", "desk", 4, None),
                 pairing("dl_cid_d", "nas", 1, Some(30)),
             ],
-            // The desk paired by ticket since, under a new name; another
-            // client only by ticket; the NAS has two keys, the older listed
-            // first, and a token pairing used after both.
+            // The desk paired peer to peer since, under a new name. Another
+            // client paired only peer to peer. The NAS has two keys, the
+            // older listed first, and a token pairing used after both.
             &[
-                ticket("dl_cid_b", "desk-2", 'b', 6),
-                ticket("dl_cid_c", "tower", 'c', 7),
-                ticket("dl_cid_d", "nas", 'f', 10),
-                ticket("dl_cid_d", "nas", 'e', 20),
+                p2p("dl_cid_b", "desk-2", 'b', 6),
+                p2p("dl_cid_c", "tower", 'c', 7),
+                p2p("dl_cid_d", "nas", 'f', 10),
+                p2p("dl_cid_d", "nas", 'e', 20),
             ],
         );
         assert_eq!(
