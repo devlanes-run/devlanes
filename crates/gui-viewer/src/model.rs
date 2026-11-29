@@ -224,6 +224,9 @@ struct Win {
     pointer: Option<Point>,
     /// Since when the window shows Closed.
     closed_since: Option<Instant>,
+    /// It showed Waiting for the app right before Closed: the app closed it
+    /// while the service runs.
+    waited: bool,
 }
 
 /// The viewer's state and decisions.
@@ -357,6 +360,7 @@ impl Viewer {
         let size = win.resize.reconnected(info.size, now);
         win.lock = info.lock;
         win.closed_since = None;
+        win.waited = false;
         win.info = info;
         if win.open {
             let local = win.local;
@@ -390,6 +394,7 @@ impl Viewer {
             texted: Vec::new(),
             pointer: None,
             closed_since: None,
+            waited: false,
             info,
         });
         if !hidden {
@@ -440,13 +445,17 @@ impl Viewer {
                     if win.open {
                         ui.close(win.local);
                     }
-                    // The host removes a window it showed Closed only while
-                    // the service runs (the app closed it); a stopped
-                    // service keeps its windows until the connection ends.
-                    // Without windows left, the viewer waits for the app's
-                    // next one.
-                    self.closed_by_host = !self.windows.is_empty()
-                        && self.windows.iter().all(|win| win.lock == LockState::Closed);
+                    // The app closed it while the service runs: the host
+                    // showed it Waiting for the app's next window, then
+                    // Closed, then removed it. Without windows left, the
+                    // viewer waits for the app's next one. A window of a
+                    // stopped service goes Closed without Waiting first, and
+                    // its removal (an app ending after its unit's exit) does
+                    // not undo the service's end.
+                    if win.waited {
+                        self.closed_by_host = !self.windows.is_empty()
+                            && self.windows.iter().all(|win| win.lock == LockState::Closed);
+                    }
                 }
             }
             Event::Frame(decoded) => {
@@ -460,8 +469,12 @@ impl Viewer {
             }
             Event::Lock { window, state } => {
                 if let Some(index) = self.index_of(window) {
-                    self.windows[index].lock = state;
-                    self.windows[index].resize.client_reported();
+                    let win = &mut self.windows[index];
+                    if state == LockState::Closed {
+                        win.waited = win.lock == LockState::Waiting;
+                    }
+                    win.lock = state;
+                    win.resize.client_reported();
                 }
                 // Remembered, since windows that showed Closed go away
                 // before the connection ends.
@@ -548,7 +561,7 @@ impl Viewer {
             return;
         }
         if self.closed_by_host {
-            self.over(now);
+            self.over(now, "the host showed every window Closed");
         } else {
             self.link = Link::Down;
             self.check_at = self.can_check.then_some(now + CHECK_AFTER);
@@ -577,7 +590,11 @@ impl Viewer {
             Check::Unknown => false,
         };
         if gone {
-            self.over(now);
+            let cause = match check {
+                Check::Gone => "the daemon says the service no longer runs",
+                _ => "the daemon stayed away",
+            };
+            self.over(now, cause);
             self.redraw_changed(now, ui);
         } else {
             self.check_at = Some(now + CHECK_AFTER);
@@ -585,8 +602,10 @@ impl Viewer {
     }
 
     /// The service is gone: every window shows Closed, nothing reconnects,
-    /// and the viewer ends after [`CLOSED_LINGER`].
-    fn over(&mut self, now: Instant) {
+    /// and the viewer ends after [`CLOSED_LINGER`]; `cause` says why, in the
+    /// log.
+    fn over(&mut self, now: Instant, cause: &str) {
+        tracing::info!(cause, "the GUI service is gone; the viewer ends shortly");
         self.link = Link::Over;
         self.check_at = None;
         self.end_at = Some(now + CLOSED_LINGER);
@@ -939,6 +958,7 @@ impl Viewer {
             self.out.push(Out::CheckUnit);
         }
         if self.end_at.is_some_and(|at| now >= at) {
+            tracing::info!("the end timer fired; the viewer exits");
             self.end_at = None;
             for win in &mut self.windows {
                 if win.open {

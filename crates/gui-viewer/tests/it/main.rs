@@ -330,14 +330,16 @@ fn a_viewer_whose_app_closed_its_last_window_waits_for_the_next() {
     // The app closes that one too, and the service restarts: its new host
     // is dialed again and its window opens.
     let restart = at(t0, 20_000);
-    viewer.event(
-        Event::Lock {
-            window: WindowId(2),
-            state: LockState::Closed,
-        },
-        restart,
-        &mut ui,
-    );
+    for state in [LockState::Waiting, LockState::Closed] {
+        viewer.event(
+            Event::Lock {
+                window: WindowId(2),
+                state,
+            },
+            restart,
+            &mut ui,
+        );
+    }
     viewer.event(Event::WindowRemoved(WindowId(2)), restart, &mut ui);
     assert_eq!(ui.take(), [Call::Close(later)]);
     viewer.disconnected(restart, &mut ui);
@@ -349,6 +351,14 @@ fn a_viewer_whose_app_closed_its_last_window_waits_for_the_next() {
         matches!(ui.take()[..], [Call::Open(_, ref title)] if title == "again"),
         "the new host's window opens"
     );
+
+    // A stop shows the window Closed without Waiting first; its removal
+    // after that (the app ending with its unit) still ends the viewer.
+    let (mut viewer, mut ui, _) = one_window(Os::Windows, true);
+    viewer.event(lock(LockState::Closed), t0, &mut ui);
+    viewer.event(Event::WindowRemoved(WindowId(1)), t0, &mut ui);
+    viewer.disconnected(t0, &mut ui);
+    assert_eq!(viewer.take_out(), [Out::StopReconnecting]);
 }
 
 /// The outer close button closes only the local window when the app has a

@@ -302,10 +302,24 @@ impl ApplicationHandler<FromLink> for App {
         // another window of the service means focus left it.
         self.viewer.settle_focus(now);
         self.with_ui(event_loop, |viewer, ui| viewer.tick(now, ui));
-        event_loop.set_control_flow(match self.viewer.next_deadline() {
-            Some(at) => ControlFlow::WaitUntil(at),
-            None => ControlFlow::Wait,
-        });
+        event_loop.set_control_flow(control_flow(
+            event_loop.exiting(),
+            self.viewer.next_deadline(),
+        ));
+    }
+}
+
+/// How the event loop waits after a turn, `exiting` once the model ended
+/// the viewer, until `deadline`, the model's next one. An exit asked for in
+/// `about_to_wait` takes effect only once the loop wakes again: winit's
+/// Windows backend checks it after `MsgWaitForMultipleObjectsEx` returns.
+/// With a window open some message soon comes; a viewer with no window left
+/// would wait for ever, so an exiting loop does not wait at all.
+fn control_flow(exiting: bool, deadline: Option<Instant>) -> ControlFlow {
+    match (exiting, deadline) {
+        (true, _) => ControlFlow::Poll,
+        (false, Some(at)) => ControlFlow::WaitUntil(at),
+        (false, None) => ControlFlow::Wait,
     }
 }
 
@@ -592,5 +606,20 @@ impl Windows for Os<'_> {
     /// Ends the event loop.
     fn exit(&mut self) {
         self.event_loop.exit();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A viewer that ended does not wait for a message that may never come:
+    /// with no window left and no deadline, nothing else wakes the loop.
+    #[test]
+    fn an_exiting_loop_does_not_wait() {
+        assert_eq!(control_flow(true, None), ControlFlow::Poll);
+        let at = Instant::now();
+        assert_eq!(control_flow(false, Some(at)), ControlFlow::WaitUntil(at));
+        assert_eq!(control_flow(false, None), ControlFlow::Wait);
     }
 }

@@ -148,6 +148,7 @@ pub fn run(options: Options) -> Result<(), ViewerError> {
     let viewer = model::Viewer::new(frame::Os::current(), options.focus, options.check.is_some());
     let mut app = app::App::new(viewer, to_link, frames, tell, runtime.handle().clone());
     let ran = event_loop.run_app(&mut app).map_err(ViewerError::EventLoop);
+    tracing::info!("the viewer's event loop returned");
     runtime.shutdown_timeout(Duration::from_secs(1));
     match app.error {
         Some(error) => Err(error),
