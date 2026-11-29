@@ -1,16 +1,16 @@
 ---
-cargo/devlanes: minor
+cargo/devlanes: patch
 cargo/devlanes-cli: patch
-cargo/devlanes-config: minor
-cargo/devlanes-daemon: minor
+cargo/devlanes-config: patch
+cargo/devlanes-daemon: patch
 cargo/devlanes-gui: patch
-cargo/devlanes-mcp: minor
-cargo/devlanes-tui: minor
+cargo/devlanes-mcp: patch
+cargo/devlanes-tui: patch
 ---
 
-Added `gui: true` for services that open windows, so you can see and drive them from another machine.
+Added `services.<name>.gui` to show a Linux service's windows on any machine and drive them with `devlanes gui`.
 
-On a Linux machine the service runs on a display of its own, and `devlanes gui open` shows its windows on Linux, macOS or Windows; a box's windows open on your machine by themselves. On macOS and Windows a `gui: true` service runs as before.
+A box's windows open on your machine once it is connected, and `devlanes gui open` reopens them. On macOS and Windows the service runs with its windows on that machine's desktop. Everyone who works on a project with `gui: true` needs this release, because older releases refuse the key. [Run a desktop app and open its windows](https://devlanes.run/docs/how-to/services/desktop-apps/) has the steps.
 
 ```yaml
 services:
@@ -18,8 +18,6 @@ services:
     run: npm run dev
     gui: true
 ```
-
-Port names starting with `devlanes_` are reserved now, so a project file that names one stops loading: rename that port. On Linux, building `devlanes-gui` with `cargo install` needs `libpixman-1-dev`, `libxkbcommon-dev` and `pkg-config`.
 
 <!-- highlight
 title: See and drive desktop apps on a box
