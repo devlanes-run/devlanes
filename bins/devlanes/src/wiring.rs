@@ -1149,8 +1149,8 @@ impl RemoteConnector for BoxConnector {
 
 /// This machine's peer-to-peer endpoint, with the relays and port mapping
 /// of the user config read at daemon start. Building it binds nothing and
-/// reads no key: the daemon binds it only once a ticket is minted or a
-/// client paired by ticket exists.
+/// reads no key. The daemon binds it only once a pairing code is minted or
+/// a client is paired peer to peer.
 fn peer_endpoint(
     home: &std::path::Path,
     remote: &devlanes_config::RemoteConfig,
@@ -1159,19 +1159,19 @@ fn peer_endpoint(
         devlanes_transport_iroh::IrohOptions {
             key_file: home.join("p2p-key"),
             relays: remote.relays.clone(),
-            // n0's DNS (dns.iroh.link), whose docs allow production use "if
-            // you find performance acceptable"; a ticket carries the relay
-            // and addresses, so pairing does not wait for it. The endpoint
-            // ignores it without relays.
+            // n0's DNS (dns.iroh.link). Its docs allow production use "if
+            // you find performance acceptable". A pairing code carries the
+            // relay and addresses, so pairing does not wait for it. The
+            // endpoint ignores it without relays.
             address_lookup: true,
             port_mapping: remote.port_mapping,
         },
     ))
 }
 
-/// Serves clients paired by ticket from inside the daemon with the same
-/// services as `devlanes tunnel --stdio`, answered by this daemon over its
-/// own socket.
+/// Serves clients paired peer to peer from inside the daemon. It uses the
+/// same services as `devlanes tunnel --stdio`, answered by this daemon over
+/// its own socket.
 struct TunnelServing {
     paths: Paths,
     /// [`devlanes_tunnel::server_label`], read the first time a session

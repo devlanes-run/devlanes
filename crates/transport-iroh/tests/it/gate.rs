@@ -23,9 +23,10 @@ async fn relay() -> Result<(Server, String), BoxError> {
     Ok((server, format!("http://{addr}")))
 }
 
-/// A dial that knows only the box's id and relay, as from a ticket without
-/// addresses, still ends on a direct path: the relay carries the handshake
-/// and the address discovery, then hole punching finds the box.
+/// A dial that knows only the box's id and relay still ends on a direct
+/// path. A pairing code without addresses gives a dial just that. The relay
+/// carries the handshake and the address discovery, then hole punching
+/// finds the box.
 #[tokio::test]
 async fn a_box_known_only_by_its_relay_is_reached_directly() -> TestResult {
     bounded(Duration::from_secs(30), async {
@@ -88,7 +89,7 @@ async fn an_unanswering_relay_delays_only_the_first_addr() -> TestResult {
     .await
 }
 
-/// A ticket naming a relay this machine does not use cannot make the dial
+/// A pairing code naming a relay this machine does not use cannot make the dial
 /// contact it: the dial fails as transient, saying why, and a listener
 /// standing in for that relay on loopback got no connection by then. The
 /// client has a working relay of its own, so the foreign one is dropped by

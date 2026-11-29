@@ -1026,11 +1026,11 @@ pub struct Integrations {
     pub launch_checks: Vec<Arc<dyn LaunchCheck>>,
     /// Transports to boxes for `connect`.
     pub remote: Arc<dyn RemoteConnector>,
-    /// This machine's peer-to-peer endpoint, which dials boxes paired by
-    /// ticket and, with `box_serving`, serves clients paired that way;
-    /// `None` turns pairing by ticket off both ways.
+    /// This machine's peer-to-peer endpoint. It dials boxes paired peer to
+    /// peer. With `box_serving`, it also serves clients paired that way.
+    /// `None` turns peer-to-peer pairing off both ways.
     pub peer: Option<Arc<dyn devlanes_transport::PeerEndpoint>>,
-    /// What the box serves clients paired by ticket with; needed with `peer`.
+    /// What the box serves clients paired peer to peer with; needed with `peer`.
     pub box_serving: Option<Arc<dyn BoxServing>>,
     /// The `/etc/hosts` fallback; `None` leaves the hosts file alone.
     pub hosts: Option<Arc<crate::hosts::HostsFile>>,
@@ -1118,7 +1118,7 @@ pub trait RemoteConnector: Send + Sync {
     }
 }
 
-/// The protocol services the daemon serves a client paired by ticket with:
+/// The protocol services the daemon serves a client paired peer to peer with:
 /// the tunnel's, answered by this daemon over its own socket. The
 /// composition root wires it.
 pub trait BoxServing: Send + Sync {

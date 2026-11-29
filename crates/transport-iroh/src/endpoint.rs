@@ -46,11 +46,11 @@ const ONLINE_WAIT: Duration = Duration::from_secs(5);
 const TUNNEL_QUEUE: usize = 64;
 
 /// Admitted pairing connections waiting for `accept`, in a queue of their
-/// own: pairing admits any key while a ticket is outstanding, and a flood of
+/// own. Pairing admits any key while a pairing code is valid, and a flood of
 /// those must not push paired clients' sessions out.
 const PAIR_QUEUE: usize = 16;
 
-/// Socket addresses a ticket carries at most.
+/// Socket addresses a pairing code carries at most.
 const MAX_DIRECT_ADDRS: usize = 8;
 
 /// Streams a client may have open at once on a box: the session holds 512
@@ -189,7 +189,7 @@ struct Bound {
     accepting: tokio::task::JoinHandle<()>,
     /// Until when `addr` may wait for the relay and the first local
     /// addresses: once per bind, so a relay that does not answer costs the
-    /// first ticket the wait and no later one.
+    /// first pairing code the wait and no later one.
     settled_by: tokio::time::Instant,
     /// `p2p-port` existed but could not be read when this bound, so its
     /// ports are unknown and `keep_ports` must not write over it.
@@ -270,7 +270,7 @@ type ReleaseTask = futures_util::future::Shared<futures_util::future::BoxFuture<
 /// its relay connection and network checks stopped, its router mapping
 /// given up, until the next call binds again. Long enough that a person who
 /// pairs, fails and tries again within a few minutes pays one bind, short
-/// enough that an endpoint used once for a ticket does not sit on the relay
+/// enough that an endpoint used once for a pairing code does not sit on the relay
 /// for the daemon's life. A client retrying a box dials at least every 2
 /// minutes, and a box with clients listens, so neither is ever released.
 const IDLE_RELEASE: Duration = Duration::from_secs(5 * 60);
@@ -446,9 +446,9 @@ impl Shared {
 
     /// Records a session connection of `peer` until it closes.
     ///
-    /// Pairing connections are not recorded: any key may open one while a
-    /// ticket is outstanding, so recording them would let strangers grow
-    /// this map, and nothing closes a pairing connection by peer.
+    /// Pairing connections are not recorded. Any key may open one while a
+    /// pairing code is valid, so recording them would let strangers grow
+    /// this map. Nothing closes a pairing connection by peer.
     fn record(self: &Arc<Self>, peer: PeerId, connection: &endpoint::Connection) {
         let handle = connection.weak_handle();
         // Not `stable_id`: that is the address of the connection's
@@ -515,7 +515,7 @@ impl EndpointHooks for Gatekeeper {
         };
         let streams = match alpn {
             Alpn::Tunnel => BOX_STREAMS,
-            // The exchange is one stream, and while a ticket is outstanding
+            // The exchange is one stream, and while a pairing code is valid
             // any key gets here, so a stranger gets credit for that stream
             // and no more. The receive windows stay as the handshake
             // announced them: noq 1.5.0 cannot take back credit already
@@ -559,7 +559,7 @@ fn transport_config() -> QuicTransportConfig {
         .build()
 }
 
-/// Orders addresses for a ticket: public ones first, then private, link-local
+/// Orders addresses for a pairing code: public ones first, then private, link-local
 /// and loopback ones, each group in iroh's order.
 fn reach_rank(addr: &SocketAddr) -> u8 {
     match addr.ip() {
@@ -963,9 +963,9 @@ impl Inner {
         tasks.push(tokio::spawn(change));
     }
 
-    /// Removes `p2p-port` once the endpoint stopped listening: the daemon
-    /// stops when no ticket is outstanding and no client is paired, so
-    /// nothing depends on the ports any more, and keeping them would give a
+    /// Removes `p2p-port` once the endpoint stopped listening. The daemon
+    /// stops when no pairing code is valid and no client is paired, so
+    /// nothing depends on the ports any more. Keeping them would give a
     /// machine that listened once a fixed source port for every later dial.
     /// A detached task, like [`Inner::keep_ports`], in the same order.
     fn forget_ports(self: &Arc<Self>) {
@@ -1070,7 +1070,7 @@ impl Inner {
 
     /// Adds n0's resolvers (dns.iroh.link), each behind [`OwnRelays`]. n0's
     /// docs allow production use "if you find performance acceptable", and
-    /// tickets carry the relay and addresses, so pairing does not wait on
+    /// pairing codes carry the relay and addresses, so pairing does not wait on
     /// it. Resolvers only: an endpoint publishes while it listens.
     fn add_resolvers(&self, endpoint: &Endpoint) -> Result<(), PeerError> {
         let lookup = endpoint.address_lookup().map_err(|_| PeerError::Closed)?;
@@ -1093,7 +1093,7 @@ impl Inner {
     /// iroh opens a relay connection to any URL it is handed, also outside
     /// its relay map: a WebSocket upgrade to `<url>/relay` that carries this
     /// machine's public key, over plain `ws` for an `http` URL. A `PeerAddr`
-    /// comes from a ticket someone pasted, so a foreign relay could point
+    /// comes from a pairing code someone pasted, so a foreign relay could point
     /// that request at localhost, a LAN device or an internal host.
     fn target(&self, addr: &PeerAddr) -> Result<(EndpointAddr, Option<String>), PeerError> {
         let id = PublicKey::from_bytes(&addr.id.0).map_err(|_| PeerError::InvalidId(addr.id))?;
@@ -1153,7 +1153,7 @@ fn relay_host(url: &str) -> String {
 /// A resolver whose results name only this endpoint's own relays. A box
 /// publishes its address record itself, so without this a hostile box found
 /// by id could make a dial open a relay connection to a URL of its choice,
-/// as a hostile ticket could (see `IrohEndpoint::target`). Direct addresses
+/// as a hostile pairing code could (see `IrohEndpoint::target`). Direct addresses
 /// and user data pass unchanged.
 #[derive(Debug)]
 struct OwnRelays<L> {
@@ -1373,7 +1373,7 @@ impl Inner {
     /// Waits for the relay and for the first local addresses only until
     /// [`ONLINE_WAIT`] after the bind: the first call after a bind may wait,
     /// later ones return at once with what is known, so a relay that never
-    /// answers does not cost every ticket 5 seconds. The endpoint keeps
+    /// answers does not cost every pairing code 5 seconds. The endpoint keeps
     /// trying the relay, so a later call names the home relay once reached.
     async fn addr(self: &Arc<Self>) -> Result<PeerAddr, PeerError> {
         // Held to the end: the waits below are part of the call.
@@ -1794,7 +1794,7 @@ mod tests {
                 .is_none_or(|port| std::net::UdpSocket::bind((Ipv6Addr::UNSPECIFIED, port)).is_ok())
     }
 
-    /// The IPv4 port the endpoint reports for a ticket, binding it if needed.
+    /// The IPv4 port the endpoint reports for a pairing code, binding it if needed.
     async fn v4_port(inner: &Arc<Inner>) -> Result<u16, Box<dyn std::error::Error>> {
         let addr = inner.addr().await?;
         let port = addr.direct.iter().find(|addr| addr.is_ipv4());
@@ -2035,11 +2035,11 @@ mod tests {
         .await
     }
 
-    /// `listen(None)` on an endpoint that never bound, as the daemon calls it
-    /// at startup when nothing needs a listener and after every revoke and
-    /// ticket expiry, removes a `p2p-port` left behind and does nothing
-    /// else: no key file and no bind, which would contact the relay and the
-    /// router on a machine that never used P2P.
+    /// `listen(None)` on an endpoint that never bound only removes a
+    /// `p2p-port` left behind. It creates no key file and binds nothing.
+    /// The daemon calls it at startup when nothing needs a listener, and
+    /// after every revoke and expired pairing code. A bind there would
+    /// contact the relay and the router on a machine that never used P2P.
     #[tokio::test]
     async fn stopping_an_unbound_endpoint_only_removes_the_ports() -> TestResult {
         bounded(async {
