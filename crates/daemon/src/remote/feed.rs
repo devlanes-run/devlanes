@@ -392,6 +392,16 @@ pub(crate) fn build(
                     for port in &mut listed {
                         port.address = address;
                     }
+                    // Without a GUI host (macOS and Windows) nothing listens
+                    // on the GUI port, which the lane's block still reserves:
+                    // a client would mirror it and open a viewer for nothing.
+                    if unit
+                        .gui
+                        .as_ref()
+                        .is_some_and(|gui| gui.host == devlanes_proto::GUI_HOST_NONE)
+                    {
+                        listed.retain(|port| port.name != devlanes_proto::GUI_PORT);
+                    }
                     listed
                 } else {
                     Vec::new()
@@ -590,5 +600,31 @@ mod tests {
             [4100, 4102, 4103],
             "the idle worker's port is kept free"
         );
+    }
+
+    /// A GUI service that runs without a GUI host, as on macOS and Windows,
+    /// keeps its own ports but not the GUI port, where nothing listens; one
+    /// with a host lists both, so a client mirrors it.
+    #[test]
+    fn a_gui_service_without_a_host_publishes_no_gui_port() {
+        let desktop = |name: &str, host: &str, base: u16| {
+            json!({"name": name, "lane": "app@1", "state": "ready", "pid": 1, "exit_code": null,
+                   "ports": {"default": base, "devlanes_gui": base + 1}, "urls": [],
+                   "actor": {"kind": "human"}, "reason": null, "kind": "service",
+                   "gui": {"host": host}})
+        };
+        let lanes: Vec<LaneSummary> = serde_json::from_value(json!([{
+            "reference": "app@1", "project": "app", "index": 1, "branch": "x",
+            "path": "/w", "state": "running", "config_changed": false,
+            "domain": "app1.localhost",
+            "units": [desktop("plain", "none", 4100), desktop("hosted", "running", 4110)]
+        }]))
+        .expect("lane summaries");
+        let mirrored: Vec<u16> = build(lanes, &[], None)
+            .mirrored_ports()
+            .keys()
+            .copied()
+            .collect();
+        assert_eq!(mirrored, [4100, 4110, 4111]);
     }
 }
