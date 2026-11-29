@@ -251,6 +251,40 @@ fn the_committed_stream_decodes_to_the_grid() {
     }
 }
 
+/// Every frame of the committed stream comes out of the call that decodes
+/// it, on fresh decoders over and over: a decoder that hands a picture back
+/// only with a later input (worker threads not done yet, a decoder that
+/// holds frames back) shows every picture a frame late. Bounded in time, so
+/// a slow machine runs fewer rounds.
+#[test]
+fn every_frame_comes_out_of_its_own_decode_call() {
+    let found = h264();
+    if found.decoders.is_empty() {
+        skip("decode", &found.decode);
+    }
+    for decoders in found.decoders {
+        bounded(move || {
+            let units = fixture();
+            let start = std::time::Instant::now();
+            let mut rounds = 0;
+            while rounds < 300 && (rounds < 20 || start.elapsed() < Duration::from_secs(20)) {
+                let mut decoder = decoders.decoder().expect("a decoder");
+                for (index, unit) in units.iter().enumerate() {
+                    let picture = decoder.decode(&packet(unit, index == 0));
+                    match picture {
+                        Ok(Some(_)) => {}
+                        other => panic!(
+                            "round {rounds}, frame {index} from {:?}: {other:?}",
+                            decoders.offer()
+                        ),
+                    }
+                }
+                rounds += 1;
+            }
+        });
+    }
+}
+
 /// A packet of the fixture's size.
 fn packet(payload: &[u8], keyframe: bool) -> Packet<'_> {
     Packet {
