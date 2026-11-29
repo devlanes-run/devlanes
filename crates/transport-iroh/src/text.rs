@@ -1,6 +1,6 @@
 //! Text another machine controls, made safe to show.
 //!
-//! A box (or anyone who wrote a ticket) chooses the reason bytes of a QUIC
+//! A box (or anyone who wrote a pairing code) chooses the reason bytes of a QUIC
 //! close and the relay URL in a `PeerAddr`, and noq writes a close reason
 //! with `String::from_utf8_lossy`. The daemon shows link failures in a
 //! terminal, so such text never reaches a message or a log line as it came.

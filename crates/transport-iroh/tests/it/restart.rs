@@ -1,5 +1,5 @@
 //! The endpoint's ports across restarts, read from the addresses it reports
-//! for a ticket: a client that stored them must reach the box again after
+//! for a pairing code: a client that stored them must reach the box again after
 //! the box's daemon restarts, also with no relay. Only an endpoint that
 //! listened keeps them.
 

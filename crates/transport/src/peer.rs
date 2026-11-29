@@ -87,8 +87,8 @@ pub struct PeerAddr {
     pub id: PeerId,
     /// The relay the peer was on, such as `https://relay1.devlanes.run`. A
     /// dial uses it only when it is one of the dialing endpoint's own
-    /// relays: it comes from a ticket someone pasted, so it must not make
-    /// this machine contact an address the ticket chose.
+    /// relays. It comes from a pairing code someone pasted, so it must not
+    /// make this machine contact an address of the code's choosing.
     pub relay: Option<String>,
     /// IP addresses the peer reported, tried directly.
     pub direct: Vec<SocketAddr>,
@@ -155,7 +155,7 @@ pub trait PeerEndpoint: Send + Sync {
     /// This machine's peer id. Creates the key file the first time; never binds.
     async fn id(&self) -> Result<PeerId, PeerError>;
 
-    /// Where other peers reach this one, for a ticket. Binds when needed and
+    /// Where other peers reach this one, for a pairing code. Binds when needed and
     /// waits, bounded, for the relay connection and for the first local
     /// addresses.
     async fn addr(&self) -> Result<PeerAddr, PeerError>;
@@ -208,12 +208,12 @@ pub enum PeerError {
     #[error("the box is not reachable ({0}); check that its devlanes daemon is running")]
     Unreachable(String),
     /// The box refused this machine's key.
-    #[error("the box does not accept this machine; pair it again with a new ticket")]
+    #[error("the box does not accept this machine; pair it again with a new pairing code")]
     Refused,
     /// The box's id is 32 bytes that are not a public key, so no dial can
-    /// reach it: a damaged stored pairing, or a ticket from a faulty box,
-    /// since a ticket's checksum catches typing mistakes.
-    #[error("the box's id ({0}) is not a valid key; pair it again with a new ticket")]
+    /// reach it. The cause is a damaged stored pairing or a faulty box. A
+    /// typing mistake in a pairing code fails its checksum first.
+    #[error("the box's id ({0}) is not a valid key; pair it again with a new pairing code")]
     InvalidId(PeerId),
     /// The key file could not be read or written.
     #[error("peer-to-peer key {}: {source}", .path.display())]

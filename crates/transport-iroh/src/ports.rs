@@ -4,7 +4,7 @@
 //! source port would link a laptop across the networks it visits, and a
 //! client needs no stable address.
 //!
-//! A client keeps the box's socket addresses from the ticket. Without a
+//! A client keeps the box's socket addresses from the pairing code. Without a
 //! relay those are all it can dial, so a box that came back on other ports
 //! would be unreachable until it is paired again. A stable port also keeps a
 //! router's UPnP or NAT-PMP mapping stable, since iroh's port mapper maps the
