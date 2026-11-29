@@ -2038,14 +2038,14 @@ impl Inner {
         // Each list only when it has an entry, so the answer for other boxes
         // stays as it was.
         let mut answer = json!({"disconnected": names});
-        for (field, list) in [
-            ("forgotten", json!(forgotten)),
-            ("removed_synced", json!(removed_synced)),
-            ("kept_synced", json!(kept_synced)),
-        ] {
-            if list.as_array().is_some_and(|list| !list.is_empty()) {
-                answer[field] = list;
-            }
+        if !forgotten.is_empty() {
+            answer["forgotten"] = json!(forgotten);
+        }
+        if !removed_synced.is_empty() {
+            answer["removed_synced"] = json!(removed_synced);
+        }
+        if !kept_synced.is_empty() {
+            answer["kept_synced"] = json!(kept_synced);
         }
         Ok(answer)
     }
