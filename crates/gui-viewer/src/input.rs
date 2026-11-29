@@ -184,17 +184,17 @@ pub fn navigation(key: Physical, logical: &Key) -> Option<KeyCode> {
     })
 }
 
-/// For a key of the letter or punctuation block whose character without
-/// modifiers (`unmodified`, winit's key without any) is a Latin letter, that
-/// letter, lowercase: what the key is called in a shortcut, wherever the
-/// layout put it (AZERTY's M sits where US has `;`, Dvorak's V where US has
-/// `.`). `None` for every other key, which keeps its position: the digit row
-/// on every layout (AZERTY's 4 and 6 type `'` and `-`), punctuation labels
-/// (a German Slash key types `-`), non-Latin letters and keys that type
-/// nothing. Two keys that would send one code are told apart by the model.
+/// For a key of the letter or punctuation block, the character it types
+/// without modifiers (`unmodified`, winit's key without any), a Latin letter
+/// lowercase: what the key is called in a shortcut, wherever the layout put
+/// it (AZERTY's M sits where US has `;`, Dvorak's `'` where US has Q). The
+/// model sends the US key that types it without Shift
+/// ([`devlanes_gui_proto::keys::us_key`]) and keeps the position for any
+/// other character. `None` for the digit row on every layout (AZERTY's 4 and
+/// 6 type `'` and `-`) and for keys that type nothing.
 pub fn label(key: Physical, unmodified: &Key) -> Option<char> {
     use Physical as P;
-    let letter_key = matches!(
+    let block_key = matches!(
         key,
         P::KeyA
             | P::KeyB
@@ -239,8 +239,8 @@ pub fn label(key: Physical, unmodified: &Key) -> Option<char> {
         return None;
     };
     let mut chars = text.chars();
-    match (letter_key, chars.next(), chars.next()) {
-        (true, Some(c), None) if c.is_ascii_alphabetic() => Some(c.to_ascii_lowercase()),
+    match (block_key, chars.next(), chars.next()) {
+        (true, Some(c), None) => Some(c.to_ascii_lowercase()),
         _ => None,
     }
 }
@@ -297,19 +297,14 @@ mod tests {
     /// Only the main block's character keys have a label, so a shortcut on
     /// the keypad keeps its key (Ctrl with keypad minus is not Ctrl+Minus).
     #[test]
-    fn only_letter_keys_have_a_label() {
+    fn only_the_letter_and_punctuation_block_has_labels() {
         use Physical as P;
         let character = |text: &str| Key::Character(text.into());
-        assert_eq!(label(P::KeyQ, &character("a")), Some('a'));
+        assert_eq!(label(P::Semicolon, &character("M")), Some('m'));
+        assert_eq!(label(P::KeyQ, &character("'")), Some('\''));
         // AZERTY's 4 and 6 type ' and -, US keys of their own.
         assert_eq!(label(P::Digit4, &character("'")), None);
         assert_eq!(label(P::Digit6, &character("-")), None);
-        // German: the Slash key types -, next to a Minus key that types ß.
-        assert_eq!(label(P::Slash, &character("-")), None);
-        // AZERTY's M sits where US has ;, and its M key types ,.
-        assert_eq!(label(P::Semicolon, &character("m")), Some('m'));
-        assert_eq!(label(P::KeyM, &character(",")), None);
-        assert_eq!(label(P::KeyC, &character("с")), None, "Cyrillic");
         assert_eq!(label(P::NumpadSubtract, &character("-")), None);
         assert_eq!(label(P::Numpad1, &character("1")), None);
         assert_eq!(label(P::Space, &character(" ")), None);

@@ -144,7 +144,7 @@ pub struct KeyInput {
     pub repeat: bool,
     /// The text the press types with the local layout and modifiers.
     pub text: Option<String>,
-    /// The Latin letter the key types with the local layout and no modifier,
+    /// The character the key types with the local layout and no modifier,
     /// which names it in a shortcut (`z` for the key at W's place on AZERTY,
     /// `m` for the one at `;`'s); see [`crate::input::label`].
     pub label: Option<char>,
@@ -854,9 +854,9 @@ impl Viewer {
     /// Shortcuts go as physical keys: presses with Control without Alt
     /// (Control with Alt is AltGr on Windows), with Super or Command, and on
     /// Windows and Linux with Alt without Control (menu mnemonics; Option
-    /// types characters on macOS). One with a label (the Latin letter a key
-    /// types, [`crate::input::label`]) goes as the US key of that letter;
-    /// any other keeps its position. A code another held key sends already
+    /// types characters on macOS). One whose key types a Latin letter, or a
+    /// mark a US layout types without Shift ([`crate::input::label`]), goes
+    /// as the US key that types it; any other keeps its position. A code another held key sends already
     /// makes the press go by its position, or, held too, drops it and its
     /// release. A key keeps the
     /// way its press went out until its release, whatever the modifiers do
@@ -918,9 +918,10 @@ impl Viewer {
         if input.repeat || win.texted.contains(&code) {
             return;
         }
-        // A shortcut is named by its letter, as the app's menus name it: the
-        // US key of that letter, since the host types physical keys through
-        // a US layout. Keys without a label keep their position. A code
+        // A shortcut is named by what its key types, as the app's menus name
+        // it: the US key that types that without Shift, since the host types
+        // physical keys through a US layout. Any other key keeps its
+        // position. A code
         // another key holds already is not sent twice: the press goes by its
         // position, or, when that is held too, not at all (nor its release).
         let position = input.navigation.unwrap_or(code);
