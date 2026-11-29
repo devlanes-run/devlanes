@@ -8,7 +8,7 @@ A box is a machine that runs devlanes for its own lanes, such as a server that h
 
 ## Two daemons share one session
 
-Each machine runs its own daemon. The daemon on your machine owns the connection. It opens one session to the box, over SSH, over a command that reaches a container, or peer to peer to a box paired by ticket. Then it listens on the box's ports, adds the box's hostnames to its proxy and writes the folders the box syncs. The daemon on the box runs the box's lanes as it would with nobody connected.
+Each machine runs its own daemon. The daemon on your machine owns the connection. It opens one session to the box: peer to peer, or over SSH or through a command for a box reached that way. Then it listens on the box's ports, adds the box's hostnames to its proxy and writes the folders the box syncs. The daemon on the box runs the box's lanes as it would with nobody connected.
 
 ```mermaid
 flowchart LR
@@ -25,10 +25,10 @@ flowchart LR
   end
   browser --> proxy --> port
   tool --> port
-  port -- "one connection, by SSH, a command or peer to peer" --> boxdaemon --> svc
+  port -- "one connection, peer to peer, by SSH or a command" --> boxdaemon --> svc
 ```
 
-A peer-to-peer session runs over a direct path between the two machines. A relay helps them find each other and open that path through their routers, and devlanes does not keep a session going through the relay. [Connect to a box with a ticket](../how-to/remote/connect-by-ticket.md) says what to do when no direct path forms.
+A peer-to-peer session is encrypted end to end and runs on the open-source iroh library. A relay helps the two machines find each other and open a path through their routers. devlanes does not keep a session going through the relay. [Connect to a box](../how-to/remote/connect.md) says what to do when no direct path forms.
 
 The session belongs to your daemon and not to a terminal, so it outlives the terminal that opened it and reconnects on its own after the network drops. Run the same devlanes release on both machines; [Prepare a box](../how-to/remote/prepare-a-box.md) covers installing one.
 
@@ -48,10 +48,16 @@ Renaming the hostnames or moving the ports on your machine would break each URL 
 
 Two boxes made from one image run the same lane with the same hostnames and ports, and a port number on your machine can lead to only one of them, so one box serves the lane whole, and the other is skipped rather than renamed. A lane running on your machine wins over a box's lane with the same hostnames. `devlanes remote use` chooses which box serves a lane, and [Work with several boxes](../how-to/remote/several-boxes.md) covers switching.
 
+## devlanes runs two relays
+
+By default, [`remote.relays`](/docs/reference/config/user/remote/#remote-relays) lists the two relays devlanes runs: `relay1.devlanes.run` in Nuremberg, Germany, and `relay2.devlanes.run` in Helsinki, Finland. Both run n0's open-source iroh relay, unmodified. They help two machines find a direct path. devlanes does not keep a session going through them. [Security](security.md#a-relay-sees-who-connects) says what a relay sees.
+
+To run your own relay, follow the [devlanes relay](https://github.com/devlanes-run/relay) repository. List it in `remote.relays` on the box and on each machine that connects to it.
+
 ## Related
 
 - [Lanes on another machine](../learn/remote.md)
-- [Connect to a box with a ticket](../how-to/remote/connect-by-ticket.md)
 - [Connect to a box](../how-to/remote/connect.md)
+- [Connect to a box over SSH](../how-to/remote/connect-over-ssh.md)
 - [Choose what a box shares](../how-to/remote/what-a-box-shares.md)
 - [Work with several boxes](../how-to/remote/several-boxes.md)

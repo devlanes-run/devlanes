@@ -275,9 +275,17 @@ pub async fn engine(
     options.idle = idle;
     options.round_trips = round_trips;
     options.ci = devlanes_daemon::update::ci_detected(|name| std::env::var(name).ok());
-    options.user = user;
+    set_user(&mut options, user);
     let engine: Arc<dyn Handler> = Arc::new(Engine::new(options, store, integ, shutdown));
     Ok(engine)
+}
+
+/// Gives the engine the user config and the settings read from it that
+/// are options of their own. The engine reads them once, so a change
+/// applies at the next daemon start.
+fn set_user(options: &mut EngineOptions, user: devlanes_config::UserConfig) {
+    options.ephemeral_window = user.remote.forget_throwaway_after.0;
+    options.user = user;
 }
 
 /// Bound on the startup `*.localhost` probe; past it the resolver counts as failing.
@@ -1149,8 +1157,8 @@ impl RemoteConnector for BoxConnector {
 
 /// This machine's peer-to-peer endpoint, with the relays and port mapping
 /// of the user config read at daemon start. Building it binds nothing and
-/// reads no key: the daemon binds it only once a ticket is minted or a
-/// client paired by ticket exists.
+/// reads no key. The daemon binds it only once a pairing code is minted or
+/// a client is paired peer to peer.
 fn peer_endpoint(
     home: &std::path::Path,
     remote: &devlanes_config::RemoteConfig,
@@ -1159,19 +1167,19 @@ fn peer_endpoint(
         devlanes_transport_iroh::IrohOptions {
             key_file: home.join("p2p-key"),
             relays: remote.relays.clone(),
-            // n0's DNS (dns.iroh.link), whose docs allow production use "if
-            // you find performance acceptable"; a ticket carries the relay
-            // and addresses, so pairing does not wait for it. The endpoint
-            // ignores it without relays.
+            // n0's DNS (dns.iroh.link). Its docs allow production use "if
+            // you find performance acceptable". A pairing code carries the
+            // relay and addresses, so pairing does not wait for it. The
+            // endpoint ignores it without relays.
             address_lookup: true,
             port_mapping: remote.port_mapping,
         },
     ))
 }
 
-/// Serves clients paired by ticket from inside the daemon with the same
-/// services as `devlanes tunnel --stdio`, answered by this daemon over its
-/// own socket.
+/// Serves clients paired peer to peer from inside the daemon. It uses the
+/// same services as `devlanes tunnel --stdio`, answered by this daemon over
+/// its own socket.
 struct TunnelServing {
     paths: Paths,
     /// [`devlanes_tunnel::server_label`], read the first time a session
@@ -2980,6 +2988,23 @@ mod tests {
         ContainerInfra::plain_states(&mut targets, &[managed]);
         let states: Vec<Option<&str>> = targets.iter().map(|t| t.state.as_deref()).collect();
         assert_eq!(states, [Some("running"), Some("missing"), Some("healthy")]);
+    }
+
+    /// `remote.forget_throwaway_after` reaches the engine; without a value
+    /// it gets the default.
+    #[test]
+    fn the_throwaway_window_comes_from_the_user_config() {
+        let window = |source: &str| {
+            let user = devlanes_config::parse_user(source).expect("user config");
+            let mut options = EngineOptions::new(Path::new("/home"), Path::new("/home/d.sock"));
+            set_user(&mut options, user);
+            options.ephemeral_window
+        };
+        assert_eq!(
+            window("remote:\n  forget_throwaway_after: 20m\n"),
+            Duration::from_secs(20 * 60)
+        );
+        assert_eq!(window(""), devlanes_config::DEFAULT_FORGET_THROWAWAY_AFTER);
     }
 
     /// The command transport's list of devlanes' own variables names the

@@ -104,8 +104,7 @@ async fn engine_with(
 }
 
 /// [`engine_with`] with this machine's peer-to-peer endpoint `peer`, which
-/// dials boxes paired by ticket, and with `serving` also serves clients
-/// paired by ticket over it.
+/// dials paired boxes. With `serving`, it also serves paired clients over it.
 async fn engine_with_peer(
     home: &Path,
     ports: &str,
@@ -220,7 +219,7 @@ impl BoxSide {
         .await
     }
 
-    /// [`BoxSide::start`] for a box that also pairs by ticket and serves
+    /// [`BoxSide::start`] for a box that also pairs peer to peer and serves
     /// the clients paired that way over `peer`, as the binary wires it.
     async fn start_peer(tmp: &Temp, name: &str, ports: &str, peer: Arc<dyn PeerEndpoint>) -> Self {
         Self::start_full(tmp, name, ports, None, None, true, None, Some(peer)).await
@@ -229,7 +228,7 @@ impl BoxSide {
     /// [`BoxSide::start_with`], with the HTTPS port the box reports in the
     /// handshake when `https_port` is set, serving only paired clients with
     /// `require_pairing`, as a box does by default, or no client at all with
-    /// a `refusal`, and clients paired by ticket over `peer`.
+    /// a `refusal`, and clients paired peer to peer over `peer`.
     #[allow(clippy::too_many_arguments)]
     async fn start_full(
         tmp: &Temp,
@@ -780,8 +779,8 @@ impl ClientSide {
         Self::start_full(tmp, name, ports, &[("box", side)], None, controls, None).await
     }
 
-    /// A client engine that dials boxes paired by ticket through `peer`,
-    /// and reaches each of `boxes` by name as [`ClientSide::start_with`].
+    /// A client engine that dials paired boxes through `peer`. It reaches
+    /// each of `boxes` by name as [`ClientSide::start_with`] does.
     async fn start_peer(
         tmp: &Temp,
         name: &str,
@@ -804,8 +803,8 @@ impl ClientSide {
         Self::start_full(tmp, name, ports, boxes, tls, Arc::default(), None).await
     }
 
-    /// [`ClientSide::start_with`] with `controls` set up by the test, and
-    /// dialing boxes paired by ticket through `peer` when set.
+    /// [`ClientSide::start_with`] with `controls` set up by the test. With
+    /// `peer`, it dials paired boxes through it.
     async fn start_full(
         tmp: &Temp,
         name: &str,

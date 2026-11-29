@@ -1180,7 +1180,7 @@ fn board_boxes() -> Preview {
     let hosts = json!({"hosts": [
         {"host": "hetzner", "state": "connected", "server": "devlanes 0.11.0"},
         {"host": "fork-b", "state": "needs_pairing", "error": "the box asks for a new pairing", "pairing_retry_at_ms": null,
-         "fix": "devlanes daemon pair on fork-b, then devlanes remote connect fork-b --code <code>"},
+         "fix": "devlanes daemon pair --short on fork-b, then devlanes remote connect fork-b --code <code>"},
         {"host": "ci-box", "state": "reconnecting", "retry_in_ms": 4000, "error": "connection refused"},
     ]});
     let mut hetzner = box_host(
@@ -1506,8 +1506,10 @@ fn clean() -> Preview {
 }
 
 fn pair() -> Preview {
-    let data = json!({"code": "K7QM-3XWD", "expires_at_ms": NOW + 600_000, "valid_ms": 600_000});
-    let renewed = json!({"code": "R2PL-8HNC", "expires_at_ms": NOW + 600_000, "valid_ms": 600_000});
+    let first = format!("dlp1{}", "examplecode".repeat(9));
+    let second = format!("dlp1{}", "renewedcode".repeat(9));
+    let data = json!({"p2p_code": first, "expires_at_ms": NOW + 600_000, "valid_ms": 600_000});
+    let renewed = json!({"p2p_code": second, "expires_at_ms": NOW + 600_000, "valid_ms": 600_000});
     Preview {
         name: "pair",
         title: "pairing code",
@@ -1517,7 +1519,7 @@ fn pair() -> Preview {
         steps: Vec::new(),
         input: input(&["daemon", "pair"]),
         result: Some(tool_result(
-            "K7QM-3XWD (valid 10 minutes)",
+            &format!("{first} (valid 10 minutes)"),
             content(
                 "daemon pair",
                 &["daemon", "pair", "--yes"],
@@ -1531,8 +1533,8 @@ fn pair() -> Preview {
             "app_action",
             json!({"action": "pair"}),
             vec![app(
-                "R2PL-8HNC",
-                json!({"exit_code": 0, "text": "R2PL-8HNC (valid 10 minutes)", "data": renewed}),
+                &second,
+                json!({"exit_code": 0, "text": format!("{second} (valid 10 minutes)"), "data": renewed}),
             )],
         )],
     }

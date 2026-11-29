@@ -1,6 +1,6 @@
 ---
 title: Security
-description: The daemon answers only your own account, a lane separates ports and hostnames but not processes, the CA signs only local names, pairing decides which machines see a box's lanes, and a relay and n0's DNS see which machines connect by ticket.
+description: The daemon answers only your own account, a lane separates ports and hostnames but not processes, the CA signs only local names, pairing decides which machines see a box's lanes, and a relay and n0's DNS see which machines connect peer to peer.
 kind: concept
 ---
 
@@ -25,7 +25,7 @@ flowchart LR
   procs --> daemon
   procs --> key
   sandbox -. "only if the sandbox lets it out" .-> daemon
-  daemon -- "SSH, a command or peer to peer, then the pairing check" --> boxdaemon
+  daemon -- "peer to peer, SSH or a command, then the pairing check" --> boxdaemon
 ```
 
 Any process running as you can do what you can through the daemon: start and stop services, run commands in a lane, read logs and a lane's environment, your shell's secrets included. A dev server, or a dependency's install script, runs as you too and can do the same. A sandboxed process that is allowed to reach the daemon gets the daemon's rights, outside its sandbox; [Use devlanes from an agent sandbox](../how-to/agents/sandboxes.md) covers that case.
@@ -46,27 +46,19 @@ devlanes creates one CA for your user, with its key in `ca-key.pem` in the `ca` 
 
 In such a client, trusting the CA does not let it vouch for a real website. [Hostnames and HTTPS](hostnames-and-https.md) describes how the CA gets trusted.
 
-## Pairing decides which machines see a box
+## The first machine to present the secret is paired
 
-A box is a machine whose lanes are mirrored to yours. SSH, or the command that reaches a box, decides who gets onto the box at all. Pairing decides which of the machines that get in see its lanes: the first time your machine connects, you give it a one-time code from the box, and it trades the code for a token it presents on each later connection. Revoking a machine on the box deletes its pairing and ends its connections.
+A box is a machine whose lanes are mirrored to yours. Pairing decides which machines see its lanes. A box you connect to peer to peer needs no SSH, so pairing is the whole access check there. Each machine has its own key, kept in `p2p-key` in the devlanes home and readable by your account only. A pairing code from `devlanes daemon pair` holds the box's public key, a one-time secret, the box's relay and up to 8 of its IP addresses, local and public. The first machine that presents the secret within 10 minutes is paired. A used or expired pairing code pairs nobody. You or your coding agent can carry it from the box to your machine. Do not show it where someone else could use it first. Anyone who sees a pairing code, used or not, learns the box's IP addresses on its network and on the internet.
 
-Under ordinary SSH access, pairing is not a boundary. A machine that can open a shell on the box as you can hand itself a code, and so can an agent working there. Pairing protects the box's lanes only when a machine's SSH key on the box is restricted to running the devlanes tunnel.
+Pairing pins both keys. The box serves only the keys it paired with, and your machine accepts only the box's key from the pairing code, so nobody in between can pose as either. While a pairing code is valid, the box takes pairing requests from any machine that reaches it. Otherwise it turns away every key it did not pair with in the handshake, before any stream opens. Revoking a machine on the box deletes its keys and ends its connections. The machine connects again only with a new pairing code. Any process running as you on a paired machine can copy its key and connect as that machine.
 
-The token is a bearer secret: any process running as you on the paired machine can copy it and connect as that machine. Revoking a machine leaves its SSH access as it was, so remove its key from the box as well. [Connect to a box](../how-to/remote/connect.md) has the steps.
+## Peer-to-peer connections bring in a relay, n0's DNS and your router
 
-## A ticket pairs whoever holds it
+Nothing is contacted for peer-to-peer connections until this machine makes a pairing code or connects with one. `devlanes daemon pair` makes a pairing code and starts the networking below. `devlanes daemon pair --short` makes only a short pairing code and contacts nothing. In the TUI, `p` in the Boxes view makes a pairing code, and `s` in its dialog makes a short one. The TUI never makes either on its own.
 
-A box paired by ticket needs no SSH, so the pairing is the whole of the access check. Each machine has its own key, kept in `p2p-key` in the devlanes home and readable by your account only. A ticket from `devlanes daemon pair` holds the box's public key, a one-time secret, the box's relay and up to 8 of its IP addresses, local and public. The first machine that presents the secret within 10 minutes is paired, so pass a ticket on only over a channel you would trust with a password. Anyone who sees a ticket, also after it was used or expired, learns the box's IP addresses on its network and on the internet.
+The networking runs while this machine has a valid pairing code, a machine paired with it peer to peer, or a box it reaches peer to peer and is connected to or trying to reach. It stops within a few minutes of the last of those ending, and starts again by itself when one of them returns. On a box it stays up as long as any machine stays paired with it, until `devlanes daemon revoke` ends the last pairing. While it runs, the daemon keeps a connection to one relay, checks the network with every relay in `remote.relays`, by default `relay1.devlanes.run` and `relay2.devlanes.run`, and, with port mapping on, asks your router over UPnP, NAT-PMP or PCP to forward a port to this machine. A box that a machine is paired with peer to peer keeps the same UDP ports across restarts; any other machine gets new ones.
 
-Pairing pins both keys. The box serves only the keys it paired with, and your machine accepts only the box's key from the ticket, so nobody in between can pose as either. While a ticket is open, the box takes pairing requests from any machine that reaches it; otherwise it turns away every key it did not pair with in the handshake, before any stream opens. Revoking a machine on the box deletes its keys and ends its connections, and it can connect by ticket again only with a new ticket. Any process running as you on a paired machine can copy its key and connect as that machine, as with the token.
-
-## Tickets bring in a relay, n0's DNS and your router
-
-Nothing is contacted for tickets until this machine asks for one or connects with one. `devlanes daemon pair` asks for a ticket on a terminal, in agent output, with `--json`, with `--ticket` or `--ephemeral`, and through `devlanes mcp`, and starts the networking below even when it prints no ticket; in plain output, without those flags, it makes only a code and contacts nothing. In the TUI, `p` in the Boxes view asks for a ticket the same way; the TUI never asks for one on its own.
-
-The networking runs while this machine has a ticket open, a machine paired with it by ticket, or a box paired by ticket that it is connected to or trying to reach. It stops within a few minutes of the last of those ending, and starts again by itself when one of them returns. On a box it stays up as long as any machine stays paired with it, until `devlanes daemon revoke` ends the last pairing. While it runs, the daemon keeps a connection to one relay, checks the network with every relay in `remote.relays`, by default `relay1.devlanes.run` and `relay2.devlanes.run`, and, with port mapping on, asks your router over UPnP, NAT-PMP or PCP to forward a port to this machine. A box that a machine is paired with by ticket keeps the same UDP ports across restarts; any other machine gets new ones.
-
-A box that listens for machines, because a ticket is open or a machine is paired with it, also publishes a signed record of its key and its relay to n0's DNS service, `dns.iroh.link`, and stops publishing when it stops listening. A machine that connects to a box paired by ticket looks up the box's record there when it dials. n0 makes the iroh library devlanes connects with, and sees the key, the relay, and the IP address each publish and each lookup comes from. devlanes sends no telemetry.
+A box that listens for machines, because a pairing code is valid or a machine is paired with it, also publishes a signed record of its key and its relay to n0's DNS service, `dns.iroh.link`, and stops publishing when it stops listening. A machine that connects to a box peer to peer looks up the box's record there when it dials. It tries the addresses and the relay from the pairing code too. A box whose addresses or relay changed since the pairing is found only through the lookup, so reconnecting to it depends on n0's DNS service as well as on the relays. n0 makes the iroh library devlanes connects with, and sees the key, the relay, and the IP address each publish and each lookup comes from. devlanes sends no telemetry.
 
 [`remote.relays`](/docs/reference/config/user/remote/#remote-relays) set to an empty list turns off the relay and n0's DNS, and [`remote.port_mapping`](/docs/reference/config/user/remote/#remote-port_mapping) set to false turns off the router request.
 
@@ -75,6 +67,14 @@ A box that listens for machines, because a ticket is open or a machine is paired
 A relay sees which keys connect, from which IP address and port, when, and the sender, recipient and size of each packet it forwards. The packets are encrypted end to end, so it cannot read them. Until a direct path forms, the relay passes the two machines' encrypted handshake between them. When a direct path breaks, devlanes closes the connection within about 3 seconds, and what the session sends in that time can cross the relay, still encrypted end to end. The [devlanes relay](https://github.com/devlanes-run/relay) repository says what a relay logs and how to host your own.
 
 On Windows, the firewall may ask once whether devlanes may use the network. With a relay, connections usually form without that permission, because each machine sends first and the firewall lets the answers in. With `remote.relays` empty, allow devlanes on a Windows box, or the box does not answer.
+
+## Pairing decides which machines see a box
+
+A box reached over SSH or through a command lets in whoever SSH or the command lets in. Pairing decides which of those machines see its lanes. The first time your machine connects, you give it a short pairing code from the box. Your machine trades the code for a token it presents on each later connection. Revoking a machine on the box deletes its pairing and ends its connections.
+
+Under ordinary SSH access, pairing is not a boundary. A machine that can open a shell on the box as you can hand itself a code, and so can an agent working there. Pairing protects the box's lanes only when a machine's SSH key on the box is restricted to running the devlanes tunnel.
+
+The token is a bearer secret: any process running as you on the paired machine can copy it and connect as that machine. Revoking a machine leaves its SSH access as it was, so remove its key from the box as well. [Connect to a box over SSH](../how-to/remote/connect-over-ssh.md) has the steps.
 
 ## A box trusts what it serves
 
@@ -95,6 +95,6 @@ The daemon reads the latest version from the registry devlanes was installed fro
 - [Use devlanes from an agent sandbox](../how-to/agents/sandboxes.md)
 - [Trust the devlanes CA](../how-to/hostnames/trust-the-ca.md)
 - [Connect to a box](../how-to/remote/connect.md)
-- [Connect to a box with a ticket](../how-to/remote/connect-by-ticket.md)
+- [Connect to a box over SSH](../how-to/remote/connect-over-ssh.md)
 - [Remote mirroring](remote-mirroring.md)
 - [Fill test logins on lanes](../how-to/fill-test-logins.md)

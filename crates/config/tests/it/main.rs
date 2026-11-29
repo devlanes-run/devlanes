@@ -744,6 +744,8 @@ fn box_settings_fall_to_the_safe_side() {
     for source in [
         "remote:\n  require_pairing: false\n  relays: [relay.example.invalid]\n",
         "remote:\n  require_pairing: false\n  port_mapping: \"no\"\n",
+        "remote:\n  require_pairing: false\n  forget_throwaway_after: 5m\n",
+        "remote:\n  require_pairing: false\n  forget_throwaway_after: soon\n",
     ] {
         assert_eq!(settings(source), (true, true, false, 0), "{source}");
     }
@@ -808,12 +810,12 @@ fn box_settings_fall_to_the_safe_side_when_the_whole_file_fails() {
 
 /// Command boxes need a name `remote connect` can take and a program; the
 /// rest of the command is passed as written. Relays must be web URLs short
-/// enough for a ticket, and an empty list is allowed.
+/// enough for a pairing code, and an empty list is allowed.
 #[test]
 fn remote_boxes_need_a_name_and_a_program() {
     let relays = parse_user("remote: { relays: [] }").expect("no relays");
     assert!(relays.remote.relays.is_empty());
-    // 199 bytes, 200 with the `/` a ticket adds.
+    // 199 bytes, 200 with the `/` a pairing code adds.
     let own = format!("https://relay.example.invalid/{}", "r".repeat(169));
     assert!(
         parse_user(&format!(
@@ -1085,6 +1087,45 @@ fn idle_lane_timers() {
     assert_eq!(config.lanes.data_dir.as_deref(), Some("~/d"));
     assert_eq!(config.lanes.freeze_after(), minutes(15));
     assert!(parse_user("lanes: { freeze_after: 15 }").is_err());
+}
+
+/// `remote.forget_throwaway_after` defaults to an hour and takes no less
+/// than 10 minutes, with the reason in the message; a lenient load drops a
+/// value that is too short and keeps the rest of `remote`.
+#[test]
+fn forget_throwaway_after_has_a_floor() {
+    let hour = std::time::Duration::from_secs(3600);
+    assert_eq!(
+        parse_user("")
+            .expect("empty")
+            .remote
+            .forget_throwaway_after
+            .0,
+        hour
+    );
+    for (source, after) in [
+        ("remote: { forget_throwaway_after: 10m }", 600),
+        ("remote: { forget_throwaway_after: 1d }", 86_400),
+    ] {
+        let config = parse_user(source).expect(source);
+        assert_eq!(config.remote.forget_throwaway_after.0.as_secs(), after);
+    }
+    assert_eq!(
+        parse_user("remote: { forget_throwaway_after: 9m }")
+            .expect_err("below the floor")
+            .message,
+        "remote.forget_throwaway_after: 9m is too short; it must be at least 10m, so a \
+         throwaway box that is down for a moment gets several reconnect attempts before it is \
+         forgotten"
+    );
+    assert!(parse_user("remote: { forget_throwaway_after: 0s }").is_err());
+    let (config, issues) = parse_user_lenient(
+        "config.yaml",
+        "remote:\n  port_mapping: false\n  forget_throwaway_after: 5m\n",
+    );
+    assert_eq!(issues.len(), 1, "{issues:?}");
+    assert!(!config.remote.port_mapping);
+    assert_eq!(config.remote.forget_throwaway_after.0, hour);
 }
 
 /// Diagnostics after merging should point into the local file, not a rewritten document.

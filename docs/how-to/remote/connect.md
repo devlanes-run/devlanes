@@ -1,85 +1,121 @@
 ---
 title: Connect to a box
-description: Pair your machine with a box once, connect to it over SSH and open its lanes in your own browser.
+description: Pair your machine with a box once, connect to it peer to peer and open its lanes in your own browser.
 kind: how-to
 ---
 
-When a box runs your project, connecting to it puts the box's lanes on your machine under the hostnames and ports the box gave them.
+Connecting to a box puts its lanes on your machine, under the hostnames and ports the box gave them. The two machines connect peer to peer, encrypted end to end. The box needs no SSH account for you and no port forwarded on its router.
 
-::example{slug="remote-ssh-box"}
+On some networks no direct path forms. Connect [over SSH](connect-over-ssh.md) or [over Tailscale](tailscale.md) there.
 
-The box has to be ready first, as [Prepare a box](prepare-a-box.md) describes. Without SSH, the quickest way to connect is a ticket from the box: [Connect to a box with a ticket](connect-by-ticket.md). This page connects over SSH.
-
-## Reach the box over SSH
-
-Your daemon runs the system `ssh`, so give the box an entry in your SSH config and keep its key in an SSH agent, so that reconnects need no prompt.
-
-```ssh-config title="~/.ssh/config"
-Host my-vps
-  HostName 203.0.113.10
-  User you
-```
+Prepare the box first, as [Prepare a box](prepare-a-box.md) describes.
 
 ## Pair and connect
 
-The box serves only machines it has paired with. Get a one-time code on the box, then connect with it under the name your SSH config gives the box. `devlanes daemon pair` prints a ticket too, which this connection does not need.
+On the box, print a pairing code:
 
 ```console title="on the box"
 $ devlanes daemon pair
 ```
 
+On your machine, connect with the whole pairing code and a name for the box:
+
 ```console title="on your machine"
-$ devlanes remote connect my-vps --code K7QM-3XWD --background
+$ devlanes remote connect dlp1... --name my-vps
 ```
 
-Your machine keeps a token for later connections, so the code is needed once. Without `--background` the command stays in the terminal until you end it, and the connection carries on either way.
+The command stays in the terminal until you end it, and the connection carries on after that. `--background` returns once connected.
+
+The pairing code works once, within 10 minutes. You or your coding agent can carry it from the box to your machine. Do not post it where someone else could use it first. [Security](../../concepts/security.md#the-first-machine-to-present-the-secret-is-paired) says what it reveals.
+
+## Reconnect by name
+
+Without `--name`, your machine keeps the box under the box's host name and prints it. Your daemon reconnects after sleep, a network change or a restart. To connect again yourself, use the name:
+
+```console title="on your machine"
+$ devlanes remote connect my-vps
+```
 
 ## Open the box's lanes
 
-Check the connection, then open the box's URLs in your browser as you would on the box.
+Check the connection and list the box's URLs:
 
 ```console title="on your machine"
 $ devlanes remote ls
 $ devlanes url ls
 ```
 
-A lane on your own machine with the same hostnames keeps them, even when it is stopped, and `devlanes remote ls` then lists the box's lane as skipped. Hand the hostnames to the box's lane, and take them back later with `--local`.
+A lane on your machine with the same hostnames keeps them, even when it is stopped. `devlanes remote ls` then lists the box's lane as skipped. Give the hostnames to the box's lane, and take them back with `--local`:
 
 ```console title="on your machine"
 $ devlanes remote use my-vps myapp@0
 $ devlanes remote use --local myapp@0
 ```
 
-## Reconnect and disconnect
+## Disconnect or forget a box
 
-Your daemon reconnects by itself after sleep, a network change or a restart. When a reconnect needs you, such as for a passphrase, run the connect again in a terminal. When the box asks for a new pairing, get a new code and connect with it as above. Disconnect a box you no longer use.
+`devlanes remote disconnect` keeps the pairing. `--forget` deletes it, so the next connect needs a new pairing code. Folders synced from the box stay in the devlanes home, unless it is a throwaway box.
 
 ```console title="on your machine"
-$ devlanes remote connect my-vps
 $ devlanes remote disconnect my-vps
+$ devlanes remote disconnect my-vps --forget
 ```
 
-## Revoke a machine
+## Pair a throwaway box
 
-On the box, list the machines paired with it and revoke one by its name. Remove its SSH key from the box as well; [Security](../../concepts/security.md) explains why.
+Use `--ephemeral` for a box you create and delete often, such as a cloud workstation or a preview machine. You set it on the box. The connect command does not change.
+
+```console title="on the box"
+$ devlanes daemon pair --ephemeral
+```
+
+With `--output plain` it prints only the pairing code, so a script that reaches the box over SSH pairs in one line:
+
+```console title="on your machine"
+$ devlanes remote connect "$(ssh my-vps '~/.devlanes/bin/devlanes daemon pair --ephemeral --output plain')" --background
+```
+
+Your machine forgets a throwaway box at once when you disconnect it. It also forgets the box when the box has not answered for [`remote.forget_throwaway_after`](/docs/reference/config/user/remote/#remote-forget_throwaway_after), an hour by default. If your daemon was off when the box went away, that happens about 10 minutes after the daemon starts again.
+
+Forgetting a throwaway box deletes the folders synced from it on this machine, so files that existed only on that box are lost unless you copied them elsewhere first. Forgetting any other box keeps its folders.
+
+The box keeps its pairing with your machine until `devlanes daemon revoke` there.
+
+## Turn a machine away
+
+On the box, list the paired machines and revoke one. It needs a new pairing code to connect again.
 
 ```console title="on the box"
 $ devlanes daemon clients
 $ devlanes daemon revoke laptop
 ```
 
-## If no machine should connect to this one
+To turn every machine away, set [`remote.allow_connections`](/docs/reference/config/user/remote/#remote-allow_connections) to false in the box's user config.
 
-Set [`remote.allow_connections`](/docs/reference/config/user/remote/#remote-allow_connections) to false in its user config.
+## If the connection does not form
 
-## If the box should serve without pairing
+The connect fails with `no direct connection to the box formed`. Connect [over SSH](connect-over-ssh.md) or [over Tailscale](tailscale.md) instead. [Troubleshooting](../../troubleshooting.md#remote-boxes) lists the other messages.
 
-Set [`remote.require_pairing`](/docs/reference/config/user/remote/#remote-require_pairing) to false in the box's user config, so each machine that SSH lets in connects without a code. [Security](../../concepts/security.md) covers what that gives up.
+## If both machines are on one network
+
+Set [`remote.relays`](/docs/reference/config/user/remote/#remote-relays) to an empty list on both machines, then restart both daemons. They reach each other without a relay.
+
+```yaml devlanes-user
+remote:
+  relays: []
+```
+
+```console title="on each machine"
+$ devlanes daemon restart
+```
+
+Your machine then finds the box only at the addresses in its pairing code. Pair again when the box's IP address changes, or when another program took the box's port. The box's log (`devlanes daemon logs`) says when that happens. On a Windows box, allow devlanes through the firewall.
 
 ## Related
 
-- [Connect to a box with a ticket](connect-by-ticket.md)
+- [Prepare a box](prepare-a-box.md)
+- [Connect to a box over SSH](connect-over-ssh.md)
 - [Connect to a box through a command](connect-by-command.md)
-- [Connect over Tailscale](tailscale.md)
-- [Connect through Cloudflare](cloudflare.md)
-- [Work with several boxes](several-boxes.md)
+- [Remote mirroring](../../concepts/remote-mirroring.md)
+- [Remote connection states](../../reference/remote-states.md)
+- [Security](../../concepts/security.md)

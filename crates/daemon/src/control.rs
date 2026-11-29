@@ -1424,8 +1424,8 @@ impl Inner {
         for project in self.all_projects() {
             project.watch.cancel();
         }
-        // Held from the reset until the pins are gone, so a pairing by
-        // ticket meanwhile is deleted with its pin or stored and pinned after.
+        // Held from the reset until the pins are gone, so a peer-to-peer
+        // pairing meanwhile is deleted with its pin or stored and pinned after.
         let rule = self.pairing_rule().await;
         // A refused reset leaves the loaded projects in place.
         self.store.reset().await.map_err(store_error)?;

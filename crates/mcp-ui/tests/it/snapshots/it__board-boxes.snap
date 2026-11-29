@@ -322,7 +322,7 @@ expression: preview.structured()
         "state": "needs_pairing",
         "error": "the box asks for a new pairing",
         "pairing_retry_at_ms": null,
-        "fix": "devlanes daemon pair on fork-b, then devlanes remote connect fork-b --code <code>"
+        "fix": "devlanes daemon pair --short on fork-b, then devlanes remote connect fork-b --code <code>"
       },
       {
         "host": "ci-box",

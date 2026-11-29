@@ -89,6 +89,7 @@ expression: user
       "https://relay1.devlanes.run",
       "https://relay2.devlanes.run"
     ],
-    "port_mapping": true
+    "port_mapping": true,
+    "forget_throwaway_after": "3600000ms"
   }
 }

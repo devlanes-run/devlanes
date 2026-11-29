@@ -282,7 +282,10 @@ impl ErrorCode {
                 run("Show the connection state", "devlanes remote ls"),
             ],
             Self::BoxPairingNeeded => vec![
-                run("Get a code on the box", "devlanes daemon pair"),
+                run(
+                    "Get a short code on the box",
+                    "devlanes daemon pair --short",
+                ),
                 run(
                     "Pair this machine with it",
                     "devlanes remote connect <box> --code <code>",

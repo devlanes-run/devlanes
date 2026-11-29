@@ -300,57 +300,79 @@ pub enum Method {
     /// Client side, for `devlanes remote connect`: keeps a reconnecting link
     /// to a box and mirrors it, streaming `remote.state` events until the
     /// client detaches, or with `background` answering once the first
-    /// attempt settled. Params `{host, background?, code?}`, or `{ticket,
-    /// name?, background?}` to pair with the box in a peer-to-peer pairing
-    /// ticket ([`remote::TICKET_PREFIX`]) first: the box is then kept under
-    /// the name it already has here when it was paired before (`name` is
-    /// then ignored), else under `name` or its own host name made safe
-    /// (with `-2` to `-9` when that is taken), with a new link, and the
-    /// answer has `host` and `paired: {name, kept, name_ignored,
-    /// held_by_pairing}`, `kept` true when an earlier pairing's name was
-    /// kept, `name_ignored` when a `name` was given then, and
-    /// `held_by_pairing` the name the box would have had when another box
-    /// paired by ticket holds it and this one got a suffix (perhaps this box
-    /// before its key changed), spelled as that pairing stores it, else
-    /// `null`; without `background` the first `remote.state` event has
-    /// `paired` too. Pairing by ticket fails with
-    /// `bad_ticket` (`{message}`) for text that is not a usable ticket,
-    /// `box_name_taken` (`{name, taken_by, message, ticket_used?}`,
-    /// `taken_by` one of `p2p`, `ssh_or_command` and `user_config`, for the
-    /// name asked for; `ticket_used: true` when the box had already used the
-    /// ticket up, so pairing again needs a new one, absent otherwise)
-    /// for a name another box has, compared without case,
-    /// `pairing_refused` (`{message, retry_after_ms}`, the wait at most a
-    /// day) with the box's own reason, `remote_failed` (`{host, message}`)
-    /// when the box cannot be reached, where `host` is the name or `p2p:`
-    /// and the box key's first 8 hex digits, and `pairing: true` marks the
-    /// pairing's own failure, `not_supported_yet`
-    /// (`{feature: "pairing by ticket"}`) without a peer-to-peer endpoint,
-    /// and `bad_request` for a ticket with `host` or `code`, a `name`
-    /// without a ticket, and a `name` that is not 1 to 63 letters, digits,
-    /// `-` and `_` or starts with `-` or the ticket prefix. Connecting a box
-    /// paired by ticket fails with `box_name_ambiguous` (`{name,
-    /// paired_name, message}`, `name` the name asked for and `paired_name`
-    /// the paired box's) when `remote.boxes` has an entry of that name too,
-    /// and also for a `host` that differs from a paired box's name only in
-    /// case, with or without a `code`, which is never dialed over SSH;
-    /// `box_pairing_missing` (`{host, message}`) when its pairing is gone,
-    /// `not_supported_yet` (`{feature: "boxes paired by ticket"}`) without
-    /// an endpoint, and `bad_request` with a `code`; its
-    /// `remote_needs_pairing` has `transport: "p2p"`. A `host` that holds a
-    /// ticket or most of one (the prefix and 60 base32 characters, or 64
-    /// base32 characters in a row) or is longer than 253 bytes fails with
-    /// `bad_ticket` before it is dialed or echoed.
+    /// attempt settled. Any of the params below may add `once?`. With
+    /// `once: true`, a link the request opens makes one attempt. If that
+    /// attempt fails, the link ends `failed` with the attempt's error. A
+    /// sign-in or pairing prompt still waits for an answer. After one
+    /// connection the link retries as usual. `once: true` never changes a
+    /// link that already exists. A request without `once` turns retrying
+    /// back on for a link still on its one attempt.
+    ///
+    /// Params are `{host, background?, code?}`. To pair with a box peer to
+    /// peer first, they are `{p2p_code, name?, background?}`, with a pairing
+    /// code ([`remote::P2P_CODE_PREFIX`]). A box paired before keeps the name
+    /// it has here, and `name` is ignored. Otherwise the box is kept under
+    /// `name`, or under its own host name made safe. A taken host name gets
+    /// `-2` to `-9`. The answer has `host` and `paired: {name, kept,
+    /// name_ignored, held_by_pairing}`. `kept` is true when an earlier
+    /// pairing's name was kept. `name_ignored` is true when a `name` was
+    /// given then. `held_by_pairing` is the name the box would have had when
+    /// another paired box holds it and this one got a suffix, spelled as
+    /// that pairing stores it. It may be this box before its key changed.
+    /// Otherwise it is `null`. Without `background`, the first
+    /// `remote.state` event has `paired` too.
+    ///
+    /// Pairing fails with these errors:
+    /// - `bad_p2p_code` (`{message}`): the text is not a usable pairing code.
+    /// - `box_name_taken` (`{name, taken_by, message, p2p_code_used?}`): the
+    ///   name asked for is taken, compared without case. `taken_by` is one
+    ///   of `p2p`, `ssh_or_command`, `user_config` and `synced_folder`.
+    ///   `p2p_code_used: true` means the box used the pairing code up, so
+    ///   pairing again needs a new one.
+    /// - `pairing_refused` (`{message, retry_after_ms}`): the box refused,
+    ///   with its own reason. The wait is at most a day.
+    /// - `remote_failed` (`{host, message, pairing: true}`): the box cannot
+    ///   be reached. `host` is the name, or `p2p:` and the first 8 hex
+    ///   digits of the box's key.
+    /// - `not_supported_yet` (`{feature: "peer-to-peer pairing"}`): this
+    ///   machine has no peer-to-peer endpoint.
+    /// - `bad_request`: `p2p_code` came with `host` or `code`, `name` came
+    ///   without `p2p_code`, or `name` is not 1 to 63 letters, digits, `-`
+    ///   and `_`, starts with `-` or starts with the pairing code prefix.
+    ///
+    /// Connecting a box paired peer to peer fails with these errors:
+    /// - `box_name_ambiguous` (`{name, paired_name, message}`): `remote.boxes`
+    ///   has an entry of that name too, or `host` differs from a paired
+    ///   box's name only in case. `name` is the name asked for and
+    ///   `paired_name` the paired box's. Such a name is never dialed over
+    ///   SSH, with or without a `code`.
+    /// - `box_pairing_missing` (`{host, message}`): its pairing is gone.
+    /// - `not_supported_yet` (`{feature: "peer-to-peer boxes"}`): this
+    ///   machine has no peer-to-peer endpoint.
+    /// - `bad_request`: the request has a `code`.
+    ///
+    /// Its `remote_needs_pairing` has `transport: "p2p"`.
+    ///
+    /// A `host` that holds a pairing code or most of one (the prefix and 60
+    /// base32 characters, or 64 base32 characters in a row), or is longer
+    /// than 253 bytes, fails with `bad_p2p_code` before it is dialed or
+    /// echoed.
     #[serde(rename = "connect")]
     Connect,
-    /// Client side, for `devlanes remote disconnect`: closes the link to
-    /// `{host}`, or to every box without it, and stops connecting it after
-    /// a restart. Reply `{disconnected: [host]}`. With `forget: true` and a
-    /// box paired by ticket as `host`, it also deletes that pairing, so
-    /// connecting the box again needs a new ticket, and the reply has
-    /// `forgotten: [host]`; a `host` that differs only in case from such a
-    /// box fails with `box_name_ambiguous` (`{name, paired_name, message}`),
-    /// and any other with `box_not_paired_by_ticket` (`{host, message}`).
+    /// Client side: `{host?, forget?}`, one box or every box, answering
+    /// `{disconnected: [host]}`. A throwaway box (paired with `--ephemeral`)
+    /// is also forgotten, whether it has a link or is only listed. Its name
+    /// goes in `forgotten: [host]`. A box whose synced folders were removed
+    /// goes in `removed_synced: [host]`. A box whose folders were kept goes
+    /// in `kept_synced: [{host, reason}]`, `reason` being `name_held` or
+    /// `removal_failed`. Each list is absent when empty.
+    ///
+    /// With `forget: true`, `host` must be a box paired peer to peer, and
+    /// its pairing is deleted. Connecting it again then needs a new pairing
+    /// code. An ordinary box keeps its synced folders. A `host` that differs
+    /// only in case from such a box fails with `box_name_ambiguous`
+    /// (`{name, paired_name, message}`). Any other `host` fails with
+    /// `box_not_p2p` (`{host, message}`).
     #[serde(rename = "disconnect")]
     Disconnect,
     /// Client side, for `devlanes remote ls` and the TUI: every known box with
@@ -427,37 +449,24 @@ pub enum Method {
     /// client with that id is listed.
     #[serde(rename = "remote.report")]
     RemoteReport,
-    /// Box side, for `devlanes daemon pair`: a one-time pairing code, valid
-    /// once for [`remote::PAIRING_CODE_TTL_MS`] and kept in memory. Params
-    /// `{ticket?, ephemeral?, code?}`, `ticket` and `ephemeral` false and
-    /// `code` true by default: with `ticket` the
-    /// reply also has `ticket`, a peer-to-peer pairing ticket
-    /// ([`remote::TICKET_PREFIX`]) valid once for as long as the code, and
-    /// the box listens for peers until it is used or expires; `ephemeral`
-    /// marks the ticket for a client that forgets the box once it stays
-    /// away; `code: false` with `ticket` mints the ticket alone, and the
-    /// reply has neither `code` nor `code_paused_ms`; `code: false` without
-    /// `ticket` is a `bad_request`. With both, the code always goes out: a
-    /// ticket that cannot be made, or is not ready within about a second,
-    /// leaves the reply without `ticket` and with `ticket_error: {code,
-    /// message}`, `code` one of `p2p_unavailable`, `not_supported_yet`,
-    /// `random_failed` and `ticket_not_ready`. A daemon from before tickets
-    /// ignores every param
-    /// and replies with a code alone.
-    /// Reply `{code, expires_at_ms, valid_ms, ticket?}`: `valid_ms` is
-    /// how long the code is valid from the reply, for a countdown that needs
-    /// no clock. Error `pairing_paused` with `retry_after_ms` while wrong
-    /// codes keep every code refused, `connections_off` while
-    /// `remote.allow_connections` is off. With `ticket`: wrong codes do not
-    /// stop the ticket, whose reply then has no `code` and has
-    /// `code_paused_ms` instead. Errors, when no code goes out (`code:
-    /// false`, or codes paused, then with `code_paused_ms`):
-    /// `p2p_unavailable` (`{message}`) when the box cannot listen for peers,
-    /// tell its address, fit its relay URL in a ticket or has no network
-    /// address, `ticket_not_ready` (`{message}`) when a code was asked for
-    /// too and the ticket was not ready within about a second,
-    /// `random_failed` (`{message}`) when the random source failed, and
-    /// `not_supported_yet` (`{feature}`) from a daemon built without a
+    /// Box side, for `devlanes daemon pair`. Without params it mints a short
+    /// pairing code, valid once for [`remote::PAIRING_CODE_TTL_MS`] and kept
+    /// in memory. Reply `{code, expires_at_ms, valid_ms}`. `valid_ms` is how
+    /// long the code is valid from the reply, for a countdown that needs no
+    /// clock. Error `pairing_paused` with `retry_after_ms` while wrong short
+    /// codes refuse every short code. Error `connections_off` while
+    /// `remote.allow_connections` is off.
+    ///
+    /// Params `{p2p_code?, ephemeral?}`, both false by default. With
+    /// `p2p_code` it mints a pairing code ([`remote::P2P_CODE_PREFIX`])
+    /// instead, valid once for the same time. The box listens for peers
+    /// until the pairing code is used or expires. Reply `{p2p_code,
+    /// expires_at_ms, valid_ms}`, with no short code. Wrong short codes do
+    /// not stop it. `ephemeral` marks the pairing code for a client that
+    /// forgets the box once it stays away. Error `p2p_unavailable`
+    /// (`{message}`) when the box cannot listen for peers, tell its address
+    /// or fit its relay URL in a pairing code, or has no network address.
+    /// Error `not_supported_yet` (`{feature}`) from a daemon built without a
     /// peer-to-peer endpoint.
     #[serde(rename = "remote.pair")]
     RemotePair,
@@ -478,16 +487,16 @@ pub enum Method {
     /// paired_at_ms, last_seen_ms, connections: [{address, since_ms, version,
     /// mirror}]}], now_ms}`; a client connected without pairing
     /// (`remote.require_pairing: false`) has `paired: false` and no times.
-    /// `pairings` counts each token pairing and each key paired by ticket. A
-    /// client with a key also has `transport: "p2p"` and `key`, the first 8
-    /// hex digits of the key it used last.
+    /// `pairings` counts each token pairing and each key paired peer to
+    /// peer. A client with a key also has `transport: "p2p"` and `key`, the
+    /// first 8 hex digits of the key it used last.
     /// `now_ms` is the daemon's clock, which the times are measured against.
     /// [`remote::CLIENTS_EVENT`] announces changes.
     #[serde(rename = "remote.clients")]
     RemoteClients,
     /// Box side, for `devlanes daemon revoke`: deletes the pairings of the
     /// client named by `{client}` (its name, its id or a unique start of the
-    /// id) and ends its sessions; a client paired by ticket loses every
+    /// id) and ends its sessions. A client paired peer to peer loses every
     /// pinned key, so the box no longer lets it connect. Reply
     /// `{revoked: [{id, name}], ended}`.
     /// Errors `client_not_found` (`{client, candidates}`) and
@@ -1514,41 +1523,42 @@ pub mod remote {
     pub const TOKEN_PREFIX: &str = "dl_rt_";
     /// How long a pairing code from `remote.pair` stays valid: 10 minutes.
     pub const PAIRING_CODE_TTL_MS: u64 = 10 * 60 * 1000;
-    /// How a peer-to-peer pairing ticket starts, in either case; base32
-    /// follows, so a ticket is always longer than 64 characters.
-    pub const TICKET_PREFIX: &str = "dlp1";
+    /// How a pairing code starts, in either case. Base32 follows, so a
+    /// pairing code is always longer than 64 characters.
+    pub const P2P_CODE_PREFIX: &str = "dlp1";
 
-    /// Whether `text` holds a pairing ticket or most of one, a secret that
-    /// must not be shown, logged or used as a host: [`TICKET_PREFIX`] in any
-    /// case and 60 or more base32 characters (a ticket, or one cut or
-    /// changed on the way), or 64 base32 characters in a row anywhere (one
-    /// whose prefix was mistyped). No host name label, box name or user
+    /// Whether `text` holds a pairing code or most of one, a secret that
+    /// must not be shown, logged or used as a host: [`P2P_CODE_PREFIX`] in
+    /// any case and 60 or more base32 characters (a pairing code, or one cut
+    /// or changed on the way), or 64 base32 characters in a row anywhere
+    /// (one whose prefix was mistyped). No host name label, box name or user
     /// name in use is that long.
-    pub fn holds_ticket(text: &str) -> bool {
+    pub fn holds_p2p_code(text: &str) -> bool {
         holds(text)
     }
 
-    /// Whether `text` is nothing but ticket text, letters and digits that
-    /// [`holds_ticket`]: what may be hidden from a person as `<ticket>`. Text
-    /// with anything else in it, such as a URL or `KEY=VALUE`, is never
-    /// ticket text, so hiding it cannot hide what a command does.
-    pub fn is_ticket_text(text: &str) -> bool {
+    /// Whether `text` is nothing but pairing code text, letters and digits
+    /// that [`holds_p2p_code`]: what may be hidden from a person as
+    /// `<pairing-code>`. Text with anything else in it, such as a URL or
+    /// `KEY=VALUE`, is never pairing code text, so hiding it cannot hide
+    /// what a command does.
+    pub fn is_p2p_code_text(text: &str) -> bool {
         !text.is_empty() && text.chars().all(|c| c.is_ascii_alphanumeric()) && holds(text)
     }
 
-    /// Characters of the longest ticket text: the prefix and the base32 of
-    /// the largest ticket (the longest relay URL and 8 IPv6 addresses).
-    /// `devlanes-transport` checks it against the ticket layout.
-    pub const TICKET_TEXT_MAX: usize = 656;
-    /// Bytes of the SHA-256 checksum that ends every ticket.
-    pub const TICKET_CHECKSUM_LEN: usize = 4;
+    /// Characters of the longest pairing code: the prefix and the base32 of
+    /// the largest one (the longest relay URL and 8 IPv6 addresses).
+    /// `devlanes-transport` checks it against the pairing code layout.
+    pub const P2P_CODE_TEXT_MAX: usize = 656;
+    /// Bytes of the SHA-256 checksum that ends every pairing code.
+    pub const P2P_CODE_CHECKSUM_LEN: usize = 4;
 
-    /// Why text is not a whole ticket, before its fields are read.
+    /// Why text is not a whole pairing code, before its fields are read.
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-    pub enum TicketTextError {
-        /// It does not start with [`TICKET_PREFIX`].
+    pub enum P2pCodeTextError {
+        /// It does not start with [`P2P_CODE_PREFIX`].
         Prefix,
-        /// It is longer than [`TICKET_TEXT_MAX`], so it is not decoded.
+        /// It is longer than [`P2P_CODE_TEXT_MAX`], so it is not decoded.
         TooLong,
         /// It has a character outside the base32 alphabet.
         Base32,
@@ -1559,55 +1569,56 @@ pub mod remote {
         Checksum,
     }
 
-    /// The bytes of a ticket's fields, once its prefix, base32 and checksum
-    /// are right: the one check of whether a ticket is whole, shared by
-    /// `devlanes-transport`, which reads the fields, and clients, which
-    /// send a pasted ticket only once it is whole. Surrounding whitespace
-    /// is ignored.
-    pub fn ticket_fields(text: &str) -> Result<Vec<u8>, TicketTextError> {
+    /// The bytes of a pairing code's fields, once its prefix, base32 and
+    /// checksum are right: the one check of whether a pairing code is
+    /// whole, shared by `devlanes-transport`, which reads the fields, and
+    /// clients, which send a pasted pairing code only once it is whole.
+    /// Surrounding whitespace is ignored.
+    pub fn p2p_code_fields(text: &str) -> Result<Vec<u8>, P2pCodeTextError> {
         use sha2::{Digest, Sha256};
         let text = text.trim();
-        if text.len() > TICKET_TEXT_MAX {
-            return Err(TicketTextError::TooLong);
+        if text.len() > P2P_CODE_TEXT_MAX {
+            return Err(P2pCodeTextError::TooLong);
         }
         let body = text
-            .get(..TICKET_PREFIX.len())
-            .filter(|prefix| prefix.eq_ignore_ascii_case(TICKET_PREFIX))
-            .and_then(|_| text.get(TICKET_PREFIX.len()..))
-            .ok_or(TicketTextError::Prefix)?;
-        // A ticket cut short decodes to a wrong length or stray trailing
-        // bits, which is damage like a failed checksum; only a symbol
-        // outside the alphabet is a character a ticket cannot have.
+            .get(..P2P_CODE_PREFIX.len())
+            .filter(|prefix| prefix.eq_ignore_ascii_case(P2P_CODE_PREFIX))
+            .and_then(|_| text.get(P2P_CODE_PREFIX.len()..))
+            .ok_or(P2pCodeTextError::Prefix)?;
+        // A pairing code cut short decodes to a wrong length or stray
+        // trailing bits, which is damage like a failed checksum. Only a
+        // symbol outside the alphabet is a character it cannot have.
         let mut bytes = data_encoding::BASE32_NOPAD_NOCASE
             .decode(body.as_bytes())
             .map_err(|error| match error.kind {
-                data_encoding::DecodeKind::Symbol => TicketTextError::Base32,
-                _ => TicketTextError::Checksum,
+                data_encoding::DecodeKind::Symbol => P2pCodeTextError::Base32,
+                _ => P2pCodeTextError::Checksum,
             })?;
         let split = bytes
             .len()
-            .checked_sub(TICKET_CHECKSUM_LEN)
-            .ok_or(TicketTextError::Layout)?;
+            .checked_sub(P2P_CODE_CHECKSUM_LEN)
+            .ok_or(P2pCodeTextError::Layout)?;
         let checksum = bytes.split_off(split);
         // Not secret: a checksum against typing mistakes needs no constant time.
-        if Sha256::digest(&bytes)[..TICKET_CHECKSUM_LEN] != *checksum {
-            return Err(TicketTextError::Checksum);
+        if Sha256::digest(&bytes)[..P2P_CODE_CHECKSUM_LEN] != *checksum {
+            return Err(P2pCodeTextError::Checksum);
         }
         Ok(bytes)
     }
 
-    /// Whether `text` is a whole ticket: [`ticket_fields`] accepts it.
-    pub fn is_whole_ticket(text: &str) -> bool {
-        ticket_fields(text).is_ok()
+    /// Whether `text` is a whole pairing code: [`p2p_code_fields`] accepts
+    /// it.
+    pub fn is_whole_p2p_code(text: &str) -> bool {
+        p2p_code_fields(text).is_ok()
     }
 
-    /// [`holds_ticket`].
+    /// [`holds_p2p_code`].
     fn holds(text: &str) -> bool {
         let base32 = |c: char| matches!(c.to_ascii_lowercase(), 'a'..='z' | '2'..='7');
         let prefixed = text
-            .get(..TICKET_PREFIX.len())
-            .is_some_and(|start| start.eq_ignore_ascii_case(TICKET_PREFIX))
-            && text[TICKET_PREFIX.len()..]
+            .get(..P2P_CODE_PREFIX.len())
+            .is_some_and(|start| start.eq_ignore_ascii_case(P2P_CODE_PREFIX))
+            && text[P2P_CODE_PREFIX.len()..]
                 .chars()
                 .take_while(|c| base32(*c))
                 .count()

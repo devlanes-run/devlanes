@@ -4,7 +4,7 @@ description: Reach a container, a Kubernetes pod, a WSL distribution or a codesp
 kind: how-to
 ---
 
-A container, a pod, a WSL distribution or a codespace can be a box without an SSH server, through the command that runs a program inside it.
+Connect through a command when the box is a container, a Kubernetes pod, a WSL distribution or a codespace. Your machine reaches it with the tool that runs programs inside it, such as `docker exec`. The box needs no SSH server and no network path to your machine.
 
 ::example{slug="remote-docker-box"}
 
@@ -69,10 +69,10 @@ $ gh auth login
 
 ## Pair and connect
 
-Pairing works as [Connect to a box](connect.md) describes, with the box's half run through the same tool.
+Get a short pairing code from the box through the same tool, then connect with it. Your machine keeps a token, so you need the code once. Opening the box's lanes works as in [Connect to a box](connect.md).
 
 ```console title="on your machine"
-$ docker exec devbox devlanes daemon pair
+$ docker exec devbox devlanes daemon pair --short
 $ devlanes remote connect devbox --code K7QM-3XWD --background
 ```
 
@@ -96,6 +96,7 @@ PS> wsl.exe --shutdown
 ## Related
 
 - [Connect to a box](connect.md)
+- [Connect to a box over SSH](connect-over-ssh.md)
 - [Run devlanes in WSL](../wsl.md)
 - [Lanes on another machine](../../learn/remote.md)
 - [Remote connection states](../../reference/remote-states.md)

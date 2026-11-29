@@ -199,14 +199,14 @@ impl Redactor {
         hide_assignments(&self.hide_known(text))
     }
 
-    /// `text` with known secret values, URL passwords, pairing tickets and
-    /// the home hidden.
+    /// `text` with known secret values, URL passwords, pairing codes and the
+    /// home hidden.
     fn hide_known(&self, text: &str) -> String {
         let mut out = text.to_owned();
         for value in &self.values {
             out = out.replace(value.as_str(), REDACTED);
         }
-        let mut out = hide_tickets(&hide_url_passwords(&out));
+        let mut out = hide_p2p_codes(&hide_url_passwords(&out));
         for home in &self.homes {
             out = hide_home(&out, home);
         }
@@ -240,30 +240,31 @@ fn hide_url_passwords(text: &str) -> String {
     out
 }
 
-/// How a peer-to-peer pairing ticket starts (`devlanes_proto::remote::TICKET_PREFIX`).
-const TICKET_PREFIX: &[u8] = b"dlp1";
-/// Base32 characters after the prefix from which a run is taken for a
-/// ticket; the shortest real ticket, with no relay and no address, is 55
-/// bytes, which is 88 characters.
-const TICKET_MIN_BODY: usize = 60;
+/// How a pairing code starts (`devlanes_proto::remote::P2P_CODE_PREFIX`).
+const P2P_CODE_PREFIX: &[u8] = b"dlp1";
+/// Base32 characters after the prefix from which a run counts as a pairing
+/// code. The shortest real one, with no relay and no address, is 55 bytes,
+/// which is 88 characters.
+const P2P_CODE_MIN_BODY: usize = 60;
 
-/// `text` with every pairing ticket replaced by [`REDACTED`]: `dlp1` and at
-/// least [`TICKET_MIN_BODY`] base32 characters, in any case. A ticket lets
-/// whoever holds it pair with the box until it is used or expires.
-fn hide_tickets(text: &str) -> String {
+/// `text` with every pairing code replaced by [`REDACTED`]. A pairing code
+/// is `dlp1` and at least [`P2P_CODE_MIN_BODY`] base32 characters, in any
+/// case. Whoever holds one can pair with the box until it is used or
+/// expires.
+fn hide_p2p_codes(text: &str) -> String {
     let bytes = text.as_bytes();
     let base32 = |byte: &u8| byte.is_ascii_alphabetic() || (b'2'..=b'7').contains(byte);
     let mut out = String::with_capacity(text.len());
     let mut copied = 0;
     let mut at = 0;
     while let Some(found) = bytes[at..]
-        .windows(TICKET_PREFIX.len())
-        .position(|window| window.eq_ignore_ascii_case(TICKET_PREFIX))
+        .windows(P2P_CODE_PREFIX.len())
+        .position(|window| window.eq_ignore_ascii_case(P2P_CODE_PREFIX))
     {
         let start = at + found;
-        let body = start + TICKET_PREFIX.len();
+        let body = start + P2P_CODE_PREFIX.len();
         let run = bytes[body..].iter().take_while(|byte| base32(byte)).count();
-        if run >= TICKET_MIN_BODY {
+        if run >= P2P_CODE_MIN_BODY {
             // Prefix and run are ASCII, so both ends are character boundaries.
             out.push_str(&text[copied..start]);
             out.push_str(REDACTED);
@@ -554,7 +555,7 @@ mod tests {
                 json!("postgres://u:[redacted]@h/app"),
             ),
             (Call::Value("RETRIES", "1"), json!("1"), json!("1")),
-            // Pairing tickets in any case; a short `dlp1` word stays.
+            // Pairing codes in any case. A short `dlp1` word stays.
             both(
                 &format!("run devlanes remote connect dlp1{} here", "ab2c".repeat(33)),
                 "run devlanes remote connect [redacted] here",

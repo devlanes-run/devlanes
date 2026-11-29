@@ -805,6 +805,16 @@ async fn consent_message(
     context: &RequestContext<RoleServer>,
 ) -> String {
     let mut message = question.to_owned();
+    // Disconnecting a throwaway box deletes what was synced from it.
+    if let Some(host) = call.disconnect_host()
+        && let Ok(output) = runner
+            .json(cwd, &["remote".into(), "ls".into()], false, &context.ct)
+            .await
+        && let Some(note) = crate::command::throwaway_note(&output.data, host)
+    {
+        message.push(' ');
+        message.push_str(&note);
+    }
     if let Some(plan) = call.clean_plan()
         && let Ok(output) = runner.run(cwd, &plan, true, &context.ct, None).await
         && output.exit_code == 0
