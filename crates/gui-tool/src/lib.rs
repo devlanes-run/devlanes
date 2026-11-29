@@ -31,6 +31,10 @@ pub const STEP_TIMEOUT: Duration = Duration::from_secs(15);
 /// with `Failed`, which it does while it encodes too many at once.
 const RETRY_AFTER: Duration = Duration::from_millis(150);
 
+/// How long a frozen window's lane has to wake after the input that asks it
+/// to, which the daemon (the box's, for a box lane) does on the host's report.
+pub const THAW_TIMEOUT: Duration = Duration::from_secs(5);
+
 /// Why a command could not do what it was asked.
 #[derive(Debug, thiserror::Error)]
 pub enum ToolError {
@@ -76,6 +80,10 @@ pub enum ToolError {
         /// The largest side.
         max: u32,
     },
+    /// The window's lane is frozen and did not wake within
+    /// [`THAW_TIMEOUT`] of the input that asked it to.
+    #[error("the window's lane is frozen and did not wake")]
+    StillFrozen,
     /// The host closed the connection while a step waited.
     #[error("the GUI host closed the connection")]
     Closed,
@@ -174,6 +182,7 @@ impl Session {
         double: bool,
     ) -> Result<After, ToolError> {
         self.inside(window, at)?;
+        self.wake(window).await?;
         self.client.click(window, at, button)?;
         if double {
             self.client.click(window, at, button)?;
@@ -187,6 +196,7 @@ impl Session {
     /// arrive in the same instant as the click that focused a field, and that
     /// click may have come from the command just before.
     pub async fn type_text(&mut self, window: WindowId, text: &str) -> Result<After, ToolError> {
+        self.wake(window).await?;
         self.sync().await?;
         for piece in pieces(text, MAX_TEXT) {
             self.client.text(window, piece)?;
@@ -197,6 +207,7 @@ impl Session {
     /// Presses each chord in turn: its keys down in order, then up in
     /// reverse. Waits for a frame first, as [`Session::type_text`] does.
     pub async fn keys(&mut self, window: WindowId, chords: &[Chord]) -> Result<After, ToolError> {
+        self.wake(window).await?;
         self.sync().await?;
         for chord in chords {
             for key in &chord.keys {
@@ -219,6 +230,7 @@ impl Session {
         dy: f32,
     ) -> Result<After, ToolError> {
         self.inside(window, at)?;
+        self.wake(window).await?;
         self.client.wheel(Wheel {
             window,
             position: at,
@@ -251,6 +263,7 @@ impl Session {
         if !size.is_valid() {
             return Err(ToolError::TooLarge { max: MAX_DIMENSION });
         }
+        self.wake(window).await?;
         let request = self.client.resize(window, size)?;
         self.resized.push(window);
         let events = &mut self.events;
@@ -321,6 +334,30 @@ impl Session {
             Some(LockState::Closed) => After::Closed,
             Some(lock) => After::Locked(lock),
         })
+    }
+
+    /// Wakes the lane of `window` when the window is frozen, as a click in a
+    /// viewer does: the host drops input to a locked window but reports it
+    /// as lane activity, so one input goes first, then the session waits up
+    /// to [`THAW_TIMEOUT`] for the window to leave Frozen. That input is a
+    /// pointer-left notice, not the step's own input, which would reach the
+    /// app twice if the lane thawed before it arrived, and whose key
+    /// releases go through to a locked app.
+    async fn wake(&mut self, window: WindowId) -> Result<(), ToolError> {
+        if self.client.lock_state(window) != Some(LockState::Frozen) {
+            return Ok(());
+        }
+        self.client.pointer_left(window)?;
+        let deadline = tokio::time::Instant::now() + THAW_TIMEOUT;
+        while self.client.lock_state(window) == Some(LockState::Frozen) {
+            match tokio::time::timeout_at(deadline, self.events.next()).await {
+                Err(_) => return Err(ToolError::StillFrozen),
+                Ok(Some(Event::Closed(Some(error)))) => return Err(error.into()),
+                Ok(Some(Event::Closed(None)) | None) => return Err(ToolError::Closed),
+                Ok(Some(event)) => track(&mut self.windows, event),
+            }
+        }
+        Ok(())
     }
 
     /// Waits until the host applied what this session sent.

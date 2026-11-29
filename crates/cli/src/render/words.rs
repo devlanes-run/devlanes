@@ -2386,15 +2386,22 @@ fn gui_command_error(code: &str, data: &Value) -> (String, Option<Hint>) {
                 title => format!("window {} {title:?}", field(window, "id")),
             };
             let lock = text(data, "lock");
-            let (why, hint) = match lock.as_str() {
-                "frozen" if host.is_empty() => (
-                    "its lane is frozen for inactivity",
-                    Some(Hint::command(["debug", "thaw", &text(data, "lane")])),
+            let waited = data
+                .get("waited_ms")
+                .and_then(Value::as_u64)
+                .map(|ms| ms.div_ceil(1000));
+            let (why, hint) = match (lock.as_str(), waited) {
+                // The command's input asked the lane to wake, as a click in a
+                // viewer does; `gui ls` shows when the window takes input.
+                ("frozen", Some(seconds)) => (
+                    format!(
+                        "its lane is frozen for inactivity and did not wake within {seconds} seconds of the input; run the command again once the window is unlocked"
+                    ),
+                    Some(ls()),
                 ),
-                "frozen" => ("its lane is frozen for inactivity", None),
-                "waiting" => ("its app is opening it again", None),
-                "resizing" => ("it is resizing", None),
-                _ => ("it takes no input now", Some(ls())),
+                ("waiting", _) => ("its app is opening it again".to_owned(), None),
+                ("resizing", _) => ("it is resizing".to_owned(), None),
+                _ => ("it takes no input now".to_owned(), Some(ls())),
             };
             (format!("{name} of {unit} is {lock}: {why}"), hint)
         }

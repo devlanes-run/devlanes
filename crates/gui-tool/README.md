@@ -35,7 +35,7 @@ async fn save(address: SocketAddr) -> Result<Vec<u8>, ToolError> {
 
 ## Waiting
 
-Every input step ends with the protocol's `Sync`, so a screenshot taken next sees what the app drew by then. `type_text` and `keys` also sync before they send, because toolkits drop keys sent in the same instant as the click that focused a field. The host answers a sync after 3 seconds at the latest, which means the input reached the app, not that the app drew its result. Clicks and scrolls outside the window are refused, text over the protocol's 64 KiB message limit goes in several messages, and a screenshot the host answers with `Failed` (too many at once) is tried once more after 150 ms.
+Every input step ends with the protocol's `Sync`, so a screenshot taken next sees what the app drew by then. `type_text` and `keys` also sync before they send, because toolkits drop keys sent in the same instant as the click that focused a field. The host answers a sync after 3 seconds at the latest, which means the input reached the app, not that the app drew its result. A step into a window whose lane is frozen wakes the lane first, as a click in a viewer does: one pointer-left notice, which the host drops but reports as lane activity to its daemon (the box's, for a box lane), then up to 5 seconds for the window to leave Frozen before the step's own input goes; a lane that stays frozen fails the step with `ToolError::StillFrozen`. Clicks and scrolls outside the window are refused, text over the protocol's 64 KiB message limit goes in several messages, and a screenshot the host answers with `Failed` (too many at once) is tried once more after 150 ms.
 
 ## License
 

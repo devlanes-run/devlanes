@@ -266,7 +266,13 @@ fn gui_errors_are_worded() {
         RpcError::new(
             "gui_window_locked",
             json!({"lane": "acme@2", "unit": "desktop", "box": null,
-                   "window": {"id": 1, "title": "Test pattern 1"}, "lock": "frozen"}),
+                   "window": {"id": 1, "title": "Test pattern 1"}, "lock": "frozen", "waited_ms": 5000}),
+            1,
+        ),
+        RpcError::new(
+            "gui_window_locked",
+            json!({"lane": "acme@2", "unit": "desktop", "box": null,
+                   "window": {"id": 1, "title": "Test pattern 1"}, "lock": "waiting"}),
             1,
         ),
         RpcError::new(
