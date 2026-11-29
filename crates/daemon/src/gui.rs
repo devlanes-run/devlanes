@@ -265,8 +265,9 @@ impl GuiState {
         })))
     }
 
-    /// Marks the run as stopped for a restart: its host is stopped without
-    /// the unit's exit, so viewers wait for the next host.
+    /// Marks the run as stopped for a restart, of the unit or of the daemon:
+    /// its host is stopped without the unit's exit, so viewers wait for the
+    /// next host.
     pub(crate) fn restarting(&self) {
         self.facts().restarting = true;
     }

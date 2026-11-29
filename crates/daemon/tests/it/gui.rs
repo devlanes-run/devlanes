@@ -682,6 +682,46 @@ async fn a_daemon_restart_keeps_auto_opened_viewers_and_a_stop_ends_them() {
     .expect("timeout");
 }
 
+/// A daemon restart (an update's included) stops GUI hosts as a unit restart
+/// does: a viewer's connection ends without a window shown Closed, so it
+/// keeps its windows and reconnects once the next daemon brought the service
+/// back. A daemon stop for good still shows them Closed.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_daemon_restart_leaves_viewers_reconnecting_and_a_stop_closes_them() {
+    tokio::time::timeout(LIMIT, async {
+        for restart in [true, false] {
+            let tmp = temp();
+            let main = repo(&tmp.path, "r", CONFIG);
+            let h = gui_harness(&tmp, "12400-12449", Some("test-pattern"), true).await;
+            h.call(Method::Start, json!({}), cx(&main))
+                .await
+                .expect("start");
+            let port = unit(&h, &main, "desktop").await.ports[devlanes_proto::GUI_PORT];
+            let first = host(&h, 0).await;
+            let watching = viewer(port).await;
+            let mut shutdown = crate::signal_shutdown();
+            shutdown.restart = restart;
+            let _ = devlanes_daemon::Handler::shutdown(&h.engine, shutdown).await;
+            assert!(first.unit.ended(), "the host outlived the daemon's stop");
+            assert_eq!(
+                watching.await.expect("viewer"),
+                !restart,
+                "restart {restart}: the window showed Closed"
+            );
+            let told = first
+                .pattern
+                .as_ref()
+                .expect("a serving host")
+                .commands()
+                .iter()
+                .any(|c| matches!(c, Command::UnitExited { .. }));
+            assert_eq!(told, !restart, "restart {restart}: the host was told");
+        }
+    })
+    .await
+    .expect("timeout");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 /// On a machine without a GUI backend a GUI service runs as before, without
 /// a host, and says so; turning `gui` off later is drift.
