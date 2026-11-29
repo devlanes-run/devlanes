@@ -26,9 +26,9 @@ Setup registers devlanes as the extension's native messaging host in each browse
 
 ## Open the popup
 
-Click the devlanes icon in the toolbar. The popup shows whether the daemon runs, then the lane of the current tab, or your only lane when you have one. Otherwise it lists each project with its lanes and their state. Click a lane to open it, and click "All lanes" to go back to the list.
+Click the devlanes icon in the toolbar. The popup shows whether the daemon runs, then the lane of the current tab. When the tab isn't on a lane and devlanes has only one lane, it opens on that lane. Otherwise it lists each project with its lanes and their state. Click a lane to open it, and click "All lanes" to go back to the list.
 
-A lane shows one row per service, with its state and its hostnames. Click a hostname to open it. A service that isn't ready shows its state in words, such as failed or starting. Idle services stay hidden behind a line such as "Show 3 idle services". A wildcard hostname, such as `*.myapp.localhost`, has no single page, so it isn't a link. On a page under it, the service's row shows that page's hostname. The lane and the hostname of the current tab show in a darker colour.
+A lane shows one row per service, with its state and its hostnames. Click a hostname to open it. A service that isn't ready shows its state in words, such as failed or starting. Idle services stay hidden behind a line such as "Show 3 idle services". A wildcard hostname such as `*.myapp.localhost` has no single page, so it shows as plain text, and only when the service has no other hostname. On a page under it, the service's row shows that page's hostname instead. In the list, the current tab's lane is highlighted. In a lane, the current tab's service comes first and its hostname is highlighted.
 
 On a lane's page, the badge shows the lane number. It has a dot and turns blue when a box serves the lane.
 
@@ -40,7 +40,7 @@ On a lane's page, open the popup and pick another lane of the project under "Ope
 
 ## Switch which box serves a lane
 
-When more than one machine has a lane, such as your machine and a box, the lane shows "Served by" under its name, with "This machine" and each box. Pick the one that should serve the lane. [Work with several boxes](remote/several-boxes.md) covers what that changes.
+When more than one machine has a lane, such as your machine and a box, the lane shows "Served by" with "This machine" and each box. Pick the one that should serve the lane. [Work with several boxes](remote/several-boxes.md) covers what that changes.
 
 When the lane runs on your machine, the popup asks before it stops it. "Stop and switch" stops the lane and then switches. When the lane's containers hold its ports, the popup lists the commands that stop them, each with a copy button. Run them, then click "Switch again".
 
