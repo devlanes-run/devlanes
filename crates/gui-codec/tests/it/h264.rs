@@ -601,8 +601,8 @@ fn error(decoded: &Frame, exact: &Frame) -> Error {
 /// for a second (at the start, and after a click drew the press marker),
 /// the pacer's refinement has made the decoded picture closer to the exact
 /// `raw` screenshot than the frame that first showed it. What the
-/// refinement cannot take away is 4:2:0's chroma at half resolution: it
-/// prints the remaining difference for the record.
+/// refinement cannot take away is 4:2:0's colour at half resolution: every
+/// pixel still far off lies in a 2x2 block across a colour edge.
 #[test]
 fn a_still_window_is_refined_end_to_end() {
     let found = h264();
@@ -639,6 +639,9 @@ async fn watch(
     seen
 }
 
+/// How long the end-to-end test watches a still picture.
+const STILL: Duration = Duration::from_secs(4);
+
 /// The body of [`a_still_window_is_refined_end_to_end`].
 async fn refined_end_to_end(
     encoders: Vec<Arc<dyn EncoderBackend>>,
@@ -667,7 +670,9 @@ async fn refined_end_to_end(
         .await
         .expect("the exact picture")
         .frame;
-    let first = watch(&mut events, exact, Duration::from_millis(1500)).await;
+    // Long enough for the refinements (the first 400 ms after the picture
+    // settled, a finer one 400 ms after that) on a loaded runner.
+    let first = watch(&mut events, exact, STILL).await;
 
     client
         .click(window, Point::new(100, 60), Buttons::LEFT)
@@ -678,26 +683,26 @@ async fn refined_end_to_end(
         .await
         .expect("the exact picture")
         .frame;
-    let clicked = watch(&mut events, exact, Duration::from_millis(1500)).await;
+    let clicked = watch(&mut events, exact, STILL).await;
     client.close();
     shutdown.cancel();
     let _ = served.await;
 
     for (what, frames) in [("at the start", &first), ("after a click", &clicked)] {
-        eprintln!("{what}: {frames:?}");
         let (Some(shown), Some(last)) = (frames.first(), frames.last()) else {
             panic!("no frame {what}");
         };
         assert!(frames.len() >= 2, "no refinement {what}: {frames:?}");
-        eprintln!(
-            "{what}: {} pixels far off after the refinement, {} of them in blocks of one colour",
-            last.2.far, last.2.far_in_flat_blocks
-        );
         assert!(
-            last.2.luma < shown.2.luma
-                && last.2.channel < shown.2.channel
-                && last.2.far_in_flat_blocks <= shown.2.far_in_flat_blocks,
+            last.2.luma < shown.2.luma && last.2.channel < shown.2.channel,
             "the refinement did not sharpen the picture {what}: {frames:?}"
+        );
+        // What is left is 4:2:0's: every pixel still far off lies in a
+        // block across a colour edge.
+        assert_eq!(
+            last.2.far_in_flat_blocks, 0,
+            "{} of the {} pixels far off {what} lie in blocks of one colour: {frames:?}",
+            last.2.far_in_flat_blocks, last.2.far
         );
     }
 }
