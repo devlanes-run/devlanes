@@ -1,11 +1,11 @@
-//! A client paired by ticket over memory peer endpoints: `remote.connect`
-//! with a ticket pairs with the phase 2 box and keeps the box under its
-//! name, the link reconnects while the box has no direct path, and stops
+//! A client paired peer to peer over memory peer endpoints. `remote.connect`
+//! with a pairing code pairs with the phase 2 box and keeps the box under
+//! its name. The link reconnects while the box has no direct path. It stops
 //! for good once the box refuses this machine. A starting daemon restores
-//! such boxes from stored rows, giving each its own attempts however long
-//! the machine was off, and never resolves a name paired by ticket another
-//! way. Taken names fail and store nothing. A child of `remote`, whose box
-//! and client harness it reuses.
+//! such boxes from stored rows and gives each its own attempts, however
+//! long the machine was off. It never resolves a name paired peer to peer
+//! another way. Taken names fail and store nothing. A child of `remote`,
+//! whose box and client harness it reuses.
 
 use std::{
     path::Path,
@@ -18,14 +18,14 @@ use std::{
 use devlanes_proto::{Context, Method};
 use devlanes_state::{P2pBox, RemoteHost, Store};
 use devlanes_transport::{
-    Admission, Alpn, PairAnswer, PairDesk, PairRequest, PeerEndpoint, PeerId, Ticket, TicketSecret,
-    answer_pairing, memory::MemoryPeers,
+    Admission, Alpn, P2pCode, P2pCodeSecret, PairAnswer, PairDesk, PairRequest, PeerEndpoint,
+    PeerId, answer_pairing, memory::MemoryPeers,
 };
 use serde_json::{Value, json};
 
 use super::{
     BOX, BoxSide, ClientSide, SOON, box_port, echo, ipv6_loopback,
-    pairing::{client_id, connect_unattended, new_ticket},
+    pairing::{client_id, connect_unattended, new_p2p_code},
 };
 use crate::{LIMIT, cx, eventually, repo, temp};
 
@@ -45,17 +45,17 @@ async fn host_when(
 }
 
 #[tokio::test(flavor = "multi_thread")]
-/// `remote.connect` with a ticket pairs, keeps the box under the name it
-/// answered with and the key the ticket named, connects and mirrors its
-/// port. The ticket then works no more, and a failed pairing stores
-/// nothing. A new ticket for the box keeps its name and permanent pairing,
-/// whatever name and kind it comes with, and replaces the link. With no
-/// direct path the link reconnects with that reason and
-/// comes back once there is one. A revoke on the box, which then stops
-/// listening, ends the link `failed` with the pair-again text.
-async fn a_ticket_pairs_and_connects_until_the_box_refuses_the_key() {
+/// `remote.connect` with a pairing code pairs. It keeps the box under the
+/// name it answered with and the key the pairing code named, connects and
+/// mirrors its port. The pairing code then works no more, and a failed
+/// pairing stores nothing. A new pairing code for the box keeps its name
+/// and permanent pairing, whatever name and kind it comes with, and
+/// replaces the link. With no direct path, the link reconnects with that
+/// reason and comes back once there is one. A revoke on the box, which then
+/// stops listening, ends the link `failed` with the pair-again text.
+async fn a_p2p_code_pairs_and_connects_until_the_box_refuses_the_key() {
     if !ipv6_loopback().await {
-        eprintln!("skipping a_ticket_pairs_and_connects_until_the_box_refuses_the_key: no IPv6");
+        eprintln!("skipping a_p2p_code_pairs_and_connects_until_the_box_refuses_the_key: no IPv6");
         return;
     }
     tokio::time::timeout(LIMIT * 2, async {
@@ -72,16 +72,16 @@ async fn a_ticket_pairs_and_connects_until_the_box_refuses_the_key() {
         let client =
             ClientSide::start_peer(&tmp, "client", "11800-11899", &[], peers.endpoint()).await;
 
-        let ticket = new_ticket(&side).await.encode();
+        let p2p_code = new_p2p_code(&side).await.encode();
         let connected = client
             .h
             .call(
                 Method::Connect,
-                json!({"ticket": ticket, "background": true}),
+                json!({"p2p_code": p2p_code, "background": true}),
                 Context::default(),
             )
             .await
-            .expect("connect with a ticket");
+            .expect("connect with a pairing code");
         assert_eq!(connected["state"], "connected", "{connected}");
         let name = connected["host"].as_str().unwrap_or_default().to_owned();
         let key = endpoint.id().await.expect("id");
@@ -99,7 +99,7 @@ async fn a_ticket_pairs_and_connects_until_the_box_refuses_the_key() {
         let mirrored = eventually(SOON, || async { echo(echo_port).await.then_some(()) }).await;
         assert!(
             mirrored.is_some(),
-            "echo mirrored over the ticket's pairing"
+            "echo mirrored over the peer-to-peer pairing"
         );
         let listed = client.host_named(&name).await;
         assert_eq!(listed["transport"], "p2p", "{listed}");
@@ -113,16 +113,16 @@ async fn a_ticket_pairs_and_connects_until_the_box_refuses_the_key() {
             .h
             .call(
                 Method::Connect,
-                json!({"ticket": ticket, "name": "other", "background": true}),
+                json!({"p2p_code": p2p_code, "name": "other", "background": true}),
                 Context::default(),
             )
             .await
-            .expect_err("a ticket used twice");
+            .expect_err("a pairing code used twice");
         assert_eq!(reused.code, "pairing_refused", "{reused:?}");
         assert!(
             reused.data["message"]
                 .as_str()
-                .is_some_and(|message| message.contains("no pairing ticket open")),
+                .is_some_and(|message| message.contains("the box has no valid pairing code")),
             "{reused:?}"
         );
         assert_eq!(
@@ -131,9 +131,9 @@ async fn a_ticket_pairs_and_connects_until_the_box_refuses_the_key() {
             "the refused pairing stored nothing"
         );
 
-        // A new ticket for the same box, ephemeral and with a name that is
-        // taken here, keeps the name and the permanent pairing and opens a
-        // new link.
+        // A new pairing code for the same box, for a throwaway box and with
+        // a name that is taken here, keeps the name and the permanent
+        // pairing. It opens a new link.
         tokio::fs::write(
             client.h.home.join("config.yaml"),
             "remote:\n  boxes:\n    lab:\n      command: [devlanes-no-such-program, tunnel]\n",
@@ -145,16 +145,16 @@ async fn a_ticket_pairs_and_connects_until_the_box_refuses_the_key() {
             .h
             .call(
                 Method::RemotePair,
-                json!({"ticket": true, "ephemeral": true}),
+                json!({"p2p_code": true, "ephemeral": true}),
                 Context::default(),
             )
             .await
-            .expect("an ephemeral ticket");
+            .expect("a pairing code for a throwaway box");
         let repaired = client
             .h
             .call(
                 Method::Connect,
-                json!({"ticket": again["ticket"], "name": "lab", "background": true}),
+                json!({"p2p_code": again["p2p_code"], "name": "lab", "background": true}),
                 Context::default(),
             )
             .await
@@ -227,14 +227,17 @@ async fn a_ticket_pairs_and_connects_until_the_box_refuses_the_key() {
             )
             .await
             .expect("revoke");
-        assert!(!endpoint.is_listening(), "no client and no ticket is left");
+        assert!(
+            !endpoint.is_listening(),
+            "no client and no pairing code is left"
+        );
         let failed = host_when(&client, &name, |host| host["state"] == "failed").await;
         let Some(failed) = failed else {
             panic!("the link fails: {}", client.host_named(&name).await);
         };
         let error = failed["error"].as_str().unwrap_or_default();
         assert!(
-            error.contains("no longer accepts this machine") && error.contains("<ticket>"),
+            error.contains("no longer accepts this machine") && error.contains("<pairing-code>"),
             "{failed}"
         );
         store.close().await.expect("close");
@@ -303,9 +306,9 @@ async fn seed(home: &Path, boxes: &[P2pBox], hosts: &[RemoteHost], config: Optio
 }
 
 #[tokio::test(flavor = "multi_thread")]
-/// A starting daemon restores boxes paired by ticket that are offline, and
-/// none gives up at its first failed dial, however long ago it was last
-/// reached: a box last connected 2 days ago, an ephemeral one 10 hours ago,
+/// A starting daemon restores boxes paired peer to peer that are offline,
+/// and none gives up at its first failed dial, however long ago it was last
+/// reached: a box last connected 2 days ago, a throwaway one 10 hours ago,
 /// one 23 hours ago and paired 30 hours ago, and one that never connected.
 /// Each reconnects with the reason, and every pairing stays.
 async fn a_restored_box_keeps_trying_after_the_machine_was_off() {
@@ -360,13 +363,13 @@ async fn a_restored_box_keeps_trying_after_the_machine_was_off() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-/// A restored box recorded as paired by ticket whose pairing is gone fails
-/// with `box_pairing_missing` instead of becoming an SSH destination, a
+/// A restored box recorded as paired peer to peer whose pairing is gone
+/// fails with `box_pairing_missing` and never becomes an SSH destination. A
 /// name that is both a paired box and a `remote.boxes` entry fails with
-/// `box_name_ambiguous` on restore and on connect, a pairing that never
-/// connected is listed as disconnected, and a code for a box paired by
-/// ticket is refused.
-async fn names_paired_by_ticket_are_never_resolved_another_way() {
+/// `box_name_ambiguous` on restore and on connect. A pairing that never
+/// connected is listed as disconnected. A short code for a box paired peer
+/// to peer is refused.
+async fn p2p_box_names_are_never_resolved_another_way() {
     tokio::time::timeout(LIMIT, async {
         let tmp = temp();
         let home = tmp.path.join("client");
@@ -397,7 +400,7 @@ async fn names_paired_by_ticket_are_never_resolved_another_way() {
             ("gone", "no longer has the pairing"),
             (
                 "twice",
-                "both a box paired by ticket and an entry of remote.boxes",
+                "both a box paired peer to peer and an entry of remote.boxes",
             ),
         ] {
             let failed = host_when(&client, name, |host| host["state"] == "failed").await;
@@ -451,12 +454,12 @@ async fn names_paired_by_ticket_are_never_resolved_another_way() {
         }
         let coded = connect_unattended(&client, json!({"host": "solo", "code": "ABCD-EFGH"}))
             .await
-            .expect_err("a code for a box paired by ticket");
+            .expect_err("a short code for a box paired peer to peer");
         assert_eq!(coded.code, "bad_request", "{coded:?}");
         assert!(
             coded.data["message"]
                 .as_str()
-                .is_some_and(|message| message.contains("pairs by ticket")),
+                .is_some_and(|message| message.contains("takes no short code")),
             "{coded:?}"
         );
         client.stop().await;
@@ -483,7 +486,7 @@ struct PairsAll {
 
 #[async_trait::async_trait]
 impl PairDesk for PairsAll {
-    /// Pairs, as a box with a valid ticket would.
+    /// Pairs, as a box with a valid pairing code would.
     async fn decide(&self, _: &PairRequest) -> PairAnswer {
         self.answered.fetch_add(1, Ordering::SeqCst);
         PairAnswer::Paired {
@@ -495,9 +498,9 @@ impl PairDesk for PairsAll {
 
 #[tokio::test(flavor = "multi_thread")]
 /// A name another box has here, in any case, fails with `box_name_taken`
-/// and says what has it: a given name before the dial, a derived one whose
-/// suffixes are all taken after the box answered. A name that starts like a
-/// ticket is refused. None of them stores anything.
+/// and says what has it. A given name fails before the dial. A derived one
+/// whose suffixes are all taken fails after the box answered. A name that
+/// starts like a pairing code is refused. None of them stores anything.
 async fn a_taken_name_fails_and_stores_nothing() {
     tokio::time::timeout(LIMIT, async {
         let tmp = temp();
@@ -529,15 +532,15 @@ async fn a_taken_name_fails_and_stores_nothing() {
                 }
             })
         };
-        let ticket = Ticket {
+        let p2p_code = P2pCode {
             addr: fake.addr().await.expect("addr"),
-            secret: TicketSecret([7; 16]),
+            secret: P2pCodeSecret([7; 16]),
             ephemeral: false,
         }
         .encode();
         let client =
             ClientSide::start_peer(&tmp, "client", "11975-11999", &[], peers.endpoint()).await;
-        // (name asked for, code, taken_by, the box used the ticket)
+        // (name asked for, code, taken_by, the box used the pairing code)
         let rows = [
             (Some("ACME"), "box_name_taken", Some("p2p"), false),
             (
@@ -555,7 +558,7 @@ async fn a_taken_name_fails_and_stores_nothing() {
                 .h
                 .call(
                     Method::Connect,
-                    json!({"ticket": ticket, "name": name, "background": true}),
+                    json!({"p2p_code": p2p_code, "name": name, "background": true}),
                     Context::default(),
                 )
                 .await
@@ -564,7 +567,8 @@ async fn a_taken_name_fails_and_stores_nothing() {
             if let Some(taken_by) = taken_by {
                 assert_eq!(refused.data["taken_by"], taken_by, "{name:?}: {refused:?}");
             }
-            // Only another pairing by ticket may be this box with an old key.
+            // Only another box paired peer to peer may be this box with an
+            // old key.
             let forget = refused.data["message"]
                 .as_str()
                 .is_some_and(|message| message.contains("--forget"));
@@ -575,7 +579,7 @@ async fn a_taken_name_fails_and_stores_nothing() {
                 assert!(message.contains("disconnect acme --forget"), "{message}");
             }
             assert_eq!(
-                refused.data["ticket_used"].as_bool().unwrap_or(false),
+                refused.data["p2p_code_used"].as_bool().unwrap_or(false),
                 used,
                 "{name:?}: {refused:?}"
             );
@@ -608,7 +612,7 @@ async fn a_taken_name_fails_and_stores_nothing() {
             .add_p2p_box(paired_box("Mesa", 'c', false, 1))
             .await
             .expect("an earlier pairing");
-        let suffixed = connect_unattended(&client, json!({"ticket": ticket}))
+        let suffixed = connect_unattended(&client, json!({"p2p_code": p2p_code}))
             .await
             .expect("paired under a suffix");
         assert_eq!(

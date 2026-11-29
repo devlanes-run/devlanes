@@ -306,42 +306,50 @@ pub enum Method {
     /// sign-in or pairing prompt still waits for an answer. After one
     /// connection the link retries as usual. `once: true` never changes a
     /// link that already exists. A request without `once` turns retrying
-    /// back on for a link still on its one attempt. Params `{host, background?,
-    /// code?}`, or `{ticket, name?, background?}` to pair with the box in a
-    /// peer-to-peer pairing
-    /// ticket ([`remote::TICKET_PREFIX`]) first: the box is then kept under
-    /// the name it already has here when it was paired before (`name` is
-    /// then ignored), else under `name` or its own host name made safe
-    /// (with `-2` to `-9` when that is taken), with a new link, and the
-    /// answer has `host` and `paired: {name, kept, held_by_pairing}`, `kept`
-    /// true when an earlier pairing's name was kept, and `held_by_pairing`
-    /// the name the box would have had when another box paired by ticket
-    /// holds it and this one got a suffix (perhaps this box before its key
-    /// changed), spelled as that pairing stores it, else `null`. Pairing by
-    /// ticket fails with
-    /// `bad_ticket` (`{message}`) for text that is not a usable ticket,
-    /// `box_name_taken` (`{name, taken_by, message, ticket_used?}`,
-    /// `taken_by` one of `p2p`, `ssh_or_command` and `user_config`, for the
-    /// name asked for; `ticket_used: true` when the box had already used the
-    /// ticket up, so pairing again needs a new one, absent otherwise)
-    /// for a name another box has, compared without case,
-    /// `pairing_refused` (`{message, retry_after_ms}`, the wait at most a
-    /// day) with the box's own reason, `remote_failed` (`{host, message}`)
-    /// when the box cannot be reached, where `host` is the name or `p2p:`
-    /// and the box key's first 8 hex digits, `not_supported_yet`
-    /// (`{feature: "pairing by ticket"}`) without a peer-to-peer endpoint,
-    /// and `bad_request` for a ticket with `host` or `code`, a `name`
-    /// without a ticket, and a `name` that is not 1 to 63 letters, digits,
-    /// `-` and `_` or starts with `-` or the ticket prefix. Connecting a box
-    /// paired by ticket fails with `box_name_ambiguous` (`{name,
-    /// paired_name, message}`, `name` the name asked for and `paired_name`
-    /// the paired box's) when `remote.boxes` has an entry of that name too,
-    /// and also for a `host` that differs from a paired box's name only in
-    /// case, with or without a `code`, which is never dialed over SSH;
-    /// `box_pairing_missing` (`{host, message}`) when its pairing is gone,
-    /// `not_supported_yet` (`{feature: "boxes paired by ticket"}`) without
-    /// an endpoint, and `bad_request` with a `code`; its
-    /// `remote_needs_pairing` has `transport: "p2p"`.
+    /// back on for a link still on its one attempt.
+    ///
+    /// Params are `{host, background?, code?}`. To pair with a box peer to
+    /// peer first, they are `{p2p_code, name?, background?}`, with a pairing
+    /// code ([`remote::P2P_CODE_PREFIX`]). A box paired before keeps the name
+    /// it has here, and `name` is ignored. Otherwise the box is kept under
+    /// `name`, or under its own host name made safe. A taken host name gets
+    /// `-2` to `-9`. The answer has `host` and `paired: {name, kept,
+    /// held_by_pairing}`. `kept` is true when an earlier pairing's name was
+    /// kept. `held_by_pairing` is the name the box would have had when
+    /// another paired box holds it and this one got a suffix, spelled as
+    /// that pairing stores it. It may be this box before its key changed.
+    /// Otherwise it is `null`.
+    ///
+    /// Pairing fails with these errors:
+    /// - `bad_p2p_code` (`{message}`): the text is not a usable pairing code.
+    /// - `box_name_taken` (`{name, taken_by, message, p2p_code_used?}`): the
+    ///   name asked for is taken, compared without case. `taken_by` is one
+    ///   of `p2p`, `ssh_or_command`, `user_config` and `synced_folder`.
+    ///   `p2p_code_used: true` means the box used the pairing code up, so
+    ///   pairing again needs a new one.
+    /// - `pairing_refused` (`{message, retry_after_ms}`): the box refused,
+    ///   with its own reason. The wait is at most a day.
+    /// - `remote_failed` (`{host, message}`): the box cannot be reached.
+    ///   `host` is the name, or `p2p:` and the first 8 hex digits of the
+    ///   box's key.
+    /// - `not_supported_yet` (`{feature: "peer-to-peer pairing"}`): this
+    ///   machine has no peer-to-peer endpoint.
+    /// - `bad_request`: `p2p_code` came with `host` or `code`, `name` came
+    ///   without `p2p_code`, or `name` is not 1 to 63 letters, digits, `-`
+    ///   and `_`, starts with `-` or starts with the pairing code prefix.
+    ///
+    /// Connecting a box paired peer to peer fails with these errors:
+    /// - `box_name_ambiguous` (`{name, paired_name, message}`): `remote.boxes`
+    ///   has an entry of that name too, or `host` differs from a paired
+    ///   box's name only in case. `name` is the name asked for and
+    ///   `paired_name` the paired box's. Such a name is never dialed over
+    ///   SSH, with or without a `code`.
+    /// - `box_pairing_missing` (`{host, message}`): its pairing is gone.
+    /// - `not_supported_yet` (`{feature: "peer-to-peer boxes"}`): this
+    ///   machine has no peer-to-peer endpoint.
+    /// - `bad_request`: the request has a `code`.
+    ///
+    /// Its `remote_needs_pairing` has `transport: "p2p"`.
     #[serde(rename = "connect")]
     Connect,
     /// Client side: `{host?}`, one box or every box, answering

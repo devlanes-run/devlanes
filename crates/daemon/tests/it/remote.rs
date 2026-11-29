@@ -779,8 +779,8 @@ impl ClientSide {
         Self::start_full(tmp, name, ports, &[("box", side)], None, controls, None).await
     }
 
-    /// A client engine that dials boxes paired by ticket through `peer`,
-    /// and reaches each of `boxes` by name as [`ClientSide::start_with`].
+    /// A client engine that dials paired boxes through `peer`. It reaches
+    /// each of `boxes` by name as [`ClientSide::start_with`] does.
     async fn start_peer(
         tmp: &Temp,
         name: &str,
@@ -803,8 +803,8 @@ impl ClientSide {
         Self::start_full(tmp, name, ports, boxes, tls, Arc::default(), None).await
     }
 
-    /// [`ClientSide::start_with`] with `controls` set up by the test, and
-    /// dialing boxes paired by ticket through `peer` when set.
+    /// [`ClientSide::start_with`] with `controls` set up by the test. With
+    /// `peer`, it dials paired boxes through it.
     async fn start_full(
         tmp: &Temp,
         name: &str,

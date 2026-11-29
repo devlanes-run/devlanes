@@ -1,10 +1,11 @@
-//! Client side of peer-to-peer connections: dialing a box paired by ticket
-//! ([`PeerTransport`]) and how long its link keeps trying ([`PeerAttempts`]).
+//! Client side of peer-to-peer connections. [`PeerTransport`] dials a box
+//! paired peer to peer. [`PeerAttempts`] bounds how long its link keeps
+//! trying.
 //!
 //! Both wrap [`Transport`] for [`devlanes_transport::Link`], whose reconnect
-//! rules stay as they are for every box: a P2P box only differs in that it
-//! stops being retried after a day away, an hour for an ephemeral one, and
-//! at once when the box no longer accepts this machine's key.
+//! rules are the same for every box. A box paired peer to peer stops being
+//! retried after a day away, or after its window for a throwaway box. It
+//! also stops at once when the box no longer accepts this machine's key.
 
 use std::{
     net::SocketAddr,
@@ -19,12 +20,12 @@ use std::{
 use async_trait::async_trait;
 use devlanes_proto::{
     RpcError,
-    remote::{PAIRING_CODE_TTL_MS, TICKET_PREFIX},
+    remote::{P2P_CODE_PREFIX, PAIRING_CODE_TTL_MS},
 };
 use devlanes_state::P2pBox;
 use devlanes_transport::{
-    Alpn, BoxConnection, BoxDuplex, Connection, ConnectionError, PairAnswer, PairRequest, PeerAddr,
-    PeerEndpoint, PeerError, PeerId, Ticket, Transport, TransportError, request_pairing,
+    Alpn, BoxConnection, BoxDuplex, Connection, ConnectionError, P2pCode, PairAnswer, PairRequest,
+    PeerAddr, PeerEndpoint, PeerError, PeerId, Transport, TransportError, request_pairing,
 };
 use futures_util::FutureExt as _;
 use serde_json::{Value, json};
@@ -34,12 +35,12 @@ use tokio_util::sync::CancellationToken;
 use super::feed::clean;
 use crate::{engine::Inner, model::lock};
 
-/// How long a box paired by ticket may stay unreachable before its link
+/// How long a box paired peer to peer may stay unreachable before its link
 /// stops trying.
 pub(super) const RETRY_FOR: Duration = Duration::from_secs(24 * 60 * 60);
 
-/// [`RETRY_FOR`] for a box paired with an ephemeral ticket, which is then
-/// forgotten: the default of `EngineOptions::ephemeral_window`.
+/// [`RETRY_FOR`] for a throwaway box, which is then forgotten. It is the
+/// default of `EngineOptions::ephemeral_window`.
 pub(crate) const EPHEMERAL_RETRY_FOR: Duration = Duration::from_secs(60 * 60);
 
 /// The least a link the restore opens tries before it may give up, also
@@ -54,7 +55,7 @@ pub(super) const RESTORE_GRACE: Duration = Duration::from_secs(10 * 60);
 /// restart or a sleep [`RESTORE_GRACE`] grants this much anyway.
 pub(super) const MIN_EPHEMERAL_WINDOW: Duration = RESTORE_GRACE;
 
-/// Why a link to a box paired by ticket stopped for good. Not a
+/// Why a link to a box paired peer to peer stopped for good. Not a
 /// [`PeerError`]: their texts are about one dial, and wrapping these in one
 /// would say twice that the box is not reachable.
 #[derive(Debug, thiserror::Error)]
@@ -75,9 +76,9 @@ pub(super) enum PeerLinkError {
     /// forgotten. The text says nothing of its synced folders: the forget
     /// decides about them after this text is written.
     #[error(
-        "box {name} has not been reachable {since}. Devlanes stopped trying and forgets this \
-         throwaway box. To use it again, get a new pairing code with `devlanes daemon pair` on \
-         the box. Then run `devlanes remote connect <ticket>` here."
+        "box {name} has not been reachable {since}, so devlanes stopped trying and forgot it. \
+         To use it again, get a new pairing code with `devlanes daemon pair` on the box. Then \
+         run `devlanes remote connect <pairing-code>` here."
     )]
     GaveUpEphemeral {
         /// The box's name here.
@@ -87,8 +88,9 @@ pub(super) enum PeerLinkError {
     },
     /// The box refused this machine's key, as after `daemon revoke` there.
     #[error(
-        "box {name} no longer accepts this machine. Run `devlanes daemon pair` on the box, then \
-         `devlanes remote connect <ticket>` here."
+        "box {name} no longer accepts this machine. To connect again, get a new pairing code \
+         with `devlanes daemon pair` on the box. Then run `devlanes remote connect \
+         <pairing-code>` here."
     )]
     Refused {
         /// The box's name here.
@@ -130,9 +132,9 @@ struct LastConnection {
     refused: bool,
 }
 
-/// Dials one box paired by ticket, pinned to the key the pairing stored.
+/// Dials one box paired peer to peer, pinned to the key the pairing stored.
 ///
-/// A box that revokes its last client paired by ticket closes that client's
+/// A box that revokes its last paired client closes that client's
 /// session as refused and then stops listening, so the next dial finds no
 /// listener, which is transient. So every connection this returns reports a
 /// refusal it sees back here, and the next [`Transport::connect`] fails as
@@ -312,7 +314,7 @@ fn span(duration: Duration) -> String {
     }
 }
 
-/// Bounds how long the link to a box paired by ticket keeps trying, around
+/// Bounds how long the link to a box paired peer to peer keeps trying, around
 /// its [`PeerTransport`].
 ///
 /// A failed dial past the deadline, and a refused key at once, become
@@ -501,12 +503,12 @@ impl Inner {
         let Some(endpoint) = self.integ.peer.clone() else {
             return Err(RpcError::new(
                 "not_supported_yet",
-                json!({"feature": "boxes paired by ticket"}),
+                json!({"feature": "peer-to-peer boxes"}),
                 1,
             ));
         };
         let Ok(id) = paired.peer_key.parse::<PeerId>() else {
-            tracing::warn!(host = %paired.name, "the stored key of a box paired by ticket is damaged");
+            tracing::warn!(host = %paired.name, "the stored key of a box paired peer to peer is damaged");
             return Err(super::pairing_missing(&paired.name));
         };
         let direct = paired
@@ -548,36 +550,37 @@ impl Inner {
     }
 }
 
-/// Longest box name this client keeps for a box paired by ticket, in bytes.
+/// Longest box name this client keeps for a box paired peer to peer, in
+/// bytes.
 const MAX_NAME: usize = 63;
 
-/// What a pairing dial the box refuses in the handshake means: it listens,
-/// but takes no pairing because it has no ticket open, which its admission
-/// says the same way for every cause.
-const NO_TICKET_OPEN: &str = "the box has no pairing ticket open: the ticket expired, was already \
-                              used, or the box's daemon restarted since it was printed. Get a new \
-                              one with `devlanes daemon pair` on the box";
+/// What a pairing dial the box refuses in the handshake means. The box
+/// listens, but has no valid pairing code, and its admission says so the
+/// same way for every cause.
+const NO_P2P_CODE_OPEN: &str = "the box has no valid pairing code. The code expired, was already \
+                                used, or the box's daemon restarted since it was printed. Get a \
+                                new pairing code with `devlanes daemon pair` on the box";
 
 /// Longest wait before pairing again that a box may ask for, in
 /// milliseconds; a longer one is passed on as this.
 const MAX_RETRY_AFTER_MS: u64 = 24 * 60 * 60 * 1000;
 
-/// Whether `name` starts with the ticket prefix, in any case, which the
-/// CLI would take for a ticket.
-fn looks_like_ticket(name: &str) -> bool {
-    name.get(..TICKET_PREFIX.len())
-        .is_some_and(|start| start.eq_ignore_ascii_case(TICKET_PREFIX))
+/// Whether `name` starts with the pairing code prefix, in any case. The CLI
+/// would take such a name for a pairing code.
+fn looks_like_p2p_code(name: &str) -> bool {
+    name.get(..P2P_CODE_PREFIX.len())
+        .is_some_and(|start| start.eq_ignore_ascii_case(P2P_CODE_PREFIX))
 }
 
-/// Whether `name` may be given for a box paired by ticket: what
+/// Whether `name` may be given for a box paired peer to peer. It takes what
 /// `remote.boxes` allows (letters, digits, `-` and `_`), at most
-/// [`MAX_NAME`] bytes, no leading `-`, which `remote connect` would read as
-/// an option, and not the ticket prefix.
+/// [`MAX_NAME`] bytes. It may not start with `-`, which `remote connect`
+/// would read as an option, nor with the pairing code prefix.
 fn valid_name(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= MAX_NAME
         && !name.starts_with('-')
-        && !looks_like_ticket(name)
+        && !looks_like_p2p_code(name)
         && name
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
@@ -585,7 +588,7 @@ fn valid_name(name: &str) -> bool {
 
 /// The name a box that calls itself `answered` gets here: lowercase, every
 /// character but letters, digits, `-` and `_` turned into `-`, no `-` at
-/// either end, `box-` before a name that starts like a ticket, cut so that
+/// either end, `box-` before a name that starts like a pairing code, cut so that
 /// a `-9` suffix still fits in [`MAX_NAME`], and `box` when nothing is
 /// left. The box chooses `answered`, so it is never shown or stored as sent.
 fn derived_name(answered: &str) -> String {
@@ -598,7 +601,7 @@ fn derived_name(answered: &str) -> String {
         .skip_while(|c| *c == '-')
         .take(MAX_NAME)
         .collect();
-    let mut name = if looks_like_ticket(&mapped) {
+    let mut name = if looks_like_p2p_code(&mapped) {
         format!("box-{mapped}")
     } else {
         mapped
@@ -613,9 +616,9 @@ fn derived_name(answered: &str) -> String {
     }
 }
 
-/// `bad_ticket`: text that is not a usable ticket.
-fn bad_ticket(message: impl std::fmt::Display) -> RpcError {
-    RpcError::new("bad_ticket", json!({"message": message.to_string()}), 2)
+/// `bad_p2p_code`: text that is not a usable pairing code.
+fn bad_p2p_code(message: impl std::fmt::Display) -> RpcError {
+    RpcError::new("bad_p2p_code", json!({"message": message.to_string()}), 2)
 }
 
 /// `pairing_refused`: the box answered the pairing with a refusal, whose
@@ -632,9 +635,9 @@ fn pairing_refused(message: &str, retry_after_ms: Option<u64>) -> RpcError {
 /// What already has a box name here.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Holder {
-    /// Another box paired by ticket.
+    /// Another box paired peer to peer.
     Paired,
-    /// A box reached over SSH or by a command, recorded or connecting.
+    /// A box reached over SSH or through a command, recorded or connecting.
     Reached,
     /// An entry of `remote.boxes` in the user config.
     Configured,
@@ -657,8 +660,8 @@ impl Holder {
     /// What has the name, after "taken by".
     fn text(self) -> &'static str {
         match self {
-            Self::Paired => "another box paired by ticket",
-            Self::Reached => "a box reached over SSH or by a command",
+            Self::Paired => "another box paired peer to peer",
+            Self::Reached => "a box reached over SSH or through a command",
             Self::Configured => "an entry of remote.boxes in the user config",
             Self::Synced => "folders synced from an earlier box",
         }
@@ -666,26 +669,26 @@ impl Holder {
 }
 
 /// `box_name_taken`: `holder` already has box name `name` here. With
-/// `ticket_used`, the box had already used the ticket up, which the data
-/// says so that a client wording the error itself asks for a new ticket.
-fn name_taken(name: &str, holder: Holder, ticket_used: bool, message: String) -> RpcError {
+/// `p2p_code_used`, the box had already used the pairing code up. The data
+/// says so, so that a client that words the error itself asks for a new
+/// pairing code.
+fn name_taken(name: &str, holder: Holder, p2p_code_used: bool, message: String) -> RpcError {
     let mut data = json!({"name": name, "taken_by": holder.code(), "message": message});
-    if ticket_used {
-        data["ticket_used"] = json!(true);
+    if p2p_code_used {
+        data["p2p_code_used"] = json!(true);
     }
     RpcError::new("box_name_taken", data, 1)
 }
 
-/// A box [`Inner::pair_by_ticket`] paired with, and the connect lock it
-/// still holds.
+/// A box [`Inner::pair_p2p`] paired with, and the connect lock it still
+/// holds.
 pub(super) struct Paired {
     /// The name the box is kept under.
     pub(super) name: String,
     /// The box was paired with before, so it kept that pairing's name.
     pub(super) kept: bool,
-    /// The name the box would have had, when another pairing by ticket
-    /// holds it and this one got a suffix: maybe this box before its key
-    /// changed.
+    /// The name the box would have had, when another paired box holds it
+    /// and this one got a suffix. It may be this box before its key changed.
     pub(super) held_by_pairing: Option<String>,
     /// [`Remotes::connecting`](super::Remotes), held from writing the row
     /// until the caller opened the link, so no forget or restore runs in
@@ -694,22 +697,22 @@ pub(super) struct Paired {
 }
 
 /// The error of a pairing dial that failed, for the box called `label`
-/// here. An unreachable box is most often one whose ticket expired, after
-/// which it stops listening, so that text names the ticket's age too. It is
-/// written here in full around the cause rather than appended to
-/// [`PeerError::Unreachable`]'s own text, so the advice is one sentence; it
-/// keeps that text's opening words, "the box is not reachable", which the
-/// CLI's docs and tests match on.
+/// here. An unreachable box is most often one whose pairing code expired.
+/// The box stops listening then, so the text names the code's age too. It
+/// is written here in full around the cause, not appended to
+/// [`PeerError::Unreachable`]'s own text. It keeps that text's opening
+/// words, "the box is not reachable", which the CLI's docs and tests match
+/// on.
 fn pairing_dial_failed(label: &str, error: &TransportError) -> RpcError {
     let reason = clean_reason(&error.to_string());
     match error.downcast_ref::<PeerError>() {
-        Some(PeerError::InvalidId(_)) => bad_ticket(reason),
-        Some(PeerError::Refused) => pairing_refused(NO_TICKET_OPEN, None),
+        Some(PeerError::InvalidId(_)) => bad_p2p_code(reason),
+        Some(PeerError::Refused) => pairing_refused(NO_P2P_CODE_OPEN, None),
         Some(PeerError::Unreachable(cause)) => super::remote_failed(
             label,
             format!(
                 "the box is not reachable ({}). Check that its devlanes daemon is running and \
-                 that the ticket is less than {} minutes old.",
+                 that the pairing code is less than {} minutes old.",
                 clean_reason(cause),
                 PAIRING_CODE_TTL_MS / 60_000
             ),
@@ -783,7 +786,7 @@ fn bad_name(name: &str) -> RpcError {
         json!({
             "message": format!(
                 "a box name has at most {MAX_NAME} letters, digits, `-` and `_`, does not start \
-                 with `-` and does not start with `{TICKET_PREFIX}`"
+                 with `-` and does not start with `{P2P_CODE_PREFIX}`"
             ),
             "name": name,
         }),
@@ -792,28 +795,28 @@ fn bad_name(name: &str) -> RpcError {
 }
 
 impl Inner {
-    /// `connect` with a ticket: pairs with the box in `text` and stores it.
-    /// A box paired with before keeps its name and ignores `given`; a new
-    /// one is kept under `given` or its host name made safe, with `-2` to
-    /// `-9` when that is taken, and a `given` name another box has fails
-    /// before the ticket is used. The secret goes only to the ticket's key
-    /// over the pairing ALPN, on a direct path, and is neither logged nor
-    /// stored; a pairing that fails stores nothing. Text the box chose
-    /// reaches the error messages cleaned.
-    pub(super) async fn pair_by_ticket(
+    /// `connect` with a pairing code: pairs with the box in `text` and
+    /// stores it. A box paired with before keeps its name and ignores
+    /// `given`. A new one is kept under `given`, or under its host name made
+    /// safe, with `-2` to `-9` when that is taken. A `given` name another box
+    /// has fails before the pairing code is used. The secret goes only to the
+    /// key in the pairing code, over the pairing ALPN, on a direct path. It
+    /// is neither logged nor stored. A pairing that fails stores nothing.
+    /// Text the box chose reaches the error messages cleaned.
+    pub(super) async fn pair_p2p(
         self: &Arc<Self>,
         text: &str,
         given: Option<String>,
     ) -> Result<Paired, RpcError> {
-        let ticket = Ticket::parse(text).map_err(bad_ticket)?;
+        let p2p_code = P2pCode::parse(text).map_err(bad_p2p_code)?;
         let Some(endpoint) = self.integ.peer.clone() else {
             return Err(RpcError::new(
                 "not_supported_yet",
-                json!({"feature": "pairing by ticket"}),
+                json!({"feature": "peer-to-peer pairing"}),
                 1,
             ));
         };
-        let key = ticket.addr.id.to_string();
+        let key = p2p_code.addr.id.to_string();
         let stored = self.paired_key(&key).await?;
         // A box paired with before keeps its name, so a name given for it
         // is no reason to fail.
@@ -822,12 +825,12 @@ impl Inner {
             if !valid_name(name) {
                 return Err(bad_name(name));
             }
-            let throwaway = ticket.ephemeral;
+            let throwaway = p2p_code.ephemeral;
             if let Some((holder, spelled)) = self.name_holder(name, &key, throwaway).await? {
                 let message = if holder == Holder::Synced {
                     format!(
-                        "Folders synced from an earlier box named {name} are in {}. Move them, \
-                         or choose another name with `--name`.",
+                        "folders synced from an earlier box named {name} are in {}. Move them, or \
+                         choose another name with `--name`.",
                         self.synced_dir_text(name)
                     )
                 } else if holder == Holder::Paired {
@@ -836,12 +839,13 @@ impl Inner {
                     format!(
                         "the box name {name} is taken by {}. If that was this box before its key \
                          changed, run `devlanes remote disconnect {spelled} --forget` and pair \
-                         again with this ticket; otherwise choose another name with `--name`",
+                         again with this pairing code. Otherwise choose another name with \
+                         `--name`.",
                         holder.text()
                     )
                 } else {
                     format!(
-                        "the box name {name} is taken by {}; choose another with `--name`",
+                        "the box name {name} is taken by {}. Choose another with `--name`.",
                         holder.text()
                     )
                 };
@@ -855,12 +859,12 @@ impl Inner {
             .map(|stored| stored.name.clone())
             .or_else(|| given.clone())
             .unwrap_or_else(|| super::p2p_address(&key));
-        let connection = match endpoint.connect(&ticket.addr, Alpn::Pair).await {
+        let connection = match endpoint.connect(&p2p_code.addr, Alpn::Pair).await {
             Ok(connection) => connection,
             Err(error) => return Err(pairing_dial_failed(&label, &error)),
         };
         let request = PairRequest::new(
-            &ticket.secret,
+            &p2p_code.secret,
             identity.id,
             identity.name,
             format!("devlanes {}", devlanes_version::VERSION),
@@ -878,11 +882,12 @@ impl Inner {
                 retry_after_ms,
             } => return Err(pairing_refused(&message, retry_after_ms)),
         };
-        // The box pinned this machine's key and used the ticket up, so the
-        // rest runs in a task of its own: a request dropped from here on, as
-        // by Ctrl-C while it waits for the lock, still keeps the pairing.
+        // The box pinned this machine's key and used the pairing code up.
+        // The rest runs in a task of its own, so a request dropped from here
+        // on, as by Ctrl-C while it waits for the lock, still keeps the
+        // pairing.
         let engine = self.clone();
-        let (addr, ephemeral) = (ticket.addr.clone(), ticket.ephemeral);
+        let (addr, ephemeral) = (p2p_code.addr.clone(), p2p_code.ephemeral);
         tokio::spawn(async move {
             engine
                 .keep_pairing(key, addr, ephemeral, given, answered)
@@ -893,7 +898,7 @@ impl Inner {
         .map_err(|error| crate::registry::internal("spawn_task", error))?
     }
 
-    /// [`Inner::pair_by_ticket`]'s work after the box paired with this
+    /// [`Inner::pair_p2p`]'s work after the box paired with this
     /// machine: picks the name and stores the pairing with the box `key` at
     /// `addr`, `answered` being the name the box gave itself.
     async fn keep_pairing(
@@ -925,9 +930,9 @@ impl Inner {
                         Holder::Synced,
                         true,
                         format!(
-                            "Folders synced from an earlier box named {name} are in {}. This \
-                             machine kept no pairing, and the box used up the pairing code. Get \
-                             a new pairing code with `devlanes daemon pair` on the box. Then move \
+                            "folders synced from an earlier box named {name} are in {}. This \
+                             machine kept no pairing, and the box used up the pairing code. Get a \
+                             new pairing code with `devlanes daemon pair` on the box. Then move \
                              the folders, or choose another name with `--name`.",
                             self.synced_dir_text(&name)
                         ),
@@ -937,11 +942,11 @@ impl Inner {
                     let other = if holder == Holder::Paired {
                         format!(
                             "If the other box was this one before its key changed, run `devlanes \
-                             remote disconnect {spelled} --forget` first; otherwise choose \
-                             another name with `--name`"
+                             remote disconnect {spelled} --forget` first. Otherwise choose \
+                             another name with `--name`."
                         )
                     } else {
-                        "Then choose another name with `--name`".to_owned()
+                        "Then choose another name with `--name`.".to_owned()
                     };
                     return Err(name_taken(
                         &name,
@@ -949,8 +954,8 @@ impl Inner {
                         true,
                         format!(
                             "the box name {name} was taken by {} while this machine paired with \
-                             the box, which used the ticket. Get a new ticket with `devlanes \
-                             daemon pair` on the box. {other}",
+                             the box. The box used up the pairing code. Get a new pairing code \
+                             with `devlanes daemon pair` on the box. {other}",
                             holder.text()
                         ),
                     ));
@@ -981,7 +986,7 @@ impl Inner {
             .add_p2p_box(paired)
             .await
             .map_err(crate::registry::store_error)?;
-        tracing::info!(host = %row.name, peer = %addr.id.short(), ephemeral = row.ephemeral, "paired with a box by ticket");
+        tracing::info!(host = %row.name, peer = %addr.id.short(), ephemeral = row.ephemeral, "paired with a box peer to peer");
         Ok(Paired {
             name: row.name,
             kept: stored.is_some(),
@@ -990,7 +995,7 @@ impl Inner {
         })
     }
 
-    /// Whether `host` is the name of a box paired by ticket. A name that
+    /// Whether `host` is the name of a box paired peer to peer. A name that
     /// differs from one only in case is not: connecting it fails with
     /// `box_name_ambiguous`, also when it brings a code.
     pub(super) async fn is_peer_box(&self, host: &str) -> Result<bool, RpcError> {
@@ -1002,9 +1007,9 @@ impl Inner {
             .is_some())
     }
 
-    /// The stored spelling of the box paired by ticket that `host` names in
-    /// another case, which must not become an SSH destination: on a file
-    /// system that ignores case the two would share a sync directory.
+    /// The stored spelling of the box paired peer to peer that `host` names
+    /// in another case. Such a name must not become an SSH destination: on a
+    /// file system that ignores case, the two would share a sync directory.
     pub(super) async fn peer_box_spelled(&self, host: &str) -> Result<Option<String>, RpcError> {
         Ok(self
             .store
@@ -1024,14 +1029,13 @@ impl Inner {
             .map_err(crate::registry::store_error)
     }
 
-    /// Forgets the ephemeral box paired by ticket under `name`, whose link
-    /// with connect serial `serial`, for the pairing `pairing`, gave up:
-    /// closes that link and deletes the box's `p2p` row in `remote_hosts`,
-    /// its lane choices and that pairing's `p2p_boxes` row, and nothing
-    /// else. A pairing made again since, or a newer link of the name, keeps
-    /// everything: the connect lock, which pairing by ticket holds from its
-    /// row to the new link, orders this against them. The box keeps its own
-    /// record of this client until `daemon revoke` there.
+    /// Forgets the throwaway box under `name`, whose link with connect serial
+    /// `serial`, for the pairing `pairing`, gave up. It closes that link and
+    /// calls [`Inner::forget_pairing`]. A pairing made again since, or a
+    /// newer link of the name, keeps everything. The connect lock orders this
+    /// against them: pairing holds it from writing its row until the new
+    /// link is open. The box keeps its own record of this client until
+    /// `daemon revoke` there.
     pub(super) async fn forget_peer_box(
         self: &Arc<Self>,
         name: &str,
@@ -1205,7 +1209,8 @@ impl Inner {
         let forget = if holder == Holder::Paired {
             format!(
                 " If {spelled} was this box before its key changed, run `devlanes remote \
-                 disconnect {spelled} --forget` first, and the new ticket pairs it as {base}."
+                 disconnect {spelled} --forget` first. A new pairing code then pairs it as \
+                 {base}."
             )
         } else {
             String::new()
@@ -1216,18 +1221,19 @@ impl Inner {
             true,
             format!(
                 "this machine would keep the box as {base}, but {base} and {base}-2 to {base}-9 \
-                 are all taken here, so it did not keep the pairing, and the ticket is used up. \
-                 Get a new ticket with `devlanes daemon pair` on the box, then run `devlanes \
-                 remote connect <ticket> --name NAME` with a free name.{forget}"
+                 are all taken here. It kept no pairing, and the box used up the pairing code. \
+                 Get a new pairing code with `devlanes daemon pair` on the box. Then run \
+                 `devlanes remote connect <pairing-code> --name NAME` with a free name.{forget}"
             ),
         ))
     }
 
     /// What already has box name `name` here, in any case, other than the
-    /// box with key `key`: another box paired by ticket, a box reached by
-    /// SSH or a command, or an entry of `remote.boxes` in the user config.
-    /// `None` when the name is free. Case is ignored because `Acme` and
-    /// `acme` share a sync directory on a file system that ignores case.
+    /// box with key `key`. That is another box paired peer to peer, a box
+    /// reached over SSH or through a command, or an entry of `remote.boxes`
+    /// in the user config. `None` when the name is free. Case is ignored
+    /// because `Acme` and `acme` share a sync directory on a file system that
+    /// ignores case.
     ///
     /// With the holder comes the name as it holds it, which may differ from
     /// `name` in case: a hint to forget it must name that spelling, since
@@ -1544,7 +1550,7 @@ mod tests {
                 hour,
                 fails,
                 Ends::Stopped(
-                    "for an hour. Devlanes stopped trying and forgets this throwaway box",
+                    "for an hour, so devlanes stopped trying and forgot it",
                     true,
                 ),
             ),
@@ -1603,7 +1609,7 @@ mod tests {
                 RESTORE_GRACE,
                 fails,
                 Ends::Stopped(
-                    "since it was paired 2 hours ago. Devlanes stopped trying and forgets",
+                    "since it was paired 2 hours ago, so devlanes stopped trying and forgot it",
                     true,
                 ),
             ),
@@ -1708,7 +1714,7 @@ mod tests {
         assert!(
             error
                 .to_string()
-                .contains("for an hour. Devlanes stopped trying and forgets"),
+                .contains("for an hour, so devlanes stopped trying and forgot it"),
             "{error}"
         );
         assert!(attempts.gave_up().load(Ordering::SeqCst));

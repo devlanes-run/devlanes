@@ -39,18 +39,18 @@ impl From<P2pClientRow> for P2pClient {
     }
 }
 
-/// A box this client paired with by ticket, under the name `remote connect`
-/// uses for it. One row per box key: pairing with the same box again keeps
-/// the row's name and replaces where it is reached.
+/// A box this client paired with peer to peer, under the name `remote
+/// connect` uses for it. There is one row per box key. Pairing with the same
+/// box again keeps the row's name and replaces where it is reached.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct P2pBox {
     /// The box's name on this client.
     pub name: String,
     /// The box's peer key, 64 lowercase hex digits; every dial is pinned to it.
     pub peer_key: String,
-    /// The box's relay from the ticket.
+    /// The box's relay from the pairing code.
     pub relay_url: Option<String>,
-    /// The socket addresses from the ticket.
+    /// The socket addresses from the pairing code.
     pub direct_addrs: Vec<String>,
     /// The client forgets the box once its link stays unreachable for an
     /// hour; a disconnected ephemeral box is never forgotten.
@@ -78,12 +78,12 @@ impl From<P2pBoxRow> for P2pBox {
 }
 
 impl Store {
-    /// Stores `paired` and returns the row as stored: a row of the same box
+    /// Stores `paired` and returns the row as stored. A row of the same box
     /// key keeps its name and gets the rest of `paired`, so pairing with a
-    /// box again never renames it, and stays permanent when it was, so an
-    /// ephemeral ticket never makes a kept box one the client forgets. A new
-    /// key takes `paired.name`, and a name another key holds fails with
-    /// [`Error::Conflict`].
+    /// box again never renames it. A permanent row stays permanent: a
+    /// pairing code for a throwaway box never makes a kept box one the
+    /// client forgets. A new key takes `paired.name`. A name another key
+    /// holds fails with [`Error::Conflict`].
     pub async fn add_p2p_box(&self, paired: P2pBox) -> Result<P2pBox, Error> {
         if paired.name.is_empty() || paired.peer_key.is_empty() {
             return Err(Error::Invalid("empty box name or peer key".into()));
@@ -133,7 +133,7 @@ impl Store {
         .await
     }
 
-    /// The box paired by ticket whose key is `peer_key`.
+    /// The box paired peer to peer whose key is `peer_key`.
     pub async fn p2p_box_by_key(&self, peer_key: String) -> Result<Option<P2pBox>, Error> {
         self.call(move |c| {
             Ok(p2p_boxes::table
@@ -146,7 +146,7 @@ impl Store {
         .await
     }
 
-    /// The box paired by ticket under `name`.
+    /// The box paired peer to peer under `name`.
     pub async fn p2p_box(&self, name: String) -> Result<Option<P2pBox>, Error> {
         self.call(move |c| {
             Ok(p2p_boxes::table
@@ -159,7 +159,7 @@ impl Store {
         .await
     }
 
-    /// Every box paired by ticket, by name.
+    /// Every box paired peer to peer, by name.
     pub async fn p2p_boxes(&self) -> Result<Vec<P2pBox>, Error> {
         self.call(|c| {
             Ok(p2p_boxes::table
@@ -173,13 +173,14 @@ impl Store {
         .await
     }
 
-    /// Deletes the box paired by ticket under `name`; false when there was none.
+    /// Deletes the box paired peer to peer under `name`. False when there
+    /// was none.
     pub async fn delete_p2p_box(&self, name: String) -> Result<bool, Error> {
         self.call(move |c| Ok(diesel::delete(p2p_boxes::table.find(name)).execute(c)? > 0))
             .await
     }
 
-    /// Deletes the box paired by ticket under `name` only while it is the
+    /// Deletes the box paired peer to peer under `name` only while it is the
     /// pairing with key `peer_key` made at `paired_at`, so a pairing made
     /// again since is kept. False when no such row was there.
     pub async fn delete_p2p_pairing(
