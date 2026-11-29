@@ -154,6 +154,9 @@ pub struct NetworkReport {
     pub checked: bool,
     /// Relays whose web endpoint or QUIC probe answered. A web answer can
     /// come from a server that is no relay, so it proves nothing alone.
+    /// This and the `discovery_` counts come from the fullest check of the
+    /// last few minutes: later checks ask fewer relays while every relay is
+    /// as reachable.
     pub relays_answered: usize,
     /// A relay answered a QUIC probe over IPv4.
     pub udp_v4: bool,

@@ -218,6 +218,87 @@ struct Network {
     /// Whether the router offers a port mapping, once its probe ended:
     /// `None` inside when the probe failed.
     port_mapping: std::sync::OnceLock<Option<bool>>,
+    /// Who answered each net report of the last [`REACH_KEPT`], with when
+    /// it came, for [`fullest`].
+    seen: Mutex<Vec<(tokio::time::Instant, Reach)>>,
+}
+
+/// How long the relays a net report heard from count: iroh runs a full
+/// report, which asks every relay, when its periodic report (every 20 to
+/// 26 s) finds the last full one more than 5 minutes old, so a window of 6
+/// minutes always holds one. A relay that stopped answering drops out once
+/// the full report that last heard from it is older than that.
+const REACH_KEPT: Duration = Duration::from_secs(6 * 60);
+
+/// Who answered one net report. iroh's later reports are mostly
+/// incremental: they skip the web probes and stop at the first address
+/// discovery answer over each IP version, so they hear from fewer relays
+/// than the full report before them, while the relays are as reachable.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct Reach {
+    relays_answered: usize,
+    discovery_v4: usize,
+    discovery_v6: usize,
+    discovery_relays: usize,
+    /// Asked only by a full report.
+    captive_portal: Option<bool>,
+}
+
+impl Reach {
+    /// How much this report heard, to pick the fullest.
+    fn heard(&self) -> (usize, usize, usize) {
+        (
+            self.relays_answered,
+            self.discovery_v4 + self.discovery_v6,
+            self.discovery_relays,
+        )
+    }
+}
+
+/// Who answered `report`, by kind of probe.
+fn reach_of(report: &NetReport) -> Reach {
+    let mut answered: Vec<&RelayUrl> = Vec::new();
+    let (mut v4, mut v6, mut discovery): (Vec<&RelayUrl>, Vec<&RelayUrl>, Vec<&RelayUrl>) =
+        Default::default();
+    for (probe, url, _) in report.relay_latency.iter() {
+        let lists = match probe {
+            Probe::QadIpv4 => vec![&mut answered, &mut v4, &mut discovery],
+            Probe::QadIpv6 => vec![&mut answered, &mut v6, &mut discovery],
+            // HTTPS, and whatever a later iroh adds: no address seen.
+            _ => vec![&mut answered],
+        };
+        for list in lists {
+            if !list.contains(&url) {
+                list.push(url);
+            }
+        }
+    }
+    Reach {
+        relays_answered: answered.len(),
+        discovery_v4: v4.len(),
+        discovery_v6: v6.len(),
+        discovery_relays: discovery.len(),
+        captive_portal: report.captive_portal,
+    }
+}
+
+/// The fullest of `seen` within [`REACH_KEPT`] of `now` and `current`, the
+/// latest report; the later one on a tie, so what a full report finds
+/// replaces what an earlier one found.
+fn fullest(
+    seen: &[(tokio::time::Instant, Reach)],
+    current: Reach,
+    now: tokio::time::Instant,
+) -> Reach {
+    seen.iter()
+        .filter(|(at, _)| now.saturating_duration_since(*at) <= REACH_KEPT)
+        .map(|(_, reach)| *reach)
+        .chain([current])
+        .fold(None::<Reach>, |best, reach| match best {
+            Some(best) if best.heard() > reach.heard() => Some(best),
+            _ => Some(reach),
+        })
+        .unwrap_or(current)
 }
 
 impl Network {
@@ -225,6 +306,23 @@ impl Network {
     fn note(&self, report: &NetReport) {
         let mut varies = self.varies.lock().unwrap_or_else(PoisonError::into_inner);
         *varies = noted(*varies, report);
+    }
+
+    /// Records who answered `report`, which came now, and forgets reports
+    /// older than [`REACH_KEPT`].
+    fn heard(&self, report: &NetReport) {
+        let now = tokio::time::Instant::now();
+        let mut seen = self.seen.lock().unwrap_or_else(PoisonError::into_inner);
+        seen.retain(|(at, _)| now.saturating_duration_since(*at) <= REACH_KEPT);
+        seen.push((now, reach_of(report)));
+    }
+
+    /// The recorded reports.
+    fn seen(&self) -> Vec<(tokio::time::Instant, Reach)> {
+        self.seen
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 
     /// Whether ports change per destination over IPv4 and over IPv6, as far
@@ -257,6 +355,7 @@ async fn follow_reports(endpoint: Endpoint, network: Arc<Network>) {
     loop {
         if let Some(report) = reports.get() {
             network.note(&report);
+            network.heard(&report);
         }
         if reports.updated().await.is_err() {
             return;
@@ -1727,41 +1826,27 @@ impl Inner {
             report.varies_by_destination_v6,
         ) = bound.network.varies();
         if let Some(net) = net {
-            let mut answered: Vec<&RelayUrl> = Vec::new();
-            let (mut v4, mut v6): (Vec<&RelayUrl>, Vec<&RelayUrl>) = (Vec::new(), Vec::new());
-            let mut nearest: Option<Duration> = None;
-            for (probe, url, latency) in net.relay_latency.iter() {
-                let seen = match probe {
-                    Probe::QadIpv4 => Some(&mut v4),
-                    Probe::QadIpv6 => Some(&mut v6),
-                    // HTTPS, and whatever a later iroh adds: no address seen.
-                    _ => None,
-                };
-                for list in seen.into_iter().chain([&mut answered]) {
-                    if !list.contains(&url) {
-                        list.push(url);
-                    }
-                }
-                nearest = Some(nearest.map_or(latency, |nearest| nearest.min(latency)));
-            }
-            report.relays_answered = answered.len();
-            report.discovery_v4 = v4.len();
-            report.discovery_v6 = v6.len();
-            report.discovery_relays = v4
+            let nearest = net
+                .relay_latency
                 .iter()
-                .chain(&v6)
-                .fold(Vec::new(), |mut relays, url| {
-                    if !relays.contains(url) {
-                        relays.push(*url);
-                    }
-                    relays
-                })
-                .len();
+                .map(|(_, _, latency)| latency)
+                .min();
             report.relay_latency_ms =
                 nearest.map(|latency| u64::try_from(latency.as_millis()).unwrap_or(u64::MAX));
             report.udp_v4 = net.udp_v4;
             report.udp_v6 = net.udp_v6;
-            report.captive_portal = net.captive_portal;
+            // Who answered comes from the fullest recent report: the later,
+            // incremental ones ask fewer relays.
+            let reach = fullest(
+                &bound.network.seen(),
+                reach_of(&net),
+                tokio::time::Instant::now(),
+            );
+            report.relays_answered = reach.relays_answered;
+            report.discovery_v4 = reach.discovery_v4;
+            report.discovery_v6 = reach.discovery_v6;
+            report.discovery_relays = reach.discovery_relays;
+            report.captive_portal = reach.captive_portal;
         }
         report
     }
@@ -1922,6 +2007,77 @@ mod tests {
         for (index, (report, after)) in steps.iter().enumerate() {
             kept = noted(kept, report);
             assert_eq!(kept, *after, "step {index}");
+        }
+    }
+
+    /// Who answered comes from the fullest report of the last 6 minutes, so
+    /// an incremental report that heard only the home relay does not read as
+    /// the other relay being down; a newer report that hears as much
+    /// replaces an older one, and a report older than the window no longer
+    /// counts. The first two reaches are what a real run against relay1
+    /// and relay2 gave: the full report at the start and an incremental
+    /// one 20 s later.
+    #[test]
+    fn who_answered_comes_from_the_fullest_recent_report() {
+        let full = Reach {
+            relays_answered: 2,
+            discovery_v4: 1,
+            discovery_v6: 1,
+            discovery_relays: 1,
+            captive_portal: Some(false),
+        };
+        let incremental = Reach {
+            relays_answered: 1,
+            captive_portal: None,
+            ..full
+        };
+        let later_full = Reach {
+            discovery_v4: 2,
+            discovery_relays: 2,
+            ..full
+        };
+        let start = tokio::time::Instant::now();
+        let at = |secs: u64| start + Duration::from_secs(secs);
+        // (earlier reports, the current one, now) and the reach reported.
+        let cases = [
+            ("the first report alone", vec![], full, at(0), full),
+            (
+                "an incremental report after a full one",
+                vec![(at(0), full)],
+                incremental,
+                at(20),
+                full,
+            ),
+            (
+                "a later full report that heard more",
+                vec![(at(0), full), (at(20), incremental)],
+                later_full,
+                at(300),
+                later_full,
+            ),
+            (
+                "a later full report that heard as much",
+                vec![(at(0), later_full)],
+                Reach {
+                    captive_portal: Some(true),
+                    ..later_full
+                },
+                at(300),
+                Reach {
+                    captive_portal: Some(true),
+                    ..later_full
+                },
+            ),
+            (
+                "the full report is out of the window",
+                vec![(at(0), full)],
+                incremental,
+                at(6 * 60 + 1),
+                incremental,
+            ),
+        ];
+        for (name, seen, current, now, reported) in cases {
+            assert_eq!(fullest(&seen, current, now), reported, "{name}");
         }
     }
 
