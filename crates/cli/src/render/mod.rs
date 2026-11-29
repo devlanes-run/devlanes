@@ -256,7 +256,7 @@ pub(crate) fn event(method: Method, event: &Event, cx: &Ctx<'_>) -> Vec<String> 
             &event.data,
         ))],
         events::LANE_CHANGED if method == Method::Status => vec![other::watch_line(event)],
-        // The first state of a connect that paired by ticket names the box.
+        // The first state of a connect that paired peer to peer names the box.
         devlanes_proto::remote::STATE_EVENT if event.data.get("paired").is_some() => {
             let mut lines = other::paired_lines(&event.data["paired"], cx);
             let mut state = event.clone();

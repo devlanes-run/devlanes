@@ -770,7 +770,7 @@ impl Mirror {
                         format!("Sign in to {box_name} again: devlanes remote connect {box_name}")
                     }
                     Phase::Pairing => format!(
-                        "Pair with {box_name} again: devlanes daemon pair on {box_name}, then devlanes remote connect {box_name} --code <code>"
+                        "Pair with {box_name} again: devlanes daemon pair --short on {box_name}, then devlanes remote connect {box_name} --code <code>"
                     ),
                     _ => format!("Start it on {box_name}: devlanes start --lane {reference}"),
                 };

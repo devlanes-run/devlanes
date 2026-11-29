@@ -221,9 +221,10 @@ async fn a_p2p_code_pairs_and_connects_until_the_box_refuses_the_key() {
         assert!(back.is_some(), "{}", client.host_named(&name).await);
 
         // Forgetting closes the live link and deletes the pairing, so the
-        // next ticket pairs a box this machine does not know; only names
-        // paired by ticket are forgotten. A name in another case is refused
-        // with the stored spelling, as a connect is, and forgets nothing.
+        // next pairing code pairs a box this machine does not know. Only
+        // names of boxes paired peer to peer are forgotten. A name in
+        // another case is refused with the stored spelling, as a connect is,
+        // and forgets nothing.
         let shouted = name.to_uppercase();
         let ambiguous = client
             .h
@@ -278,13 +279,13 @@ async fn a_p2p_code_pairs_and_connects_until_the_box_refuses_the_key() {
             )
             .await
             .expect_err("a remote.boxes entry is not forgotten");
-        assert_eq!(refused.code, "box_not_paired_by_ticket", "{refused:?}");
-        let fresh = new_ticket(&side).await.encode();
+        assert_eq!(refused.code, "box_not_p2p", "{refused:?}");
+        let fresh = new_p2p_code(&side).await.encode();
         let paired_again = client
             .h
             .call(
                 Method::Connect,
-                json!({"ticket": fresh, "name": "lab2", "background": true}),
+                json!({"p2p_code": fresh, "name": "lab2", "background": true}),
                 Context::default(),
             )
             .await

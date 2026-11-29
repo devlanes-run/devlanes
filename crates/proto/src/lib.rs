@@ -1527,31 +1527,32 @@ pub mod remote {
     /// pairing code is always longer than 64 characters.
     pub const P2P_CODE_PREFIX: &str = "dlp1";
 
-    /// Whether `text` holds a pairing ticket or most of one, a secret that
-    /// must not be shown, logged or used as a host: [`TICKET_PREFIX`] in any
-    /// case and 60 or more base32 characters (a ticket, or one cut or
-    /// changed on the way), or 64 base32 characters in a row anywhere (one
-    /// whose prefix was mistyped). No host name label, box name or user
+    /// Whether `text` holds a pairing code or most of one, a secret that
+    /// must not be shown, logged or used as a host: [`P2P_CODE_PREFIX`] in
+    /// any case and 60 or more base32 characters (a pairing code, or one cut
+    /// or changed on the way), or 64 base32 characters in a row anywhere
+    /// (one whose prefix was mistyped). No host name label, box name or user
     /// name in use is that long.
-    pub fn holds_ticket(text: &str) -> bool {
+    pub fn holds_p2p_code(text: &str) -> bool {
         holds(text)
     }
 
-    /// Whether `text` is nothing but ticket text, letters and digits that
-    /// [`holds_ticket`]: what may be hidden from a person as `<ticket>`. Text
-    /// with anything else in it, such as a URL or `KEY=VALUE`, is never
-    /// ticket text, so hiding it cannot hide what a command does.
-    pub fn is_ticket_text(text: &str) -> bool {
+    /// Whether `text` is nothing but pairing code text, letters and digits
+    /// that [`holds_p2p_code`]: what may be hidden from a person as
+    /// `<pairing-code>`. Text with anything else in it, such as a URL or
+    /// `KEY=VALUE`, is never pairing code text, so hiding it cannot hide
+    /// what a command does.
+    pub fn is_p2p_code_text(text: &str) -> bool {
         !text.is_empty() && text.chars().all(|c| c.is_ascii_alphanumeric()) && holds(text)
     }
 
-    /// [`holds_ticket`].
+    /// [`holds_p2p_code`].
     fn holds(text: &str) -> bool {
         let base32 = |c: char| matches!(c.to_ascii_lowercase(), 'a'..='z' | '2'..='7');
         let prefixed = text
-            .get(..TICKET_PREFIX.len())
-            .is_some_and(|start| start.eq_ignore_ascii_case(TICKET_PREFIX))
-            && text[TICKET_PREFIX.len()..]
+            .get(..P2P_CODE_PREFIX.len())
+            .is_some_and(|start| start.eq_ignore_ascii_case(P2P_CODE_PREFIX))
+            && text[P2P_CODE_PREFIX.len()..]
                 .chars()
                 .take_while(|c| base32(*c))
                 .count()

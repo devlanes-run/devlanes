@@ -487,6 +487,10 @@ pub(crate) fn error_message(error: &RpcError) -> (String, Option<Hint>) {
                 _ => Hint::command(["status"]),
             }),
         ),
+        "not_supported_yet" if text(data, "feature") == "peer-to-peer pairing" => (
+            "peer-to-peer pairing is not supported yet".into(),
+            Some(Hint(SHORT_INSTEAD.into())),
+        ),
         "not_supported_yet" => {
             let feature = data
                 .get("feature")
@@ -929,15 +933,14 @@ pub(crate) fn error_message(error: &RpcError) -> (String, Option<Hint>) {
     }
 }
 
-/// What `daemon pair` says when the daemon answered with neither a code
-/// nor a ticket, which this release's daemon never does.
-pub(crate) const PAIRING_EMPTY: &str = "the daemon made neither a pairing code nor a ticket; run \
-     devlanes daemon restart, then devlanes daemon pair again";
+/// The way to a short pairing code when no pairing code can be made.
+const SHORT_INSTEAD: &str = "for a machine that reaches this one over SSH or through a command, \
+     run devlanes daemon pair --short";
 
-/// What `daemon pair` says when the daemon answered without a ticket it was
-/// asked for: it predates tickets and ignored the request's params.
-pub(crate) const OLD_DAEMON_NO_TICKETS: &str =
-    "the devlanes daemon running here is older than this devlanes and makes no pairing tickets";
+/// What `daemon pair` says when the daemon answered with no code at all,
+/// which this release's daemon never does.
+const PAIRING_EMPTY: &str = "the daemon made no pairing code. Run devlanes daemon restart, \
+     then devlanes daemon pair again";
 
 /// Where to find a minimal `devlanes.yaml` to start from.
 pub(crate) const EXAMPLE_CONFIG: &str = devlanes_version::MINIMAL_CONFIG_URL;
@@ -1263,9 +1266,10 @@ fn more_errors(code: &str, data: &Value) -> Option<(String, Option<Hint>)> {
         "remote_failed" => {
             let host = text(data, "host");
             let message = message.clone();
-            // A pairing by ticket that failed (`pairing`, or before the box had
-            // a name here, as `p2p:` and its key's start): its text is about
-            // "the box" in the ticket, which `remote ls` may not list.
+            // A peer-to-peer pairing that failed (`pairing`, or before the box
+            // had a name here, as `p2p:` and its key's start). Its text is
+            // about "the box" in the pairing code, which `remote ls` may not
+            // list.
             let pairing = data.get("pairing").and_then(Value::as_bool) == Some(true);
             if (pairing || host.starts_with("p2p:"))
                 && let Some(message) = &message
@@ -1275,7 +1279,7 @@ fn more_errors(code: &str, data: &Value) -> Option<(String, Option<Hint>)> {
             let named = message.and_then(|message| {
                 match message.strip_prefix("the box ") {
                     Some(rest) => Some(format!("box {host} {rest}")),
-                    // A link's own text for a box paired by ticket names it.
+                    // A link's own text for a box paired peer to peer names it.
                     None => message.starts_with("box ").then_some(message),
                 }
             });
@@ -1287,40 +1291,29 @@ fn more_errors(code: &str, data: &Value) -> Option<(String, Option<Hint>)> {
                 ),
             }
         }
-        // Pairing by ticket: each text says what to run, so none gets a hint.
-        "bad_ticket"
+        // Peer-to-peer pairing: each text says what to run, so none gets a hint.
+        "bad_p2p_code"
         | "box_name_taken"
         | "box_name_ambiguous"
         | "box_pairing_missing"
-        | "box_not_paired_by_ticket" => (message.unwrap_or_else(|| code.replace('_', " ")), None),
-        // A ticket alone that failed, or one that failed while wrong codes
-        // paused codes, so no code went out either.
-        code @ ("p2p_unavailable" | "ticket_not_ready") => {
-            let lead = if code == "ticket_not_ready" {
-                "no ticket yet"
-            } else {
-                "no pairing ticket"
-            };
-            let mut line = format!("{lead}: {}", message.clone().unwrap_or_default());
-            if let Some(ms) = data.get("code_paused_ms").and_then(Value::as_u64) {
-                line.push_str(&format!(
-                    "; pairing codes are paused for {} after 5 wrong codes",
-                    super::plural(
-                        usize::try_from(ms.div_ceil(60_000).max(1)).unwrap_or(usize::MAX),
-                        "minute"
-                    )
-                ));
-            }
-            let hint = (code == "p2p_unavailable").then(|| Hint::command(["daemon", "logs"]));
-            (line, hint)
-        }
-        // An old daemon ignored the request and made a code nobody saw.
-        "tickets_unsupported" => (
-            format!(
-                "{OLD_DAEMON_NO_TICKETS}; it made a pairing code instead, which was not printed \
-                 and expires in 10 minutes"
-            ),
-            Some(Hint::command(["daemon", "restart"])),
+        | "box_not_p2p" => (message.unwrap_or_else(|| code.replace('_', " ")), None),
+        // No pairing code, so the short one is the way left for a machine
+        // that reaches this one over SSH or through a command.
+        "p2p_unavailable" => (
+            format!("no pairing code: {}", message.unwrap_or_default()),
+            Some(Hint(SHORT_INSTEAD.into())),
+        ),
+        // An old daemon ignored the request and made a short code nobody saw.
+        "p2p_code_unsupported" => (
+            "the devlanes daemon running here is older than this devlanes and cannot make a \
+             pairing code. It made a short pairing code instead, which was not printed and \
+             expires in 10 minutes"
+                .into(),
+            Some(Hint(
+                "devlanes daemon restart starts this release's daemon. devlanes daemon pair \
+                 --short prints a short pairing code"
+                    .into(),
+            )),
         ),
         "connections_off" => {
             let invalid = data.get("invalid").and_then(Value::as_bool) == Some(true);
@@ -1343,8 +1336,8 @@ fn more_errors(code: &str, data: &Value) -> Option<(String, Option<Hint>)> {
                 Some(Hint::command(["remote", "connect", host.as_str()])),
             )
         }
-        // A box paired by ticket pairs again by ticket, which its own text
-        // and `fix` say; no code would help.
+        // A box paired peer to peer pairs again with a pairing code, which
+        // its own text and `fix` say. No short code would help.
         "remote_needs_pairing" if text(data, "transport") == "p2p" => (
             message
                 .clone()
@@ -1382,17 +1375,13 @@ fn more_errors(code: &str, data: &Value) -> Option<(String, Option<Hint>)> {
                 .get("retry_after_ms")
                 .and_then(Value::as_u64)
                 .map_or(10, |ms| ms.div_ceil(60_000).max(1));
-            let mut line = format!(
-                "pairing is paused for {} after 5 wrong codes",
-                super::plural(usize::try_from(minutes).unwrap_or(usize::MAX), "minute")
-            );
-            // Asked with a ticket that could not be made either.
-            if let Some(reason) = data.get("ticket_error").map(|error| text(error, "message"))
-                && !reason.is_empty()
-            {
-                line.push_str(&format!("; no ticket: {reason}"));
-            }
-            (line, None)
+            (
+                format!(
+                    "pairing is paused for {} after 5 wrong codes",
+                    super::plural(usize::try_from(minutes).unwrap_or(usize::MAX), "minute")
+                ),
+                None,
+            )
         }
         "pairing_empty" => (PAIRING_EMPTY.to_owned(), None),
         // Tunnel-side answers of the box daemon, shown when someone calls
@@ -1405,8 +1394,8 @@ fn more_errors(code: &str, data: &Value) -> Option<(String, Option<Hint>)> {
             "the client's pairing was revoked on this box".to_owned(),
             Some(Hint::command(["daemon", "clients"])),
         ),
-        // A ticket's refusal says what to do, and some leave the ticket
-        // usable, so no hint sends the user for a new one.
+        // A refusal of a pairing code says what to do, and some leave the
+        // pairing code usable, so no hint sends the user for a new one.
         "pairing_refused" if data.get("message").is_some() => (message.unwrap_or_default(), None),
         "pairing_refused" => (
             "the box refused the pairing code".into(),

@@ -673,26 +673,26 @@ async fn rpc_start(
                                 .await
                                 .unwrap_or(true);
                                 data["require_pairing"] = json!(require);
-                                // A box paired by ticket is reached only while its
-                                // daemon runs, and the login start is this user's.
-                                // Only a sure `false` is added: an installed unit
-                                // may still be turned off.
-                                // Answered as an error, with its exit code, in
-                                // every output mode.
+                                // A box paired peer to peer is reached only while
+                                // its daemon runs, and the login start is this
+                                // user's. Only a sure `false` is added: an
+                                // installed unit may still be turned off.
                                 if let Some(error) = devlanes_cli::nothing_minted(&data) {
                                     let rendered = reporter.error(&error, None);
                                     emit(&rendered);
                                     return Ok(rendered.exit_code);
                                 }
-                                if data.get("ticket").is_some() {
+                                if data.get("p2p_code").is_some() {
                                     if crate::daemon::starts_at_login(&paths.home).await
                                         == Some(false)
                                     {
                                         data["starts_at_login"] = json!(false);
                                     }
-                                } else if request.params.get("code") == Some(&json!(false)) {
-                                    // `--ticket` from a daemon that predates tickets.
-                                    let error = old_daemon_pairs_by_code();
+                                } else if request.params.get("p2p_code") == Some(&json!(true)) {
+                                    // A daemon older than this devlanes ignored
+                                    // the params and minted a short code nobody
+                                    // asked for.
+                                    let error = p2p_code_unsupported();
                                     let rendered = reporter.error(&error, None);
                                     emit(&rendered);
                                     return Ok(rendered.exit_code);
@@ -1211,8 +1211,8 @@ fn hint_for(error: &RpcError, request: &Request) -> Option<Hint> {
             })
         }
         "confirmation_required" => confirmation_hint(error),
-        // The endpoint dials only relays from remote.relays, so a ticket
-        // whose box is on another one reaches it at its addresses alone.
+        // The endpoint dials only relays from remote.relays, so a pairing
+        // code whose box is on another one reaches it at its addresses alone.
         "remote_failed"
             if request.method == Method::Connect
                 && error
@@ -1221,30 +1221,34 @@ fn hint_for(error: &RpcError, request: &Request) -> Option<Hint> {
                     .and_then(Value::as_str)
                     .is_some_and(|message| message.contains("is not one this machine uses")) =>
         {
-            // The ticket's author chose this URL, so it is shown only when it
-            // is one the user could list, in plain printable ASCII, and the
-            // user decides whether to trust it.
-            let ticket = request.params.get("ticket").and_then(Value::as_str)?;
-            let relay = devlanes_transport::Ticket::parse(ticket).ok()?.addr.relay?;
+            // The pairing code's author chose this URL, so it is shown only
+            // when it is one the user could list, in plain printable ASCII,
+            // and the user decides whether to trust it.
+            let p2p_code = request.params.get("p2p_code").and_then(Value::as_str)?;
+            let relay = devlanes_transport::P2pCode::parse(p2p_code)
+                .ok()?
+                .addr
+                .relay?;
             let listable = relay.chars().all(|c| c.is_ascii_graphic())
                 && devlanes_config::relay_problem(&relay).is_none();
             listable.then(|| {
                 Hint(format!(
-                    "the ticket names the relay {relay}, which this machine does not use; if you \
-                     trust it, add it to remote.relays in the user config and run devlanes \
-                     daemon restart"
+                    "the pairing code names the relay {relay}, which this machine does not use. \
+                     If you trust it, add it to remote.relays in the user config and run \
+                     devlanes daemon restart"
                 ))
             })
         }
-        // A daemon from before tickets reads a ticket as a request without a host.
+        // A daemon older than this devlanes reads a pairing code as a
+        // request without a host.
         "bad_request"
             if request.method == Method::Connect
-                && request.params.get("ticket").is_some()
+                && request.params.get("p2p_code").is_some()
                 && error.data.get("name").is_none() =>
         {
             Some(Hint(
-                "if this machine's devlanes daemon is older than this devlanes, it cannot read \
-                 the ticket; run devlanes daemon restart"
+                "if this machine's devlanes daemon is older than this devlanes, it cannot pair \
+                 peer to peer; run devlanes daemon restart"
                     .into(),
             ))
         }
@@ -1300,10 +1304,14 @@ fn hint_for(error: &RpcError, request: &Request) -> Option<Hint> {
     }
 }
 
-/// The error of `daemon pair --ticket` answered by a daemon from before
-/// tickets, which ignores the request's params and mints a code alone.
-fn old_daemon_pairs_by_code() -> RpcError {
-    RpcError::new("tickets_unsupported", json!({}), devlanes_cli::exit::FAILED)
+/// The error of `daemon pair` answered by a daemon older than this
+/// devlanes, which ignores the request's params and mints a short code.
+fn p2p_code_unsupported() -> RpcError {
+    RpcError::new(
+        "p2p_code_unsupported",
+        json!({}),
+        devlanes_cli::exit::FAILED,
+    )
 }
 
 /// Asks on a TTY; agents and CI must pass `--yes` instead.
@@ -1640,25 +1648,25 @@ mod tests {
     }
 
     /// A box on a relay this machine does not use: the hint shows the
-    /// ticket's relay only when it is a URL the user could list, in plain
-    /// ASCII, and leaves the choice to the user; a relay with terminal
-    /// escapes, or that the config would refuse, is not shown.
+    /// relay in the pairing code only when it is a URL the user could list,
+    /// in plain ASCII, and leaves the choice to the user. A relay with
+    /// terminal escapes, or that the config would refuse, is not shown.
     #[test]
-    fn a_tickets_relay_is_shown_only_when_it_could_be_listed() {
+    fn a_p2p_codes_relay_is_shown_only_when_it_could_be_listed() {
         let hint = |relay: &str| {
-            let ticket = devlanes_transport::Ticket {
+            let p2p_code = devlanes_transport::P2pCode {
                 addr: devlanes_transport::PeerAddr {
                     id: devlanes_transport::PeerId([7; 32]),
                     relay: Some(relay.to_owned()),
                     direct: Vec::new(),
                 },
-                secret: devlanes_transport::TicketSecret([9; 16]),
+                secret: devlanes_transport::P2pCodeSecret([9; 16]),
                 ephemeral: false,
             };
             let request = Request {
                 id: 0,
                 method: Method::Connect,
-                params: json!({"ticket": ticket.encode()}),
+                params: json!({"p2p_code": p2p_code.encode()}),
                 context: devlanes_proto::Context::default(),
             };
             let error = RpcError::new(
@@ -1671,7 +1679,7 @@ mod tests {
         };
         let shown = hint("https://relay.example.invalid").unwrap_or_default();
         assert!(
-            shown.contains("https://relay.example.invalid") && shown.contains("if you trust it"),
+            shown.contains("https://relay.example.invalid") && shown.contains("If you trust it"),
             "{shown}"
         );
         for relay in [
@@ -1683,15 +1691,15 @@ mod tests {
         }
     }
 
-    /// A client daemon from before tickets reads a ticket connect as a
-    /// request without a host; the hint names the restart. A `bad_request`
-    /// about a name the daemon read gets none.
+    /// A client daemon older than this devlanes reads a connect with a
+    /// pairing code as a request without a host. The hint names the restart.
+    /// A `bad_request` about a name the daemon read gets none.
     #[test]
-    fn an_old_daemon_reading_a_ticket_is_named() {
+    fn an_old_daemon_reading_a_p2p_code_is_named() {
         let request = Request {
             id: 0,
             method: Method::Connect,
-            params: json!({"ticket": "dlp1example"}),
+            params: json!({"p2p_code": "dlp1example"}),
             context: devlanes_proto::Context::default(),
         };
         let old = RpcError::new("bad_request", json!({"message": "missing field `host`"}), 2);

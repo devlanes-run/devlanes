@@ -344,7 +344,7 @@ fn refused(refusal: Refusal) -> RpcError {
     let (message, retry_after_ms) = match refusal {
         Refusal::Wrong => (
             "the pairing code is wrong, expired or already used. Get a new one with \
-             `devlanes daemon pair` on the box"
+             `devlanes daemon pair --short` on the box"
                 .to_owned(),
             None,
         ),
@@ -364,15 +364,6 @@ fn paused(wait: Duration) -> RpcError {
         "pairing_paused",
         json!({"message": PAUSED, "retry_after_ms": millis(wait)}),
         4,
-    )
-}
-
-/// `p2p_unavailable`: the box cannot make a ticket now, for `message`.
-fn unavailable(message: impl std::fmt::Display) -> RpcError {
-    RpcError::new(
-        "p2p_unavailable",
-        json!({"message": message.to_string()}),
-        1,
     )
 }
 
@@ -396,24 +387,10 @@ struct PairParams {
     /// Mint a pairing code instead of a short code.
     #[serde(default)]
     p2p_code: bool,
-    /// The client forgets the box once it stays unreachable for an hour.
+    /// The client forgets the box once it stays unreachable for its
+    /// `remote.forget_throwaway_after`.
     #[serde(default)]
     ephemeral: bool,
-    /// Mint a code next to the ticket; false for `daemon pair --ticket`,
-    /// which prints the ticket alone, so no code stays valid unseen.
-    #[serde(default = "minted_by_default")]
-    code: bool,
-}
-
-/// How long `remote.pair` with a code waits for its ticket. The code is for
-/// SSH and must not wait on peer-to-peer networking: binding is quick, but
-/// the address waits up to 5 s for a relay that does not answer.
-/// `daemon pair --ticket` asks without a code and waits the whole time.
-const TICKET_WAIT_WITH_CODE: Duration = Duration::from_secs(1);
-
-/// [`PairParams::code`] when the request leaves it out: a code is minted.
-fn minted_by_default() -> bool {
-    true
 }
 
 /// `revoke` parameters.
@@ -704,6 +681,21 @@ impl Inner {
                 2,
             ));
         }
+        // A pairing code given as `--code` is a mix-up, not a guess, so it
+        // does not count towards the pause.
+        if devlanes_proto::remote::holds_p2p_code(&args.code) {
+            tracing::info!(client_id = %id, %name, "refused a pairing code given as a short code");
+            return Err(RpcError::new(
+                "pairing_refused",
+                json!({
+                    "message": "this is a pairing code, not a short pairing code. Run `devlanes \
+                                remote connect <pairing-code>` without a box name, or get a short \
+                                pairing code with `devlanes daemon pair --short` on the box",
+                    "retry_after_ms": null,
+                }),
+                4,
+            ));
+        }
         let outcome = lock(&self.remote.codes).claim(&args.code, Instant::now());
         if let Err(refusal) = outcome {
             match refusal {
@@ -991,8 +983,12 @@ impl PairingClient for HostPairing {
             None => {}
         }
         let prompt = match reason {
-            PairingReason::Missing => "pairing code from `devlanes daemon pair` on the box:",
-            PairingReason::Invalid => "new pairing code from `devlanes daemon pair` on the box:",
+            PairingReason::Missing => {
+                "short pairing code from `devlanes daemon pair --short` on the box:"
+            }
+            PairingReason::Invalid => {
+                "new short pairing code from `devlanes daemon pair --short` on the box:"
+            }
         };
         self.prompter
             .ask(RemotePrompt {

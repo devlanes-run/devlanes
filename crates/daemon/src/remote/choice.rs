@@ -426,11 +426,11 @@ impl Inner {
                 2,
             ));
         }
-        // A ticket given as the box is never echoed in the errors below.
+        // A pairing code given as the box is never echoed in the errors below.
         if let Some(error) = args
             .host
             .as_deref()
-            .and_then(super::peer_link::ticket_as_host)
+            .and_then(super::peer_link::p2p_code_as_host)
         {
             return Err(error);
         }

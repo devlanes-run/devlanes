@@ -79,20 +79,20 @@ devlanes daemon reset-state [OPTIONS]
 
 ## devlanes daemon pair
 
-Print a one-time ticket and code that pair another machine with this one.
+Print a one-time pairing code that pairs another machine with this one.
 
-The other machine runs `devlanes remote connect <ticket>` to reach this one peer to peer, without SSH. The code is for a machine that reaches this one over SSH or by a command from remote.boxes: it runs `devlanes remote connect <box> --code CODE`. Both work once, for 10 minutes.
+The other machine runs `devlanes remote connect <pairing-code>` to reach this one peer to peer, without SSH. The pairing code works once, within 10 minutes. Every output mode prints it.
 
-While a ticket is open, this machine's daemon listens for the other machine. Afterwards it listens only for the machines it paired with, and only while it runs, so install it with `devlanes daemon install`.
+While the pairing code is valid, this machine's daemon listens for the other machine. Afterwards it listens only for the machines it paired with, and only while it runs, so install it with `devlanes daemon install`.
 
-In plain output, as without a terminal in `ssh box devlanes daemon pair`, it prints only the code, for scripts, and makes no ticket.
+A machine that reaches this one over SSH or through a command from remote.boxes needs the short pairing code from `--short` instead. It runs `devlanes remote connect <box> --code CODE`.
 
 ```text
 devlanes daemon pair [OPTIONS]
 ```
 
-- `--ticket`: Print only the ticket, with or without a terminal, and make no code.
-- `--ephemeral`: Make a ticket for a throwaway box. The other machine forgets it, with the folders synced from it, once it is unreachable for remote.forget_throwaway_after there (an hour by default), or at once on devlanes remote disconnect. Implies --ticket.
+- `--short`: Print the short pairing code, for a machine that reaches this one over SSH or through a command.
+- `--ephemeral`: Make a pairing code for a throwaway box. The other machine forgets the box, with the folders synced from it, once it is unreachable for remote.forget_throwaway_after there (an hour by default), or at once on devlanes remote disconnect.
 
 ## devlanes daemon clients
 

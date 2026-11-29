@@ -37,7 +37,9 @@ use crate::{LIMIT, cx, eventually, repo, temp};
 
 /// The `fix` of a client waiting for pairing with box `host`.
 fn pair_fix(host: &str) -> String {
-    format!("devlanes daemon pair on {host}, then devlanes remote connect {host} --code <code>")
+    format!(
+        "devlanes daemon pair --short on {host}, then devlanes remote connect {host} --code <code>"
+    )
 }
 
 /// `connect` with `params` from a CLI that cannot answer prompts: its
