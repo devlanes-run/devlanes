@@ -810,12 +810,12 @@ fn box_settings_fall_to_the_safe_side_when_the_whole_file_fails() {
 
 /// Command boxes need a name `remote connect` can take and a program; the
 /// rest of the command is passed as written. Relays must be web URLs short
-/// enough for a ticket, and an empty list is allowed.
+/// enough for a pairing code, and an empty list is allowed.
 #[test]
 fn remote_boxes_need_a_name_and_a_program() {
     let relays = parse_user("remote: { relays: [] }").expect("no relays");
     assert!(relays.remote.relays.is_empty());
-    // 199 bytes, 200 with the `/` a ticket adds.
+    // 199 bytes, 200 with the `/` a pairing code adds.
     let own = format!("https://relay.example.invalid/{}", "r".repeat(169));
     assert!(
         parse_user(&format!(
