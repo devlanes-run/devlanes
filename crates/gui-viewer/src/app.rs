@@ -16,6 +16,7 @@ use winit::dpi::{PhysicalPosition, PhysicalSize};
 use winit::event::{ElementState, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, OwnedDisplayHandle};
 use winit::keyboard::{Key, ModifiersState, PhysicalKey};
+use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
 use winit::window::{
     Cursor, CursorIcon, CustomCursor, ResizeDirection, Window, WindowId as OsWindowId, WindowLevel,
 };
@@ -276,6 +277,9 @@ impl ApplicationHandler<FromLink> for App {
                     pressed: event.state == ElementState::Pressed,
                     repeat: event.repeat,
                     text: event.text.as_ref().map(|text| text.to_string()),
+                    // Without any modifier: `logical_key` has Shift's effect
+                    // (`Z`, or `1` for Shift and AZERTY's `&` key).
+                    label: key.and_then(|key| input::label(key, &event.key_without_modifiers())),
                     dead: matches!(event.logical_key, Key::Dead(_)),
                     navigation: key.and_then(|key| input::navigation(key, &event.logical_key)),
                 };

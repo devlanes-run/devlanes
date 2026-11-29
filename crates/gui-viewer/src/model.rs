@@ -11,8 +11,9 @@
 //!
 //! Keys go out as typed text where they type a character and as physical
 //! keys otherwise ([`Viewer::key`]), so a layout other than the host's types
-//! what its user sees on the keys, and shortcuts keep their positions. The
-//! host inserts text exactly as given, whatever modifiers the viewer holds.
+//! what its user sees on the keys, and shortcuts go by the label of their
+//! key. The host inserts text exactly as given, whatever modifiers the
+//! viewer holds.
 
 use std::time::{Duration, Instant};
 
@@ -143,6 +144,10 @@ pub struct KeyInput {
     pub repeat: bool,
     /// The text the press types with the local layout and modifiers.
     pub text: Option<String>,
+    /// For a character key of the main block, the character it types with
+    /// the local layout and no modifier, which names it in a shortcut (`z`
+    /// for the key at W's place on AZERTY).
+    pub label: Option<char>,
     /// A dead key, whose character comes with the next press.
     pub dead: bool,
     /// For a keypad key, the navigation key its local meaning names (keypad
@@ -827,10 +832,13 @@ impl Viewer {
     ///
     /// A press that types a character with the local layout goes out as that
     /// text, and its release not at all; a repeat of it repeats the text.
-    /// Shortcuts stay physical keys, so they keep their positions: presses
-    /// with Control without Alt (Control with Alt is AltGr on Windows), with
-    /// Super or Command, and on Windows and Linux with Alt without Control
-    /// (menu mnemonics; Option types characters on macOS). A key keeps the
+    /// Shortcuts go as physical keys: presses with Control without Alt
+    /// (Control with Alt is AltGr on Windows), with Super or Command, and on
+    /// Windows and Linux with Alt without Control (menu mnemonics; Option
+    /// types characters on macOS). They are named by
+    /// their label: the US key that types the key's character without a
+    /// modifier, or the key's own position when a US layout types that
+    /// character only with Shift or not at all. A key keeps the
     /// way its press went out until its release, whatever the modifiers do
     /// meanwhile. Space and keys that type nothing go out as physical keys,
     /// a keypad key that types nothing as the navigation key it means; the
@@ -878,6 +886,7 @@ impl Viewer {
             return;
         }
         let text = self.text_of(&input, modifiers);
+        let shortcut = self.is_shortcut(modifiers);
         let win = &mut self.windows[index];
         if let Some(text) = text {
             if !win.texted.contains(&code) {
@@ -889,15 +898,28 @@ impl Viewer {
         if input.repeat || win.texted.contains(&code) {
             return;
         }
-        let sent = input.navigation.unwrap_or(code);
+        // A shortcut is named by its label, as the app's menus name it: the
+        // US key that types that character, since the host types physical
+        // keys through a US layout. A label a US layout types only with
+        // Shift (`&` on AZERTY's 1) or not at all keeps the key's position.
+        let labelled = input.label.filter(|_| shortcut).and_then(keys::us_key);
+        let sent = labelled.or(input.navigation).unwrap_or(code);
         win.keys.push((code, sent));
         self.out.push(Out::Key(window, sent, true));
     }
 
+    /// Whether a press with `modifiers` is a shortcut: Control without Alt
+    /// (Control with Alt is AltGr on Windows), Super or Command, and on
+    /// Windows and Linux Alt without Control (menu mnemonics; Option types
+    /// characters on macOS).
+    fn is_shortcut(&self, modifiers: Modifiers) -> bool {
+        let mnemonic = modifiers.alt && !modifiers.ctrl && self.os != Os::Mac;
+        (modifiers.ctrl && !modifiers.alt) || modifiers.meta || mnemonic
+    }
+
     /// The text a press sends, or `None` when it goes as a physical key.
     fn text_of(&self, input: &KeyInput, modifiers: Modifiers) -> Option<String> {
-        let mnemonic = modifiers.alt && !modifiers.ctrl && self.os != Os::Mac;
-        let shortcut = (modifiers.ctrl && !modifiers.alt) || modifiers.meta || mnemonic;
+        let shortcut = self.is_shortcut(modifiers);
         input.text.clone().filter(|text| {
             !shortcut && !text.is_empty() && text != " " && !text.chars().any(char::is_control)
         })

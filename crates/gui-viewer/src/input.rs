@@ -184,6 +184,73 @@ pub fn navigation(key: Physical, logical: &Key) -> Option<KeyCode> {
     })
 }
 
+/// For a character key of the main block (letters, digits, punctuation),
+/// the one character `unmodified` (winit's key without any modifier) names,
+/// which is what the key is called in a shortcut. `None` for every other
+/// key, so the keypad, Space, Enter and the like keep their positions.
+pub fn label(key: Physical, unmodified: &Key) -> Option<char> {
+    use Physical as P;
+    let character_key = matches!(
+        key,
+        P::KeyA
+            | P::KeyB
+            | P::KeyC
+            | P::KeyD
+            | P::KeyE
+            | P::KeyF
+            | P::KeyG
+            | P::KeyH
+            | P::KeyI
+            | P::KeyJ
+            | P::KeyK
+            | P::KeyL
+            | P::KeyM
+            | P::KeyN
+            | P::KeyO
+            | P::KeyP
+            | P::KeyQ
+            | P::KeyR
+            | P::KeyS
+            | P::KeyT
+            | P::KeyU
+            | P::KeyV
+            | P::KeyW
+            | P::KeyX
+            | P::KeyY
+            | P::KeyZ
+            | P::Digit0
+            | P::Digit1
+            | P::Digit2
+            | P::Digit3
+            | P::Digit4
+            | P::Digit5
+            | P::Digit6
+            | P::Digit7
+            | P::Digit8
+            | P::Digit9
+            | P::Minus
+            | P::Equal
+            | P::BracketLeft
+            | P::BracketRight
+            | P::Backslash
+            | P::Semicolon
+            | P::Quote
+            | P::Backquote
+            | P::Comma
+            | P::Period
+            | P::Slash
+            | P::IntlBackslash
+    );
+    let Key::Character(text) = unmodified else {
+        return None;
+    };
+    let mut chars = text.chars();
+    match (character_key, chars.next(), chars.next()) {
+        (true, Some(c), None) => Some(c),
+        _ => None,
+    }
+}
+
 /// Whether `key` is a modifier, whose press the OS reports again when a
 /// window gains focus with it held, so a Control held while clicking into
 /// the viewer reaches the app.
@@ -232,6 +299,20 @@ pub fn wheel(delta: MouseScrollDelta) -> Option<(f32, f32, WheelUnit)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Only the main block's character keys have a label, so a shortcut on
+    /// the keypad keeps its key (Ctrl with keypad minus is not Ctrl+Minus).
+    #[test]
+    fn only_character_keys_have_a_label() {
+        use Physical as P;
+        let character = |text: &str| Key::Character(text.into());
+        assert_eq!(label(P::KeyQ, &character("a")), Some('a'));
+        assert_eq!(label(P::Digit1, &character("&")), Some('&'));
+        assert_eq!(label(P::NumpadSubtract, &character("-")), None);
+        assert_eq!(label(P::Numpad1, &character("1")), None);
+        assert_eq!(label(P::Space, &character(" ")), None);
+        assert_eq!(label(P::KeyA, &Key::Named(NamedKey::Enter)), None);
+    }
 
     /// The viewer and `devlanes gui key` send the same code for the same key:
     /// winit names keys by their US-layout position, as the tool's key names
