@@ -6,18 +6,11 @@ kind: how-to
 
 The devlanes browser extension lists your projects and lanes with their URLs in a popup, and the toolbar badge shows the lane number of the current tab. It works in Chromium-based browsers such as Chrome, Edge and Brave. [Fill test logins on lanes](fill-test-logins.md) covers filling the sign-in forms of a project's lanes.
 
-## Build and load the extension
+## Install the extension
 
-The extension is built from its repository, devlanes-run/browser. You need Node.js 24.16 or later and pnpm 12.6.
+Open the [devlanes extension on the Chrome Web Store](https://chromewebstore.google.com/detail/devlanes/konofbnhgejkgkonkleipkkpkphbfgee) in Chrome, Brave or Edge and add it to the browser. In Edge, the store page first asks you to "Allow extensions from other stores". Select "Allow", then add the extension.
 
-```console
-$ git clone https://github.com/devlanes-run/browser
-$ cd browser
-$ pnpm install
-$ pnpm build
-```
-
-Open `chrome://extensions`, or `edge://extensions` in Edge, and turn on Developer mode. Click "Load unpacked" and pick the `apps/chromium/dist` folder.
+To change the extension, build it from source as the [devlanes-run/browser README](https://github.com/devlanes-run/browser#build-and-load) shows.
 
 ## Register devlanes with the browser
 
