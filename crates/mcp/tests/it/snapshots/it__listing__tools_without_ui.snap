@@ -683,7 +683,7 @@ expression: tools(&harness).await
   },
   {
     "name": "daemon_pair",
-    "description": "Print a one-time ticket and code that pair another machine with this one. Call it on the box the user wants to reach from another machine; the result has the ticket and the command to run there, and a code for a machine that reaches this one over SSH. Show the ticket to the user whole, on a line of its own. The server asks the user first.",
+    "description": "Print a one-time ticket and code that pair another machine with this one. Call it on the box the user wants to reach from another machine; the result has the ticket and the command to run there, and a code for a machine that reaches this one over SSH. The ticket works once, for 10 minutes. When the user asked you to connect their machine to this box, run that command there yourself with the ticket; otherwise give the user the ticket whole, on a line of its own. Never post it where others could use it first. The server asks the user first.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -693,7 +693,7 @@ expression: tools(&harness).await
         },
         "ephemeral": {
           "type": "boolean",
-          "description": "Make a ticket for a throwaway box, which the other machine forgets once it is unreachable for an hour. Implies --ticket"
+          "description": "Make a ticket for a throwaway box. The other machine forgets it, with the folders synced from it, once it is unreachable for remote.forget_throwaway_after there (an hour by default), or at once on devlanes remote disconnect. Implies --ticket"
         },
         "yes": {
           "type": "boolean",

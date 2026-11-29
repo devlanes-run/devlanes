@@ -2805,9 +2805,10 @@ fn daemon_pair_prints_the_ticket_and_code_in_every_mode() {
     assert_eq!(
         agent,
         format!(
-            "pairing ticket={ticket} valid_for=10m single_use: show the user the ticket whole, \
-             on a line of its own, and ask them to run `devlanes remote connect <ticket>` on \
-             their other machine. For a box reached over SSH or remote.boxes: `devlanes remote \
+            "pairing ticket={ticket} valid_for=10m single_use: `devlanes remote connect \
+             <ticket>` on the user's other machine pairs it with this one. If the user asked you \
+             to connect that machine, run it there yourself; otherwise give the user the ticket \
+             whole, on a line of its own. Never post it where others could use it first. For a box reached over SSH or remote.boxes: `devlanes remote \
              connect <box> --code K7QM-3XWD`, where <box> is this machine's SSH host or \
              remote.boxes name.\n"
         )

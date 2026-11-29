@@ -156,7 +156,10 @@ delete, list them with lane_ls, then call this with dry_run on each to see what 
         "daemon_pair",
         "Call it on the box the user wants to reach from another machine; the result has the \
 ticket and the command to run there, and a code for a machine that reaches this one over SSH. \
-Show the ticket to the user whole, on a line of its own. The server asks the user first.",
+The ticket works once, for 10 minutes. When the user asked you to connect their machine to this \
+box, run that command there yourself with the ticket; otherwise give the user the ticket whole, \
+on a line of its own. Never post it where others could use it first. The server asks the user \
+first.",
     ),
     (
         "doctor",

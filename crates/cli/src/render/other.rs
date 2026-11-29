@@ -2579,9 +2579,11 @@ pub(super) fn daemon_pair(data: &Value, cx: &Ctx<'_>) -> Vec<String> {
     if cx.agent() {
         let mut line = match (&ticket, &code, &with_code) {
             (Some(ticket), _, _) => format!(
-                "pairing ticket={ticket}{valid_for} single_use: show the user the ticket whole, \
-                 on a line of its own, and ask them to run `devlanes remote connect <ticket>` \
-                 on their other machine."
+                "pairing ticket={ticket}{valid_for} single_use: `devlanes remote connect \
+                 <ticket>` on the user's other machine pairs it with this one. If the user asked \
+                 you to connect that machine, run it there yourself; otherwise give the user the \
+                 ticket whole, on a line of its own. Never post it where others could use it \
+                 first."
             ),
             (None, Some(code), Some(connect)) => format!(
                 "pairing code {code}{valid_for} single_use: ask the user to run `{connect}` on \
@@ -2609,8 +2611,8 @@ pub(super) fn daemon_pair(data: &Value, cx: &Ctx<'_>) -> Vec<String> {
         }
         if not_at_login {
             line.push_str(
-                " This daemon does not start at login, and a machine paired by ticket reaches it \
-                 only while it runs: run `devlanes daemon install` here if the user agrees.",
+                " This daemon does not start at login, and a paired machine reaches it only \
+                 while it runs: run `devlanes daemon install` here if the user agrees.",
             );
         }
         if unpaired && with_code.is_some() {
@@ -2660,8 +2662,8 @@ pub(super) fn daemon_pair(data: &Value, cx: &Ctx<'_>) -> Vec<String> {
     }
     if not_at_login {
         lines.push(cx.warning(
-            "this daemon does not start at login, and a machine paired by ticket reaches it only \
-             while it runs; run devlanes daemon install to start it at login",
+            "this daemon does not start at login, and a paired machine reaches it only while it \
+             runs; run devlanes daemon install to start it at login",
         ));
     }
     if unpaired && with_code.is_some() {
