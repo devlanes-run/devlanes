@@ -152,8 +152,10 @@ pub(crate) struct State {
     pub acked: HashMap<WlSurface, Serial>,
     /// The loop ends after this iteration.
     pub stopping: bool,
-    /// A long text sent one keymap this turn; the rest waits for the next.
-    pub yielded: bool,
+    /// A long text gave way: the rest of it, and every command behind it,
+    /// waits until this time (the next turn, or the spare keys an X11 app
+    /// may still be reading).
+    pub yielded: Option<Instant>,
     /// Where clipboard threads hand the text they read to the loop.
     pub clipboard: smithay::reexports::calloop::channel::Sender<String>,
 }
@@ -242,7 +244,7 @@ impl State {
             cursor: CursorState::default(),
             acked: HashMap::new(),
             stopping: false,
-            yielded: false,
+            yielded: None,
             clipboard,
         };
         // The same layout the typing keymaps extend, so keys keep their
@@ -549,7 +551,7 @@ impl State {
     /// Runs the commands that waited for a settling press, until another
     /// press makes the rest wait again.
     pub(crate) fn run_deferred(&mut self) {
-        while self.settle.is_none() && !self.yielded {
+        while self.settle.is_none() && self.yielded.is_none() {
             let Some(command) = self.deferred.pop_front() else {
                 break;
             };
@@ -564,8 +566,11 @@ impl State {
         if self.settle.as_ref().is_some_and(|(_, until)| now >= *until) {
             self.settle = None;
         }
-        // A new turn: a long text that gave way goes on.
-        self.yielded = false;
+        // A long text that gave way goes on, on the next turn or once the
+        // keys it waits for are free.
+        if self.yielded.is_some_and(|until| now >= until) {
+            self.yielded = None;
+        }
         self.run_deferred();
         self.check_xwayland_timeout();
         self.space.refresh();

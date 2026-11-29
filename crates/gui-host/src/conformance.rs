@@ -230,8 +230,18 @@ pub async fn check_text_as_given(
         })
         .await;
         if typed != text {
+            // Where it went wrong: a backend that types through spare keys
+            // changes its keymap every few dozen characters, so the position
+            // tells which keymap step it was.
+            let first = text
+                .chars()
+                .zip(typed.chars())
+                .position(|(sent, got)| sent != got)
+                .unwrap_or_else(|| text.chars().count().min(typed.chars().count()));
+            let wanted: Option<char> = text.chars().nth(first);
+            let got: Option<char> = typed.chars().nth(first);
             return Err(ConformanceError::Unexpected(format!(
-                "typed {text:?} holding {held:?}; the app got {typed:?}"
+                "typed {text:?} holding {held:?}; the app got {typed:?}: the first difference is character {first}, {wanted:?} sent, {got:?} typed"
             )));
         }
     }

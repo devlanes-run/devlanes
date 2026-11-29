@@ -645,6 +645,104 @@ async fn xev_gets_text_as_given() {
     host.stop().await;
 }
 
+/// An X11 app gets a text with more distinct characters than there are
+/// spare keys as given: the keymap changes in the middle of it, and the keys
+/// of each step must keep their characters until the app read them. xev
+/// prints the symbol of every key press, which must be the text's, in order.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs xev and Xwayland"]
+async fn xev_gets_a_text_of_several_keymaps_as_given() {
+    use tokio::io::AsyncBufReadExt;
+    let host = Host::start(true, Vec::new()).await;
+    if !host.has_x11() {
+        host.stop().await;
+        return;
+    }
+    let mut command = tokio::process::Command::new("xev");
+    command
+        .args(["-event", "keyboard", "-name", "acme xev"])
+        .env_clear()
+        .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+        .stdout(std::process::Stdio::piped())
+        .kill_on_drop(true);
+    if let Some(display) = host
+        .env
+        .iter()
+        .find(|(name, _)| name == "DISPLAY")
+        .and_then(|(_, value)| value.clone())
+    {
+        command.env("DISPLAY", display);
+    }
+    let mut xev = command.spawn().expect("xev starts");
+    let stdout = xev.stdout.take().expect("xev's output");
+    let window = tokio::time::timeout(PATIENCE, async {
+        loop {
+            if let Some(window) = windows(&host)
+                .await
+                .into_iter()
+                .find(|w| w.size.is_nonzero())
+            {
+                return window;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    })
+    .await
+    .expect("xev's window");
+    let (tool, _events) = host.connect(Role::Tool).await;
+    tool.focus(window.id, true).expect("focuses");
+    let text = "αβγδεζηθικλμνξοπρστυφχψωΑΒΓΔΕΖΗΘΙΚΛΜΝΞΟΠΡΣΤΥΦΧΨΩабвгдежзийкл";
+    tool.text(window.id, text).expect("types");
+    let wanted: Vec<String> = text
+        .chars()
+        .map(|c| {
+            let sym = smithay::input::keyboard::xkb::utf32_to_keysym(c as u32);
+            smithay::input::keyboard::xkb::keysym_get_name(sym)
+        })
+        .collect();
+    let mut lines = tokio::io::BufReader::new(stdout).lines();
+    let mut pressed: Vec<String> = Vec::new();
+    let mut press = false;
+    let _ = tokio::time::timeout(PATIENCE, async {
+        while let Ok(Some(line)) = lines.next_line().await {
+            if line.starts_with("KeyPress") {
+                press = true;
+            } else if line.starts_with("KeyRelease") {
+                press = false;
+            }
+            // "    state 0x0, keycode 203 (keysym 0x7e1, Greek_alpha), same_screen YES,"
+            if press
+                && let Some((before, rest)) = line.split_once("(keysym ")
+                && let Some((_, name)) = rest.split_once(", ")
+            {
+                let code = before.rsplit("keycode ").next().unwrap_or_default().trim();
+                let name = name.split(')').next().unwrap_or_default();
+                pressed.push(format!("{name} ({code})"));
+                press = false;
+                if pressed.len() == wanted.len() {
+                    return;
+                }
+            }
+        }
+    })
+    .await;
+    let names: Vec<&str> = pressed
+        .iter()
+        .map(|got| got.split(" (").next().unwrap_or_default())
+        .collect();
+    let first = wanted
+        .iter()
+        .zip(&names)
+        .position(|(want, got)| want != got);
+    assert!(
+        first.is_none() && names.len() == wanted.len(),
+        "the first wrong key is press {first:?} of {} ({} pressed); xev read, with key codes: {pressed:?}",
+        wanted.len(),
+        names.len()
+    );
+    host.stop().await;
+}
+
 /// foot, a real terminal, gets text exactly as given while Shift or
 /// AltGr's Control and Alt are held, and text right after the click that
 /// focuses it: it runs a shell that writes the line it reads to a file.

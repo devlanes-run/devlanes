@@ -45,7 +45,7 @@ Xwayland runs without an Xauthority cookie, since passing one with Smithay 0.7 t
 
 A hung Xwayland is not killed at the 10 second start timeout: Smithay 0.7 gives the host no handle to the process. The host ends its Wayland connection and ignores it from then on, and it goes when the host exits.
 
-A text that needs several keymaps is typed over several turns of the loop; when the lane freezes in between, the rest of it is dropped, as other input to a frozen lane is.
+An X11 app reads the X server's current keymap when it is told the keymap changed, not the one sent before its keys, so a spare key typed into an X11 window keeps its character for 250 ms and a long text of distinct characters waits that long every 53 of them; winit was checked from its source and xev by hand, while GTK 3, Qt's xcb backend and Java, which read keymaps their own ways, were not, and one of them lagging longer could still read a few characters of the next keymap. A text that needs several keymaps is typed over several turns of the loop; when the lane freezes in between, the rest of it is dropped, as other input to a frozen lane is.
 
 ## License
 
