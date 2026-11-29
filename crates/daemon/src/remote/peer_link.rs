@@ -76,9 +76,9 @@ pub(super) enum PeerLinkError {
     /// forgotten. The text says nothing of its synced folders: the forget
     /// decides about them after this text is written.
     #[error(
-        "box {name} has not been reachable {since}, so devlanes stopped trying and forgot it. \
-         To use it again, get a new pairing code with `devlanes daemon pair` on the box. Then \
-         run `devlanes remote connect <pairing-code>` here."
+        "box {name} has not been reachable {since}. Devlanes stopped trying and forgets this \
+         throwaway box. To use it again, get a new pairing code with `devlanes daemon pair` on \
+         the box. Then run `devlanes remote connect <pairing-code>` here."
     )]
     GaveUpEphemeral {
         /// The box's name here.
@@ -1550,7 +1550,7 @@ mod tests {
                 hour,
                 fails,
                 Ends::Stopped(
-                    "for an hour, so devlanes stopped trying and forgot it",
+                    "for an hour. Devlanes stopped trying and forgets this throwaway box",
                     true,
                 ),
             ),
@@ -1609,7 +1609,7 @@ mod tests {
                 RESTORE_GRACE,
                 fails,
                 Ends::Stopped(
-                    "since it was paired 2 hours ago, so devlanes stopped trying and forgot it",
+                    "since it was paired 2 hours ago. Devlanes stopped trying and forgets",
                     true,
                 ),
             ),
@@ -1714,7 +1714,7 @@ mod tests {
         assert!(
             error
                 .to_string()
-                .contains("for an hour, so devlanes stopped trying and forgot it"),
+                .contains("for an hour. Devlanes stopped trying and forgets"),
             "{error}"
         );
         assert!(attempts.gave_up().load(Ordering::SeqCst));
