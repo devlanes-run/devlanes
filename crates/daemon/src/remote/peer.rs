@@ -1001,6 +1001,7 @@ impl Inner {
             let outlook = report.outlook();
             facts["outlook"] = json!(outlook.code());
             facts["reason"] = json!(outlook.reason());
+            facts["ports_unknown"] = json!(report.ports_unknown().map(|why| why.code()));
             facts["report"] = json!(report);
         }
         let state = &self.remote.peer;

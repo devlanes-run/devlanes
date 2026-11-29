@@ -159,6 +159,16 @@ pub struct NetworkReport {
     pub udp_v4: bool,
     /// A relay answered a QUIC probe over IPv6.
     pub udp_v6: bool,
+    /// Relays that answered address discovery (a QUIC probe that reports
+    /// the address it saw) over IPv4. Whether ports change per destination
+    /// takes two of them over one IP version.
+    pub discovery_v4: usize,
+    /// The same over IPv6.
+    pub discovery_v6: usize,
+    /// Relays that answered address discovery over either IP version, so a
+    /// report can tell one relay that answered both from two that answered
+    /// one each.
+    pub discovery_relays: usize,
     /// Whether two relays saw this machine on different IPv4 ports, as
     /// behind a router that changes the port for each destination. `None`
     /// until two relays answered over IPv4.
@@ -246,6 +256,61 @@ impl NetworkReport {
             return Outlook::Limited(Obstacle::VariesByDestination);
         }
         Outlook::Likely
+    }
+
+    /// Why it is unknown whether the router changes ports per destination,
+    /// or `None` when a relay is connected and an IP version with UDP has
+    /// an answer (or no version has UDP, which the outlook already says).
+    /// iroh asks two relays for an IP version only when it needs a second
+    /// answer: on a network with IPv4 and IPv6 the first answer over each
+    /// is enough for it, so the nearest relay usually answers both and the
+    /// other relay's probes are cancelled.
+    pub fn ports_unknown(&self) -> Option<PortsUnknown> {
+        if self.relay_connected != Some(true) || (!self.udp_v4 && !self.udp_v6) {
+            return None;
+        }
+        let answered = |udp: bool, varies: Option<bool>| udp && varies.is_some();
+        if answered(self.udp_v4, self.varies_by_destination_v4)
+            || answered(self.udp_v6, self.varies_by_destination_v6)
+        {
+            return None;
+        }
+        Some(if self.relays < 2 {
+            PortsUnknown::OneRelayConfigured
+        } else if self.discovery_relays == 1 && self.discovery_v4 > 0 && self.discovery_v6 > 0 {
+            PortsUnknown::OneRelayAnsweredBoth
+        } else if self.discovery_relays < 2 {
+            PortsUnknown::OneRelayAnswered
+        } else {
+            PortsUnknown::OneAnswerPerVersion
+        })
+    }
+}
+
+/// Why a [`NetworkReport`] cannot tell whether the router changes ports per
+/// destination.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PortsUnknown {
+    /// `remote.relays` has one relay, and the check compares two.
+    OneRelayConfigured,
+    /// One relay answered over IPv4 and IPv6, which was enough for iroh, so
+    /// it cancelled the other relay's probes.
+    OneRelayAnsweredBoth,
+    /// Only one relay answered address discovery.
+    OneRelayAnswered,
+    /// Two relays answered, but over different IP versions.
+    OneAnswerPerVersion,
+}
+
+impl PortsUnknown {
+    /// The reason's name in `devlanes doctor`'s JSON.
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::OneRelayConfigured => "one_relay_configured",
+            Self::OneRelayAnsweredBoth => "one_relay_answered_both",
+            Self::OneRelayAnswered => "one_relay_answered",
+            Self::OneAnswerPerVersion => "one_answer_per_version",
+        }
     }
 }
 
@@ -690,6 +755,9 @@ mod tests {
             relays_answered: 2,
             udp_v4: true,
             udp_v6: false,
+            discovery_v4: 2,
+            discovery_v6: 0,
+            discovery_relays: 2,
             varies_by_destination_v4: Some(false),
             varies_by_destination_v6: None,
             port_mapping: Some(false),
@@ -853,6 +921,98 @@ mod tests {
         }
         let unchecked = PeerError::no_direct_path(Duration::from_secs(15), None).to_string();
         assert!(!unchecked.contains("this machine's"), "{unchecked}");
+    }
+
+    /// The reason a report cannot tell whether ports change per destination
+    /// names what happened. The first two rows are reports real runs gave
+    /// on a network with IPv4 and IPv6 against relay1 and relay2 (the
+    /// nearest relay answered both versions and iroh stopped) and with
+    /// relay1 alone; the others are cases that network cannot produce.
+    #[test]
+    fn reports_say_why_changing_ports_are_unknown() {
+        let both = NetworkReport {
+            relays: 2,
+            checked: true,
+            relays_answered: 2,
+            udp_v4: true,
+            udp_v6: true,
+            discovery_v4: 1,
+            discovery_v6: 1,
+            discovery_relays: 1,
+            varies_by_destination_v4: None,
+            varies_by_destination_v6: None,
+            port_mapping: Some(false),
+            relay_connected: Some(true),
+            relay_latency_ms: Some(211),
+            captive_portal: Some(false),
+        };
+        let with = |change: fn(&mut NetworkReport)| {
+            let mut report = both.clone();
+            change(&mut report);
+            report
+        };
+        let cases = [
+            (
+                "two relays, the nearest answered both versions",
+                both.clone(),
+                Some(PortsUnknown::OneRelayAnsweredBoth),
+            ),
+            (
+                "one relay configured",
+                with(|r| {
+                    r.relays = 1;
+                    r.relays_answered = 1;
+                }),
+                Some(PortsUnknown::OneRelayConfigured),
+            ),
+            (
+                "IPv4 only, the other relay did not answer",
+                with(|r| {
+                    r.udp_v6 = false;
+                    r.discovery_v6 = 0;
+                }),
+                Some(PortsUnknown::OneRelayAnswered),
+            ),
+            (
+                "one relay per version",
+                with(|r| r.discovery_relays = 2),
+                Some(PortsUnknown::OneAnswerPerVersion),
+            ),
+            (
+                "IPv4 compared",
+                with(|r| {
+                    r.discovery_v4 = 2;
+                    r.discovery_relays = 2;
+                    r.varies_by_destination_v4 = Some(false);
+                }),
+                None,
+            ),
+            (
+                "an answer only over a version without UDP still leaves it unknown",
+                with(|r| {
+                    r.udp_v6 = false;
+                    r.discovery_v6 = 0;
+                    r.varies_by_destination_v6 = Some(false);
+                }),
+                Some(PortsUnknown::OneRelayAnswered),
+            ),
+            (
+                "no relay connected",
+                with(|r| r.relay_connected = Some(false)),
+                None,
+            ),
+            (
+                "no UDP",
+                with(|r| {
+                    r.udp_v4 = false;
+                    r.udp_v6 = false;
+                }),
+                None,
+            ),
+        ];
+        for (name, report, why) in cases {
+            assert_eq!(report.ports_unknown(), why, "{name}");
+        }
     }
 
     /// A ticket with the given relay, addresses and flag.

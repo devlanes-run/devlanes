@@ -1504,6 +1504,42 @@ fn doctor_words_each_p2p_state() {
             .exit_code;
         assert_eq!(exit, u8::from(mark == "fail"), "{state}");
     }
+    // Why changing ports are unknown, as the daemon says it: the first is
+    // what a real run on a network with IPv4 and IPv6 gave against relay1
+    // and relay2.
+    let unknown_ports = json!({
+        "udp_v6": true, "discovery_v4": 1, "discovery_v6": 1, "discovery_relays": 1,
+        "varies_by_destination_v4": null,
+    });
+    for (code, said) in [
+        (
+            "one_relay_answered_both",
+            "the nearest relay answered over IPv4 and IPv6, which was enough for the check, so it \
+             did not wait for the other relay to compare",
+        ),
+        (
+            "one_relay_configured",
+            "that takes two relays, and remote.relays has one",
+        ),
+        (
+            "one_relay_answered",
+            "only one relay answered address discovery",
+        ),
+        (
+            "one_answer_per_version",
+            "the relays answered over different IP versions",
+        ),
+    ] {
+        let mut p2p = report("likely", Value::Null, unknown_ports.clone());
+        p2p["ports_unknown"] = json!(code);
+        let text = doctor_in(OutputMode::Agent, &json!({"running": false, "p2p": p2p}));
+        assert!(
+            text.contains(&format!(
+                "whether the router changes ports per destination is unknown: {said}"
+            )),
+            "{code}: {text}"
+        );
+    }
     // The router's three answers: yes, no, and none (a probe that failed or
     // timed out, or port mapping off), which says nothing about the router.
     for (port_mapping, said) in [

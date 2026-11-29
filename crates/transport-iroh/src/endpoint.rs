@@ -23,7 +23,7 @@ use iroh::endpoint::{
     self, AfterHandshakeOutcome, EndpointHooks, PortmapperConfig, QuicTransportConfig, Side,
     VarInt, WeakConnectionHandle, presets,
 };
-use iroh::unstable_net_report::NetReport;
+use iroh::unstable_net_report::{NetReport, Probe};
 use iroh::{
     Endpoint, EndpointAddr, PublicKey, RelayMode, RelayUrl, SecretKey, TransportAddr, Watcher,
 };
@@ -1728,14 +1728,35 @@ impl Inner {
         ) = bound.network.varies();
         if let Some(net) = net {
             let mut answered: Vec<&RelayUrl> = Vec::new();
+            let (mut v4, mut v6): (Vec<&RelayUrl>, Vec<&RelayUrl>) = (Vec::new(), Vec::new());
             let mut nearest: Option<Duration> = None;
-            for (_, url, latency) in net.relay_latency.iter() {
-                if !answered.contains(&url) {
-                    answered.push(url);
+            for (probe, url, latency) in net.relay_latency.iter() {
+                let seen = match probe {
+                    Probe::QadIpv4 => Some(&mut v4),
+                    Probe::QadIpv6 => Some(&mut v6),
+                    // HTTPS, and whatever a later iroh adds: no address seen.
+                    _ => None,
+                };
+                for list in seen.into_iter().chain([&mut answered]) {
+                    if !list.contains(&url) {
+                        list.push(url);
+                    }
                 }
                 nearest = Some(nearest.map_or(latency, |nearest| nearest.min(latency)));
             }
             report.relays_answered = answered.len();
+            report.discovery_v4 = v4.len();
+            report.discovery_v6 = v6.len();
+            report.discovery_relays = v4
+                .iter()
+                .chain(&v6)
+                .fold(Vec::new(), |mut relays, url| {
+                    if !relays.contains(url) {
+                        relays.push(*url);
+                    }
+                    relays
+                })
+                .len();
             report.relay_latency_ms =
                 nearest.map(|latency| u64::try_from(latency.as_millis()).unwrap_or(u64::MAX));
             report.udp_v4 = net.udp_v4;

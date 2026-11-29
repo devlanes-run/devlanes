@@ -1232,7 +1232,7 @@ fn p2p_network_check(p2p: &Value) -> Check {
             "checking the network; run devlanes doctor again in a few seconds",
         ),
     };
-    match p2p_findings(report) {
+    match p2p_findings(p2p) {
         Some(findings) => check.detail(findings),
         None => check,
     }
@@ -1240,12 +1240,12 @@ fn p2p_network_check(p2p: &Value) -> Check {
 
 /// What the endpoint measured, as one line, without any address: UDP, the
 /// nearest relay, whether ports change per destination (and why that is
-/// unknown) and the router's port mapping. Relay findings only once a
-/// relay is connected, the proof that a relay answered. `None` when
-/// nothing was measured.
-fn p2p_findings(report: &Value) -> Option<String> {
+/// unknown, from `p2p`'s `ports_unknown`) and the router's port mapping.
+/// Relay findings only once a relay is connected, the proof that a relay
+/// answered. `None` when nothing was measured.
+fn p2p_findings(p2p: &Value) -> Option<String> {
+    let report = &p2p["report"];
     let flag = |key: &str| report.get(key).and_then(Value::as_bool);
-    let count = |key: &str| int(report, key).unwrap_or(0);
     let mut parts = Vec::new();
     if flag("relay_connected") == Some(true) {
         let (v4, v6) = (flag("udp_v4") == Some(true), flag("udp_v6") == Some(true));
@@ -1279,19 +1279,22 @@ fn p2p_findings(report: &Value) -> Option<String> {
             )
         } else if answers.contains(&Some(true)) {
             Some("a different port for each destination".to_owned())
-        } else if !v4 && !v6 {
-            None
-        } else if count("relays") < 2 {
-            Some(format!(
-                "{unknown}: that takes two relays, and remote.relays has one"
-            ))
-        } else if count("relays_answered") < 2 {
-            Some(format!("{unknown}: only one relay answered"))
         } else {
-            Some(format!(
-                "{unknown}: the relays answered over different IP versions, and the check needs \
-                 two answers over one"
-            ))
+            // The daemon says why (`NetworkReport::ports_unknown`).
+            let why = match text(p2p, "ports_unknown").as_str() {
+                "one_relay_configured" => "that takes two relays, and remote.relays has one",
+                "one_relay_answered_both" => {
+                    "the nearest relay answered over IPv4 and IPv6, which was enough for the \
+                     check, so it did not wait for the other relay to compare"
+                }
+                "one_relay_answered" => "only one relay answered address discovery",
+                "one_answer_per_version" => {
+                    "the relays answered over different IP versions, and the check needs two \
+                     answers over one"
+                }
+                _ => "",
+            };
+            (!why.is_empty()).then(|| format!("{unknown}: {why}"))
         };
         parts.extend(ports);
     }
