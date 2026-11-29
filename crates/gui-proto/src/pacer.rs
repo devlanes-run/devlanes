@@ -566,7 +566,15 @@ impl<F: Clone> Pacer<F> {
         }
         self.last = Some(frame.clone());
         self.last_stale_since = None;
-        self.last_encode = Some(now);
+        // The next frame is due one interval after this one was, not after
+        // the timer tick that woke the host late: counted from `now`, every
+        // encode would drift by a tick and a capture at the window's own
+        // rate would replace a waiting one now and then. After a longer gap
+        // the schedule starts over, so a stall does not end in a burst.
+        self.last_encode = Some(match self.last_encode {
+            Some(last) if now < last + target.frame_interval * 2 => last + target.frame_interval,
+            _ => now,
+        });
         Some(Encode {
             frame,
             seq,
@@ -985,6 +993,46 @@ mod tests {
         let end = pacer.target();
         assert!(end.bitrate_bps > start.bitrate_bps);
         assert_eq!(end, level_target(1.0));
+    }
+
+    /// A window that draws at the highest frame rate reaches a viewer that
+    /// acknowledges at once at that rate, although the host's timer wakes
+    /// it up to a millisecond late: the schedule follows the deadlines, not
+    /// the wake-ups. Captures come at 60 a second to the nanosecond, so
+    /// some arrive a hair before their deadline and wait for the timer.
+    #[test]
+    fn a_window_at_the_full_rate_streams_at_the_full_rate() {
+        let t0 = Instant::now();
+        let mut pacer = Pacer::new();
+        pacer.add_viewer(A);
+        pacer.viewers[0].rate.level = 1.0;
+        let capture = |k: u64| t0 + Duration::from_nanos(k * 1_000_000_000 / 60);
+        // The host's timer fires on whole milliseconds, never early.
+        let tick = |at: Instant| {
+            let nanos = at.saturating_duration_since(t0).as_nanos() as u64;
+            t0 + Duration::from_nanos(nanos.div_ceil(1_000_000) * 1_000_000)
+        };
+        let (mut next, mut encoded) = (0, 0);
+        let mut now = t0;
+        while next <= 600 {
+            let woken = pacer.wake_at(now).map(tick);
+            if woken.is_none_or(|at| at >= capture(next)) {
+                now = capture(next);
+                pacer.offer(next as u32);
+                next += 1;
+            } else if let Some(at) = woken {
+                now = at.max(now);
+            }
+            if let Some(frame) = pacer.poll(now) {
+                encoded += 1;
+                pacer.ack(A, frame.seq, now);
+            }
+        }
+        assert_eq!(
+            pacer.target().frame_interval,
+            Duration::from_secs_f64(1.0 / 60.0)
+        );
+        assert!(encoded >= 600, "{encoded} of 601 frames in ten seconds");
     }
 
     #[test]
