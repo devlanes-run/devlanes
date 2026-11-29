@@ -1459,7 +1459,7 @@ fn doctor_words_each_p2p_state() {
             "failed load",
             with(json!({"load_failed": true})),
             "fail",
-            "the daemon could not read its paired machines, so none of them can connect",
+            "cannot read the clients paired peer to peer",
             Some("devlanes daemon restart once the state database is readable"),
         ),
         (
@@ -1551,6 +1551,11 @@ fn doctor_words_each_p2p_state() {
                 json!("fewer_than_two_answered"),
             ),
             "ports not compared: fewer than two relays answered",
+        ),
+        (
+            "the comparison is running",
+            with(json!({"probe_running": true}), json!("comparing")),
+            "ports not compared yet: the comparison is running",
         ),
         (
             "the comparison was cut off",

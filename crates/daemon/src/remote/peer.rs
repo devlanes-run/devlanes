@@ -292,7 +292,7 @@ pub(crate) struct PeerState {
     load_failed: AtomicBool,
     /// Why the last `listen(Some)` failed, for `devlanes doctor`; cleared
     /// once the rule is applied without that failure. Nothing retries a
-    /// failed listen until a ticket, a revoke, a reset or a restart.
+    /// failed listen until a pairing code, a revoke, a reset or a restart.
     listen_error: Mutex<Option<String>>,
     /// Becomes true once the startup load filled `pinned` or failed, so a
     /// ticket minted right after a start waits for it.
@@ -975,8 +975,8 @@ impl Inner {
     }
 
     /// `doctor`'s `p2p`: what the endpoint found out about the network and
-    /// the outlook that gives, and this box's listener: `clients` paired by
-    /// ticket, whether it is `listening`, why its last listen failed and
+    /// the outlook that gives, and this box's listener: how many `clients`
+    /// are paired, whether it is `listening`, why its last listen failed and
     /// whether loading the paired clients failed. With `check` (`devlanes
     /// doctor --p2p`) it binds the endpoint first and waits, bounded, for
     /// the first check of the network; otherwise it reads only a report the

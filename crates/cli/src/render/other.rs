@@ -1107,8 +1107,9 @@ fn p2p_checks(p2p: &Value) -> Vec<Check> {
             Check::new(
                 "p2p",
                 Outcome::Fail,
-                "the daemon could not read its paired machines, so none of them can connect",
+                "cannot read the clients paired peer to peer",
             )
+            .detail("none of them can connect")
             .fix("devlanes daemon restart once the state database is readable"),
         );
     } else if clients > 0 && p2p["listening"] != true {
@@ -1306,6 +1307,7 @@ fn p2p_ports(p2p: &Value, v4: bool, v6: bool) -> Option<String> {
             "not_compared_yet" => {
                 Some("ports not compared yet: devlanes doctor --p2p compares them")
             }
+            "comparing" => Some("ports not compared yet: the comparison is running"),
             "did_not_finish" => Some("ports not compared: the comparison ran out of time"),
             "fewer_than_two_answered" => Some("ports not compared: fewer than two relays answered"),
             // The router's mapping may keep the endpoint's own port, which

@@ -40,7 +40,7 @@ async fn run(box_addr: PeerAddr, client: PeerId) -> Result<(), Box<dyn std::erro
 
 - `IrohEndpoint::new`: one endpoint per daemon; binds on first use.
 - `IrohOptions`: the key file, the relays (empty for none), n0's address lookup and port mapping.
-- `PeerEndpoint` methods: `id`, `addr` for a ticket, `connect`, `listen`, `accept`, `close_peer`, `report` and `compare_ports` for `devlanes doctor`, `close`.
+- `PeerEndpoint` methods: `id`, `addr` for a pairing code, `connect`, `listen`, `accept`, `close_peer`, `report` and `compare_ports` for `devlanes doctor`, `close`.
 
 ## Network use
 

@@ -169,8 +169,8 @@ debugging a single unit.",
 /// the server offers them, which a read-only one does not.
 const WRITES_GUIDANCE: &[(&str, &str)] = &[(
     "doctor",
-    "With p2p it checks the network for a box paired by ticket that does not connect; the server \
-asks the user first.",
+    "With p2p it checks the network for a box reached peer to peer that does not connect. The \
+server asks the user first.",
 )];
 
 /// The guidance of the tool `name` about the arguments only a server that
