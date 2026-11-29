@@ -2115,21 +2115,25 @@ pub(crate) const OPENH264_INSTALL: &str = "install it with the package manager: 
 /// The Linux GUI host's packages per package manager: the install command,
 /// the libraries `devlanes-gui` links (Pixman and xkbcommon with its keyboard
 /// layouts), and Xwayland for X11 apps. `devlanes` itself needs none of them.
+// Xwayland's packages bring the EGL library only as a recommendation, if at
+// all, and Xwayland aborts without `libEGL.so.1` even with no GPU; the
+// packages that hold it are libglvnd's: `libegl1` (Debian, Ubuntu),
+// `libglvnd-egl` (Fedora), `libglvnd` (Arch).
 const GUI_PACKAGES: [(&str, &str, &str); 3] = [
     (
         "apt install",
         "libpixman-1-0 libxkbcommon0 xkb-data",
-        "xwayland",
+        "xwayland libegl1",
     ),
     (
         "dnf install",
         "pixman libxkbcommon xkeyboard-config",
-        "xorg-x11-server-Xwayland",
+        "xorg-x11-server-Xwayland libglvnd-egl",
     ),
     (
         "pacman -S",
         "pixman libxkbcommon xkeyboard-config",
-        "xorg-xwayland",
+        "xorg-xwayland libglvnd",
     ),
 ];
 
@@ -2149,7 +2153,11 @@ pub(crate) fn gui_libraries_install() -> String {
 /// built against newer ones than the system has.
 pub(crate) const GUI_LIBRARIES_UPGRADE: &str = "upgrade the system's packages (apt upgrade, dnf upgrade or pacman -Syu); on a release too old for that, run GUI services on a newer one";
 
-/// How to install Xwayland, for X11 apps of GUI services.
+/// How to install the EGL library alone, as [`GUI_PACKAGES`] names it.
+const EGL_INSTALL: &str = "apt install libegl1, dnf install libglvnd-egl, pacman -S libglvnd";
+
+/// How to install Xwayland and the EGL library it needs, for X11 apps of
+/// GUI services.
 fn xwayland_install() -> String {
     let lines: Vec<String> = GUI_PACKAGES
         .iter()
@@ -2161,8 +2169,9 @@ fn xwayland_install() -> String {
 /// What a running GUI host's X11 fact means: why X11 apps will not start in
 /// the service, and what helps.
 pub(crate) fn gui_x11_note(gui: &devlanes_proto::GuiStatus) -> Option<String> {
-    let reason = gui.x11.as_ref()?.reason.as_str();
-    let why = match reason {
+    let x11 = gui.x11.as_ref()?;
+    let detail = clean(&x11.detail);
+    let why = match x11.reason.as_str() {
         "not_installed" => format!(
             "Xwayland is not installed on the machine that runs it; install it ({}), then restart the service",
             xwayland_install()
@@ -2173,8 +2182,18 @@ pub(crate) fn gui_x11_note(gui: &devlanes_proto::GuiStatus) -> Option<String> {
         "socket_dir_missing" => {
             "/tmp/.X11-unix is missing there; the system normally creates it at boot. Create it as root with mode 1777 (sudo install -d -m 1777 /tmp/.X11-unix), or install an X server package that does, then restart the service".to_owned()
         }
-        "timeout" => "Xwayland did not start in time".to_owned(),
-        "exited" => "Xwayland exited and could not be started again; restart the service".to_owned(),
+        "timeout" => {
+            "Xwayland did not start within 10 seconds; the GUI host's log has Xwayland's own messages".to_owned()
+        }
+        // The detail is Xwayland's own first error when it had one, such as
+        // a library it lacked.
+        "exited" if detail.contains("libEGL") => format!(
+            "Xwayland exited: {detail}. It needs the EGL library even without a GPU; install it ({EGL_INSTALL}), then restart the service"
+        ),
+        "exited" if !detail.is_empty() => {
+            format!("Xwayland exited: {detail}. Restart the service once that is fixed")
+        }
+        "exited" => "Xwayland exited and could not be started again; the GUI host's log has its own messages. Restart the service".to_owned(),
         "wm_failed" => "Xwayland's window manager did not start; restart the service".to_owned(),
         _ => "devlanes-gui reports Xwayland unavailable".to_owned(),
     };

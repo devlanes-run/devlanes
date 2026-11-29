@@ -616,6 +616,7 @@ fn codec_problem(problem: &CodecProblem) -> GuiCodecProblem {
 fn x11_problem(problem: &X11Problem) -> GuiX11Problem {
     GuiX11Problem {
         reason: problem.reason.word().to_owned(),
+        detail: problem.detail.clone(),
     }
 }
 

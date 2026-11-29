@@ -187,15 +187,20 @@ jobs:
       # soname (libopenh264-8, 2.6, on the 26.04 runners), and nothing links
       # it, so the release builds in build.yml do without it.
       # The Linux GUI host links Pixman and xkbcommon and runs X11 apps
-      # through Xwayland; the fixture app on X11 loads libxkbcommon-x11 at run
-      # time, as winit does. One retry rides out a mirror's hiccup.
+      # through Xwayland. Xwayland aborts without libEGL.so.1 even with no
+      # GPU, and its package does not pull libegl1 in; it compiles keymaps
+      # with xkbcomp (x11-xkb-utils). The fixture app on X11 loads Xlib, its
+      # extensions and libxkbcommon-x11 at run time, as winit does; each is
+      # named here rather than left to the runner image. One retry rides out
+      # a mirror's hiccup.
       - name: Install OpenH264 and the GUI host's libraries
         if: runner.os == 'Linux'
         run: |
           install() {
             sudo apt-get update -qq &&
               sudo apt-get install -y -qq --no-install-recommends libopenh264-dev \
-                libpixman-1-dev libxkbcommon-dev pkg-config xwayland libxkbcommon-x11-0
+                libpixman-1-dev libxkbcommon-dev pkg-config xwayland libegl1 x11-xkb-utils \
+                libxkbcommon-x11-0 libx11-6 libx11-xcb1 libxcursor1 libxrandr2 libxi6
           }
           install || { sleep 15; install; }
       - uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f # v2.90.6
@@ -516,13 +521,14 @@ jobs:
         with:
           tool: nextest
       # devlanes-gui links Pixman and xkbcommon on Linux, and the GUI e2e test
-      # runs the fixture app under its compositor.
+      # runs the fixture app under its compositor, whose Xwayland aborts
+      # without libEGL.so.1 (as in the rust job).
       - name: Install the GUI host's libraries
         if: runner.os == 'Linux'
         run: |
           install() {
             sudo apt-get update -qq &&
-              sudo apt-get install -y -qq --no-install-recommends libpixman-1-dev libxkbcommon-dev pkg-config xwayland
+              sudo apt-get install -y -qq --no-install-recommends libpixman-1-dev libxkbcommon-dev pkg-config xwayland libegl1 x11-xkb-utils
           }
           install || { sleep 15; install; }
       # Built once here; each nextest test process would otherwise run cargo build

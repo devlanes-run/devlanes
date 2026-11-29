@@ -5,6 +5,7 @@
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use devlanes_gui_proto::{KeyCode, Point, Size, keys};
@@ -22,15 +23,22 @@ pub const TITLE: &str = "acme fixture";
 /// display (WSLg's, a developer's desktop) must never get its windows.
 const DISPLAY_VARIABLES: [&str; 3] = ["DISPLAY", "WAYLAND_DISPLAY", "WAYLAND_SOCKET"];
 
+/// How many of the app's last standard error lines a failure quotes.
+const STDERR_TAIL: usize = 20;
+
 /// A running fixture app.
 #[derive(Debug)]
 pub struct FixtureApp {
     program: PathBuf,
     args: Vec<String>,
     env: Vec<(String, Option<String>)>,
+    /// The `--title` it runs with: [`TITLE`] unless `args` name another.
+    title: String,
     child: Child,
     stdin: ChildStdin,
     lines: mpsc::UnboundedReceiver<String>,
+    /// The app's last lines of standard error, for a failure to quote.
+    stderr: Arc<Mutex<VecDeque<String>>>,
     /// Lines a driver call read past, for the probe.
     backlog: VecDeque<String>,
     /// The number the next window the app opens gets.
@@ -38,29 +46,61 @@ pub struct FixtureApp {
 }
 
 impl FixtureApp {
-    /// Starts `program` with `args` (`--size`, `--focus-delay`) and the
-    /// variables `env` names, `None` removing one; it never keeps the test's
-    /// own display variables.
+    /// Starts `program` with `args` (`--size`, `--focus-delay`,
+    /// `--decorations`, `--title`) and the variables `env` names, `None`
+    /// removing one; it never keeps the test's own display variables. An
+    /// app that exits before its window opens fails with its exit status and
+    /// the end of its standard error, which names what it lacked (a display,
+    /// a library).
     pub async fn start(
         program: &Path,
         args: &[&str],
         env: &[(String, Option<String>)],
     ) -> Result<Self, AppError> {
-        let args: Vec<String> = args.iter().map(|arg| (*arg).to_owned()).collect();
-        let (child, stdin, lines) = spawn(program, &args, env)?;
+        let mut args: Vec<String> = args.iter().map(|arg| (*arg).to_owned()).collect();
+        let title = match args.iter().position(|arg| arg == "--title") {
+            Some(at) => args.get(at + 1).cloned().unwrap_or_default(),
+            None => {
+                args.extend(["--title".to_owned(), TITLE.to_owned()]);
+                TITLE.to_owned()
+            }
+        };
+        let (child, stdin, lines, stderr) = spawn(program, &args, env)?;
         let mut app = Self {
             program: program.to_owned(),
             args,
             env: env.to_vec(),
+            title,
             child,
             stdin,
             lines,
+            stderr,
             backlog: VecDeque::new(),
             next_window: 2,
         };
-        app.wait_for("open its window", |line| line.starts_with("opened 1 "))
-            .await?;
-        Ok(app)
+        let opened = app
+            .wait_for("open its window", |line| line.starts_with("opened 1 "))
+            .await;
+        match opened {
+            Ok(_) => Ok(app),
+            Err(error) => Err(app.why(error).await),
+        }
+    }
+
+    /// `error`, or the app's exit status and the end of its standard error
+    /// when it has exited.
+    async fn why(&mut self, error: AppError) -> AppError {
+        let status = tokio::time::timeout(Duration::from_secs(2), self.child.wait()).await;
+        let Ok(Ok(status)) = status else {
+            return error;
+        };
+        // The reader may still be at the last lines.
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let tail: Vec<String> = lock(&self.stderr).iter().cloned().collect();
+        AppError::Failed(format!(
+            "the app exited ({status}) before it opened its window; its standard error ends with: {}",
+            tail.join(" | ")
+        ))
     }
 
     /// The app's process id.
@@ -116,19 +156,34 @@ impl Drop for FixtureApp {
     }
 }
 
-/// Starts the app with its output read line by line into a channel.
+/// The app's pipes once it runs: its standard input, its output lines, and
+/// the end of its standard error.
+type Spawned = (
+    Child,
+    ChildStdin,
+    mpsc::UnboundedReceiver<String>,
+    Arc<Mutex<VecDeque<String>>>,
+);
+
+/// Locks `tail`, also after a panic elsewhere.
+fn lock(tail: &Mutex<VecDeque<String>>) -> std::sync::MutexGuard<'_, VecDeque<String>> {
+    tail.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Starts the app with its output read line by line into a channel, and its
+/// standard error passed on to the test's with the last lines kept.
 fn spawn(
     program: &Path,
     args: &[String],
     env: &[(String, Option<String>)],
-) -> Result<(Child, ChildStdin, mpsc::UnboundedReceiver<String>), AppError> {
+) -> Result<Spawned, AppError> {
     let mut command = Command::new(program);
     command
         .args(args)
-        .arg("--title")
-        .arg(TITLE)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
         .kill_on_drop(true);
     for name in DISPLAY_VARIABLES {
         command.env_remove(name);
@@ -140,9 +195,24 @@ fn spawn(
         };
     }
     let mut child = command.spawn()?;
-    let (Some(stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
+    let (Some(stdin), Some(stdout), Some(stderr)) =
+        (child.stdin.take(), child.stdout.take(), child.stderr.take())
+    else {
         return Err(AppError::Failed("no pipes to the app".into()));
     };
+    let tail = Arc::new(Mutex::new(VecDeque::new()));
+    let kept = tail.clone();
+    tokio::spawn(async move {
+        let mut lines = BufReader::new(stderr).lines();
+        while let Ok(Some(line)) = lines.next_line().await {
+            eprintln!("fixture stderr: {line}");
+            let mut tail = lock(&kept);
+            if tail.len() == STDERR_TAIL {
+                tail.pop_front();
+            }
+            tail.push_back(line);
+        }
+    });
     let (tx, rx) = mpsc::unbounded_channel();
     tokio::spawn(async move {
         let mut lines = BufReader::new(stdout).lines();
@@ -154,7 +224,7 @@ fn spawn(
             }
         }
     });
-    Ok((child, stdin, rx))
+    Ok((child, stdin, rx, tail))
 }
 
 /// What a line of the app's first window means, if anything checks it.
@@ -251,7 +321,7 @@ impl AppDriver for FixtureApp {
         let opened = format!("opened {number} ");
         self.wait_for("open a window", |line| line.starts_with(&opened))
             .await?;
-        Ok(format!("{TITLE} {number}"))
+        Ok(format!("{} {number}", self.title))
     }
 
     /// `popup 1 X Y SIZE`, then its `opened` line; X11 only.
@@ -272,17 +342,22 @@ impl AppDriver for FixtureApp {
     /// Ends the process and starts it again with the same arguments.
     async fn restart(&mut self) -> Result<(), AppError> {
         self.stop().await;
-        let (child, stdin, lines) = spawn(&self.program, &self.args, &self.env)?;
+        let (child, stdin, lines, stderr) = spawn(&self.program, &self.args, &self.env)?;
         self.child = child;
         self.stdin = stdin;
         self.lines = lines;
+        self.stderr = stderr;
         self.backlog.clear();
         self.next_window = 2;
-        self.wait_for("open its window again", |line| {
-            line.starts_with("opened 1 ")
-        })
-        .await?;
-        Ok(())
+        let opened = self
+            .wait_for("open its window again", |line| {
+                line.starts_with("opened 1 ")
+            })
+            .await;
+        match opened {
+            Ok(_) => Ok(()),
+            Err(error) => Err(self.why(error).await),
+        }
     }
 
     /// `copy TEXT`, then its `copied` line.
@@ -313,6 +388,6 @@ impl AppDriver for FixtureApp {
 
     /// The first window's title.
     fn first_title(&self) -> String {
-        format!("{TITLE} 1")
+        format!("{} 1", self.title)
     }
 }

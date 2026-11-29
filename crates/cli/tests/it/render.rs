@@ -1109,8 +1109,22 @@ fn gui_libraries_and_x11_are_worded() {
     );
     let missing = status("not_installed");
     assert!(
-        missing.contains("Xwayland is not installed on the machine that runs it; install it (apt install xwayland, dnf install xorg-x11-server-Xwayland, pacman -S xorg-xwayland), then restart the service"),
+        missing.contains("Xwayland is not installed on the machine that runs it; install it (apt install xwayland libegl1, dnf install xorg-x11-server-Xwayland libglvnd-egl, pacman -S xorg-xwayland libglvnd), then restart the service"),
         "{missing}"
+    );
+    let mut desktop = unit("desktop", "ready");
+    desktop["gui"] = json!({"host": "running", "real_desktop": false, "codecs": [],
+        "x11": {"reason": "exited", "detail": "Couldn't open libEGL.so.1: libEGL.so.1: cannot open shared object file"}});
+    let died = render_text(
+        Method::Status,
+        &json!({"items": [lane(Some(2), "main", "running", vec![desktop])], "truncated": false, "next_cursor": null}),
+    );
+    assert!(
+        died.contains("Xwayland exited: Couldn't open libEGL.so.1")
+            && died.contains(
+                "install it (apt install libegl1, dnf install libglvnd-egl, pacman -S libglvnd)"
+            ),
+        "Xwayland's own error is quoted, with the fix: {died}"
     );
     let no_dir = status("socket_dir_missing");
     assert!(

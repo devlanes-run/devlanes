@@ -988,6 +988,10 @@ pub struct GuiX11Problem {
     /// `timeout`, `exited`, `wm_failed` or `other`, as the host's
     /// `devlanes_gui_proto::X11Reason` spells it; clients word it.
     pub reason: String,
+    /// The host's or Xwayland's own words, such as the library a server that
+    /// died at start lacked; empty when there are none.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub detail: String,
 }
 
 /// A codec a GUI host lacks, as [`GuiStatus::codecs`] reports it.

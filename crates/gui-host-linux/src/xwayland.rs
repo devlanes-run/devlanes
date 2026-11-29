@@ -14,9 +14,19 @@
 //! step. Another host never gets the number while this unit's `DISPLAY`
 //! names it, and an X11 app started after X11 was given up gets a refused
 //! connection instead of another service's display.
+//!
+//! Xwayland needs `libEGL.so.1` even on a machine without a GPU: it aborts
+//! inside libepoxy when the library is missing, before it reads any option,
+//! and `XWAYLAND_NO_GLAMOR` does not change that (checked with Xwayland
+//! 24.1). Its standard error goes through a pipe the host reads, so the
+//! host's log keeps it and a server that dies while it starts is reported at
+//! once, with its own first error, such as the library it lacked.
 
+use std::collections::VecDeque;
+use std::io::BufRead;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use devlanes_gui_host::Event;
@@ -34,6 +44,120 @@ const SOCKET_DIR: &str = "/tmp/.X11-unix";
 
 /// How long Xwayland may take to come up.
 pub(crate) const START_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// How many of Xwayland's last lines of standard error are kept.
+const LOG_LINES: usize = 64;
+
+/// How long the host waits for a dead Xwayland's last lines to be read.
+const LOG_WAIT: Duration = Duration::from_millis(500);
+
+/// Xwayland's last lines of standard error, read on a thread of its own
+/// that passes each on to the host's standard error.
+#[derive(Debug, Default)]
+pub(crate) struct Log {
+    state: Mutex<LogState>,
+    ended: Condvar,
+}
+
+/// See [`Log`].
+#[derive(Debug, Default)]
+struct LogState {
+    lines: VecDeque<String>,
+    /// The pipe closed: the server and everything it started are gone.
+    ended: bool,
+}
+
+impl Log {
+    /// Reads `pipe` until it closes, on a new thread.
+    fn follow(pipe: std::io::PipeReader) -> Arc<Self> {
+        let log = Arc::new(Self::default());
+        let reading = log.clone();
+        let spawned = std::thread::Builder::new()
+            .name("devlanes-gui-xwayland-log".into())
+            .spawn(move || {
+                for line in std::io::BufReader::new(pipe).lines() {
+                    let Ok(line) = line else { break };
+                    eprintln!("{line}");
+                    reading.push(line);
+                }
+                reading.lock().ended = true;
+                reading.ended.notify_all();
+            });
+        if let Err(error) = spawned {
+            tracing::warn!(%error, "cannot read Xwayland's output");
+        }
+        log
+    }
+
+    /// The state, also after a panic elsewhere.
+    fn lock(&self) -> std::sync::MutexGuard<'_, LogState> {
+        self.state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Keeps `line`, dropping the oldest beyond [`LOG_LINES`].
+    fn push(&self, line: String) {
+        let mut state = self.lock();
+        if state.lines.len() == LOG_LINES {
+            state.lines.pop_front();
+        }
+        state.lines.push_back(line);
+    }
+
+    /// The server's own first error, waiting up to `wait` for the pipe to
+    /// close so the last lines are in.
+    fn first_error(&self, wait: Duration) -> Option<String> {
+        let state = self.lock();
+        let (state, _) = self
+            .ended
+            .wait_timeout_while(state, wait, |state| !state.ended)
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        first_error(state.lines.iter().map(String::as_str))
+    }
+}
+
+/// The line of an X server's output that says why it failed: a library it
+/// could not load (the loader's own message, or libepoxy's `Couldn't open`),
+/// else the line after `Fatal server error:`, else the first `(EE)` line
+/// with words in it.
+fn first_error<'a>(lines: impl Iterator<Item = &'a str> + Clone) -> Option<String> {
+    let clean = |line: &str| line.trim().trim_start_matches("(EE)").trim().to_owned();
+    if let Some(line) = lines.clone().find(|line| {
+        line.contains("cannot open shared object file") || line.starts_with("Couldn't open")
+    }) {
+        return Some(clean(line));
+    }
+    let mut after_fatal = lines
+        .clone()
+        .skip_while(|line| !line.contains("Fatal server error"));
+    if after_fatal.next().is_some()
+        && let Some(line) = after_fatal.map(clean).find(|line| !line.is_empty())
+    {
+        return Some(line);
+    }
+    lines
+        .filter(|line| line.trim_start().starts_with("(EE)"))
+        .map(clean)
+        .find(|line| {
+            !line.is_empty()
+                && !line.starts_with("Backtrace")
+                && !line.starts_with(char::is_numeric)
+        })
+}
+
+/// The detail of an Xwayland that exited: the server's own error when its
+/// output has one, which the CLI quotes, else `what`. The host's log has
+/// both.
+fn exited_detail(what: &str, log: Option<&Arc<Log>>) -> String {
+    match log.and_then(|log| log.first_error(LOG_WAIT)) {
+        Some(error) => {
+            tracing::warn!(%error, "{what}");
+            error
+        }
+        None => what.to_owned(),
+    }
+}
 
 /// An exit within this long of the server coming up counts as an early one.
 const EARLY_EXIT: Duration = Duration::from_secs(30);
@@ -90,8 +214,11 @@ pub(crate) struct Server {
     /// Its event source in the loop; removing it ends the server and frees
     /// its display's socket and lock files.
     pub source: Option<RegistrationToken>,
-    /// Its Wayland client, which is ended when the server is given up.
+    /// Its Wayland client, which is ended when the server is given up, and
+    /// whose end while it starts says it died.
     pub client: Option<Client>,
+    /// Its standard error.
+    pub log: Option<Arc<Log>>,
     /// The display it runs on, kept for starting it again.
     pub display: Option<u32>,
     /// When the current start began, for the timeout.
@@ -158,15 +285,22 @@ impl State {
     /// process's variables, so the control token never reaches it, and with
     /// filesystem sockets only: an abstract socket has no permission check.
     pub(crate) fn start_xwayland(&mut self, display: Option<u32>) {
+        // Standard output carries the ready line; Xwayland's logs go to the
+        // host's standard error through the log's thread.
+        let (stderr, log) = match std::io::pipe() {
+            Ok((reader, writer)) => (std::process::Stdio::from(writer), Some(Log::follow(reader))),
+            Err(error) => {
+                tracing::warn!(%error, "cannot read Xwayland's output");
+                (std::process::Stdio::inherit(), None)
+            }
+        };
         let spawned = XWayland::spawn(
             &self.dh,
             display,
             std::iter::empty::<(String, String)>(),
             false,
-            // Standard output carries the ready line; Xwayland's logs go to
-            // standard error with the host's.
             std::process::Stdio::null(),
-            std::process::Stdio::inherit(),
+            stderr,
             |_| (),
         );
         let (xwayland, client) = match spawned {
@@ -180,6 +314,7 @@ impl State {
             }
         };
         self.xwayland.client = Some(client.clone());
+        self.xwayland.log = log;
         let inserted = self
             .handle
             .clone()
@@ -207,10 +342,13 @@ impl State {
                             )),
                         }
                     }
-                    XWaylandEvent::Error => state.x11_failed(X11Problem::new(
-                        X11Reason::Exited,
-                        "Xwayland exited while it started",
-                    )),
+                    XWaylandEvent::Error => {
+                        let detail = exited_detail(
+                            "Xwayland exited while it started",
+                            state.xwayland.log.as_ref(),
+                        );
+                        state.x11_failed(X11Problem::new(X11Reason::Exited, detail));
+                    }
                 }
             });
         match inserted {
@@ -294,14 +432,36 @@ impl State {
         }
     }
 
-    /// Ends a start that took too long, so no server comes up after the unit
-    /// was told there is none.
+    /// Ends a start whose server died, at once and with the server's own
+    /// error, and one that took too long, so no server comes up after the
+    /// unit was told there is none. Smithay reports neither: a server that
+    /// dies before it is ready closes the pipe it would have written to,
+    /// which Smithay takes as not ready yet, so its death shows as the end
+    /// of its Wayland connection.
     pub(crate) fn check_xwayland_timeout(&mut self) {
+        if self.x11 != X11::Starting || self.xwayland.started.is_none() {
+            return;
+        }
+        let died = self.xwayland.client.as_ref().is_some_and(|client| {
+            self.dh
+                .backend_handle()
+                .get_client_data(client.id())
+                .is_err()
+        });
+        if died {
+            // Its client is gone already: nothing to end.
+            self.xwayland.client = None;
+            let detail = exited_detail(
+                "Xwayland exited while it started",
+                self.xwayland.log.as_ref(),
+            );
+            return self.x11_failed(X11Problem::new(X11Reason::Exited, detail));
+        }
         let late = self
             .xwayland
             .started
             .is_some_and(|started| started.elapsed() > START_TIMEOUT);
-        if late && self.x11 == X11::Starting {
+        if late {
             self.x11_failed(X11Problem::new(
                 X11Reason::Timeout,
                 "Xwayland did not start within 10 seconds",
@@ -344,13 +504,12 @@ impl State {
             false => 0,
         };
         if self.xwayland.early_exits >= MAX_EARLY_EXITS {
-            return self.x11_failed(X11Problem::new(
-                X11Reason::Exited,
-                format!(
-                    "Xwayland exited {MAX_EARLY_EXITS} times in a row within {} seconds of starting",
-                    EARLY_EXIT.as_secs()
-                ),
-            ));
+            let what = format!(
+                "Xwayland exited {MAX_EARLY_EXITS} times in a row within {} seconds of starting",
+                EARLY_EXIT.as_secs()
+            );
+            let detail = exited_detail(&what, self.xwayland.log.as_ref());
+            return self.x11_failed(X11Problem::new(X11Reason::Exited, detail));
         }
         self.retire_wm();
         self.xwayland.client = None;
@@ -372,6 +531,37 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The first error comes from an X server's own output: a missing
+    /// library before anything else, then what follows `Fatal server error`.
+    #[test]
+    fn the_first_error_names_what_xwayland_lacked() {
+        let aborted = [
+            "Couldn't open libEGL.so.1: libEGL.so.1: cannot open shared object file: No such file or directory",
+            "(EE) Backtrace:",
+            "(EE) 0: Xwayland (OsLookupColor+0x139) [0x55c0]",
+            "(EE) ",
+            "Fatal server error:",
+            "(EE) Caught signal 6 (Aborted). Server aborting",
+        ];
+        assert_eq!(
+            first_error(aborted.iter().copied()).as_deref(),
+            Some(
+                "Couldn't open libEGL.so.1: libEGL.so.1: cannot open shared object file: No such file or directory"
+            )
+        );
+        let fatal = [
+            "(II) starting",
+            "(EE) ",
+            "Fatal server error:",
+            "(EE) Failed to connect to wayland compositor",
+        ];
+        assert_eq!(
+            first_error(fatal.iter().copied()).as_deref(),
+            Some("Failed to connect to wayland compositor")
+        );
+        assert_eq!(first_error(["(II) fine"].iter().copied()), None);
+    }
 
     /// A placeholder lock holds this process's pid as X servers write it,
     /// is never made over another's, and goes when dropped.

@@ -37,7 +37,7 @@ The keyboard has a US layout the host owns. `Text` is typed with it as if no mod
 
 ## Requires
 
-`libpixman-1` and `libxkbcommon` at run time, with the US layout of `xkb-data` (`xkeyboard-config`), and the `Xwayland` binary for X11 apps. Without Xwayland, or where `/tmp/.X11-unix` is read-only (WSLg), the host runs without X11 and reports why. A frozen lane gets no events or frame callbacks until it thaws; it then gets the releases of what was held, the newest clipboard text and the last focus change.
+`libpixman-1` and `libxkbcommon` at run time, with the US layout of `xkb-data` (`xkeyboard-config`), and the `Xwayland` binary for X11 apps with `libEGL.so.1`, which Xwayland needs even without a GPU (`libegl1` on Debian and Ubuntu); an Xwayland that dies while it starts is reported at once as `exited`, with its own first error as the detail. Without Xwayland, or where `/tmp/.X11-unix` is read-only (WSLg), the host runs without X11 and reports why. A frozen lane gets no events or frame callbacks until it thaws; it then gets the releases of what was held, the newest clipboard text and the last focus change.
 
 ## Limits
 

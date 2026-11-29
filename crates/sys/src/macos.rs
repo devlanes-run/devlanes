@@ -237,15 +237,11 @@ pub(crate) fn listening_tcp(pids: &[u32]) -> Result<Vec<ListeningSocket>, Error>
             tool: "lsof",
             detail: error.to_string(),
         })?;
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    // lsof exits 1 when nothing matched, which is a normal empty result.
-    if !output.status.success() && !stdout.trim().is_empty() {
-        return Err(Error::Tool {
-            tool: "lsof",
-            detail: String::from_utf8_lossy(&output.stderr).into_owned(),
-        });
-    }
-    Ok(lsof::parse(&stdout))
+    lsof::listeners(
+        output.status.code(),
+        &String::from_utf8_lossy(&output.stdout),
+        &String::from_utf8_lossy(&output.stderr),
+    )
 }
 
 /// `PROC_PIDFDVNODEINFO` and `PROC_PIDFDPIPEINFO` from `<sys/proc_info.h>`.
