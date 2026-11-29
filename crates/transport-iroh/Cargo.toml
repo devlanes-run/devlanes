@@ -19,6 +19,11 @@ futures-util.workspace = true
 # `devlanes doctor`; it is outside iroh's semver promise, which the exact pin
 # in the workspace covers.
 iroh = { workspace = true, features = ["unstable-net-report"] }
+# `devlanes doctor --p2p` asks every relay which IPv4 address and port it sees
+# (QUIC address discovery), which iroh's own report does not do on a network with
+# IPv4 and IPv6. `ring` gives noq's default endpoint keys, as rustls uses ring here.
+iroh-relay.workspace = true
+noq = { workspace = true, features = ["runtime-tokio", "rustls", "ring"] }
 # Asks the router whether it offers a port mapping, which iroh does not report.
 portmapper.workspace = true
 # The crypto provider handed to iroh explicitly, as crates/pki and crates/proxy do,
@@ -34,6 +39,7 @@ devlanes-sys-windows = { path = "../sys-windows" }
 [dev-dependencies]
 # The connection and peer checks every transport passes.
 devlanes-transport = { path = "../transport", features = ["test-support"] }
-# A relay on loopback over plain HTTP, so no test reaches a public relay.
-iroh-relay = { workspace = true, features = ["server", "tls-ring"] }
+# A relay on loopback over plain HTTP, so no test reaches a public relay, and
+# relays with address discovery on loopback and test certificates for the port check.
+iroh-relay = { workspace = true, features = ["server", "tls-ring", "test-utils"] }
 tempfile.workspace = true

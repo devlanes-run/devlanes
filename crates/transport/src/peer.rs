@@ -178,6 +178,15 @@ pub struct NetworkReport {
     pub varies_by_destination_v4: Option<bool>,
     /// The same over IPv6.
     pub varies_by_destination_v6: Option<bool>,
+    /// Whether ports change per destination over IPv4, by the separate
+    /// check of `devlanes doctor --p2p`, which asks every relay from one
+    /// new socket; `None` until it ran on this network with two answers.
+    /// When `varies_by_destination_v4` has an answer too, that one counts:
+    /// it is about the socket connections use.
+    pub probed_v4: Option<bool>,
+    /// How many relays answered that check; `None` until it ran on this
+    /// network.
+    pub probed_relays: Option<usize>,
     /// Whether the router offers a port mapping (UPnP, NAT-PMP or PCP);
     /// `None` with port mapping off or when the probe failed.
     pub port_mapping: Option<bool>,
@@ -256,14 +265,25 @@ impl NetworkReport {
         // router that offers a port mapping does not lift the limit: the
         // probe learns only that it answers, not that a mapping was made or
         // that nothing, such as an internet provider's NAT, sits in front.
-        let stable = (self.udp_v4 && self.varies_by_destination_v4 == Some(false))
-            || (self.udp_v6 && self.varies_by_destination_v6 == Some(false));
-        let varies = (self.udp_v4 && self.varies_by_destination_v4 == Some(true))
-            || (self.udp_v6 && self.varies_by_destination_v6 == Some(true));
+        let (v4, v6) = self.ports();
+        let stable = v4 == Some(false) || v6 == Some(false);
+        let varies = v4 == Some(true) || v6 == Some(true);
         if varies && !stable {
             return Outlook::Limited(Obstacle::VariesByDestination);
         }
         Outlook::Likely
+    }
+
+    /// Whether ports change per destination over IPv4 and over IPv6, for
+    /// the versions with UDP. Over IPv4 iroh's answer counts before the
+    /// doctor's own check: it is about the socket connections use, while
+    /// the check's socket is a new one.
+    pub fn ports(&self) -> (Option<bool>, Option<bool>) {
+        let v4 = self.varies_by_destination_v4.or(self.probed_v4);
+        (
+            v4.filter(|_| self.udp_v4),
+            self.varies_by_destination_v6.filter(|_| self.udp_v6),
+        )
     }
 
     /// Why it is unknown whether the router changes ports per destination,
@@ -272,19 +292,20 @@ impl NetworkReport {
     /// iroh asks two relays for an IP version only when it needs a second
     /// answer: on a network with IPv4 and IPv6 the first answer over each
     /// is enough for it, so the nearest relay usually answers both and the
-    /// other relay's probes are cancelled.
+    /// other relay's probes are cancelled. `devlanes doctor --p2p` then
+    /// compares the relays itself.
     pub fn ports_unknown(&self) -> Option<PortsUnknown> {
         if self.relay_connected != Some(true) || (!self.udp_v4 && !self.udp_v6) {
             return None;
         }
-        let answered = |udp: bool, varies: Option<bool>| udp && varies.is_some();
-        if answered(self.udp_v4, self.varies_by_destination_v4)
-            || answered(self.udp_v6, self.varies_by_destination_v6)
-        {
+        if self.ports() != (None, None) {
             return None;
         }
         Some(if self.relays < 2 {
             PortsUnknown::OneRelayConfigured
+        } else if self.probed_relays.is_some() {
+            // The doctor's check ran and fewer than two relays answered it.
+            PortsUnknown::OneRelayAnswered
         } else if self.discovery_relays == 1 && self.discovery_v4 > 0 && self.discovery_v6 > 0 {
             PortsUnknown::OneRelayAnsweredBoth
         } else if self.discovery_relays < 2 {
@@ -302,9 +323,11 @@ pub enum PortsUnknown {
     /// `remote.relays` has one relay, and the check compares two.
     OneRelayConfigured,
     /// One relay answered over IPv4 and IPv6, which was enough for iroh, so
-    /// it cancelled the other relay's probes.
+    /// it cancelled the other relay's probes, and `devlanes doctor --p2p`
+    /// has not compared the relays on this network yet.
     OneRelayAnsweredBoth,
-    /// Only one relay answered address discovery.
+    /// Only one relay answered address discovery: iroh's, or the doctor's
+    /// own check once it ran.
     OneRelayAnswered,
     /// Two relays answered, but over different IP versions.
     OneAnswerPerVersion,
@@ -400,6 +423,16 @@ pub trait PeerEndpoint: Send + Sync {
     /// binds, contacts anything or counts as a use that keeps the endpoint
     /// bound, so it may be polled.
     async fn report(&self) -> Option<NetworkReport>;
+
+    /// For `devlanes doctor --p2p` only: asks every relay of a bound
+    /// endpoint, over IPv4 and from one new socket, which address and port
+    /// it sees, within `wait`, and keeps the comparison for `report` until
+    /// the endpoint's public address changes or the endpoint is released.
+    /// Contacts nothing on an endpoint that is not bound or has fewer than
+    /// two relays. An endpoint without such a check does nothing.
+    async fn compare_ports(&self, wait: Duration) {
+        let _ = wait;
+    }
 
     /// Closes the endpoint and its connections gracefully, for daemon
     /// shutdown: clients see a clean close, with no failure reason.
@@ -768,6 +801,8 @@ mod tests {
             discovery_relays: 2,
             varies_by_destination_v4: Some(false),
             varies_by_destination_v6: None,
+            probed_v4: None,
+            probed_relays: None,
             port_mapping: Some(false),
             relay_connected: Some(true),
             relay: Some("relay1.devlanes.run".into()),
@@ -909,6 +944,24 @@ mod tests {
                 }),
                 Outlook::Likely,
             ),
+            (
+                "the doctor's check saw IPv4 ports change, IPv6 not compared",
+                with(|r| {
+                    r.varies_by_destination_v4 = None;
+                    r.udp_v6 = true;
+                    r.probed_v4 = Some(true);
+                    r.probed_relays = Some(2);
+                }),
+                limited,
+            ),
+            (
+                "the doctor's check disagrees with iroh's answer, which counts",
+                with(|r| {
+                    r.probed_v4 = Some(true);
+                    r.probed_relays = Some(2);
+                }),
+                Outlook::Likely,
+            ),
         ];
         for (name, report, outlook) in cases {
             assert_eq!(report.outlook(), outlook, "{name}");
@@ -950,6 +1003,8 @@ mod tests {
             discovery_relays: 1,
             varies_by_destination_v4: None,
             varies_by_destination_v6: None,
+            probed_v4: None,
+            probed_relays: None,
             port_mapping: Some(false),
             relay_connected: Some(true),
             relay: Some("relay1.devlanes.run".into()),
@@ -1004,6 +1059,19 @@ mod tests {
                     r.discovery_v6 = 0;
                     r.varies_by_destination_v6 = Some(false);
                 }),
+                Some(PortsUnknown::OneRelayAnswered),
+            ),
+            (
+                "the doctor's check compared the relays",
+                with(|r| {
+                    r.probed_v4 = Some(false);
+                    r.probed_relays = Some(2);
+                }),
+                None,
+            ),
+            (
+                "the doctor's check heard one relay",
+                with(|r| r.probed_relays = Some(1)),
                 Some(PortsUnknown::OneRelayAnswered),
             ),
             (

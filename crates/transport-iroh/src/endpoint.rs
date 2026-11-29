@@ -2,7 +2,7 @@
 //! daemon asks it to, and dialing boxes over direct paths only.
 
 use std::collections::HashMap;
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV4};
 use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
@@ -29,6 +29,7 @@ use iroh::{
 };
 use tokio::sync::{OnceCell, mpsc};
 
+use crate::compare::{Compared, Target, compare};
 use crate::connection::{IrohConnection, IrohServerConnection, NO_DIRECT_PATH, REFUSED};
 use crate::key;
 use crate::ports;
@@ -221,6 +222,8 @@ struct Network {
     /// Who answered each net report of the last [`REACH_KEPT`], with when
     /// it came, for [`fullest`].
     seen: Mutex<Vec<(tokio::time::Instant, Reach)>>,
+    /// The last port check of `devlanes doctor --p2p` on this bind.
+    compared: Mutex<Option<Compared>>,
 }
 
 /// How long the relays a net report heard from count: iroh runs a full
@@ -1573,6 +1576,12 @@ impl PeerEndpoint for IrohEndpoint {
         self.inner.report()
     }
 
+    /// Asks every relay, over IPv4 from a new socket, which address it
+    /// sees, and keeps the comparison for `report`.
+    async fn compare_ports(&self, wait: Duration) {
+        self.inner.compare_ports(wait).await;
+    }
+
     /// Closes the endpoint and its connections, after a bind in progress.
     async fn close(&self) {
         self.inner.close().await;
@@ -1784,6 +1793,75 @@ impl Inner {
         }
     }
 
+    /// Asks every relay of the bound endpoint, over IPv4 from one new socket,
+    /// which address and port it sees, and keeps the comparison in this
+    /// bind's findings. Only the relays in `IrohOptions::relays`, resolved
+    /// with the endpoint's resolver and checked with its TLS configuration,
+    /// so nothing a peer sent can point it elsewhere. Binds nothing: on an
+    /// endpoint that is not bound, or with fewer than two relays, it does
+    /// nothing. The name lookups get at most a third of `wait`, so a relay
+    /// that does not resolve still leaves time for the exchanges, which run
+    /// at once and each end by `wait`.
+    async fn compare_ports(self: &Arc<Self>, wait: Duration) {
+        let deadline = tokio::time::Instant::now() + wait;
+        let (bound, _in_use) = {
+            let phase = self.phase();
+            let Phase::Bound(bound) = &*phase else {
+                return;
+            };
+            bound.touch();
+            (bound.clone(), InUse::start(self))
+        };
+        if self.own_relays.len() < 2 {
+            return;
+        }
+        let Ok(resolver) = bound.endpoint.dns_resolver().cloned() else {
+            return;
+        };
+        let lookup = wait / 3;
+        let targets = futures_util::future::join_all(self.own_relays.iter().map(|url| {
+            let resolver = resolver.clone();
+            async move {
+                let host = url.host_str()?.to_owned();
+                let ip =
+                    match host.parse::<Ipv4Addr>() {
+                        Ok(ip) => ip,
+                        Err(_) => resolver.lookup_ipv4(&host, lookup).await.ok()?.find_map(
+                            |ip| match ip.to_canonical() {
+                                IpAddr::V4(ip) => Some(ip),
+                                IpAddr::V6(_) => None,
+                            },
+                        )?,
+                    };
+                // The relays come from URLs, which get iroh's default
+                // address discovery port.
+                Some(Target {
+                    host,
+                    addr: SocketAddrV4::new(ip, iroh_relay::defaults::DEFAULT_RELAY_QUIC_PORT),
+                })
+            }
+        }))
+        .await;
+        let targets: Vec<Target> = targets.into_iter().flatten().collect();
+        let left = deadline.saturating_duration_since(tokio::time::Instant::now());
+        match compare(&targets, bound.endpoint.tls_config().clone(), left).await {
+            Ok(compared) => {
+                tracing::debug!(
+                    relays = targets.len(),
+                    answers = compared.answers,
+                    varies = ?compared.varies,
+                    "compared the ports the relays saw"
+                );
+                *bound
+                    .network
+                    .compared
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner) = Some(compared);
+            }
+            Err(error) => tracing::debug!(%error, "the port check could not open its socket"),
+        }
+    }
+
     /// The bound endpoint's findings so far, `None` while not bound. Reads
     /// the phase without marking a use, so polling it never keeps the
     /// endpoint from an idle release.
@@ -1849,6 +1927,23 @@ impl Inner {
                 reach_of(&net),
                 tokio::time::Instant::now(),
             );
+            // The doctor's port check counts only on the network it was made
+            // on: a public address that changed since drops it for good.
+            let mut compared = bound
+                .network
+                .compared
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            if let (Some(made), Some(now)) = (compared.as_ref(), net.global_v4)
+                && made.public.is_some_and(|public| public != *now.ip())
+            {
+                *compared = None;
+            }
+            if let Some(made) = compared.as_ref() {
+                report.probed_v4 = made.varies;
+                report.probed_relays = Some(made.answers);
+            }
+            drop(compared);
             report.relays_answered = reach.relays_answered;
             report.discovery_v4 = reach.discovery_v4;
             report.discovery_v6 = reach.discovery_v6;

@@ -78,10 +78,19 @@ const BUSY: &str = "the box took too long to answer; try again with the same tic
 const STORE_FAILED: &str = "the box could not store the pairing; get a new ticket with `devlanes \
                             daemon pair` on the box and try again";
 
-/// How long `devlanes doctor --p2p` waits for the bind and the first check
-/// of the network: the relay wait of the bind is 5 s and a relay probe that
-/// gets no answer gives up after 3 s.
+/// How long `devlanes doctor --p2p` takes at most: the bind and the first
+/// check of the network get all but [`PORT_CHECK_WAIT`] of it (the relay
+/// wait of the bind is 5 s), and the comparison of the relays' views of
+/// the ports gets the rest.
 const P2P_CHECK_WAIT: Duration = Duration::from_secs(10);
+
+/// The most the port comparison of `devlanes doctor --p2p` may take: a
+/// relay that does not answer gives up after it, as iroh's own probes do
+/// after 3 s, and the others answer meanwhile.
+const PORT_CHECK_WAIT: Duration = Duration::from_secs(3);
+
+/// A backstop past [`PORT_CHECK_WAIT`], which the endpoint keeps itself.
+const PORT_CHECK_SLACK: Duration = Duration::from_millis(200);
 
 /// How often `devlanes doctor --p2p` looks whether the check finished.
 const P2P_CHECK_POLL: Duration = Duration::from_millis(100);
@@ -979,7 +988,8 @@ impl Inner {
         if check {
             // `addr` binds and waits for the relay, once per bind, and counts
             // as a use, so the endpoint is released again after the idle time.
-            let checked = tokio::time::timeout(P2P_CHECK_WAIT, async {
+            let started = tokio::time::Instant::now();
+            let checked = tokio::time::timeout(P2P_CHECK_WAIT - PORT_CHECK_WAIT, async {
                 endpoint.addr().await?;
                 while !endpoint.report().await.is_some_and(|report| report.checked) {
                     tokio::time::sleep(P2P_CHECK_POLL).await;
@@ -988,6 +998,15 @@ impl Inner {
             })
             .await;
             facts["checked_now"] = json!(true);
+            if matches!(checked, Ok(Ok(()))) {
+                // The rest of the bound, at most `PORT_CHECK_WAIT`; the endpoint
+                // ends each exchange by then, and the timeout is the backstop.
+                let left = P2P_CHECK_WAIT
+                    .saturating_sub(started.elapsed())
+                    .min(PORT_CHECK_WAIT);
+                let _ = tokio::time::timeout(left + PORT_CHECK_SLACK, endpoint.compare_ports(left))
+                    .await;
+            }
             if let Ok(Err(error)) = checked {
                 let error = without_addresses(&error.to_string());
                 // At warn in the daemon's own words, which `daemon.log` keeps

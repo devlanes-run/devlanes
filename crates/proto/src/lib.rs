@@ -145,8 +145,10 @@ pub enum Method {
     /// changing ports could not be told, or null) (only while the
     /// endpoint is bound, so absent after an idle release), `clients` paired
     /// by ticket, `listening`, `listen_error` and `load_failed`. With `p2p:
-    /// true` the daemon first binds the endpoint and waits up to 10 s for its
-    /// first check of the network, which contacts the relays and the router,
+    /// true` the daemon first binds the endpoint and waits for its first
+    /// check of the network, which contacts the relays and the router, then
+    /// compares what the relays see of a new IPv4 socket (`report.probed_v4`
+    /// and `report.probed_relays`), within 10 s in all,
     /// and adds `checked_now` and, when binding failed, `check_error`.
     #[serde(rename = "doctor")]
     Doctor,
