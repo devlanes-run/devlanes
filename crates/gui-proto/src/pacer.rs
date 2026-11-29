@@ -221,7 +221,11 @@ pub fn refine_qp(quality: u8, stream_qp: u8) -> u8 {
 
 /// How late an encode may come after its due time and still keep the
 /// schedule on its deadlines: a timer's lateness, the smaller of an eighth
-/// of `interval` and 2 ms.
+/// of `interval` and 2 ms. That fits a host whose timer wakes within about a
+/// millisecond (tokio's timer on Linux, and on Windows where the system
+/// timer runs at 1 ms); a host on a coarser timer, such as Windows' default
+/// 15.6 ms tick, is late by more and must be measured before this is
+/// trusted there.
 fn schedule_slack(interval: Duration) -> Duration {
     (interval / 8).min(Duration::from_millis(2))
 }

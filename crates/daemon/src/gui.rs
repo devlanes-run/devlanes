@@ -273,6 +273,11 @@ impl GuiState {
         self.facts().viewer = Some(problem);
     }
 
+    /// Whether the run says why auto-open's viewer did not open its windows.
+    pub(crate) fn has_viewer_problem(&self) -> bool {
+        self.facts().viewer.is_some()
+    }
+
     /// Forgets why no viewer opened, once one runs; true when there was a
     /// reason to forget.
     pub(crate) fn viewer_runs(&self) -> bool {

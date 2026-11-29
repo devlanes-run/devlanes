@@ -582,18 +582,45 @@ impl Inner {
             }
         }
         // A viewer of this run runs after all, such as one the user opened
-        // with `devlanes gui open`: its unit no longer says none opened.
+        // with `devlanes gui open`: its unit no longer says none opened. Only
+        // units that say so are looked at, and a lock that cannot be read
+        // leaves the note.
         for candidate in candidates.iter().filter(|c| c.runs && c.host_box.is_none()) {
             let Some(address) = candidate.address else {
                 continue;
             };
-            let key = instance::key(&candidate.label, address.port());
             let failing = failed.iter().any(|(label, _)| *label == candidate.label);
-            if !failing && holder(&key) != Holder::Free {
+            if failing || !self.viewer_noted(&candidate.label) {
+                continue;
+            }
+            let key = instance::key(&candidate.label, address.port());
+            let held = match instance::holder(&dir, &key) {
+                Ok(Some(_)) => Some(true),
+                Ok(None) => instance::running(&dir, &key).ok(),
+                Err(_) => None,
+            };
+            if held == Some(true) {
                 failed.push((candidate.label.clone(), None));
             }
         }
         failed
+    }
+
+    /// Whether the unit of the local service `label` says why auto-open's
+    /// viewer did not open its windows. Blocking only on the lane's lock.
+    fn viewer_noted(&self, label: &str) -> bool {
+        let Some((lane_ref, unit)) = label.split_once(':') else {
+            return false;
+        };
+        self.all_lanes().iter().any(|(project, lane)| {
+            let st = lane.st();
+            st.reference(&project.name()) == lane_ref
+                && st
+                    .units()
+                    .get(unit)
+                    .and_then(|rec| rec.gui.as_ref())
+                    .is_some_and(|gui| gui.has_viewer_problem())
+        })
     }
 
     /// Ends the viewers a daemon started, for a daemon that stops for good;

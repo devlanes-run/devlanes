@@ -693,16 +693,29 @@ async fn refined_end_to_end(
             panic!("no frame {what}");
         };
         assert!(frames.len() >= 2, "no refinement {what}: {frames:?}");
+        let measured = format!(
+            "mean difference per channel {:.2} to {:.2}, luma {:.2} to {:.2}, {} of the {} pixels far off in blocks of one colour (worst frame {})",
+            shown.2.channel,
+            last.2.channel,
+            shown.2.luma,
+            last.2.luma,
+            last.2.far_in_flat_blocks,
+            last.2.far,
+            frames
+                .iter()
+                .map(|(_, _, e)| e.far_in_flat_blocks)
+                .max()
+                .unwrap_or(0)
+        );
         assert!(
             last.2.luma < shown.2.luma && last.2.channel < shown.2.channel,
-            "the refinement did not sharpen the picture {what}: {frames:?}"
+            "the refinement did not sharpen the picture {what}: {measured}"
         );
         // What is left is 4:2:0's: every pixel still far off lies in a
         // block across a colour edge.
         assert_eq!(
             last.2.far_in_flat_blocks, 0,
-            "{} of the {} pixels far off {what} lie in blocks of one colour: {frames:?}",
-            last.2.far_in_flat_blocks, last.2.far
+            "loss outside colour edges {what}: {measured}"
         );
     }
 }
