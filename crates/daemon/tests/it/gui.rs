@@ -685,19 +685,25 @@ async fn a_daemon_restart_keeps_auto_opened_viewers_and_a_stop_ends_them() {
 
 /// A program that ends at once with a failure, whatever its arguments,
 /// standing in for a viewer that cannot open windows.
-fn failing_program() -> PathBuf {
+/// A program in `dir` that ends at once with a failure, whatever its
+/// arguments, writing one line to its standard error (the viewer's log) each
+/// time it starts.
+fn failing_program(dir: &Path) -> PathBuf {
     #[cfg(windows)]
     {
+        let _ = dir;
+        // An unknown option: one "ERROR:" line, exit code 2.
         let system = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
         PathBuf::from(format!(r"{system}\System32\where.exe"))
     }
     #[cfg(unix)]
     {
-        ["/bin/false", "/usr/bin/false"]
-            .into_iter()
-            .map(PathBuf::from)
-            .find(|path| path.is_file())
-            .expect("false")
+        use std::os::unix::fs::PermissionsExt;
+        let path = dir.join("failing-viewer");
+        std::fs::write(&path, "#!/bin/sh\necho started >&2\nexit 1\n").expect("script");
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))
+            .expect("executable");
+        path
     }
 }
 
@@ -705,22 +711,24 @@ fn failing_program() -> PathBuf {
 /// of the daemon log alone: a daemon without a display or desktop session
 /// says so before it starts one, and a viewer that ends at once with a
 /// failure is reported with its exit code and log. Either way it is not
-/// started again in the same run.
+/// started again in the same run. A viewer the user opens then takes the
+/// reason away.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_viewer_that_cannot_open_windows_shows_on_its_unit() {
     tokio::time::timeout(LIMIT, async {
         let tmp = temp();
         let main = repo(&tmp.path, "r", CONFIG);
+        let home = tmp.path.join("home");
         let setup = Setup {
             auto_open: true,
             ..Setup::default()
         };
         // The host is the fake runner's; only the viewer runs this program.
         let h = gui_harness_at(
-            &tmp.path.join("home"),
+            &home,
             "12450-12499",
             Some("test-pattern"),
-            failing_program(),
+            failing_program(&tmp.path),
             setup,
         )
         .await;
@@ -732,6 +740,11 @@ async fn a_viewer_that_cannot_open_windows_shows_on_its_unit() {
         })
         .await
         .expect("the unit says why no window opened");
+        // Which reason depends on where the test runs: an interactive
+        // Windows desktop or a Linux shell with a display starts the program
+        // (`exited`); a Linux CI runner has no display (`no_display`); a
+        // Windows CI runner's service session has no visible desktop
+        // (`no_desktop_session`). No reason ever starts more than one.
         let reasons = [
             devlanes_proto::GUI_VIEWER_EXITED,
             devlanes_proto::GUI_VIEWER_NO_DISPLAY,
@@ -745,6 +758,56 @@ async fn a_viewer_that_cannot_open_windows_shows_on_its_unit() {
             );
             assert!(problem.log.is_some(), "{problem:?}");
         }
+        let desktop = unit(&h, &main, "desktop").await;
+        let port = desktop.ports[devlanes_proto::GUI_PORT];
+        let label = format!("{}:desktop", desktop.lane);
+        let key = devlanes_gui_client::instance::key(&label, port);
+        let log = devlanes_daemon::gui::viewer::log_path(&home, &key);
+        let starts = || {
+            std::fs::read_to_string(&log)
+                .map(|text| text.lines().filter(|l| !l.trim().is_empty()).count())
+                .unwrap_or(0)
+        };
+        let started = starts();
+        assert!(started <= 1, "{started} starts");
+        // Three more auto-open passes (one every 2 seconds) start nothing
+        // and change nothing.
+        tokio::time::sleep(Duration::from_secs(6)).await;
+        assert_eq!(starts(), started, "the viewer was started again");
+        assert_eq!(
+            unit(&h, &main, "desktop")
+                .await
+                .gui
+                .and_then(|gui| gui.viewer),
+            Some(problem)
+        );
+
+        // The user opens a viewer: the unit no longer says none opened.
+        let mut viewer = stand_in();
+        let pid = viewer.id().expect("pid");
+        let identity = devlanes_sys::identity(pid)
+            .ok()
+            .flatten()
+            .expect("identity");
+        let info = devlanes_gui_client::instance::Info {
+            pid,
+            start_time: identity.start_time,
+            started_by: devlanes_gui_client::instance::StartedBy::User,
+            service: label,
+            host_box: None,
+        };
+        let dir = devlanes_daemon::gui::viewer::instance_dir(&home);
+        let _lock = devlanes_gui_client::instance::claim(&dir, &key, &info).expect("claim");
+        let cleared = eventually(Duration::from_secs(10), || async {
+            unit(&h, &main, "desktop")
+                .await
+                .gui
+                .is_some_and(|gui| gui.viewer.is_none())
+                .then_some(())
+        })
+        .await;
+        assert!(cleared.is_some(), "the reason outlived the user's viewer");
+        let _ = viewer.kill().await;
         h.close().await;
     })
     .await

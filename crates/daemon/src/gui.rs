@@ -273,6 +273,12 @@ impl GuiState {
         self.facts().viewer = Some(problem);
     }
 
+    /// Forgets why no viewer opened, once one runs; true when there was a
+    /// reason to forget.
+    pub(crate) fn viewer_runs(&self) -> bool {
+        self.facts().viewer.take().is_some()
+    }
+
     /// Marks the run as stopped for a restart, of the unit or of the daemon:
     /// its host is stopped without the unit's exit, so viewers wait for the
     /// next host.
