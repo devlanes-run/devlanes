@@ -490,7 +490,7 @@ pub struct RemoteConfig {
     /// reaches this machine over SSH or its command. An invalid value counts as true.
     #[schemars(extend("examples" = [true,false]))]
     pub require_pairing: bool,
-    /// Relays for boxes paired by ticket. A relay helps two machines find each other
+    /// Relays for boxes connected directly, peer to peer. A relay helps two machines find each other
     /// and open a direct connection; devlanes does not keep a connection going through
     /// it. Defaults to `https://relay1.devlanes.run` and `https://relay2.devlanes.run`.
     /// The daemon contacts only these relays, and a box writes the one it uses into its
@@ -504,12 +504,29 @@ pub struct RemoteConfig {
     #[schemars(extend("examples" = [["https://relay1.devlanes.run","https://relay2.devlanes.run"],["https://relay.example.invalid"],[]]))]
     pub relays: Vec<String>,
     /// Ask the router, over UPnP, NAT-PMP or PCP, to forward a port to this machine, so
-    /// direct connections with machines paired by ticket form behind more routers.
+    /// direct connections with paired machines form behind more routers.
     /// Defaults to true. Set false to keep devlanes from contacting the router.
     /// Applies when the daemon starts.
     #[schemars(extend("examples" = [true,false]))]
     pub port_mapping: bool,
+    /// How long a throwaway box may go without answering before this machine forgets
+    /// it. A throwaway box is one paired from `devlanes daemon pair --ephemeral` on the
+    /// box. The time counts from the first failed attempt. A connection starts it
+    /// again. Forgetting deletes the pairing and the folders synced from the box. Any
+    /// other box stays until `devlanes remote disconnect NAME --forget`. Defaults to
+    /// `1h`. At least `10m`, so the box gets several reconnect attempts first. Applies
+    /// when the daemon starts.
+    #[schemars(extend("examples" = ["1h","10m","1d"]))]
+    pub forget_throwaway_after: ConfigDuration,
 }
+
+/// How long a throwaway box may go unanswered when
+/// `remote.forget_throwaway_after` is absent.
+pub const DEFAULT_FORGET_THROWAWAY_AFTER: Duration = Duration::from_secs(60 * 60);
+
+/// The least `remote.forget_throwaway_after`: below it, a box that is down
+/// for a moment could be forgotten before a few reconnect attempts ran.
+pub const MIN_FORGET_THROWAWAY_AFTER: Duration = Duration::from_secs(10 * 60);
 
 /// The relays `remote.relays` defaults to. Two, because iroh tells whether a
 /// NAT changes ports per destination only from the answers of two relays.
@@ -532,6 +549,7 @@ impl Default for RemoteConfig {
             require_pairing: true,
             relays: DEFAULT_RELAYS.map(str::to_owned).to_vec(),
             port_mapping: true,
+            forget_throwaway_after: ConfigDuration(DEFAULT_FORGET_THROWAWAY_AFTER),
         }
     }
 }
@@ -555,6 +573,14 @@ impl RemoteConfig {
     /// name, commands without a program, and relays the daemon could not use
     /// or put in a ticket.
     fn validate(&self) -> Result<(), ConfigError> {
+        if self.forget_throwaway_after.0 < MIN_FORGET_THROWAWAY_AFTER {
+            return Err(ConfigError::plain(format!(
+                "remote.forget_throwaway_after: {} is too short; it must be at least 10m, so a \
+                 throwaway box that is down for a moment gets several reconnect attempts before \
+                 it is forgotten",
+                crate::setting::short_duration_of(self.forget_throwaway_after)
+            )));
+        }
         if self.relays.len() > MAX_RELAYS {
             return Err(ConfigError::plain(format!(
                 "remote.relays: lists {} relays, and at most {MAX_RELAYS} are allowed",
@@ -1477,8 +1503,9 @@ pub struct BoxSettings {
 /// [`BoxSettings`] from a lenient load ([`load_user_lenient`],
 /// [`parse_user_lenient`]), with the load's problems that concern this
 /// machine as a box: those under `remote`, except `remote.boxes`, which is
-/// about the boxes this machine connects to, `remote.relays` and
-/// `remote.port_mapping`, which the daemon reads at start, and a failure of the whole file
+/// about the boxes this machine connects to, `remote.relays`,
+/// `remote.port_mapping` and `remote.forget_throwaway_after`, which the
+/// daemon reads at start, and a failure of the whole file
 /// (unreadable, not YAML, or too many problems to keep any setting), which
 /// loses `remote` with everything else. With any such problem every setting
 /// falls to the safe side instead of its default: connections are refused,
@@ -1499,8 +1526,9 @@ pub fn box_settings(
                 return true;
             };
             // `remote.boxes` is about the boxes this machine connects to, and
-            // `remote.relays` and `remote.port_mapping` only shape
-            // peer-to-peer networking, so a problem there must not turn SSH
+            // `remote.relays`, `remote.port_mapping` and
+            // `remote.forget_throwaway_after` only shape peer-to-peer
+            // networking, so a problem there must not turn SSH
             // and command clients away. Only a drop of that key or inside it
             // is skipped: one that took the whole `remote` section goes to
             // the safe side.
@@ -1513,6 +1541,7 @@ pub fn box_settings(
                 && !inside("remote.boxes")
                 && !inside("remote.relays")
                 && !inside("remote.port_mapping")
+                && !inside("remote.forget_throwaway_after")
         })
         .collect();
     let settings = if remote.is_empty() {
