@@ -19,8 +19,8 @@ use std::time::{Duration, Instant};
 use devlanes_gui_client::Event;
 use devlanes_gui_codec::Frame;
 use devlanes_gui_proto::{
-    Buttons, CursorShape, KeyCode, LockState, Point, Pointer, Size, Wheel, WheelUnit, WindowId,
-    WindowInfo, WindowKind, keys,
+    Buttons, CursorShape, KeyCode, LockState, MAX_DIMENSION, Point, Pointer, Size, Wheel,
+    WheelUnit, WindowId, WindowInfo, WindowKind, keys,
 };
 
 use crate::frame::{self, CloseAction, Decoration, Drag, Os};
@@ -632,10 +632,22 @@ impl Viewer {
         }
     }
 
-    /// `local` reports its size.
+    /// `local` reports its size. A side past the protocol's
+    /// [`MAX_DIMENSION`] is cut to it, and the local window is given the cut
+    /// size, so it shows what the app is asked for. A zero side is a
+    /// minimized window, which asks the app for nothing.
     pub fn resized(&mut self, local: LocalId, size: Size, now: Instant, ui: &mut impl Windows) {
-        if let Some(index) = self.index_of_local(local) {
-            self.windows[index].resize.local(size, now);
+        if let Some(index) = self.index_of_local(local)
+            && size.is_nonzero()
+        {
+            let cut = Size::new(
+                size.width.min(MAX_DIMENSION),
+                size.height.min(MAX_DIMENSION),
+            );
+            if cut != size {
+                ui.set_size(local, cut);
+            }
+            self.windows[index].resize.local(cut, now);
             ui.redraw(local);
         }
         self.redraw_changed(now, ui);

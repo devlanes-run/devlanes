@@ -529,6 +529,45 @@ fn input_follows_the_lock_and_never_leaves_anything_held() {
     );
 }
 
+/// A local size past the protocol's limit is cut to it: the local window is
+/// given the cut size, shows Resizing and the app is asked for that size,
+/// whose answer the window then takes. A minimized window's zero size asks
+/// the app for nothing.
+#[test]
+fn a_local_size_past_the_limit_is_cut_and_a_minimized_one_sends_nothing() {
+    let t0 = Instant::now();
+    let (mut viewer, mut ui, main) = one_window(Os::Windows, false);
+    let id = WindowId(1);
+    let max = devlanes_gui_proto::MAX_DIMENSION;
+    let cut = Size::new(516, max);
+    viewer.resized(main, Size::new(516, 65535), at(t0, 1000), &mut ui);
+    assert_eq!(ui.take(), [Call::Size(main, cut)]);
+    assert_eq!(
+        viewer.view(main, at(t0, 1000)).map(|v| v.lock),
+        Some(LockState::Resizing)
+    );
+    // The OS's answer to the cut size.
+    viewer.resized(main, cut, at(t0, 1010), &mut ui);
+    viewer.tick(at(t0, 1010) + SETTLE, &mut ui);
+    assert_eq!(viewer.take_out(), [Out::Resize(id, cut)]);
+    // The app clamps it further; the local window follows.
+    let applied = Size::new(516, 4000);
+    viewer.event(
+        Event::WindowChanged(WindowInfo {
+            size: applied,
+            ..window(1, "main")
+        }),
+        at(t0, 1500),
+        &mut ui,
+    );
+    assert_eq!(ui.take(), [Call::Size(main, applied)]);
+
+    viewer.resized(main, Size::new(0, 0), at(t0, 3000), &mut ui);
+    viewer.tick(at(t0, 3000) + SETTLE, &mut ui);
+    assert_eq!(viewer.take_out(), [], "a minimized window keeps its size");
+    assert_eq!(ui.take(), []);
+}
+
 /// Moving focus between the viewer's own windows is no focus loss for the
 /// app: no release of what is held, no Focus(false); the new window gets
 /// focus.
