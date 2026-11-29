@@ -78,10 +78,11 @@ const BUSY: &str = "the box took too long to answer; try again with the same tic
 const STORE_FAILED: &str = "the box could not store the pairing; get a new ticket with `devlanes \
                             daemon pair` on the box and try again";
 
-/// How long `devlanes doctor --p2p` takes at most: the bind and the first
-/// check of the network get all but [`PORT_CHECK_WAIT`] of it (the relay
-/// wait of the bind is 5 s), and the comparison of the relays' views of
-/// the ports gets the rest.
+/// How long `devlanes doctor --p2p` takes at most. With two relays or more
+/// the bind and the first check of the network get all but
+/// [`PORT_CHECK_WAIT`] of it (the relay wait of the bind is 5 s), and the
+/// comparison of the relays' views of the ports gets the rest; with fewer,
+/// the first check gets all of it.
 const P2P_CHECK_WAIT: Duration = Duration::from_secs(10);
 
 /// The most the port comparison of `devlanes doctor --p2p` may take: a
@@ -989,7 +990,16 @@ impl Inner {
             // `addr` binds and waits for the relay, once per bind, and counts
             // as a use, so the endpoint is released again after the idle time.
             let started = tokio::time::Instant::now();
-            let checked = tokio::time::timeout(P2P_CHECK_WAIT - PORT_CHECK_WAIT, async {
+            // The port comparison needs two relays; without them the first
+            // check keeps the whole bound. The endpoint was built from the
+            // same user config at daemon start.
+            let compares = self.opts.user.remote.relays.len() >= 2;
+            let first = if compares {
+                P2P_CHECK_WAIT - PORT_CHECK_WAIT
+            } else {
+                P2P_CHECK_WAIT
+            };
+            let checked = tokio::time::timeout(first, async {
                 endpoint.addr().await?;
                 while !endpoint.report().await.is_some_and(|report| report.checked) {
                     tokio::time::sleep(P2P_CHECK_POLL).await;
@@ -998,7 +1008,7 @@ impl Inner {
             })
             .await;
             facts["checked_now"] = json!(true);
-            if matches!(checked, Ok(Ok(()))) {
+            if compares && matches!(checked, Ok(Ok(()))) {
                 // The rest of the bound, at most `PORT_CHECK_WAIT`; the endpoint
                 // ends each exchange by then, and the timeout is the backstop.
                 let left = P2P_CHECK_WAIT
