@@ -233,7 +233,7 @@ impl Host {
             device,
             shared,
             clipboard,
-            unit: Unit::Unknown,
+            unit: Unit::unknown(),
             windows: Vec::new(),
             next_id: 1,
             frozen: false,
@@ -601,7 +601,7 @@ impl Host {
                 self.unit = Unit::new(pid, start_time, job.as_deref());
                 tracing::info!(
                     pid,
-                    by_job = matches!(self.unit, Unit::Job(_)),
+                    by_job = self.unit.by_job(),
                     "following the unit's windows"
                 );
                 self.rescan();
