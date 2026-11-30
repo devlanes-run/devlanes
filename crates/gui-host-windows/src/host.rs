@@ -25,8 +25,8 @@ use devlanes_gui_proto::{
 };
 use devlanes_sys_windows::capture::{CaptureDevice, WindowCapture};
 use devlanes_sys_windows::desktop::{
-    self, Pump, Rect, SystemCursor, Waker, Window, WindowEvent, WindowEventKind,
-    WindowEvents, WindowFacts,
+    self, Pump, Rect, SystemCursor, Waker, Window, WindowEvent, WindowEventKind, WindowEvents,
+    WindowFacts,
 };
 use devlanes_sys_windows::input::{self, Input, MouseButton};
 use devlanes_sys_windows::token;

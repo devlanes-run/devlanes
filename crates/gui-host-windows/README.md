@@ -31,7 +31,7 @@ The pointer and the keyboard are the machine's own, shared with the person at it
 
 ## Clipboard
 
-The clipboard is the machine's too. Text from a viewer replaces what the person at the machine copied. The unit's clipboard changes reach viewers: when the clipboard's owner is the unit, or one of its windows was in front when the text changed; what the person copies elsewhere stays on the machine.
+The clipboard is the machine's too. Text from a viewer replaces what the person at the machine copied. The unit's clipboard changes reach viewers: when the clipboard's owner is one of the unit's processes, or, for a program that copies without naming an owner window, when one of the unit's windows is in front. What the person copies elsewhere stays on the machine, and text marked private (`ExcludeClipboardContentFromMonitorProcessing`, or `CanIncludeInClipboardHistory` set to 0) never leaves it. A clipboard owner that is hung, or the unit's while the lane is frozen, is not read.
 
 ## Requires
 
