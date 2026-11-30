@@ -259,11 +259,6 @@ pub(super) fn connect(app: &App, dialog: &ConnectDialog, width: usize) -> Parts 
             // code is spent and the box is kept, so no new code is needed.
             if let Some(paired) = &dialog.paired {
                 body.extend(wrapped(&paired.words(), width, Style::new()));
-                body.extend(wrapped(
-                    "Press enter to connect again.",
-                    width,
-                    Style::new(),
-                ));
             }
             // A pairing code is not kept once sent, so trying again means
             // pasting it.

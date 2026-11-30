@@ -936,7 +936,9 @@ async fn a_paired_box_whose_attempt_failed_connects_again() -> TestResult {
         text.contains("Paired. This machine keeps the box as acme."),
         "{text}"
     );
-    assert!(text.contains("Press enter to connect again."), "{text}");
+    // The key row says Enter tries again, so no line repeats it.
+    assert!(text.contains("enter try again"), "{text}");
+    assert!(!text.contains("Press enter to connect again."), "{text}");
     let (_, host) = opened(&app.update(key(KeyCode::Enter))).ok_or("no connect")?;
     assert_eq!(host, "acme");
     Ok(())
