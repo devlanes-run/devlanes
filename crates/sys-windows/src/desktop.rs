@@ -471,8 +471,6 @@ pub enum WindowEventKind {
     Cloaked,
     /// The desktop window manager showed it again.
     Uncloaked,
-    /// It became the foreground window.
-    Foreground,
 }
 
 /// One window event.
@@ -500,9 +498,36 @@ pub struct WindowEvents {
     _thread: PhantomData<*const ()>,
 }
 
-/// The window event ranges hooked: foreground to minimize end, and object
-/// create to uncloaked. Events between are dropped by the callback.
-const HOOKED: [(u32, u32); 2] = [(0x0003, 0x0017), (0x8000, 0x8018)];
+/// `EVENT_SYSTEM_MINIMIZESTART`.
+const MINIMIZE_START: u32 = 0x0016;
+/// `EVENT_SYSTEM_MINIMIZEEND`.
+const MINIMIZE_END: u32 = 0x0017;
+/// `EVENT_OBJECT_CREATE`.
+const OBJECT_CREATE: u32 = 0x8000;
+/// `EVENT_OBJECT_DESTROY`.
+const OBJECT_DESTROY: u32 = 0x8001;
+/// `EVENT_OBJECT_SHOW`.
+const OBJECT_SHOW: u32 = 0x8002;
+/// `EVENT_OBJECT_HIDE`.
+const OBJECT_HIDE: u32 = 0x8003;
+/// `EVENT_OBJECT_LOCATIONCHANGE`.
+const OBJECT_LOCATION_CHANGE: u32 = 0x800B;
+/// `EVENT_OBJECT_NAMECHANGE`.
+const OBJECT_NAME_CHANGE: u32 = 0x800C;
+/// `EVENT_OBJECT_CLOAKED`.
+const OBJECT_CLOAKED: u32 = 0x8017;
+/// `EVENT_OBJECT_UNCLOAKED`.
+const OBJECT_UNCLOAKED: u32 = 0x8018;
+
+/// The event ranges hooked, each only the events [`WindowEventKind`] has,
+/// so the callback never runs for focus, selection, value or the caret and
+/// cursor moving in other programs.
+const HOOKED: [(u32, u32); 4] = [
+    (MINIMIZE_START, MINIMIZE_END),
+    (OBJECT_CREATE, OBJECT_HIDE),
+    (OBJECT_LOCATION_CHANGE, OBJECT_NAME_CHANGE),
+    (OBJECT_CLOAKED, OBJECT_UNCLOAKED),
+];
 
 impl WindowEvents {
     /// Installs the hooks on the calling thread.
@@ -571,17 +596,16 @@ unsafe extern "system" fn on_window_event(
         return;
     }
     let kind = match event {
-        0x0003 => WindowEventKind::Foreground,
-        0x0016 => WindowEventKind::Minimized,
-        0x0017 => WindowEventKind::Restored,
-        0x8000 => WindowEventKind::Created,
-        0x8001 => WindowEventKind::Destroyed,
-        0x8002 => WindowEventKind::Shown,
-        0x8003 => WindowEventKind::Hidden,
-        0x800B => WindowEventKind::Moved,
-        0x800C => WindowEventKind::TitleChanged,
-        0x8017 => WindowEventKind::Cloaked,
-        0x8018 => WindowEventKind::Uncloaked,
+        MINIMIZE_START => WindowEventKind::Minimized,
+        MINIMIZE_END => WindowEventKind::Restored,
+        OBJECT_CREATE => WindowEventKind::Created,
+        OBJECT_DESTROY => WindowEventKind::Destroyed,
+        OBJECT_SHOW => WindowEventKind::Shown,
+        OBJECT_HIDE => WindowEventKind::Hidden,
+        OBJECT_LOCATION_CHANGE => WindowEventKind::Moved,
+        OBJECT_NAME_CHANGE => WindowEventKind::TitleChanged,
+        OBJECT_CLOAKED => WindowEventKind::Cloaked,
+        OBJECT_UNCLOAKED => WindowEventKind::Uncloaked,
         _ => return,
     };
     let window = Window(hwnd as isize);
