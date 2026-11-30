@@ -116,6 +116,7 @@ fn adopts_a_suspended_process() -> io::Result<()> {
 /// members and tells them from other processes, and a value that is not a
 /// job's handle is refused. Shared with this process itself, which plays
 /// the GUI host.
+#[cfg(feature = "gui-host")]
 #[test]
 fn a_shared_job_tells_members_from_others() -> io::Result<()> {
     let job = test_job()?;

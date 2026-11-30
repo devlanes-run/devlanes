@@ -12,9 +12,7 @@ use std::io;
 use std::os::windows::io::{AsHandle, AsRawHandle, BorrowedHandle, OwnedHandle};
 use std::ptr;
 
-use windows_sys::Win32::Foundation::{
-    DUPLICATE_SAME_ACCESS, DuplicateHandle, ERROR_MORE_DATA, HANDLE,
-};
+use windows_sys::Win32::Foundation::{DuplicateHandle, ERROR_MORE_DATA, HANDLE};
 use windows_sys::Win32::System::JobObjects::{
     AssignProcessToJobObject, CreateJobObjectW, IsProcessInJob, JOB_OBJECT_LIMIT_BREAKAWAY_OK,
     JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
@@ -90,7 +88,7 @@ impl Job {
 
     /// Puts a handle of this job into the process `pid` that started at
     /// `start_time`, with query rights only, and returns its value in that
-    /// process, for [`SharedJob::open`] there. `None` when the process is
+    /// process, for `SharedJob::open` there (feature `gui-host`). `None` when the process is
     /// gone or another one holds its PID. The handle stays open in that
     /// process until it closes it or exits.
     pub fn share_with(&self, pid: u32, start_time: u64) -> io::Result<Option<u64>> {
@@ -129,9 +127,11 @@ const JOB_OBJECT_QUERY: u32 = 0x0004;
 
 /// A job another process shared with this one through [`Job::share_with`],
 /// open for queries only: who is in it.
+#[cfg(feature = "gui-host")]
 #[derive(Debug)]
 pub struct SharedJob(OwnedHandle);
 
+#[cfg(feature = "gui-host")]
 impl SharedJob {
     /// Opens the job behind `value`, a handle another process put into this
     /// one. The handle is duplicated, so the original stays where it was,
@@ -152,7 +152,7 @@ impl SharedJob {
                 &raw mut copy,
                 0,
                 0,
-                DUPLICATE_SAME_ACCESS,
+                windows_sys::Win32::Foundation::DUPLICATE_SAME_ACCESS,
             )
         };
         if ok == 0 {

@@ -34,6 +34,15 @@ gui-host = [
     "windows/Win32_System_WinRT",
     "windows/Win32_System_WinRT_Direct3D11",
     "windows/Win32_System_WinRT_Graphics_Capture",
+    # Frame bounds, timeBeginPeriod, the clipboard and CF_UNICODETEXT, the
+    # window event hook, per-monitor DPI, SendInput.
+    "windows-sys/Win32_Graphics_Dwm",
+    "windows-sys/Win32_Media",
+    "windows-sys/Win32_System_DataExchange",
+    "windows-sys/Win32_System_Ole",
+    "windows-sys/Win32_UI_Accessibility",
+    "windows-sys/Win32_UI_HiDpi",
+    "windows-sys/Win32_UI_Input_KeyboardAndMouse",
 ]
 
 # The crate is empty on other platforms, so its dependencies are Windows-only too.
@@ -45,12 +54,8 @@ windows-sys = { workspace = true, features = [
     "Wdk_System_SystemInformation",
     "Wdk_System_Threading",
     "Win32_Foundation",
-    # The frame bounds of a window, for the GUI host.
-    "Win32_Graphics_Dwm",
     # `WNDCLASSW` names a GDI brush.
     "Win32_Graphics_Gdi",
-    # `timeBeginPeriod`, while the GUI host streams.
-    "Win32_Media",
     "Win32_NetworkManagement_IpHelper",
     "Win32_Networking_WinSock",
     "Win32_Security",
@@ -59,7 +64,6 @@ windows-sys = { workspace = true, features = [
     "Win32_Storage_FileSystem",
     "Win32_System_Com",
     "Win32_System_Console",
-    "Win32_System_DataExchange",
     "Win32_System_Diagnostics_ToolHelp",
     "Win32_System_IO",
     "Win32_System_JobObjects",
@@ -67,17 +71,12 @@ windows-sys = { workspace = true, features = [
     "Win32_System_Kernel",
     "Win32_System_LibraryLoader",
     "Win32_System_Memory",
-    # `CF_UNICODETEXT`.
-    "Win32_System_Ole",
     "Win32_System_Pipes",
     "Win32_System_ProcessStatus",
     "Win32_System_Registry",
     "Win32_System_StationsAndDesktops",
     "Win32_System_SystemInformation",
     "Win32_System_Threading",
-    "Win32_UI_Accessibility",
-    "Win32_UI_HiDpi",
-    "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
 ] }

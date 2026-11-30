@@ -208,6 +208,7 @@ pub fn current_facts() -> io::Result<TokenFacts> {
 /// whose token this one may not read is an error of kind
 /// `PermissionDenied`, which for a process of the same user usually means
 /// it runs at a higher level (elevated).
+#[cfg(feature = "gui-host")]
 pub fn process_integrity(pid: u32) -> io::Result<Option<u32>> {
     let Some(process) = crate::proc::open(
         pid,
