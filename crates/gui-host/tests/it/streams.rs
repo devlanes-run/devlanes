@@ -42,6 +42,68 @@ fn animate(host: &Host, window: WindowId, during: Duration) {
     });
 }
 
+/// Frames a viewer gets in 5 s of a window that redraws every `period`,
+/// each picture up to a millisecond early or late as a real capture's are,
+/// once its rate reached the top (6 s), with the host's waits ending only
+/// on `tick` when given.
+async fn frames_redrawn_every(period: Duration, tick: Option<Duration>) -> usize {
+    let options = TestPatternOptions {
+        timer_tick: tick,
+        ..TestPatternOptions::default()
+    };
+    let host = Host::start(options, |_| {}).await;
+    let window = host.pattern.first_window();
+    let (_ada, mut ada) = host.viewer("ada").await;
+    let pattern = host.pattern.clone();
+    let redraws = tokio::spawn(async move {
+        // The same jitter every run, so both runs see the same pictures.
+        const JITTER_US: [i64; 8] = [-900, 300, -200, 800, -600, 100, -400, 500];
+        let start = tokio::time::Instant::now();
+        // Past the 11 s the count reads; the task is aborted then.
+        for n in 1_u32..10_000 {
+            let jitter = JITTER_US[n as usize % JITTER_US.len()];
+            let at = start + period * n;
+            let at = if jitter < 0 {
+                at - Duration::from_micros(jitter.unsigned_abs())
+            } else {
+                at + Duration::from_micros(jitter.unsigned_abs())
+            };
+            tokio::time::sleep_until(at).await;
+            pattern.redraw(window);
+        }
+    });
+    count_frames(&mut ada, Duration::from_secs(6), Duration::ZERO).await;
+    let (frames, _) = count_frames(&mut ada, Duration::from_secs(5), Duration::ZERO).await;
+    redraws.abort();
+    host.stop().await;
+    frames
+}
+
+/// The hub waits on the backend's `wait_until`: with the test pattern's
+/// waits rounded up to a 15.6 ms tick it gets fewer frames than with exact
+/// waits, which it would not if it ignored the hook. The loss comes from
+/// pictures that arrive just before the pacer's deadline (the injected
+/// jitter supplies them): such a picture waits for the timer, which ends
+/// up to a tick late, past the pacer's 2 ms slack, and the schedule
+/// restarts from the late encode. A model of tokio's timer under a coarse
+/// system tick, not a measurement of Windows.
+#[tokio::test(start_paused = true)]
+async fn a_coarse_timer_costs_frames_of_a_window_at_60() {
+    let tick = Some(Duration::from_micros(15_625));
+    for (name, period) in [
+        ("60 Hz", Duration::from_nanos(16_666_667)),
+        ("144 Hz", Duration::from_nanos(6_944_444)),
+    ] {
+        let exact = frames_redrawn_every(period, None).await;
+        let coarse = frames_redrawn_every(period, tick).await;
+        eprintln!("{name}, in 5 s: {exact} frames with exact waits, {coarse} on a 15.6 ms tick");
+        // 60 a second with exact waits; on the tick about one in five was
+        // lost when this was written (300 against 240).
+        assert!(exact >= 295, "{name}: {exact}");
+        assert!(coarse * 100 <= exact * 85, "{name}: {coarse} of {exact}");
+    }
+}
+
 #[tokio::test(start_paused = true)]
 async fn the_slowest_viewer_sets_the_pace_of_a_shared_stream() {
     let host = Host::default().await;

@@ -9,7 +9,7 @@ devlanes-gui-fixture --size 320x200 --title "acme fixture"
 devlanes-gui-fixture --focus-delay --decorations
 ```
 
-`--size` and `--title` set the first window (titles end in the window's number). `--focus-delay` drops keys between a press and the window's next picture, printing `dropped` for each, as toolkits that move focus a frame after the click do. `--decorations` asks for the window manager's frame on main windows, where the default asks for none. `--animate` draws again at every frame the display allows, with a moving band, for measuring a host's cost.
+`--size` and `--title` set the first window (titles end in the window's number). `--focus-delay` drops keys between a press and the window's next picture, printing `dropped` for each, as toolkits that move focus a frame after the click do. `--decorations` asks for the window manager's frame on main windows, where the default asks for none. `--animate` draws again at every frame the display allows, with a moving band, for measuring a host's cost. `--inactive` opens windows without taking the focus, for tests on a desktop someone uses.
 
 Lines it prints, one per event, windows numbered from 1:
 
@@ -23,6 +23,7 @@ wheel 1 0 -1
 key 1 down ShiftLeft
 modifiers 1 shift
 text 1 "A"
+wm_char 1 0041 1
 dropped 1
 armed 1
 dragging 1
@@ -32,7 +33,9 @@ closed 1
 error no window 3
 ```
 
-`key` names winit's physical key code; `text`, `copied` and `clipboard` carry JSON strings. An `error` line answers a command the app could not carry out, with the reason. Commands it reads:
+`key` names winit's physical key code; `text`, `copied` and `clipboard` carry JSON strings. On Windows a `wm_char` line gives each `WM_CHAR` message as Windows delivered it, with its UTF-16 unit in hex and its repeat count, and a character outside the Basic Multilingual Plane, such as an emoji, gets its `text` line from the two halves of its surrogate pair, which winit reports without text. An `error` line answers a command the app could not carry out, with the reason.
+
+Each picture carries the window's draw count along its bottom edge: 32 bits from the left, each an 8-pixel square, white for 1 and black for 0, so every picture differs from the one before and a measurement can tell how often the app drew; the grid's checks look only at the cells' centres. Commands it reads:
 
 - `open WIDTHxHEIGHT`: another main window.
 - `popup WINDOW X Y WIDTHxHEIGHT`: a menu window at an offset from a window, on X11 only (an override-redirect window).

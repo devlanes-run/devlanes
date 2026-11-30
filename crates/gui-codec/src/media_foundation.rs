@@ -96,7 +96,10 @@ impl EncoderBackend for MediaFoundationEncoder {
 
     /// Microsoft's software encoder documents 4096x2304 at most; GPU
     /// encoders (NVENC among them) take sides of up to 4096 for H.264.
-    /// Both within level 5.2.
+    /// Both within level 5.2. Microsoft's H.264 decoder, which Windows
+    /// viewers use, is documented up to 4096x2304 but was seen on Windows 11
+    /// to decode NVENC's 2160x3840, 2304x4096 and 3000x3000
+    /// (`large_and_portrait_windows_decode`).
     fn fits(&self, width: u32, height: u32) -> bool {
         match self.hardware {
             true => level_5_2(width, height),

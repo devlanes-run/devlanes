@@ -1,12 +1,12 @@
 ---
 title: GUI apps
-description: On Linux, a service with gui true runs its windows on a display of its own, which devlanes shows on any machine and agents can drive.
+description: On Linux and Windows, devlanes shows the windows of a service with gui true on any machine, and agents can drive them.
 kind: concept
 ---
 
-A desktop app, an emulator or another program that opens windows can run as a service like any other. With `gui: true` on the service, devlanes also takes care of its windows: on a Linux machine they open on a display devlanes runs for the service, and you see and use them from that machine or from another one.
+A desktop app, an emulator or another program that opens windows can run as a service like any other. With `gui: true` on the service, devlanes also takes care of its windows: on a Linux or Windows machine you see and use them from that machine or from another one.
 
-## Each GUI service gets a display of its own
+## On Linux each GUI service gets a display of its own
 
 On a Linux machine, devlanes starts a GUI host next to each replica of a service with `gui: true`. The GUI host is a small display server with no screen: the app opens its windows there, wherever it runs, and the GUI host serves them on a port of the lane named `devlanes_gui`. Nothing appears on the machine's own desktop, and it works on a box with no desktop at all.
 
@@ -24,11 +24,15 @@ flowchart LR
 
 The viewer is the program that shows those windows. It opens one window on your desktop for each window of the app, shows what the app draws and sends your mouse, keyboard and clipboard text back. The windows look as the app draws them on its host, title bar included. The viewer runs on Linux, macOS and Windows.
 
-On macOS and Windows, devlanes has no GUI host. A service with `gui: true` runs there as any service does, with its windows on that machine's desktop, and they cannot be seen from another machine. A project can set the key for everyone, and the service keeps working for teammates on those systems.
+## On Windows the windows stay on the desktop
+
+On a Windows machine the app opens its windows on the signed-in user's desktop, and viewers share that desktop's pointer, keyboard and clipboard ([Windows](../reference/windows.md#gui-apps-share-the-desktop)).
+
+On macOS, devlanes has no GUI host. A service with `gui: true` runs there as any service does, with its windows on that machine's desktop, and they cannot be seen from another machine. A project can set the key for everyone, and the service keeps working for teammates on macOS.
 
 ## An app's windows open by themselves
 
-When a GUI service runs and its windows are not already on your desktop, devlanes opens them for you. That is the case for the GUI services of the box lanes your machine mirrors, other people's lanes on a shared box included, and for the GUI services of your own Linux machine. A window you close stays closed until you open it again:
+When a GUI service runs and its windows are not already on your desktop, devlanes opens them for you. That is the case for the GUI services of the box lanes your machine mirrors, other people's lanes on a shared box included, and for the GUI services of your own Linux machine. On your own Windows machine the windows are already on your desktop, so no viewer opens. A window you close stays closed until you open it again:
 
 ```console
 $ devlanes gui open desktop
@@ -38,7 +42,7 @@ The same command brings open windows to the front, and `w` in the TUI does it fo
 
 ## Agents drive the windows without opening them
 
-A coding agent can test the app without a screen. The `devlanes gui` commands, and the MCP tools of the same names, list a service's windows, take screenshots and send clicks, text, keys, scrolling and resizes. They work on a box's GUI service from your machine as well.
+A coding agent can test the app without a screen. On a Windows host the commands move that desktop's real pointer and type with its keyboard. The `devlanes gui` commands, and the MCP tools of the same names, list a service's windows, take screenshots and send clicks, text, keys, scrolling and resizes. They work on a box's GUI service from your machine as well.
 
 ```console
 $ devlanes gui screenshot desktop

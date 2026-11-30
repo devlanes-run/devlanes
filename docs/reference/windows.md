@@ -20,3 +20,15 @@ devlanes runs natively on Windows 11 24H2 or later. [Install devlanes](../instal
 | `curl.exe` | Needs `--ssl-revoke-best-effort` for lane hostnames, since the devlanes CA publishes no revocation list. |
 | Antivirus | An antivirus or application control may block `devlanes.exe`. When the daemon fails to start with a message that says so, mark it as trusted there. |
 | Completions | `devlanes completions powershell` prints PowerShell completions. |
+
+## GUI apps share the desktop
+
+A service with `gui: true` opens its windows on your own desktop, and viewers on other machines see them through its GUI host ([GUI apps](../concepts/gui-apps.md)).
+
+| Subject | On Windows |
+|---|---|
+| Desktop session | The daemon has to run in the desktop session of the user signed in at the machine, not as a service and not from an SSH session, and not as administrator; an administrator account with UAC turned off counts as administrator. Otherwise a GUI service runs without its GUI host: its windows open on the machine's desktop, other machines cannot see them, and `devlanes status` and `devlanes doctor` say why. `devlanes daemon install` starts the daemon at sign-in, in that session. |
+| Pointer and keyboard | A viewer's clicks and keys go through the machine's one pointer and keyboard. Before a viewer's click, key or text, the app's window comes to the front and takes the focus from the window you are using. A click also moves the real pointer. When Windows keeps another window in front, the input is dropped. A drag stops at the window's edge. |
+| Keys you hold | Keys the person at the machine holds do not change what a viewer types: text arrives as the viewer typed it, and a viewer's shortcut gets only the viewer's modifiers. If you switch to another window while a long text is typed, the rest is dropped. |
+| Keyboard layout | The app gets keys in the layout of the machine. A shortcut on a letter or punctuation key arrives as the same character, so Ctrl+Z is Ctrl+Z whatever the two layouts are; digit keys go by their place on the keyboard, and so do some other shortcuts ([Limits](limits.md#gui-apps)). |
+| Clipboard | The clipboard is the machine's. Text a viewer copies replaces what the person at the machine copied. Text the app copies goes to viewers; what the person copies in other programs does not, and neither does text a program marks private, as password managers do. Text a script copies with `clip.exe` while the app is in front goes to viewers too. |

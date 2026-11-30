@@ -709,7 +709,18 @@ fn unit_facts(app: &App, unit: &UnitSummary, width: usize) -> Vec<Line<'static>>
             }
             devlanes_proto::GUI_HOST_RUNNING => "yes, its GUI host runs",
             devlanes_proto::GUI_HOST_EXITED => "yes, but its GUI host exited",
-            devlanes_proto::GUI_HOST_NONE => "yes, with no GUI host on this machine",
+            devlanes_proto::GUI_HOST_NONE => match gui.hostless.as_deref() {
+                Some(devlanes_proto::GUI_HOSTLESS_ELEVATED) => {
+                    "yes, without its GUI host: the daemon runs as administrator"
+                }
+                Some(devlanes_proto::GUI_HOSTLESS_NO_DESKTOP) => {
+                    "yes, without its GUI host: the daemon runs outside the desktop session"
+                }
+                Some(_) => {
+                    "yes, without its GUI host: the daemon could not read whether it is elevated or in the desktop session"
+                }
+                None => "yes, with no GUI host on this machine",
+            },
             _ => "yes",
         };
         lines.extend(field(theme, "gui", host, width, plain));

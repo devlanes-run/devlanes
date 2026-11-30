@@ -22,6 +22,10 @@ use winit::window::{Window, WindowAttributes, WindowId};
 /// The size of the first window when `--size` is not given.
 const DEFAULT_SIZE: (u32, u32) = (320, 200);
 
+/// The side of each square of the draw count along the bottom edge, large
+/// enough for H.264 to keep each one black or white.
+const COUNTER_SQUARE: usize = 8;
+
 /// A command read from standard input.
 #[derive(Debug)]
 enum Line {
@@ -78,6 +82,8 @@ struct App {
     decorations: bool,
     /// `--animate`: windows draw again as soon as the display lets them.
     animate: bool,
+    /// `--inactive`: windows open without taking the focus.
+    inactive: bool,
     context: Option<Context<OwnedDisplayHandle>>,
     windows: HashMap<WindowId, Open>,
     next: usize,
@@ -189,7 +195,8 @@ impl App {
         let mut attributes = WindowAttributes::default()
             .with_title(format!("{} {number}", self.title))
             .with_inner_size(PhysicalSize::new(size.0, size.1))
-            .with_decorations(self.decorations && popup.is_none());
+            .with_decorations(self.decorations && popup.is_none())
+            .with_active(!self.inactive);
         attributes = platform::app_id(attributes);
         if let Some((parent, x, y)) = popup {
             let Some(parent) = self.windows.values().find(|w| w.number == parent) else {
@@ -223,6 +230,7 @@ impl App {
             .and_then(|context| Surface::new(context, window.clone()).ok());
         let inner = window.inner_size();
         say(&format!("opened {number} {} {}", inner.width, inner.height));
+        platform::paired_text(&window, number);
         window.request_redraw();
         self.windows.insert(
             window.id(),
@@ -286,14 +294,23 @@ impl App {
                     }
                 }
             }
-            // The draw count as bits along the bottom row, white for 1, so
-            // every picture differs from the one before and a codec that
-            // skips unchanged pictures still sends it. The grid checks look
-            // only at the cells' centres.
-            let bottom = (size.height as usize - 1) * size.width as usize;
-            for bit in 0..32.min(size.width as usize) {
-                let on = draws >> bit & 1 == 1;
-                buffer[bottom + bit] = if on { 0x00ff_ffff } else { 0 };
+            // The draw count as bits in squares of COUNTER_SQUARE pixels
+            // along the bottom edge, white for 1, so every picture differs
+            // from the one before, a codec that skips unchanged pictures
+            // still sends it, and a lossy codec keeps it readable. The grid
+            // checks look only at the cells' centres.
+            let (width, height) = (size.width as usize, size.height as usize);
+            let square = COUNTER_SQUARE.min(height);
+            for bit in 0..32.min(width / COUNTER_SQUARE) {
+                let colour = if draws >> bit & 1 == 1 {
+                    0x00ff_ffff
+                } else {
+                    0
+                };
+                for row in height - square..height {
+                    let start = row * width + bit * COUNTER_SQUARE;
+                    buffer[start..start + COUNTER_SQUARE].fill(colour);
+                }
             }
             // Asks for a frame callback with the picture, so the next redraw
             // waits for the display, as a toolkit's does.
@@ -499,6 +516,9 @@ mod platform {
         WindowAttributesExtX11::with_name(attributes, APP_ID, APP_ID)
     }
 
+    /// Nothing to do: winit gives the text of every key here.
+    pub(crate) fn paired_text(_window: &winit::window::Window, _number: usize) {}
+
     /// A menu window at `at` on the X screen: an override-redirect window,
     /// which X11 apps use for menus. Wayland has no such window in winit.
     pub(crate) fn popup(
@@ -528,6 +548,42 @@ mod platform {
         attributes
     }
 
+    /// On Windows, prints a text line for each character outside the Basic
+    /// Multilingual Plane the window is typed, such as an emoji: typed with
+    /// `SendInput`, as by the GUI host, Windows' emoji panel and Chrome
+    /// Remote Desktop, it comes as two keys with half a surrogate pair each,
+    /// which winit 0.30 turns into keys without text (see
+    /// `devlanes_sys_windows::typed`). `--focus-delay` does not drop these;
+    /// no check types one right after a click. Also prints a `wm_char` line
+    /// for each `WM_CHAR` message as Windows delivered it, with its UTF-16
+    /// unit and repeat count, to compare with the text winit reports.
+    #[cfg(windows)]
+    pub(crate) fn paired_text(window: &winit::window::Window, number: usize) {
+        use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        let Ok(handle) = window.window_handle() else {
+            return;
+        };
+        let RawWindowHandle::Win32(handle) = handle.as_raw() else {
+            return;
+        };
+        let watched = devlanes_sys_windows::typed::on_chars(handle.hwnd.get(), move |message| {
+            super::say(&format!(
+                "wm_char {number} {:04x} {}",
+                message.unit, message.repeat
+            ));
+            if let Some(c) = message.paired {
+                super::say(&format!("text {number} {}", super::json(&c.to_string())));
+            }
+        });
+        if let Err(error) = watched {
+            super::say(&format!("error cannot read emoji: {error}"));
+        }
+    }
+
+    /// Nothing to do elsewhere.
+    #[cfg(not(windows))]
+    pub(crate) fn paired_text(_window: &winit::window::Window, _number: usize) {}
+
     /// No popups here.
     pub(crate) fn popup(
         _event_loop: &ActiveEventLoop,
@@ -540,14 +596,16 @@ mod platform {
 
 /// Starts the app: `--size WIDTHxHEIGHT` and `--title TEXT` set the first
 /// window, `--focus-delay` drops keys between a press and the next draw,
-/// `--decorations` asks for the window manager's frame, and `--animate`
-/// draws continuously, for measuring a host.
+/// `--decorations` asks for the window manager's frame, `--animate`
+/// draws continuously, for measuring a host, and `--inactive` opens windows
+/// without taking the focus.
 fn main() -> std::process::ExitCode {
     let mut first_size = DEFAULT_SIZE;
     let mut title = "devlanes fixture".to_owned();
     let mut focus_delay = false;
     let mut decorations = false;
     let mut animate = false;
+    let mut inactive = false;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         if arg == "--focus-delay" {
@@ -562,6 +620,10 @@ fn main() -> std::process::ExitCode {
             animate = true;
             continue;
         }
+        if arg == "--inactive" {
+            inactive = true;
+            continue;
+        }
         match (arg.as_str(), args.next()) {
             ("--size", Some(size)) => match parse_size(&size) {
                 Some(size) => first_size = size,
@@ -573,7 +635,7 @@ fn main() -> std::process::ExitCode {
             ("--title", Some(text)) => title = text,
             _ => {
                 eprintln!(
-                    "devlanes-gui-fixture: usage: devlanes-gui-fixture [--size WIDTHxHEIGHT] [--title TEXT] [--focus-delay] [--decorations] [--animate]"
+                    "devlanes-gui-fixture: usage: devlanes-gui-fixture [--size WIDTHxHEIGHT] [--title TEXT] [--focus-delay] [--decorations] [--animate] [--inactive]"
                 );
                 return std::process::ExitCode::from(2);
             }
@@ -603,6 +665,7 @@ fn main() -> std::process::ExitCode {
         focus_delay,
         decorations,
         animate,
+        inactive,
         context: None,
         windows: HashMap::new(),
         next: 1,

@@ -1,0 +1,44 @@
+[package]
+name = "devlanes-gui-host-windows"
+description = "The Windows GUI backend of devlanes: the unit's windows on the user's desktop"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# The tests run the fixture app.
+[package.metadata.ci]
+inputs = ["crates/gui-fixture/"]
+
+[lints]
+workspace = true
+
+[features]
+# `WindowsBackend::allowing_elevated`, for this crate's desktop tests on CI
+# runners whose user is an administrator. devlanes-gui never enables it.
+testing = []
+
+# Everything is Windows only; on other OSes the crate is empty, so the
+# workspace still builds there with --all-features.
+[target.'cfg(windows)'.dependencies]
+devlanes-gui-codec = { path = "../gui-codec" }
+devlanes-gui-host = { path = "../gui-host" }
+devlanes-gui-proto = { path = "../gui-proto" }
+# The unit's process tree, when its job is not shared with the host.
+devlanes-sys = { path = "../sys" }
+devlanes-sys-windows = { path = "../sys-windows", features = ["gui-host"] }
+thiserror.workspace = true
+# The high-resolution timer's answers to the host core.
+tokio.workspace = true
+tracing.workspace = true
+
+[target.'cfg(windows)'.dev-dependencies]
+devlanes-gui-host-windows = { path = ".", features = ["testing"] }
+devlanes-gui-client = { path = "../gui-client" }
+devlanes-gui-codec = { path = "../gui-codec", features = ["h264"] }
+devlanes-gui-host = { path = "../gui-host", features = ["test-support"] }
+tokio.workspace = true
+tokio-util.workspace = true
+# The backend's log in a failing test's output.
+tracing-subscriber.workspace = true

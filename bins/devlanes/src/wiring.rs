@@ -1309,6 +1309,12 @@ impl ManagedUnit for WindowsManaged {
     fn identity(&self) -> Option<ProcessIdentity> {
         Some(self.0.identity())
     }
+    /// The unit's job, shared with its GUI host as a handle value.
+    fn share_job(&self, with: &ProcessIdentity) -> Option<String> {
+        self.0
+            .share_job(with.pid, with.start_time)
+            .map(|value| value.to_string())
+    }
     /// Listening TCP ports of the unit's job.
     async fn listening_ports(&self) -> Vec<u16> {
         let mut ports: Vec<u16> = self

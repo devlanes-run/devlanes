@@ -1382,7 +1382,17 @@ impl Inner {
         // An elevated daemon runs every unit elevated; `doctor` warns.
         #[cfg(windows)]
         {
-            doctor["elevated"] = json!(devlanes_sys_windows::token::elevated().ok());
+            let elevated = devlanes_sys_windows::token::elevated();
+            doctor["elevated"] = json!(elevated.as_ref().ok());
+            // A GUI host started by this daemon shows windows only from the
+            // signed-in user's desktop session (not a service, not SSH).
+            let desktop = devlanes_sys_windows::cert::interactive_desktop();
+            doctor["desktop_session"] = json!(desktop.as_ref().ok());
+            // Either one unread runs GUI services without their host; doctor
+            // says why with the error.
+            if let Some(error) = elevated.err().or(desktop.err()) {
+                doctor["desktop_check_error"] = json!(error.to_string());
+            }
             doctor["reserved_ports"] = self.reserved_ports_doctor().await;
             // `run:` strings and `ready.cmd` need Git for Windows' sh.exe.
             doctor["shell"] = json!({ "path": self.integ.shell });

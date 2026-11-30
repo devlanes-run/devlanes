@@ -969,7 +969,7 @@ fn doctor_without_a_daemon() {
 /// A `devlanes-gui` that is missing, lacks a system library or is of another
 /// release fails doctor only when the daemon knows a `gui: true` service and
 /// this machine has a GUI backend. Where this machine only shows windows (a
-/// GUI service without a backend, as on macOS and Windows, or a mirrored box
+/// GUI service without a backend, as on macOS, or a mirrored box
 /// that lists a GUI port) it warns with the fix; where neither is known it
 /// is a fact with no fix and no install lines. Codec problems follow: all
 /// where GUI services run, the decoding side where it only shows windows,
@@ -1101,6 +1101,101 @@ fn a_missing_devlanes_gui_fails_doctor_only_for_gui_services() {
         let fact = doctor(gui, None, false);
         assert!(fact.contains(said) && !fact.contains("warn gui"), "{fact}");
     }
+}
+
+/// A Windows daemon outside the desktop session, or elevated, runs GUI
+/// services without their GUI host: doctor warns, with the fix, where the
+/// daemon knows a `gui: true` service, and says nothing about GUI services
+/// where it knows none or there is no GUI backend.
+#[test]
+fn a_daemon_that_cannot_start_gui_hosts_is_reported() {
+    let doctor = |desktop: bool, elevated: bool, services: bool, backend: Value| {
+        let data = json!({
+            "running": false, "version": "0.3.0", "home": "C:/Users/u/.devlanes",
+            "socket": "devlanes", "db_path": "C:/Users/u/.devlanes/state.db",
+            "home_check": {"path": "C:/Users/u/.devlanes", "exists": true, "problem": null},
+            "sandbox": {"codex_sandbox": false, "app_sandbox": false},
+            "desktop_session": desktop, "elevated": elevated, "gui_services": services,
+            "gui": {"path": "C:/devlanes/devlanes-gui.exe", "installed": true, "version": "0.3.0",
+                    "expected": "0.3.0", "backend": backend, "fix": "devlanes update"},
+        });
+        render_text(Method::Doctor, &data)
+    };
+    let ssh = doctor(false, false, true, json!("windows"));
+    assert!(ssh.contains("--- plain (exit 0)"), "{ssh}");
+    assert!(
+        ssh.contains("warn gui: the daemon runs outside the signed-in user's desktop session"),
+        "{ssh}"
+    );
+    let admin = doctor(true, true, true, json!("windows"));
+    assert!(
+        admin.contains("warn gui: the daemon runs as administrator"),
+        "{admin}"
+    );
+    // A machine that never runs GUI services hears nothing of them.
+    let unused = doctor(false, true, false, json!("windows"));
+    assert!(unused.contains("--- plain (exit 0)"), "{unused}");
+    assert!(!unused.contains("without their GUI host"), "{unused}");
+    let fine = doctor(true, false, true, json!("windows"));
+    assert!(!fine.contains("without their GUI host"), "{fine}");
+    let no_backend = doctor(false, false, true, Value::Null);
+    assert!(!no_backend.contains("desktop session"), "{no_backend}");
+    // A check the daemon could not read is said as that, with its error,
+    // not as one of the states it could not see.
+    let unread = render_text(
+        Method::Doctor,
+        &json!({
+            "running": false, "version": "0.3.0", "home": "C:/Users/u/.devlanes",
+            "socket": "devlanes", "db_path": "C:/Users/u/.devlanes/state.db",
+            "home_check": {"path": "C:/Users/u/.devlanes", "exists": true, "problem": null},
+            "sandbox": {"codex_sandbox": false, "app_sandbox": false},
+            "desktop_session": null, "elevated": false, "gui_services": true,
+            "desktop_check_error": "Access is denied. (os error 5)",
+            "gui": {"path": "C:/devlanes/devlanes-gui.exe", "installed": true, "version": "0.3.0",
+                    "expected": "0.3.0", "backend": "windows", "fix": "devlanes update"},
+        }),
+    );
+    assert!(
+        unread.contains("warn gui: the daemon could not tell whether it runs as administrator or in the desktop session (Access is denied. (os error 5))"),
+        "{unread}"
+    );
+    assert!(!unread.contains("runs outside"), "{unread}");
+    // The elevation read failed and the desktop read said no session: two
+    // true rows, each with its own fix.
+    let both = render_text(
+        Method::Doctor,
+        &json!({
+            "running": false, "version": "0.3.0", "home": "C:/Users/u/.devlanes",
+            "socket": "devlanes", "db_path": "C:/Users/u/.devlanes/state.db",
+            "home_check": {"path": "C:/Users/u/.devlanes", "exists": true, "problem": null},
+            "sandbox": {"codex_sandbox": false, "app_sandbox": false},
+            "desktop_session": false, "elevated": null, "gui_services": true,
+            "desktop_check_error": "Access is denied. (os error 5)",
+            "gui": {"path": "C:/devlanes/devlanes-gui.exe", "installed": true, "version": "0.3.0",
+                    "expected": "0.3.0", "backend": "windows", "fix": "devlanes update"},
+        }),
+    );
+    let plain = both
+        .split("--- ")
+        .find(|part| part.starts_with("plain"))
+        .expect("plain output");
+    assert!(
+        plain.contains("runs outside the signed-in user's desktop session"),
+        "{plain}"
+    );
+    assert!(plain.contains("could not tell"), "{plain}");
+    let restarts = plain
+        .matches("devlanes daemon restart from a terminal on the machine's desktop")
+        .count();
+    assert_eq!(
+        restarts, 2,
+        "one fix per row, not the same one twice: {plain}"
+    );
+    assert_eq!(
+        plain.matches("if the same error comes back").count(),
+        1,
+        "{plain}"
+    );
 }
 
 /// A GUI host that cannot encode H.264 is noted on its unit in status;

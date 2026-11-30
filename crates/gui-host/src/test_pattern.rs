@@ -8,7 +8,7 @@
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use devlanes_gui_codec::Frame;
 use devlanes_gui_proto::{
@@ -16,7 +16,7 @@ use devlanes_gui_proto::{
 };
 
 use crate::backend::{
-    Backend, BackendControl, BackendError, CapturedFrame, Command, Event, EventSink, Started,
+    Backend, BackendControl, BackendError, CapturedFrame, Command, Event, EventSink, Started, Wait,
 };
 use crate::pattern::draw_grid;
 
@@ -43,6 +43,10 @@ pub struct TestPatternOptions {
     pub real_desktop: bool,
     /// The variables it reports in [`Started`] for the unit.
     pub env: Vec<(String, Option<String>)>,
+    /// Waits of the host's schedule end only on this tick, as on an OS whose
+    /// timer wakes coarsely (Windows' default 15.6 ms); `None` uses the
+    /// runtime's timer.
+    pub timer_tick: Option<Duration>,
 }
 
 impl Default for TestPatternOptions {
@@ -54,6 +58,7 @@ impl Default for TestPatternOptions {
             changes_only: false,
             real_desktop: false,
             env: Vec::new(),
+            timer_tick: None,
         }
     }
 }
@@ -394,9 +399,11 @@ impl Backend for TestPattern {
         }
         let env = pattern.options.env.clone();
         drop(pattern);
+        let tick = pattern_tick(&self.shared);
         Ok(Started {
             control: Box::new(Control {
                 shared: self.shared,
+                tick: tick.map(|tick| (tick, tokio::time::Instant::now())),
             }),
             env,
             real_desktop: self.real_desktop,
@@ -409,12 +416,31 @@ impl Backend for TestPattern {
 #[derive(Debug)]
 struct Control {
     shared: Arc<Mutex<Pattern>>,
+    /// [`TestPatternOptions::timer_tick`], with the instant its ticks count
+    /// from.
+    tick: Option<(Duration, tokio::time::Instant)>,
+}
+
+/// The timer tick the pattern's options ask for.
+fn pattern_tick(shared: &Arc<Mutex<Pattern>>) -> Option<Duration> {
+    lock(shared).options.timer_tick
 }
 
 impl BackendControl for Control {
     /// Handles the command at once.
     fn send(&mut self, command: Command) {
         lock(&self.shared).handle(command);
+    }
+
+    /// With a timer tick, waits until the first tick at or after `at`, as a
+    /// coarse OS timer would; else the runtime's own timer.
+    fn wait_until(&self, at: std::time::Instant) -> Option<Wait> {
+        let (tick, epoch) = self.tick?;
+        let at = tokio::time::Instant::from_std(at);
+        let since = at.saturating_duration_since(epoch).as_nanos();
+        let ticks = since.div_ceil(tick.as_nanos().max(1));
+        let due = epoch + tick * u32::try_from(ticks).unwrap_or(u32::MAX);
+        Some(Box::pin(tokio::time::sleep_until(due)))
     }
 }
 

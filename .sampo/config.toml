@@ -36,6 +36,7 @@ linked = [[
   "cargo/devlanes-gui-fixture",
   "cargo/devlanes-gui-host",
   "cargo/devlanes-gui-host-linux",
+  "cargo/devlanes-gui-host-windows",
   "cargo/devlanes-gui-proto",
   "cargo/devlanes-gui-tool",
   "cargo/devlanes-gui-viewer",

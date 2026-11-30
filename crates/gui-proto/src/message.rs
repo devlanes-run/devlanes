@@ -427,7 +427,9 @@ pub enum ClientMessage {
         /// microseconds since the epoch on macOS, the creation `FILETIME` on
         /// Windows. Compared for equality only.
         start_time: u64,
-        /// The name of the unit's job object on Windows, when the runner has one.
+        /// The unit's job object on Windows, when the runner has one: the
+        /// value, in decimal, of a query-only handle of the job that the
+        /// daemon put into the host's process.
         job: Option<String>,
     },
     /// Control: the unit's process exited.

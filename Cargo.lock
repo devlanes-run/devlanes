@@ -1741,6 +1741,7 @@ dependencies = [
  "devlanes-gui-codec",
  "devlanes-gui-host",
  "devlanes-gui-host-linux",
+ "devlanes-gui-host-windows",
  "devlanes-gui-proto",
  "devlanes-gui-viewer",
  "devlanes-sys",
@@ -1793,6 +1794,7 @@ dependencies = [
  "arboard",
  "devlanes-gui-host",
  "devlanes-gui-proto",
+ "devlanes-sys-windows",
  "serde_json",
  "softbuffer",
  "winit",
@@ -1832,6 +1834,24 @@ dependencies = [
  "wayland-client",
  "wayland-protocols",
  "x11rb",
+]
+
+[[package]]
+name = "devlanes-gui-host-windows"
+version = "0.1.0"
+dependencies = [
+ "devlanes-gui-client",
+ "devlanes-gui-codec",
+ "devlanes-gui-host",
+ "devlanes-gui-host-windows",
+ "devlanes-gui-proto",
+ "devlanes-sys",
+ "devlanes-sys-windows",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]

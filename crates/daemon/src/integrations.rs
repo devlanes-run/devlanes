@@ -32,6 +32,14 @@ pub trait ManagedUnit: Unit {
     fn exit_details(&self) -> Option<ExitDetails> {
         None
     }
+    /// Gives the process `with` (the unit's GUI host) a query-only handle of
+    /// the unit's job and returns its value there, as the unit identity
+    /// message's `job`; `None` where the runner has no job (Unix) or cannot
+    /// share it. Quick: it opens a process and duplicates a handle.
+    fn share_job(&self, with: &ProcessIdentity) -> Option<String> {
+        let _ = with;
+        None
+    }
 }
 
 /// A finished unit's status plus the processes it left behind.

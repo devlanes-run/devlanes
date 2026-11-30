@@ -7,7 +7,8 @@ A service with `gui: true` opens windows: a desktop app, an emulator, a native a
 | Host OS | Effect |
 |---|---|
 | Linux | devlanes runs each replica on a display of its own with no screen and serves its windows on the lane port `devlanes_gui`. Nothing opens on the machine's desktop. The user sees the windows on their machine; you see them through `devlanes gui`. |
-| macOS, Windows | The service runs as without the key, its windows on that desktop; `devlanes gui` cannot reach them (`gui_no_host`). |
+| Windows | The windows open on the signed-in user's desktop, and devlanes serves them on the lane port `devlanes_gui`. `click`, `type`, `key` and `scroll` move that desktop's real pointer and keyboard and bring the app to the front, so on the user's own Windows machine ask the user before you drive the app. When another window comes to the front, the rest of a text is dropped while `type` still succeeds, so take a screenshot after typing a long text. |
+| macOS | The service runs as without the key, its windows on that desktop; `devlanes gui` cannot reach them (`gui_no_host`). |
 
 ```yaml
 services:
@@ -40,7 +41,7 @@ After a code change, check the app this way: `devlanes restart desktop` unless t
 
 The MCP tools `gui_ls`, `gui_screenshot`, `gui_click`, `gui_type`, `gui_key`, `gui_scroll` and `gui_resize` do the same; `gui_screenshot` returns the image.
 
-`devlanes gui open UNIT` shows the windows on the user's desktop and fails for an agent (`gui_open_for_people`). Ask the user to run it, or to press `w` on the service in the TUI. Windows of a box's GUI services, and of GUI services on the user's own Linux machine, open by themselves unless `gui.auto_open` is false.
+`devlanes gui open UNIT` shows the windows on the user's desktop and fails for an agent (`gui_open_for_people`). Ask the user to run it, or to press `w` on the service in the TUI. Windows of a box's GUI services, and of GUI services on the user's own Linux machine, open by themselves unless `gui.auto_open` is false. No viewer opens on the user's own Windows machine, where the windows are already on the desktop.
 
 ## Errors
 
@@ -49,7 +50,7 @@ The MCP tools `gui_ls`, `gui_screenshot`, `gui_click`, `gui_type`, `gui_key`, `g
 | `gui_host_missing` | No `devlanes-gui` next to `devlanes`. | Run the command in the hint; `devlanes update` for a script install. |
 | `gui_host_failed`, `gui_unavailable` | The display did not start. With `library` in the data, a system library on Linux is missing or too old. | The user installs the packages the hint names ([Prepare a box for GUI apps](https://devlanes.run/docs/how-to/remote/prepare-a-box-for-gui-apps.md)); otherwise `devlanes doctor`. |
 | `gui_window_locked` | The window takes no input: `frozen` (the lane did not thaw within 5 seconds), `resizing` (it was still resizing 3 seconds after the command waited for it), `waiting` (the app is reopening it), or `closed`. | `frozen`: run the hint, `devlanes debug thaw LANE` for a local lane or `devlanes gui ls --lane LANE` for a box's. `resizing`: run the command again. `waiting`: take a screenshot and retry. `closed`: `devlanes gui ls --lane LANE`. |
-| `gui_no_host` | The service runs on macOS or Windows, without a GUI host. | Nothing to drive; its windows are on that machine's desktop. |
+| `gui_no_host` | The service runs without a GUI host: on macOS, or on Windows when `hostless` in the error's data is `no_desktop_session`, `elevated` or `cannot_tell` (the daemon runs outside the signed-in desktop session, as administrator, or could not tell which). | On macOS, nothing to drive; its windows are on that machine's desktop. With `hostless`, ask the user to run `devlanes doctor` and restart the daemon as it says. |
 | `gui_outside_window` | The coordinates are outside the window. | Take a screenshot for the current size. |
 | `gui_off_in_daemon`, or a `config_error` saying the daemon is from a release without GUI services | The daemon is of a release without GUI services. | Ask the user before `devlanes daemon restart`, which restarts the services. |
 

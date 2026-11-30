@@ -11,12 +11,41 @@ publish.workspace = true
 workspace = true
 
 [features]
-# `cert::ScratchStore`, throwaway certificate stores for tests; only
-# dev-dependencies enable it.
+# `cert::ScratchStore`, throwaway certificate stores for tests, and
+# `typed`, emoji typed into a winit window; only dev-dependencies and the GUI
+# test fixture enable it.
 test-support = []
 # `media_foundation`: the Media Foundation H.264 encoder and decoder for the
 # GUI host and viewer. Only devlanes-gui enables it.
 media-foundation = ["dep:windows"]
+# `desktop`, `input`, `clipboard` and `capture`: the unit's windows on the
+# user's desktop, Windows.Graphics.Capture, SendInput and the clipboard, for
+# the Windows GUI host. Only devlanes-gui enables it.
+gui-host = [
+    "dep:windows",
+    "windows/Foundation",
+    "windows/Graphics",
+    "windows/Graphics_Capture",
+    "windows/Graphics_DirectX",
+    "windows/Graphics_DirectX_Direct3D11",
+    "windows/Win32_Graphics_Direct3D",
+    "windows/Win32_Graphics_Direct3D11",
+    "windows/Win32_Graphics_Dxgi",
+    "windows/Win32_Graphics_Dxgi_Common",
+    "windows/Win32_System_WinRT",
+    "windows/Win32_System_WinRT_Direct3D11",
+    "windows/Win32_System_WinRT_Graphics_Capture",
+    # Frame bounds, the clipboard and CF_UNICODETEXT, the window event hook,
+    # per-monitor DPI, SendInput.
+    "windows-sys/Win32_Graphics_Dwm",
+    "windows-sys/Win32_System_DataExchange",
+    "windows-sys/Win32_System_Ole",
+    "windows-sys/Win32_UI_Accessibility",
+    "windows-sys/Win32_UI_HiDpi",
+    "windows-sys/Win32_UI_Input_KeyboardAndMouse",
+    # The clock of captured pictures' times.
+    "windows-sys/Win32_System_Performance",
+]
 
 # The crate is empty on other platforms, so its dependencies are Windows-only too.
 [target.'cfg(windows)'.dependencies]

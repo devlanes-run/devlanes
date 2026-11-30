@@ -63,7 +63,21 @@ pub trait BackendControl: Send {
     /// should merge queued pointer motion (keeping the last position of each
     /// run of motion with the same buttons) rather than replay all of it.
     fn send(&mut self, command: Command);
+
+    /// A wait until `at` for the host's own schedule (encodes, resizes,
+    /// heartbeats), for a backend whose OS may wake the async runtime's
+    /// timer later than the frame pacer's 2 ms of slack, as on Windows'
+    /// default 15.6 ms tick (simulated, not measured, in the host core's
+    /// tests). `None`, the default, uses the runtime's timer.
+    fn wait_until(&self, at: std::time::Instant) -> Option<Wait> {
+        let _ = at;
+        None
+    }
 }
+
+/// A wait a backend provides ([`BackendControl::wait_until`]); dropping it
+/// gives it up.
+pub type Wait = std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>>;
 
 /// What keeps a backend from running, so callers can tell the cases apart.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -77,6 +91,9 @@ pub enum Unavailable {
     MissingLibrary,
     /// This OS has no backend.
     UnsupportedOs,
+    /// This OS cannot capture windows, such as a Windows without
+    /// Windows.Graphics.Capture.
+    NoCapture,
     /// Anything else; the message says what.
     Other,
 }
@@ -240,7 +257,8 @@ pub enum Command {
         pid: u32,
         /// The process start time, compared for equality only.
         start_time: u64,
-        /// The unit's job object on Windows.
+        /// The unit's job object on Windows: the decimal value of a
+        /// query-only handle the daemon put into this process.
         job: Option<String>,
     },
     /// The unit's process exited.

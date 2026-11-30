@@ -90,8 +90,10 @@ pub enum GuiOutput {
     /// `encoders` are the host's, in its order of preference.
     Ls,
     /// `gui open`: `{lane, box, items: [{unit, address, viewer,
-    /// open_windows}]}`, where `viewer` is `opened` or `already_open` (its
-    /// windows came to the front) and `open_windows` counts the windows the
+    /// open_windows}]}`, where `viewer` is `opened`, `already_open` (its
+    /// windows came to the front) or `on_this_desktop` (a Windows host's own
+    /// service, whose windows are on this desktop, so no viewer opens) and
+    /// `open_windows` counts the windows the
     /// service has open; with none, the viewer shows the next one the app
     /// opens.
     Open,

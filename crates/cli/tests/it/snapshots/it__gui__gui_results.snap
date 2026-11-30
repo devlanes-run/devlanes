@@ -47,6 +47,12 @@ opened the windows of acme@2:desktop on box hetzner
 acme@2:settings on box hetzner is open already; its windows come to the front
 opened the viewer of acme@2:splash on box hetzner; the service has no window open right now, and its next window opens here
 acme@2:wizard on box hetzner is open already, but the service has no window open right now; its next window opens here
+--- open_on_this_desktop human
+the windows of acme@2:desktop are on this machine's desktop already
+--- open_on_this_desktop plain
+the windows of acme@2:desktop are on this machine's desktop already
+--- open_on_this_desktop agent
+the windows of acme@2:desktop are on this machine's desktop already
 --- screenshot human
 wrote /home/ada/.devlanes/screenshots/acme@2-desktop-1.png (320x200, window 1 "Test pattern 1" of acme@2:desktop)
 --- screenshot plain

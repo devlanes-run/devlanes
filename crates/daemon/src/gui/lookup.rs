@@ -35,6 +35,9 @@ pub struct Service {
     /// Why a running box unit's port cannot be reached from here: `{port,
     /// state, message}` from the mirror view, which the CLI words.
     pub unmirrored: Option<Value>,
+    /// For a local service without a host on a machine that has a GUI
+    /// backend: why this daemon cannot run it (`GuiStatus::hostless`).
+    pub hostless: Option<String>,
 }
 
 /// A lane and its GUI services.
@@ -76,6 +79,7 @@ pub fn lane_services(lane: &LaneSummary) -> Vec<Service> {
                 real_desktop: gui.real_desktop.filter(|_| host_runs),
                 runs: unit_runs(&unit.state),
                 unmirrored: None,
+                hostless: gui.hostless.clone(),
             })
         })
         .collect()
@@ -215,5 +219,6 @@ fn box_service(host: &Value, lane: &str, unit: &Value) -> Option<Service> {
         real_desktop: None,
         runs,
         unmirrored,
+        hostless: None,
     })
 }

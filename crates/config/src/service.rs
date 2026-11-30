@@ -57,14 +57,16 @@ macro_rules! service_fields {
             pub preset_options: IndexMap<String, E::Options>,
             /// Set true for a service that opens windows, such as a desktop app or an
             /// emulator. On a Linux machine, devlanes runs each replica on a display of
-            /// its own and serves its windows on a `devlanes_gui` port, so you can see and
-            /// drive them from this machine or from another one (`devlanes gui open`). The
+            /// its own; on Windows the windows open on the signed-in user's desktop.
+            /// Either way devlanes serves them on a `devlanes_gui` port, so you can see and
+            /// drive them from your machine or from another one (`devlanes gui open`). The
             /// service fails before its command runs when `devlanes-gui` is missing next to
-            /// `devlanes` or cannot start that display. On macOS and Windows the windows
-            /// open on that machine's desktop, as without this key, and cannot be viewed
-            /// from another machine. A plain `true` or `false`, the same in every lane,
-            /// because the port is reserved in every lane's block; `${{ ... }}` expressions
-            /// are not allowed. Defaults to false.
+            /// `devlanes` or cannot start its display. On macOS, and on Windows while the
+            /// daemon runs as administrator or outside the signed-in desktop session, the
+            /// windows open on that machine's desktop, as without this key, and cannot be
+            /// viewed from another machine. A plain `true` or `false`, the same in every
+            /// lane, because the port is reserved in every lane's block; `${{ ... }}`
+            /// expressions are not allowed. Defaults to false.
             #[schemars(extend("examples" = [true]))]
             pub gui: Option<bool>,
         }

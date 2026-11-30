@@ -2065,10 +2065,37 @@ pub(crate) fn gui_note(gui: &devlanes_proto::GuiStatus) -> Option<String> {
         devlanes_proto::GUI_HOST_EXITED => {
             Some("its GUI host exited, so its windows cannot be viewed until it restarts".into())
         }
-        devlanes_proto::GUI_HOST_NONE => Some(
-            "this machine has no GUI host, so its windows open on this machine's desktop".into(),
-        ),
+        devlanes_proto::GUI_HOST_NONE => Some(match gui.hostless.as_deref() {
+            Some(why) => gui_hostless(why),
+            None => {
+                "this machine has no GUI host, so its windows open on this machine's desktop".into()
+            }
+        }),
         _ => None,
+    }
+}
+
+/// Why a machine with a GUI host runs a GUI service without one, by its
+/// `GuiStatus::hostless` word.
+pub(crate) fn gui_hostless(why: &str) -> String {
+    let cause = hostless_cause(why);
+    format!(
+        "{cause}, so it runs without its GUI host: its windows open on this machine's desktop and cannot be viewed from another machine; devlanes doctor says what to do"
+    )
+}
+
+/// The daemon's state behind a `GuiStatus::hostless` word, for the status
+/// note and the `gui_no_host` error alike.
+fn hostless_cause(why: &str) -> &'static str {
+    match why {
+        devlanes_proto::GUI_HOSTLESS_ELEVATED => "the daemon runs as administrator",
+        devlanes_proto::GUI_HOSTLESS_NO_DESKTOP => {
+            "the daemon runs outside the signed-in desktop session (as a service or over SSH)"
+        }
+        devlanes_proto::GUI_HOSTLESS_CANNOT_TELL => {
+            "the daemon could not tell whether it runs as administrator or in the desktop session"
+        }
+        _ => "the daemon cannot run its GUI host",
     }
 }
 
@@ -2381,7 +2408,8 @@ fn gui_command_error(code: &str, data: &Value) -> (String, Option<Hint>) {
             let services: Vec<String> = list(data, "services").iter().map(display_value).collect();
             let message = match (services.is_empty(), host.is_empty()) {
                 (true, true) => format!("{unit} is not a GUI service, and its lane has none"),
-                // A box without a GUI host (macOS, Windows) lists no GUI
+                // A box without a GUI host (macOS, or a Windows daemon that
+                // is elevated or outside the desktop session) lists no GUI
                 // port for its `gui: true` services.
                 (true, false) => format!(
                     "{} is not a GUI service of {}: its lane has none, or its box has no GUI host",
@@ -2406,12 +2434,21 @@ fn gui_command_error(code: &str, data: &Value) -> (String, Option<Hint>) {
                 ))
             }),
         ),
-        "gui_no_host" => (
-            format!(
-                "{unit} has no GUI host on this machine, so its windows open on this machine's desktop"
+        "gui_no_host" => match data.get("hostless").and_then(Value::as_str) {
+            Some(why) => (
+                format!(
+                    "{unit} runs without its GUI host because {}, so the gui commands cannot reach it",
+                    hostless_cause(why)
+                ),
+                Some(Hint::command(["doctor"])),
             ),
-            None,
-        ),
+            None => (
+                format!(
+                    "{unit} has no GUI host on this machine, so its windows open on this machine's desktop"
+                ),
+                None,
+            ),
+        },
         "gui_host_down" => (
             format!(
                 "the GUI host of {unit} exited, so its windows cannot be reached until it restarts"
@@ -2629,6 +2666,9 @@ pub(crate) fn gui_cause(code: &str, data: &Value) -> (String, Option<Hint>) {
                 }
                 "elevated" => "its GUI host cannot drive windows from an elevated process".into(),
                 "unsupported_os" => "this OS has no GUI host".into(),
+                "no_capture" => {
+                    "its GUI host cannot capture windows on this edition of Windows".into()
+                }
                 _ => format!("its GUI host cannot run here: {message}"),
             },
             Some(Hint::command(["doctor"])),
@@ -2843,10 +2883,14 @@ pub(crate) fn reason(code: &str, data: &Value, lane: &str, unit: &str) -> (Strin
                 Some(Hint::command(["restart", &format!("{lane}:{unit}")])),
             )
         }
-        "gui_no_backend" => (
-            "this machine has no GUI host, so its windows open on this machine's desktop".into(),
-            None,
-        ),
+        "gui_no_backend" => match data.get("reason").and_then(Value::as_str) {
+            Some(why) => (gui_hostless(why), Some(Hint::command(["doctor"]))),
+            None => (
+                "this machine has no GUI host, so its windows open on this machine's desktop"
+                    .into(),
+                None,
+            ),
+        },
         "helper_missing" | "sudo_denied" | "helper_outdated" | "helper_revision_outdated" => {
             let hosts: Vec<String> = list(data, "hosts").iter().map(display_value).collect();
             let problem = match code {
