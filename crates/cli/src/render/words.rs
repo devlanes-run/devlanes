@@ -2078,16 +2078,22 @@ pub(crate) fn gui_note(gui: &devlanes_proto::GuiStatus) -> Option<String> {
 /// Why a machine with a GUI host runs a GUI service without one, by its
 /// `GuiStatus::hostless` word.
 pub(crate) fn gui_hostless(why: &str) -> String {
-    let cause = match why {
+    let cause = hostless_cause(why);
+    format!(
+        "{cause}, so it runs without its GUI host: its windows open on this machine's desktop and cannot be viewed from another machine; devlanes doctor says what to do"
+    )
+}
+
+/// The daemon's state behind a `GuiStatus::hostless` word, for the status
+/// note and the `gui_no_host` error alike.
+fn hostless_cause(why: &str) -> &'static str {
+    match why {
         devlanes_proto::GUI_HOSTLESS_ELEVATED => "the daemon runs as administrator",
         devlanes_proto::GUI_HOSTLESS_NO_DESKTOP => {
             "the daemon runs outside the signed-in desktop session (as a service or over SSH)"
         }
         _ => "the daemon cannot run its GUI host",
-    };
-    format!(
-        "{cause}, so it runs without its GUI host: its windows open on this machine's desktop and cannot be viewed from another machine; devlanes doctor says what to do"
-    )
+    }
 }
 
 /// What a running GUI host's missing codecs mean for its windows: a note per
@@ -2424,12 +2430,21 @@ fn gui_command_error(code: &str, data: &Value) -> (String, Option<Hint>) {
                 ))
             }),
         ),
-        "gui_no_host" => (
-            format!(
-                "{unit} has no GUI host on this machine, so its windows open on this machine's desktop"
+        "gui_no_host" => match data.get("hostless").and_then(Value::as_str) {
+            Some(why) => (
+                format!(
+                    "{unit} runs without its GUI host because {}, so its windows open on this machine's desktop and the gui commands cannot reach them",
+                    hostless_cause(why)
+                ),
+                Some(Hint::command(["doctor"])),
             ),
-            None,
-        ),
+            None => (
+                format!(
+                    "{unit} has no GUI host on this machine, so its windows open on this machine's desktop"
+                ),
+                None,
+            ),
+        },
         "gui_host_down" => (
             format!(
                 "the GUI host of {unit} exited, so its windows cannot be reached until it restarts"

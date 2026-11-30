@@ -462,7 +462,12 @@ pub(crate) fn reachable(base: &Value, service: &Service) -> Result<SocketAddr, R
             data["mirror"] = json!(service.unmirrored);
             ("gui_not_mirrored", exit::FAILED)
         }
-        devlanes_proto::GUI_HOST_NONE => ("gui_no_host", exit::FAILED),
+        devlanes_proto::GUI_HOST_NONE => {
+            if let Some(why) = &service.hostless {
+                data["hostless"] = json!(why);
+            }
+            ("gui_no_host", exit::FAILED)
+        }
         devlanes_proto::GUI_HOST_EXITED => ("gui_host_down", exit::FAILED),
         _ => ("gui_not_running", exit::FAILED),
     };
@@ -864,6 +869,18 @@ mod tests {
             "gui_not_running"
         );
         assert!(box_lane(&boxes("ready", true), "acme@3").is_none());
+
+        // A local service that a Windows daemon runs without its host says
+        // why in the error's data, for the CLI and the MCP tools alike.
+        let hostless = Service {
+            host: devlanes_proto::GUI_HOST_NONE.to_owned(),
+            address: None,
+            hostless: Some(devlanes_proto::GUI_HOSTLESS_ELEVATED.to_owned()),
+            ..stopped.services[0].clone()
+        };
+        let error = reachable(&json!({}), &hostless).expect_err("hostless");
+        assert_eq!(error.code, "gui_no_host");
+        assert_eq!(error.data["hostless"], "elevated");
 
         // Two boxes with the lane: the mirrored one, else the one `remote
         // use` chose.
