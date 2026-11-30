@@ -748,7 +748,7 @@ pub(super) fn stopped_event(name: &str, forgot: Option<&Forgot>) -> Value {
 /// What forgetting a throwaway box did with the folders synced from it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Synced {
-    /// They were removed.
+    /// They were deleted.
     Removed,
     /// There were none.
     Absent,
@@ -771,10 +771,10 @@ impl Synced {
 /// its own.
 pub(super) const KEPT_NAME_HELD: &str = "name_held";
 
-/// `kept_synced` reason: removing the folder failed. The log has why.
+/// `kept_synced` reason: deleting the folder failed. The log has why.
 pub(super) const KEPT_REMOVAL_FAILED: &str = "removal_failed";
 
-/// Removes `dir`, the folder a forgotten box's syncs landed in, when it is
+/// Deletes `dir`, the folder a forgotten box's syncs landed in, when it is
 /// a plain folder directly in the sync root `root` once both are resolved:
 /// never `root` itself, nor a link or junction, nor anything one points
 /// at. False when there is no such folder. Blocking.
@@ -797,7 +797,7 @@ fn remove_synced_folder(root: &Path, dir: &Path) -> Result<bool, String> {
     if resolved == root || resolved.parent() != Some(root.as_path()) {
         return Err(format!("{shown} is not directly in the sync folder"));
     }
-    // `dir`, not what it resolves to: the removal does not follow links,
+    // `dir`, not what it resolves to: the deletion does not follow links,
     // also below it, should one replace the folder after the checks.
     crate::files::remove_dir_all(dir).map_err(|error| format!("{shown}: {error}"))?;
     Ok(true)
@@ -1095,7 +1095,7 @@ impl Inner {
         };
         if let Some(conn) = conn {
             // Waits for the link and its sync tasks, so nothing writes into
-            // the folders the forget removes.
+            // the folders the forget deletes.
             conn.close().await;
             self.remote.wake_others(conn.serial);
         }
@@ -1104,7 +1104,7 @@ impl Inner {
         match (forgot.deleted, forgot.synced) {
             (false, _) => {}
             (true, Some(Synced::Removed)) => {
-                tracing::info!(host = %name, "forgot a throwaway box that stayed unreachable and removed the folders synced from it")
+                tracing::info!(host = %name, "forgot a throwaway box that stayed unreachable and deleted the folders synced from it")
             }
             (true, _) => {
                 tracing::info!(host = %name, "forgot a throwaway box that stayed unreachable")
@@ -1123,7 +1123,7 @@ impl Inner {
     /// Deletes what forgetting the pairing `pairing` of box `name` deletes,
     /// with the connect lock held and the box's link already closed: its
     /// `p2p` row in `remote_hosts`, its lane choices and that pairing's
-    /// `p2p_boxes` row. For an `ephemeral` box it also removes the folders
+    /// `p2p_boxes` row. For an `ephemeral` box it also deletes the folders
     /// synced from it, once both rows are gone. A failure is logged and
     /// stops nothing after it, but a box whose rows stay is not forgotten.
     pub(super) async fn forget_pairing(
@@ -1162,7 +1162,7 @@ impl Inner {
         Forgot { deleted, synced }
     }
 
-    /// Removes `sync/<name>` under the devlanes home, where the syncs of the
+    /// Deletes `sync/<name>` under the devlanes home, where the syncs of the
     /// forgotten box `name`, key `key`, landed, unless another box could
     /// own it too. Such a box has the same name in any case: another box
     /// paired peer to peer, a box reached over SSH or through a command, or
@@ -1209,7 +1209,7 @@ impl Inner {
             Ok(Err(error)) => error,
             Err(error) => error.to_string(),
         };
-        tracing::warn!(host = %name, %error, "cannot remove the folders synced from a forgotten box");
+        tracing::warn!(host = %name, %error, "cannot delete the folders synced from a forgotten box");
         Synced::Kept(KEPT_REMOVAL_FAILED)
     }
 
@@ -2098,7 +2098,7 @@ mod tests {
     }
 
     /// `disconnect` forgets a throwaway box, linked, listed or unwanted. It
-    /// removes the box's synced folder unless a `remote.boxes` entry of the
+    /// deletes the box's synced folder unless a `remote.boxes` entry of the
     /// same name in another case could own it. The answer gives the reason
     /// for a kept folder. An ordinary box keeps all.
     #[tokio::test(start_paused = true)]
@@ -2233,7 +2233,7 @@ mod tests {
     }
 
     /// A new throwaway pairing does not take a name whose `sync/<name>`
-    /// exists, as left by an earlier box or by a removal that failed: a
+    /// exists, as left by an earlier box or by a deletion that failed: a
     /// derived name moves on, and a given name is refused. A box paired
     /// before keeps its name and folder, and an ordinary pairing ignores
     /// folders.
@@ -2249,7 +2249,7 @@ mod tests {
             direct: Vec::new(),
         };
         pair(&inner, "old", 'b', true).await;
-        // A removal that failed halfway leaves part of a folder.
+        // A deletion that failed halfway leaves part of a folder.
         std::fs::create_dir_all(home.path().join("sync/acme/app")).expect("leftover");
         // (key, throwaway, given name, name kept or error code)
         let rows = [

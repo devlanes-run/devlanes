@@ -188,7 +188,7 @@ pub(super) async fn run(engine: Weak<Inner>, conn: Arc<HostConn>, session: BoxSe
         () = conn.cancel.cancelled() => {}
     }
     // The syncs end with the session. They get up to `STOP_WAIT` to finish
-    // the file they are writing: forgetting a throwaway box removes its
+    // the file they are writing: forgetting a throwaway box deletes its
     // folders once this returns.
     let ended = async { while tasks.join_next().await.is_some() {} };
     if tokio::time::timeout(STOP_WAIT, ended).await.is_err() {

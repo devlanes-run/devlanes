@@ -355,7 +355,7 @@ pub enum Method {
     /// Client side: `{host?}`, one box or every box, answering
     /// `{disconnected: [host]}`. A throwaway box (paired with `--ephemeral`)
     /// is also forgotten, whether it has a link or is only listed. Its name
-    /// goes in `forgotten: [host]`. A box whose synced folders were removed
+    /// goes in `forgotten: [host]`. A box whose synced folders were deleted
     /// goes in `removed_synced: [host]`. Both lists are absent when empty.
     #[serde(rename = "disconnect")]
     Disconnect,

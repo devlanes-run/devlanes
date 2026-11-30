@@ -1998,7 +1998,7 @@ impl Inner {
             }
             match forgot.synced {
                 Some(peer_link::Synced::Removed) => {
-                    tracing::info!(host = %name, "forgot a throwaway box on disconnect and removed the folders synced from it");
+                    tracing::info!(host = %name, "forgot a throwaway box on disconnect and deleted the folders synced from it");
                     removed_synced.push(name.clone());
                 }
                 Some(peer_link::Synced::Kept(reason)) => {
