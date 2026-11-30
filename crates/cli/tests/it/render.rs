@@ -1105,7 +1105,8 @@ fn a_missing_devlanes_gui_fails_doctor_only_for_gui_services() {
 
 /// A Windows daemon outside the desktop session, or elevated, cannot start
 /// GUI hosts: doctor fails where the daemon knows a `gui: true` service,
-/// warns where it knows none, and says nothing without a GUI backend.
+/// and says nothing about GUI services where it knows none or there is no
+/// GUI backend.
 #[test]
 fn a_daemon_that_cannot_start_gui_hosts_is_reported() {
     let doctor = |desktop: bool, elevated: bool, services: bool, backend: Value| {
@@ -1126,12 +1127,16 @@ fn a_daemon_that_cannot_start_gui_hosts_is_reported() {
         ssh.contains("outside the signed-in user's desktop session"),
         "{ssh}"
     );
-    let admin = doctor(true, true, false, json!("windows"));
-    assert!(admin.contains("--- plain (exit 0)"), "{admin}");
+    let admin = doctor(true, true, true, json!("windows"));
+    assert!(admin.contains("--- plain (exit 1)"), "{admin}");
     assert!(
-        admin.contains("warn gui: the daemon runs as administrator"),
+        admin.contains("fail gui: the daemon runs as administrator"),
         "{admin}"
     );
+    // A machine that never runs GUI services hears nothing of them.
+    let unused = doctor(false, true, false, json!("windows"));
+    assert!(unused.contains("--- plain (exit 0)"), "{unused}");
+    assert!(!unused.contains("gui: true services cannot start"), "{unused}");
     let fine = doctor(true, false, true, json!("windows"));
     assert!(!fine.contains("cannot start"), "{fine}");
     let no_backend = doctor(false, false, true, Value::Null);
