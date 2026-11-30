@@ -90,13 +90,13 @@ To turn every machine away, set [`remote.allow_connections`](/docs/reference/con
 
 ## If the connection does not form
 
-The connect fails with `no direct connection to the box formed`. Run [`devlanes doctor --p2p`](../../reference/cli/doctor.md) on each machine. It checks what the machine's network allows and tells you whether that network is the obstacle.
+The connect fails with `no direct connection to the box formed`. Run [`devlanes doctor --p2p`](../../reference/cli/doctor.md) on each machine. It contacts the relays and reports what that machine's network allows for direct connections.
 
 ```console
 $ devlanes doctor --p2p
 ```
 
-Connect [over SSH](connect-over-ssh.md) or [over Tailscale](tailscale.md) instead. [Troubleshooting](../../troubleshooting.md#remote-boxes) lists the other messages.
+If a network blocks direct connections, or the connect keeps failing, connect [over SSH](connect-over-ssh.md) or [over Tailscale](tailscale.md). [Troubleshooting](../../troubleshooting.md#remote-boxes) lists the other messages.
 
 ## If both machines are on one network
 
