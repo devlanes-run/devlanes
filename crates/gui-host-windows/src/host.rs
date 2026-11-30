@@ -42,11 +42,47 @@ use crate::unit::Unit;
 /// event hook missed.
 const RESCAN: Duration = Duration::from_secs(1);
 
-/// How long the input after a button press waits: toolkits such as egui
-/// move focus to a text field one frame after the click and drop keys that
-/// come in that frame, and this host cannot see when the app drew. The same
-/// bound as the Linux host's wait for the app's next commit.
+/// The longest the input after a button press waits for the pressed window
+/// to draw: toolkits such as egui move focus to a text field one frame
+/// after the click and drop keys that come in that frame. The same bound as
+/// the Linux host's wait for the app's next commit.
 const PRESS_SETTLE: Duration = Duration::from_millis(150);
+
+/// Pictures every capture of this process delivered, before the host core
+/// paces them, for the frame rate example (`captured_pictures`).
+pub(crate) static CAPTURED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// The input after a press waits ([`PRESS_SETTLE`] at most) until the
+/// pressed window drew: a new picture of it from its capture, when one
+/// runs, which Windows sends only on a change. Without a capture nothing
+/// tells, so it waits the whole time. All input waits, whichever of the
+/// unit's windows it is for, since the press may have moved the focus.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Hold {
+    /// The pressed window.
+    window: Window,
+    /// The pictures its capture had delivered at the press.
+    arrived: u64,
+    until: Instant,
+}
+
+impl Hold {
+    /// A hold for a press on `window` at `now`, whose capture had delivered
+    /// `arrived` pictures.
+    fn new(window: Window, arrived: u64, now: Instant) -> Self {
+        Self {
+            window,
+            arrived,
+            until: now + PRESS_SETTLE,
+        }
+    }
+
+    /// Whether the input may go at `now`, with `arrived` the pictures the
+    /// pressed window's capture delivered so far, `None` when none runs.
+    fn over(&self, now: Instant, arrived: Option<u64>) -> bool {
+        now >= self.until || arrived.is_some_and(|arrived| arrived > self.arrived)
+    }
+}
 
 /// The least time between two reads of the unit's processes for a window
 /// of a process not known yet.
@@ -84,6 +120,9 @@ pub(crate) struct Shared {
     members: Mutex<HashSet<u32>>,
     /// The lane is frozen.
     frozen: AtomicBool,
+    /// Input waits for a pressed window to draw, so a picture wakes the
+    /// desktop thread.
+    holding: AtomicBool,
 }
 
 impl Shared {
@@ -174,7 +213,7 @@ fn run(
         }
     };
     let _ = ready.send(Ok(pump.waker()));
-    let mut host = Host::new(sink, device, shared, clipboard);
+    let mut host = Host::new(sink, device, shared, clipboard, pump.waker());
     loop {
         let now = Instant::now();
         pump.wait(host.deadline(now).saturating_duration_since(now));
@@ -201,6 +240,8 @@ struct Host {
     device: Arc<CaptureDevice>,
     shared: Arc<Shared>,
     clipboard: clip::Handle,
+    /// Wakes this thread, from a capture callback while input waits.
+    waker: Waker,
     unit: Unit,
     windows: Vec<Tracked>,
     next_id: u32,
@@ -221,8 +262,8 @@ struct Host {
     integrity: u32,
     /// Problems already logged, so each is logged once per window.
     warned: HashSet<(isize, &'static str)>,
-    /// Until when input waits after a press ([`PRESS_SETTLE`]).
-    settle: Option<Instant>,
+    /// The wait of input after a press.
+    settle: Option<Hold>,
     /// Commands waiting, in order, for the settle to end.
     deferred: VecDeque<Command>,
 }
@@ -234,6 +275,7 @@ impl Host {
         device: Arc<CaptureDevice>,
         shared: Arc<Shared>,
         clipboard: clip::Handle,
+        waker: Waker,
     ) -> Self {
         let (delay, interval) = input::repeat_settings()
             .unwrap_or((Duration::from_millis(500), Duration::from_millis(33)));
@@ -243,6 +285,7 @@ impl Host {
             device,
             shared,
             clipboard,
+            waker,
             unit: Unit::unknown(),
             windows: Vec::new(),
             next_id: 1,
@@ -312,6 +355,13 @@ impl Host {
             .is_some_and(|pid| self.shared.owns(pid))
     }
 
+    /// The pictures `window`'s capture delivered so far, while one runs.
+    fn arrived(&self, window: Window) -> Option<u64> {
+        let tracked = &self.windows[self.index(window)?];
+        tracked.capture.as_ref()?;
+        Some(lock(&tracked.stream).arrived())
+    }
+
     /// When the loop has something to do next.
     fn deadline(&self, now: Instant) -> Instant {
         let mut next = (now + IDLE).min(self.next_scan);
@@ -323,8 +373,8 @@ impl Host {
         if let Some(at) = self.repeater.deadline() {
             next = next.min(at);
         }
-        if let Some(at) = self.settle {
-            next = next.min(at);
+        if let Some(hold) = self.settle {
+            next = next.min(hold.until);
         }
         if self.windows.iter().any(|w| w.watched) {
             next = next.min(self.next_cursor);
@@ -334,8 +384,11 @@ impl Host {
 
     /// Does what is due at `now`.
     fn tick(&mut self, now: Instant) {
-        if self.settle.is_some_and(|until| now >= until) {
+        if let Some(hold) = self.settle
+            && hold.over(now, self.arrived(hold.window))
+        {
             self.settle = None;
+            self.shared.holding.store(false, Ordering::SeqCst);
         }
         // What waited for a press goes out, until another press makes the
         // rest wait again.
@@ -685,6 +738,8 @@ impl Host {
         let window = self.windows[index].window;
         let stream = self.windows[index].stream.clone();
         let sink = self.sink.clone();
+        let shared = self.shared.clone();
+        let waker = self.waker;
         let started =
             WindowCapture::start(&self.device, window.raw(), CAPTURE_INTERVAL, move |image| {
                 let Ok(frame) = Frame::packed(image.width, image.height, image.pixels) else {
@@ -719,6 +774,12 @@ impl Host {
                 }
                 for event in out {
                     let _ = sink.send(event);
+                }
+                drop(stream);
+                CAPTURED.fetch_add(1, Ordering::Relaxed);
+                // The pressed window may have drawn: the held input can go.
+                if shared.holding.load(Ordering::SeqCst) {
+                    waker.wake();
                 }
             });
         match started {
@@ -896,7 +957,10 @@ impl Host {
                 self.pressed_at = Some(bounds);
             }
             if !accepted.is_empty() {
-                self.settle = Some(Instant::now() + PRESS_SETTLE);
+                let window = self.windows[index].window;
+                let arrived = lock(&self.windows[index].stream).arrived();
+                self.settle = Some(Hold::new(window, arrived, Instant::now()));
+                self.shared.holding.store(true, Ordering::SeqCst);
             }
             inputs.extend(buttons(released, false));
             inputs.extend(buttons(accepted, true));
@@ -1367,6 +1431,24 @@ mod tests {
             let got = place(aim, |_, _| !covered, |_, _| monitor);
             assert_eq!(got, expected, "{aim:?}");
         }
+    }
+
+    /// Input after a press goes once the pressed window's capture delivers
+    /// a picture newer than the press, or after [`PRESS_SETTLE`] when no
+    /// capture runs or nothing new comes; input for another of the unit's
+    /// windows waits for the pressed one the same way.
+    #[test]
+    fn input_after_a_press_waits_for_the_pressed_window_to_draw() {
+        let now = Instant::now();
+        let pressed = Window::from_raw(1);
+        let hold = Hold::new(pressed, 7, now);
+        // A picture came: the key goes at once.
+        assert!(hold.over(now, Some(8)));
+        // No picture yet, or no capture: it waits, at most PRESS_SETTLE.
+        assert!(!hold.over(now, Some(7)));
+        assert!(!hold.over(now + PRESS_SETTLE / 2, None));
+        assert!(hold.over(now + PRESS_SETTLE, None));
+        assert!(hold.over(now + PRESS_SETTLE, Some(7)));
     }
 
     /// A held key stops repeating once another window is in front or the

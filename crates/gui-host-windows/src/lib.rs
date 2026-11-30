@@ -32,6 +32,14 @@ mod unit;
 #[cfg(windows)]
 pub use backend::{WindowsBackend, check};
 
+/// Pictures the captures of this process delivered so far, before the host
+/// core paces them, for the frame rate example. Only the `testing` feature
+/// has it.
+#[cfg(all(windows, feature = "testing"))]
+pub fn captured_pictures() -> u64 {
+    host::CAPTURED.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 // Compiles the README's example with the doc tests, so it keeps matching the API.
 #[cfg(all(doctest, windows))]
 #[doc = include_str!("../README.md")]

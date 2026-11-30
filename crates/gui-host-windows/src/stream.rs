@@ -120,6 +120,9 @@ pub(crate) struct Stream {
     skew: (i64, i64),
     /// The window went; nothing more is sent for it.
     gone: bool,
+    /// Pictures the capture delivered so far, sent or not: each is a sign
+    /// the app drew, since the capture sends one only on a change.
+    arrived: u64,
 }
 
 impl Stream {
@@ -139,12 +142,18 @@ impl Stream {
             mismatch: None,
             skew: (0, 0),
             gone: false,
+            arrived: 0,
         }
     }
 
     /// The description viewers have.
     pub(crate) fn info(&self) -> &WindowInfo {
         &self.info
+    }
+
+    /// Pictures the capture delivered so far.
+    pub(crate) fn arrived(&self) -> u64 {
+        self.arrived
     }
 
     /// Whether a frame request waits for a picture.
@@ -173,6 +182,7 @@ impl Stream {
         if self.gone {
             return Picture::Dropped;
         }
+        self.arrived += 1;
         let mut taken = Picture::Taken;
         if size == bounds {
             self.skew = (0, 0);
