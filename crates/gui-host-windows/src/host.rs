@@ -951,7 +951,8 @@ impl Host {
         }
         // The layout of the window in front, which translates the key.
         let layout = HostLayout(desktop::foreground().and_then(input::Layout::of));
-        let Some(scan) = keys::mapped(key.code, &layout) else {
+        let held: Vec<keys::Scan> = self.keys.iter().map(|(_, scan)| *scan).collect();
+        let Some(scan) = keys::to_press(key.code, &layout, &held) else {
             return;
         };
         let inputs = match Modifier::of(key.code) {

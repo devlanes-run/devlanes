@@ -164,6 +164,18 @@ pub(crate) fn mapped(code: KeyCode, layout: &impl LayoutKeys) -> Option<Scan> {
         .or_else(|| scan(code))
 }
 
+/// The key to press for `code` while the keys `held` are down: [`mapped`],
+/// or when that key is down already (two codes that map to one key, such as
+/// US Minus by character and US Slash by position on a German layout), the
+/// key at `code`'s position; `None` when that is down too, so no key goes
+/// down twice and one release never lifts two.
+pub(crate) fn to_press(code: KeyCode, layout: &impl LayoutKeys, held: &[Scan]) -> Option<Scan> {
+    let free = |scan: &Scan| !held.contains(scan);
+    mapped(code, layout)
+        .filter(free)
+        .or_else(|| scan(code).filter(free))
+}
+
 /// The scan code of `code`, or `None` for a key a PC keyboard does not have.
 pub(crate) fn scan(code: KeyCode) -> Option<Scan> {
     if let Some(modifier) = Modifier::of(code) {
@@ -345,5 +357,13 @@ mod tests {
         );
         assert_eq!(at(&dvorak, letter(b'v')), Some(0x34));
         assert_eq!(at(&dvorak, keys::ENTER), Some(0x1c));
+
+        // On German, Minus by character and Slash by position are one key:
+        // with one held the other goes by position, or not at all.
+        let held = |code| [mapped(code, &german).expect("a key")];
+        let press = |code, held: &[Scan]| to_press(code, &german, held).map(|scan| scan.code);
+        assert_eq!(press(keys::SLASH, &held(keys::MINUS)), None);
+        assert_eq!(press(keys::MINUS, &held(keys::SLASH)), Some(0x0c));
+        assert_eq!(press(keys::MINUS, &[]), Some(0x35));
     }
 }
