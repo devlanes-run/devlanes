@@ -62,7 +62,7 @@ fn windows_desktop_problem() -> Option<&'static str> {
 /// it read them, cannot run the Windows GUI host: it runs as administrator
 /// (also an administrator account without UAC), or outside the signed-in
 /// user's desktop session. It fails closed: when either cannot be read the
-/// answer is [`devlanes_proto::GUI_HOSTLESS_UNKNOWN`], so the service runs
+/// answer is [`devlanes_proto::GUI_HOSTLESS_CANNOT_TELL`], so the service runs
 /// without its host, and the error goes to the daemon's log, since telling
 /// the user to restart elsewhere would be advice for a state nobody saw.
 #[cfg(any(windows, test))]
@@ -75,7 +75,7 @@ fn desktop_problem(
         Ok(false) => {}
         Err(error) => {
             tracing::warn!(%error, "cannot tell whether the daemon runs as administrator; GUI services run without their GUI host");
-            return Some(devlanes_proto::GUI_HOSTLESS_UNKNOWN);
+            return Some(devlanes_proto::GUI_HOSTLESS_CANNOT_TELL);
         }
     }
     match desktop {
@@ -83,7 +83,7 @@ fn desktop_problem(
         Ok(false) => Some(devlanes_proto::GUI_HOSTLESS_NO_DESKTOP),
         Err(error) => {
             tracing::warn!(%error, "cannot tell whether the daemon runs in the desktop session; GUI services run without their GUI host");
-            Some(devlanes_proto::GUI_HOSTLESS_UNKNOWN)
+            Some(devlanes_proto::GUI_HOSTLESS_CANNOT_TELL)
         }
     }
 }
@@ -137,11 +137,16 @@ mod tests {
         );
         assert_eq!(
             desktop_problem(failed(), Ok(true)),
-            Some(devlanes_proto::GUI_HOSTLESS_UNKNOWN)
+            Some(devlanes_proto::GUI_HOSTLESS_CANNOT_TELL)
         );
         assert_eq!(
             desktop_problem(Ok(false), failed()),
-            Some(devlanes_proto::GUI_HOSTLESS_UNKNOWN)
+            Some(devlanes_proto::GUI_HOSTLESS_CANNOT_TELL)
+        );
+        // Elevated is reason enough; the desktop read does not change it.
+        assert_eq!(
+            desktop_problem(Ok(true), failed()),
+            Some(devlanes_proto::GUI_HOSTLESS_ELEVATED)
         );
     }
 }

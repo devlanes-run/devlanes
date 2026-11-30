@@ -717,7 +717,7 @@ fn unit_facts(app: &App, unit: &UnitSummary, width: usize) -> Vec<Line<'static>>
                     "yes, without its GUI host: the daemon runs outside the desktop session"
                 }
                 Some(_) => {
-                    "yes, without its GUI host: the daemon could not tell whether it may run it"
+                    "yes, without its GUI host: the daemon could not read whether it is elevated or in the desktop session"
                 }
                 None => "yes, with no GUI host on this machine",
             },

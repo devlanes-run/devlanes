@@ -1160,6 +1160,42 @@ fn a_daemon_that_cannot_start_gui_hosts_is_reported() {
         "{unread}"
     );
     assert!(!unread.contains("runs outside"), "{unread}");
+    // The elevation read failed and the desktop read said no session: two
+    // true rows, each with its own fix.
+    let both = render_text(
+        Method::Doctor,
+        &json!({
+            "running": false, "version": "0.3.0", "home": "C:/Users/u/.devlanes",
+            "socket": "devlanes", "db_path": "C:/Users/u/.devlanes/state.db",
+            "home_check": {"path": "C:/Users/u/.devlanes", "exists": true, "problem": null},
+            "sandbox": {"codex_sandbox": false, "app_sandbox": false},
+            "desktop_session": false, "elevated": null, "gui_services": true,
+            "desktop_check_error": "Access is denied. (os error 5)",
+            "gui": {"path": "C:/devlanes/devlanes-gui.exe", "installed": true, "version": "0.3.0",
+                    "expected": "0.3.0", "backend": "windows", "fix": "devlanes update"},
+        }),
+    );
+    let plain = both
+        .split("--- ")
+        .find(|part| part.starts_with("plain"))
+        .expect("plain output");
+    assert!(
+        plain.contains("runs outside the signed-in user's desktop session"),
+        "{plain}"
+    );
+    assert!(plain.contains("could not tell"), "{plain}");
+    let restarts = plain
+        .matches("devlanes daemon restart from a terminal on the machine's desktop")
+        .count();
+    assert_eq!(
+        restarts, 2,
+        "one fix per row, not the same one twice: {plain}"
+    );
+    assert_eq!(
+        plain.matches("if the same error comes back").count(),
+        1,
+        "{plain}"
+    );
 }
 
 /// A GUI host that cannot encode H.264 is noted on its unit in status;

@@ -1414,7 +1414,7 @@ fn gui_host_checks(data: &Value) -> Vec<Check> {
                     super::clean(error)
                 ),
             )
-            .fix("devlanes daemon restart from a terminal on the machine's desktop that is not elevated"),
+            .fix("devlanes daemon restart from a terminal on the machine's desktop that is not elevated; if the same error comes back, the GUI host cannot run here until it is fixed"),
         );
     }
     checks
