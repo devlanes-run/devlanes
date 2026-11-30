@@ -966,19 +966,23 @@ fn doctor_without_a_daemon() {
     );
 }
 
-/// A `devlanes-gui` that is missing, or lacks a system library, fails
-/// doctor only when the daemon knows a `gui: true` service and this machine
-/// has a GUI backend. With such a service and no backend (macOS, Windows) it
-/// warns; without one it is a fact with no install lines, and codec problems
-/// are left out, so a machine that never uses GUI services passes clean.
+/// A `devlanes-gui` that is missing, lacks a system library or is of another
+/// release fails doctor only when the daemon knows a `gui: true` service and
+/// this machine has a GUI backend. Where this machine only shows windows (a
+/// GUI service without a backend, as on macOS and Windows, or a mirrored box
+/// that lists a GUI port) it warns with the fix; where neither is known it
+/// is a fact with no fix and no install lines. Codec problems follow: all
+/// where GUI services run, the decoding side where it only shows windows,
+/// none otherwise.
 #[test]
 fn a_missing_devlanes_gui_fails_doctor_only_for_gui_services() {
-    let doctor = |gui: Value, services: Option<bool>| {
+    let doctor = |gui: Value, services: Option<bool>, viewers: bool| {
         let mut data = json!({
             "running": false, "version": "0.3.0", "home": "/home/u/.devlanes",
             "socket": "/home/u/.devlanes/run/daemon.sock", "db_path": "/home/u/.devlanes/state.db",
             "home_check": {"path": "/home/u/.devlanes", "exists": true, "mode": "700", "problem": null},
             "sandbox": {"codex_sandbox": false, "app_sandbox": false},
+            "gui_viewers": viewers,
             "gui": gui,
         });
         if let Some(services) = services {
@@ -991,32 +995,71 @@ fn a_missing_devlanes_gui_fails_doctor_only_for_gui_services() {
     let library = json!({"path": "/opt/devlanes/devlanes-gui", "installed": true,
                          "missing_library": "libpixman-1.so.0", "expected": "0.3.0",
                          "backend": "linux", "fix": "devlanes update"});
-    for gui in [missing, library] {
+    let release = json!({"path": "/opt/devlanes/devlanes-gui", "installed": true,
+                         "version": "0.2.0", "expected": "0.3.0",
+                         "backend": "linux", "fix": "devlanes update"});
+    for gui in [missing, library, release] {
         for services in [None, Some(false)] {
-            let text = doctor(gui.clone(), services);
+            let text = doctor(gui.clone(), services, false);
             assert!(text.contains("--- plain (exit 0)"), "{text}");
             assert!(
-                !text.contains("warn gui") && !text.contains("apt install"),
-                "a fact without install lines: {text}"
+                !text.contains("warn gui")
+                    && !text.contains("apt install")
+                    && !text.contains("fix: devlanes update"),
+                "a fact without a fix: {text}"
             );
         }
-        let text = doctor(gui.clone(), Some(true));
-        assert!(text.contains("--- plain (exit 1)"), "{text}");
-        let mut no_backend = gui;
+        let runs = doctor(gui.clone(), Some(true), false);
+        let failed = gui["version"] != "0.2.0";
+        assert_eq!(runs.contains("--- plain (exit 1)"), failed, "{runs}");
+        let mut no_backend = gui.clone();
         no_backend["backend"] = Value::Null;
-        let text = doctor(no_backend, Some(true));
-        assert!(text.contains("--- plain (exit 0)"), "{text}");
-        assert!(text.contains("warn gui"), "{text}");
+        let shows = doctor(no_backend, Some(true), false);
+        assert!(shows.contains("--- plain (exit 0)"), "{shows}");
+        assert!(shows.contains("warn gui"), "{shows}");
+        // A laptop that only shows a box's windows.
+        let views = doctor(gui, Some(false), true);
+        assert!(views.contains("--- plain (exit 0)"), "{views}");
+        assert!(views.contains("warn gui"), "{views}");
+        if failed {
+            assert!(
+                views.contains("so this machine cannot show a box's windows"),
+                "{views}"
+            );
+        }
     }
-    // OpenH264 missing on a machine without GUI services: no row about it.
+    let nothing = doctor(
+        json!({"path": "/opt/devlanes/devlanes-gui", "installed": false,
+               "expected": "0.3.0", "backend": null, "fix": "devlanes update"}),
+        None,
+        false,
+    );
+    assert!(
+        nothing.contains("devlanes-gui runs gui: true services and shows a box's windows"),
+        "{nothing}"
+    );
+    // OpenH264 that cannot encode and is too old to decode: no row where
+    // nothing is known, the decoding row where this machine shows a box's
+    // windows, both where GUI services run.
     let codecs = json!({"path": "/opt/devlanes/devlanes-gui", "installed": true,
                         "version": "0.3.0", "expected": "0.3.0", "backend": "linux",
                         "fix": "devlanes update", "codecs": {"h264": {}, "problems": [
                             {"codec": "h264", "side": "encode", "reason": "missing_library",
-                             "library": "OpenH264"}]}});
-    let text = doctor(codecs.clone(), None);
+                             "library": "OpenH264"},
+                            {"codec": "h264", "side": "decode", "reason": "decoder_too_old",
+                             "library": "OpenH264", "found": "2.4.1", "supported": "2.6 to 2.7"}]}});
+    let text = doctor(codecs.clone(), None, false);
     assert!(!text.contains("OpenH264"), "{text}");
-    assert!(doctor(codecs, Some(true)).contains("OpenH264"));
+    let views = doctor(codecs.clone(), None, true);
+    assert!(
+        views.contains("decoding") && !views.contains("encoding"),
+        "{views}"
+    );
+    let runs = doctor(codecs, Some(true), false);
+    assert!(
+        runs.contains("decoding") && runs.contains("encoding"),
+        "{runs}"
+    );
 
     // A `devlanes-gui codecs` that gave nothing says why: a warning where GUI
     // services run, a fact elsewhere, never a failure.
@@ -1045,10 +1088,10 @@ fn a_missing_devlanes_gui_fails_doctor_only_for_gui_services() {
         let gui = json!({"path": "/opt/devlanes/devlanes-gui", "installed": true,
                          "version": "0.3.0", "expected": "0.3.0", "backend": "linux",
                          "fix": "devlanes update", "codecs": null, "codecs_error": problem});
-        let warned = doctor(gui.clone(), Some(true));
+        let warned = doctor(gui.clone(), Some(true), false);
         assert!(warned.contains("--- plain (exit 0)"), "{warned}");
         assert!(warned.contains(&format!("warn gui: {said}")), "{warned}");
-        let fact = doctor(gui, None);
+        let fact = doctor(gui, None, false);
         assert!(fact.contains(said) && !fact.contains("warn gui"), "{fact}");
     }
 }

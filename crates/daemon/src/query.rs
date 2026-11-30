@@ -1373,8 +1373,11 @@ impl Inner {
             "user_config": self.user_config_doctor().await,
             // The CLI compares them with the service manager's stop window.
             "stop_timeouts": self.stop_timeouts(),
-            // Whether `devlanes-gui` problems fail the check or only warn.
+            // Whether `devlanes-gui` problems fail the check or only warn:
+            // GUI services of this machine's lanes, and boxes this machine
+            // mirrors that list a GUI port, whose windows its viewer shows.
             "gui_services": self.has_gui_services(),
+            "gui_viewers": self.remote.boxes_have_gui(),
         });
         // An elevated daemon runs every unit elevated; `doctor` warns.
         #[cfg(windows)]

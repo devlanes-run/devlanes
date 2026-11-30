@@ -214,6 +214,11 @@ fn gui_errors_are_worded() {
             3,
         ),
         RpcError::new(
+            "gui_not_gui_service",
+            json!({"lane": "acme@2", "unit": "desktop", "box": "hetzner", "services": []}),
+            3,
+        ),
+        RpcError::new(
             "gui_not_running",
             json!({"lane": "acme@2", "unit": "desktop", "box": null, "state": "stopped"}),
             1,
