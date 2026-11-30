@@ -763,14 +763,15 @@ fn a_pasted_p2p_code_answers_no_question() -> Result<()> {
     // What a user pastes: a fresh pairing code, which the box keeps valid
     // meanwhile, as `y` copies it, with no line break.
     let pasted = p2p_code(&boxed)?;
-    // A pasted `p` asks the client's daemon for a pairing code, and a later
-    // letter may close the modal again, so the daemon's log tells, not the
-    // screen.
+    // A pasted `p` asks the client's daemon for a pairing code, and a `s`
+    // after it for a short one. A later letter may close the modal again,
+    // so the daemon's log tells, not the screen. The daemon logs "issued a
+    // pairing code for peer-to-peer pairing" and "issued a short pairing
+    // code".
     let daemon_log = client.home().join("logs").join("daemon.log");
     let asked_for_a_p2p_code = || {
-        std::fs::read_to_string(&daemon_log)
-            .unwrap_or_default()
-            .contains("issued a pairing code")
+        let log = std::fs::read_to_string(&daemon_log).unwrap_or_default();
+        log.contains("issued a pairing code") || log.contains("issued a short pairing code")
     };
     // Six pastes of a pairing code, every other one into an open question, then
     // `dy` in one write: the question `d` opens and the `y` that answers it,
