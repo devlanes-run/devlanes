@@ -48,9 +48,9 @@ The MCP tools `gui_ls`, `gui_screenshot`, `gui_click`, `gui_type`, `gui_key`, `g
 | Code | Meaning | Next step |
 |---|---|---|
 | `gui_host_missing` | No `devlanes-gui` next to `devlanes`. | Run the command in the hint; `devlanes update` for a script install. |
-| `gui_host_failed`, `gui_unavailable` | The display did not start. With `library` in the data, a system library on Linux is missing or too old. On Windows, reason `no_desktop_session` or `elevated`: the daemon runs outside the signed-in desktop session (a service, SSH) or as administrator. | The user installs the packages the hint names ([Prepare a box for GUI apps](https://devlanes.run/docs/how-to/remote/prepare-a-box-for-gui-apps.md)); otherwise `devlanes doctor`. |
+| `gui_host_failed`, `gui_unavailable` | The display did not start. With `library` in the data, a system library on Linux is missing or too old. | The user installs the packages the hint names ([Prepare a box for GUI apps](https://devlanes.run/docs/how-to/remote/prepare-a-box-for-gui-apps.md)); otherwise `devlanes doctor`. |
 | `gui_window_locked` | The window takes no input: `frozen` (the lane did not thaw within 5 seconds), `waiting` (the app is reopening it) or `resizing`. | Run the hint: `devlanes debug thaw LANE` for a local lane, `devlanes gui ls` for a box's; otherwise take a screenshot and retry. |
-| `gui_no_host` | The service runs on macOS, without a GUI host. | Nothing to drive; its windows are on that machine's desktop. |
+| `gui_no_host` | The service runs without a GUI host: on macOS, or on Windows when `gui.hostless` in `devlanes status --json` is `no_desktop_session` or `elevated` (the daemon runs outside the signed-in desktop session, or as administrator). | Nothing to drive; its windows are on that machine's desktop. |
 | `gui_outside_window` | The coordinates are outside the window. | Take a screenshot for the current size. |
 | `gui_off_in_daemon`, or a `config_error` saying the daemon is from a release without GUI services | The daemon is of a release without GUI services. | Ask the user before `devlanes daemon restart`, which restarts the services. |
 

@@ -216,6 +216,7 @@ impl BoxSide {
         let gui = devlanes_daemon::gui::GuiOptions {
             backend: Some("test-pattern".into()),
             program: tmp.path.join("bin").join("devlanes-gui"),
+            desktop_check: None,
         };
         std::fs::create_dir_all(tmp.path.join("bin")).expect("bin");
         std::fs::write(&gui.program, "").expect("devlanes-gui");

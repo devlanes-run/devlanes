@@ -1370,23 +1370,25 @@ fn gui_checks(gui: &Value, services: bool, viewers: bool) -> Vec<Check> {
 /// Why the daemon's GUI hosts cannot start, where its OS needs a desktop
 /// session for them (Windows): the daemon runs outside the signed-in user's
 /// desktop session (`desktop_session: false`), or as administrator
-/// (`elevated`). A failure where the daemon knows a `gui: true` service;
-/// nothing on a machine that runs none, or has no GUI backend, so a machine
-/// that never uses GUI services sees no line about them.
+/// (`elevated`). GUI services then run without their GUI host, so their
+/// windows cannot be viewed from another machine: a warning where the
+/// daemon knows a `gui: true` service; nothing on a machine that runs none,
+/// or has no GUI backend, so a machine that never uses GUI services sees no
+/// line about them.
 fn gui_host_checks(data: &Value) -> Vec<Check> {
     let gui = &data["gui"];
     let services = data.get("gui_services").and_then(Value::as_bool) == Some(true);
     if !services || gui.get("backend").and_then(Value::as_str).is_none() {
         return Vec::new();
     }
-    let outcome = Outcome::Fail;
+    let consequence = "so gui: true services run without their GUI host and other machines cannot see their windows";
     let mut checks = Vec::new();
     if data.get("desktop_session").and_then(Value::as_bool) == Some(false) {
         checks.push(
             Check::new(
                 "gui",
-                outcome,
-                "the daemon runs outside the signed-in user's desktop session (as a service or over SSH), so gui: true services cannot start",
+                Outcome::Skip,
+                format!("the daemon runs outside the signed-in user's desktop session (as a service or over SSH), {consequence}"),
             )
             .fix("devlanes daemon restart from a terminal on the machine's desktop"),
         );
@@ -1395,8 +1397,8 @@ fn gui_host_checks(data: &Value) -> Vec<Check> {
         checks.push(
             Check::new(
                 "gui",
-                outcome,
-                "the daemon runs as administrator, so gui: true services cannot start",
+                Outcome::Skip,
+                format!("the daemon runs as administrator, {consequence}"),
             )
             .fix("devlanes daemon restart from a terminal that is not elevated"),
         );

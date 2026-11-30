@@ -2065,11 +2065,29 @@ pub(crate) fn gui_note(gui: &devlanes_proto::GuiStatus) -> Option<String> {
         devlanes_proto::GUI_HOST_EXITED => {
             Some("its GUI host exited, so its windows cannot be viewed until it restarts".into())
         }
-        devlanes_proto::GUI_HOST_NONE => Some(
-            "this machine has no GUI host, so its windows open on this machine's desktop".into(),
-        ),
+        devlanes_proto::GUI_HOST_NONE => Some(match gui.hostless.as_deref() {
+            Some(why) => gui_hostless(why),
+            None => {
+                "this machine has no GUI host, so its windows open on this machine's desktop".into()
+            }
+        }),
         _ => None,
     }
+}
+
+/// Why a machine with a GUI host runs a GUI service without one, by its
+/// `GuiStatus::hostless` word.
+pub(crate) fn gui_hostless(why: &str) -> String {
+    let cause = match why {
+        devlanes_proto::GUI_HOSTLESS_ELEVATED => "the daemon runs as administrator",
+        devlanes_proto::GUI_HOSTLESS_NO_DESKTOP => {
+            "the daemon runs outside the signed-in desktop session (as a service or over SSH)"
+        }
+        _ => "the daemon cannot run its GUI host",
+    };
+    format!(
+        "{cause}, so it runs without its GUI host: its windows open on this machine's desktop and cannot be viewed from another machine; devlanes doctor says what to do"
+    )
 }
 
 /// What a running GUI host's missing codecs mean for its windows: a note per
@@ -2841,10 +2859,14 @@ pub(crate) fn reason(code: &str, data: &Value, lane: &str, unit: &str) -> (Strin
                 Some(Hint::command(["restart", &format!("{lane}:{unit}")])),
             )
         }
-        "gui_no_backend" => (
-            "this machine has no GUI host, so its windows open on this machine's desktop".into(),
-            None,
-        ),
+        "gui_no_backend" => match data.get("reason").and_then(Value::as_str) {
+            Some(why) => (gui_hostless(why), Some(Hint::command(["doctor"]))),
+            None => (
+                "this machine has no GUI host, so its windows open on this machine's desktop"
+                    .into(),
+                None,
+            ),
+        },
         "helper_missing" | "sudo_denied" | "helper_outdated" | "helper_revision_outdated" => {
             let hosts: Vec<String> = list(data, "hosts").iter().map(display_value).collect();
             let problem = match code {

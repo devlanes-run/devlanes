@@ -29,10 +29,38 @@ pub(crate) async fn options() -> GuiOptions {
     let program = tokio::task::spawn_blocking(program)
         .await
         .unwrap_or_else(|_| PathBuf::from(devlanes_update::install::GUI_BINARY));
+    let backend = backend();
+    let desktop_check = desktop_check(backend.as_deref());
     GuiOptions {
-        backend: backend(),
+        backend,
         program,
+        desktop_check,
     }
+}
+
+/// For the Windows backend, which shows the user's own desktop: the check
+/// that this daemon can run it now.
+fn desktop_check(backend: Option<&str>) -> Option<fn() -> Option<&'static str>> {
+    #[cfg(windows)]
+    if backend == Some("windows") {
+        return Some(windows_desktop_problem);
+    }
+    let _ = backend;
+    None
+}
+
+/// Why this daemon cannot run the Windows GUI host now: it runs as
+/// administrator (also an administrator account without UAC, and when the
+/// answer cannot be read), or outside the signed-in user's desktop session.
+#[cfg(windows)]
+fn windows_desktop_problem() -> Option<&'static str> {
+    if devlanes_sys_windows::token::elevated().unwrap_or(true) {
+        return Some(devlanes_proto::GUI_HOSTLESS_ELEVATED);
+    }
+    if !devlanes_sys_windows::cert::interactive_desktop().unwrap_or(false) {
+        return Some(devlanes_proto::GUI_HOSTLESS_NO_DESKTOP);
+    }
+    None
 }
 
 /// The backend GUI hosts run on this machine, or `None` when this OS has

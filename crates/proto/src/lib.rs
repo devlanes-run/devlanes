@@ -988,7 +988,19 @@ pub struct GuiStatus {
     /// host runs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub viewer: Option<GuiViewerProblem>,
+    /// Why a machine that has a GUI host runs this unit without one
+    /// ([`GUI_HOST_NONE`]): [`GUI_HOSTLESS_NO_DESKTOP`] or
+    /// [`GUI_HOSTLESS_ELEVATED`] for a Windows daemon that cannot show the
+    /// user's desktop; absent on a machine without a GUI host. Clients word it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hostless: Option<String>,
 }
+
+/// [`GuiStatus::hostless`]: the daemon runs outside the signed-in user's
+/// desktop session (a service, an SSH session).
+pub const GUI_HOSTLESS_NO_DESKTOP: &str = "no_desktop_session";
+/// [`GuiStatus::hostless`]: the daemon runs as administrator.
+pub const GUI_HOSTLESS_ELEVATED: &str = "elevated";
 
 /// Why auto-open's viewer of a GUI service did not open its windows, as
 /// [`GuiStatus::viewer`] reports it. Auto-open does not try again in the

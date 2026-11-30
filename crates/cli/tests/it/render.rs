@@ -1103,10 +1103,10 @@ fn a_missing_devlanes_gui_fails_doctor_only_for_gui_services() {
     }
 }
 
-/// A Windows daemon outside the desktop session, or elevated, cannot start
-/// GUI hosts: doctor fails where the daemon knows a `gui: true` service,
-/// and says nothing about GUI services where it knows none or there is no
-/// GUI backend.
+/// A Windows daemon outside the desktop session, or elevated, runs GUI
+/// services without their GUI host: doctor warns, with the fix, where the
+/// daemon knows a `gui: true` service, and says nothing about GUI services
+/// where it knows none or there is no GUI backend.
 #[test]
 fn a_daemon_that_cannot_start_gui_hosts_is_reported() {
     let doctor = |desktop: bool, elevated: bool, services: bool, backend: Value| {
@@ -1122,26 +1122,22 @@ fn a_daemon_that_cannot_start_gui_hosts_is_reported() {
         render_text(Method::Doctor, &data)
     };
     let ssh = doctor(false, false, true, json!("windows"));
-    assert!(ssh.contains("--- plain (exit 1)"), "{ssh}");
+    assert!(ssh.contains("--- plain (exit 0)"), "{ssh}");
     assert!(
-        ssh.contains("outside the signed-in user's desktop session"),
+        ssh.contains("warn gui: the daemon runs outside the signed-in user's desktop session"),
         "{ssh}"
     );
     let admin = doctor(true, true, true, json!("windows"));
-    assert!(admin.contains("--- plain (exit 1)"), "{admin}");
     assert!(
-        admin.contains("fail gui: the daemon runs as administrator"),
+        admin.contains("warn gui: the daemon runs as administrator"),
         "{admin}"
     );
     // A machine that never runs GUI services hears nothing of them.
     let unused = doctor(false, true, false, json!("windows"));
     assert!(unused.contains("--- plain (exit 0)"), "{unused}");
-    assert!(
-        !unused.contains("gui: true services cannot start"),
-        "{unused}"
-    );
+    assert!(!unused.contains("without their GUI host"), "{unused}");
     let fine = doctor(true, false, true, json!("windows"));
-    assert!(!fine.contains("cannot start"), "{fine}");
+    assert!(!fine.contains("without their GUI host"), "{fine}");
     let no_backend = doctor(false, false, true, Value::Null);
     assert!(!no_backend.contains("desktop session"), "{no_backend}");
 }

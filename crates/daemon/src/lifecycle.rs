@@ -2378,7 +2378,10 @@ impl Inner {
         } else {
             runner.spawn(spec).await
         };
-        let no_backend = matches!(gui, GuiStart::NoBackend);
+        let no_backend = match gui {
+            GuiStart::NoBackend(hostless) => Some(hostless),
+            _ => None,
+        };
         let (managed, gui) = match (spawned, gui) {
             (Ok(managed), GuiStart::Host(host)) => {
                 let (unit, events) = host.attach(managed);
@@ -2406,15 +2409,18 @@ impl Inner {
         };
         let gui_state = match &gui {
             Some((unit, _)) => Some(unit.state()),
-            None if no_backend => Some(crate::gui::GuiState::without_host(
-                devlanes_proto::GUI_HOST_NONE,
-            )),
-            // A GUI service whose host was skipped, as for a missing working
-            // directory, which its own spawn reports.
-            None if request.gui => Some(crate::gui::GuiState::without_host(
-                devlanes_proto::GUI_HOST_STOPPED,
-            )),
-            None => None,
+            None => match no_backend {
+                Some(Some(why)) => Some(crate::gui::GuiState::hostless(why)),
+                Some(None) => Some(crate::gui::GuiState::without_host(
+                    devlanes_proto::GUI_HOST_NONE,
+                )),
+                // A GUI service whose host was skipped, as for a missing
+                // working directory, which its own spawn reports.
+                None if request.gui => Some(crate::gui::GuiState::without_host(
+                    devlanes_proto::GUI_HOST_STOPPED,
+                )),
+                None => None,
+            },
         };
         let identity = managed.identity();
         tracing::debug!(unit = %request.name, pid = identity.map(|i| i.pid), "spawned");

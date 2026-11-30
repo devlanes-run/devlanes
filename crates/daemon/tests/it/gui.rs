@@ -65,6 +65,7 @@ async fn gui_harness_at(
             gui: Some(GuiOptions {
                 backend: backend.map(str::to_owned),
                 program,
+                desktop_check: None,
             }),
             ..setup
         },
@@ -231,6 +232,7 @@ async fn a_gui_host_starts_before_its_unit_and_stops_after_it() {
                 codecs: Vec::new(),
                 x11: None,
                 viewer: None,
+                hostless: None,
             })
         );
         assert!(unit(&h, &main, "api").await.gui.is_none());
@@ -888,6 +890,53 @@ async fn without_a_backend_a_gui_service_runs_without_a_host() {
         .expect("edit");
         let drift = unit(&h, &main, "desktop").await.drift.expect("drift");
         assert!(drift.fields.contains(&"gui".to_owned()), "{drift:?}");
+        h.close().await;
+    })
+    .await
+    .expect("timeout");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+/// A Windows daemon that runs elevated, or outside the desktop session,
+/// cannot run its desktop backend: the GUI service starts all the same,
+/// without a host, and its status and `debug why` carry the reason.
+async fn a_daemon_that_cannot_show_the_desktop_runs_gui_services_without_a_host() {
+    tokio::time::timeout(LIMIT, async {
+        let tmp = temp();
+        let main = repo(&tmp.path, "r", CONFIG);
+        let program = tmp.path.join("bin").join("devlanes-gui");
+        std::fs::create_dir_all(program.parent().expect("dir")).expect("bin");
+        std::fs::write(&program, "").expect("devlanes-gui");
+        let h = harness(
+            &tmp.path.join("home"),
+            Setup {
+                user: crate::pool("17350-17399"),
+                gui: Some(GuiOptions {
+                    backend: Some("test-pattern".into()),
+                    program,
+                    desktop_check: Some(|| Some(devlanes_proto::GUI_HOSTLESS_ELEVATED)),
+                }),
+                ..Setup::default()
+            },
+        )
+        .await;
+        h.call(Method::Start, json!({}), cx(&main))
+            .await
+            .expect("start");
+        assert!(h.runner.hosts().is_empty());
+        let desktop = unit(&h, &main, "desktop").await;
+        assert_eq!(desktop.state, "ready");
+        let gui = desktop.gui.expect("a GUI service");
+        assert_eq!(gui.host, devlanes_proto::GUI_HOST_NONE);
+        assert_eq!(gui.hostless.as_deref(), Some("elevated"));
+        let reasons = why(&h, &main, "desktop").await;
+        assert!(
+            reasons
+                .iter()
+                .any(|reason| reason["code"] == "gui_no_backend"
+                    && reason["data"]["reason"] == "elevated"),
+            "{reasons:?}"
+        );
         h.close().await;
     })
     .await

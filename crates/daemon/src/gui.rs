@@ -90,6 +90,12 @@ pub struct GuiOptions {
     pub backend: Option<String>,
     /// The `devlanes-gui` executable, next to the running `devlanes`.
     pub program: PathBuf,
+    /// For a backend on the user's own desktop (Windows): why this daemon
+    /// cannot run it now, as a [`GuiStatus::hostless`] word, read before
+    /// each host starts. With a reason the service runs without a host, as
+    /// on a machine without a backend, since its app does not need one to
+    /// run there; `None` for backends with a display of their own.
+    pub desktop_check: Option<fn() -> Option<&'static str>>,
 }
 
 /// Why a GUI host did not come up. Every case fails the unit before its
@@ -236,6 +242,8 @@ struct Facts {
     restarting: bool,
     /// Why auto-open's viewer of this run did not open its windows.
     viewer: Option<GuiViewerProblem>,
+    /// Why a machine with a GUI backend runs this unit without a host.
+    hostless: Option<&'static str>,
 }
 
 /// A GUI service run's host as status and `debug why` read it.
@@ -264,6 +272,14 @@ impl GuiState {
         Self::with(word, None)
     }
 
+    /// A run without a host on a machine whose backend this daemon cannot
+    /// run now, for the [`GuiStatus::hostless`] reason `why`.
+    pub(crate) fn hostless(why: &'static str) -> Arc<Self> {
+        let state = Self::with(devlanes_proto::GUI_HOST_NONE, None);
+        state.facts().hostless = Some(why);
+        state
+    }
+
     /// A run with these facts.
     fn with(host: &'static str, real_desktop: Option<bool>) -> Arc<Self> {
         Arc::new(Self(Mutex::new(Facts {
@@ -275,6 +291,7 @@ impl GuiState {
             stderr: String::new(),
             restarting: false,
             viewer: None,
+            hostless: None,
         })))
     }
 
@@ -335,6 +352,7 @@ impl GuiState {
             },
             x11: facts.x11.clone().filter(|_| running),
             viewer: facts.viewer.clone().filter(|_| running),
+            hostless: facts.hostless.map(str::to_owned),
         }
     }
 
@@ -351,7 +369,13 @@ impl GuiState {
                     "stderr": facts.stderr,
                 }),
             )),
-            devlanes_proto::GUI_HOST_NONE => Some(("gui_no_backend", json!({}))),
+            devlanes_proto::GUI_HOST_NONE => Some((
+                "gui_no_backend",
+                match facts.hostless {
+                    Some(why) => json!({ "reason": why }),
+                    None => json!({}),
+                },
+            )),
             _ => None,
         }
     }
@@ -957,8 +981,10 @@ pub(crate) enum GuiStart {
     /// service whose own spawn will fail first (its working directory is
     /// missing), which status shows as a stopped host.
     NotGui,
-    /// A GUI service on a machine without a GUI backend: it runs as before.
-    NoBackend,
+    /// A GUI service on a machine without a GUI backend, or whose daemon
+    /// cannot run its backend now (the [`GuiStatus::hostless`] word): it
+    /// runs as before, without a host.
+    NoBackend(Option<&'static str>),
     /// The host runs and its variables are in the unit's launch.
     Host(Box<StartedHost>),
 }
@@ -977,15 +1003,19 @@ impl Inner {
         if !request.gui || request.kind != Kind::Service {
             return Ok(GuiStart::NotGui);
         }
-        let Some(backend) = self.opts.gui.backend.as_deref() else {
+        let hostless = self.opts.gui.desktop_check.and_then(|check| check());
+        let backend = self.opts.gui.backend.as_deref();
+        let (Some(backend), None) = (backend, hostless) else {
             let mut launch = LaunchRecord {
                 env: crate::lifecycle::copy_env(&request.launch.env),
                 notes: request.launch.notes.clone(),
                 left_out: request.launch.left_out.clone(),
             };
-            launch.notes.push(NO_BACKEND_NOTE.to_owned());
+            if hostless.is_none() {
+                launch.notes.push(NO_BACKEND_NOTE.to_owned());
+            }
             request.launch = Arc::new(launch);
-            return Ok(GuiStart::NoBackend);
+            return Ok(GuiStart::NoBackend(hostless));
         };
         let Some(port) = request.ports.get(devlanes_core::ports::GUI_PORT).copied() else {
             return Err(crate::units::internal(

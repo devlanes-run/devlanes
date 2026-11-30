@@ -53,7 +53,8 @@ pub fn check() -> Result<(), BackendError> {
             });
         }
     }
-    if token::elevated().unwrap_or(false) {
+    // An answer that cannot be read counts as elevated.
+    if token::elevated().unwrap_or(true) {
         return Err(unavailable(
             Unavailable::Elevated,
             "this process runs as administrator",
