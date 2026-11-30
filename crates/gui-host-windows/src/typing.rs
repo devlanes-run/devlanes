@@ -91,6 +91,35 @@ pub(crate) fn text(text: &str, down: &[Modifier]) -> Vec<Input> {
     out
 }
 
+/// The most UTF-16 units of text typed in one `SendInput` call: two events
+/// each, plus the mask and every modifier released and pressed again, stay
+/// under the 512 events `input::send` hands Windows at once, so each chunk
+/// reaches the input queue whole.
+pub(crate) const CHUNK_UNITS: usize = 240;
+
+/// `text` cut into chunks of at most `max_units` UTF-16 units, on character
+/// boundaries and never inside a CRLF line break, which would type two
+/// Enters.
+pub(crate) fn chunks(text: &str, max_units: usize) -> Vec<&str> {
+    let mut chunks = Vec::new();
+    let (mut start, mut units) = (0, 0);
+    let mut previous = None;
+    for (at, character) in text.char_indices() {
+        let width = character.len_utf16();
+        let splits_crlf = previous == Some('\r') && character == '\n';
+        if units + width > max_units && at > start && !splits_crlf {
+            chunks.push(&text[start..at]);
+            (start, units) = (at, 0);
+        }
+        units += width;
+        previous = Some(character);
+    }
+    if start < text.len() {
+        chunks.push(&text[start..]);
+    }
+    chunks
+}
+
 /// Presses `scan` with exactly the modifiers `wanted` (the viewer's) held:
 /// modifiers that are `down` without being wanted (the person's at the
 /// machine) are released around the press and pressed again after it, and
@@ -232,6 +261,42 @@ mod tests {
         assert_eq!(got, want);
         // With nothing held there is nothing to release or restore.
         assert_eq!(describe(&text("a", &[])), ["a down", "a up"]);
+    }
+
+    /// A long text is cut on character boundaries into chunks of at most
+    /// the given units, a CRLF and a surrogate pair kept whole, and every
+    /// chunk typed with modifiers held is one call that lifts them first and
+    /// presses them again last, within the events Windows takes at once.
+    #[test]
+    fn long_text_goes_in_whole_chunks() {
+        assert_eq!(chunks("abcdef", 4), ["abcd", "ef"]);
+        assert_eq!(chunks("abc\r\nd", 4), ["abc\r\n", "d"]);
+        assert_eq!(chunks("abc😀d", 4), ["abc", "😀d"]);
+        assert!(chunks("", 4).is_empty());
+        let text = "αβγ😀\r\n".repeat(300);
+        let pieces = chunks(&text, CHUNK_UNITS);
+        assert_eq!(pieces.concat(), text);
+        let held = Modifier::ALL;
+        for piece in pieces {
+            let sent = super::text(piece, &held);
+            assert!(sent.len() <= 512, "{} events", sent.len());
+            assert_eq!(
+                sent.first(),
+                Some(&Input::Virtual {
+                    key: MASK_KEY,
+                    down: true
+                })
+            );
+            let last = held.last().expect("a modifier").scan();
+            assert_eq!(
+                sent.last(),
+                Some(&Input::Scan {
+                    code: last.code,
+                    extended: last.extended,
+                    down: true
+                })
+            );
+        }
     }
 
     /// A shortcut from a viewer that holds Control gets exactly Control: a

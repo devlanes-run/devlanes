@@ -184,8 +184,11 @@ struct Host {
     frozen: bool,
     /// The buttons this host holds down.
     buttons: Buttons,
-    /// The keys this host holds down for viewers, modifiers included.
-    keys: Vec<KeyCode>,
+    /// The frame of the window the held buttons went down on, for a drag.
+    pressed_at: Option<Rect>,
+    /// The keys this host holds down for viewers, modifiers included, with
+    /// the scan code each went down as (its layout's key for its character).
+    keys: Vec<(KeyCode, keys::Scan)>,
     repeater: Repeater,
     cursor: Option<Cursor>,
     next_scan: Instant,
@@ -218,6 +221,7 @@ impl Host {
             next_id: 1,
             frozen: false,
             buttons: Buttons::NONE,
+            pressed_at: None,
             keys: Vec::new(),
             repeater: Repeater::new(delay, interval),
             cursor: None,
@@ -260,6 +264,16 @@ impl Host {
         self.windows
             .iter()
             .position(|w| lock(&w.stream).info().id == id)
+    }
+
+    /// Whether tracked window `index` is still what it was: its handle names
+    /// a window of the same process, and that process is still the unit's.
+    /// Checked right before the host changes a window, since Windows may
+    /// give a destroyed window's handle to a new window of another program
+    /// before the next rescan notices.
+    fn current(&self, index: usize) -> bool {
+        let tracked = &self.windows[index];
+        desktop::pid_of(tracked.window) == Some(tracked.pid) && self.shared.owns(tracked.pid)
     }
 
     /// Whether `window` belongs to one of the unit's processes.
@@ -531,7 +545,9 @@ impl Host {
             Command::Text { window, text } => self.text(window, &text),
             Command::Resize { window, size, id } => self.resize(window, size, id),
             Command::Close { window } => {
-                if let Some(index) = self.index_of(window) {
+                if let Some(index) = self.index_of(window)
+                    && self.current(index)
+                {
                     desktop::close(self.windows[index].window);
                 }
             }
@@ -646,7 +662,7 @@ impl Host {
         };
         let handle = self.windows[index].window;
         let facts = desktop::facts(handle);
-        if facts.as_ref().is_none_or(|f| f.minimized) {
+        if !self.current(index) || facts.as_ref().is_none_or(|f| f.minimized) {
             self.with_stream(index, |stream, out| stream.refuse_resize(id, out));
             return;
         }
@@ -708,6 +724,9 @@ impl Host {
         if reaches(self) {
             return true;
         }
+        if !self.current(index) {
+            return false;
+        }
         let window = self.windows[index].window;
         if !desktop::bring_to_front(window) {
             // Windows lets the process that sent the last input take the
@@ -746,27 +765,38 @@ impl Host {
             Some((index, bounds))
         });
         if let Some((index, bounds)) = target {
-            let ours_at = |x, y| desktop::window_at(x, y).is_some_and(|w| self.belongs(w));
-            let Some((x, y)) = aim(
+            let aim = Aim {
                 bounds,
-                pointer.position,
-                before,
-                !pressed.is_empty(),
-                ours_at,
-            ) else {
+                pressed_at: self.pressed_at,
+                position: pointer.position,
+                held: before,
+                pressing: !pressed.is_empty(),
+            };
+            let ours_at = |x, y| desktop::window_at(x, y).is_some_and(|w| self.belongs(w));
+            let Some((x, y)) = place(aim, ours_at, desktop::on_monitor) else {
+                // Nowhere to put the pointer; what was let go of still is,
+                // where the pointer is.
+                inputs.extend(buttons(released, false));
+                self.buttons = Buttons(before.0 & !released.0);
+                self.send_pointer(&inputs);
                 return;
             };
             inputs.push(Input::MoveTo { x, y });
             let mut accepted = pressed;
             if !pressed.is_empty() {
                 let window = self.windows[index].window;
-                if desktop::facts(window).is_some_and(|f| f.minimized) {
+                if !self.current(index) {
+                    accepted = Buttons::NONE;
+                } else if desktop::facts(window).is_some_and(|f| f.minimized) {
                     // Restored, it has its old place; the next press lands.
                     desktop::restore(window);
                     accepted = Buttons::NONE;
                 } else if self.elevated(index) || !self.bring_forward(index, Some((x, y))) {
                     accepted = Buttons::NONE;
                 }
+            }
+            if before.is_empty() && !accepted.is_empty() {
+                self.pressed_at = Some(bounds);
             }
             inputs.extend(buttons(released, false));
             inputs.extend(buttons(accepted, true));
@@ -777,7 +807,16 @@ impl Host {
             inputs.extend(buttons(released, false));
             self.buttons = Buttons(before.0 & !released.0);
         }
-        if let Err(error) = input::send(&inputs) {
+        self.send_pointer(&inputs);
+    }
+
+    /// Sends pointer `inputs`, and forgets where a drag started once every
+    /// button is up.
+    fn send_pointer(&mut self, inputs: &[Input]) {
+        if self.buttons.is_empty() {
+            self.pressed_at = None;
+        }
+        if let Err(error) = input::send(inputs) {
             tracing::debug!(%error, "Windows took no pointer input");
         }
     }
@@ -794,7 +833,10 @@ impl Host {
             bounds.left + wheel.position.x,
             bounds.top + wheel.position.y,
         );
-        if !desktop::window_at(x, y).is_some_and(|w| self.belongs(w)) {
+        // As plain motion: nowhere another program covers, nowhere off the
+        // monitors.
+        if !desktop::window_at(x, y).is_some_and(|w| self.belongs(w)) || !desktop::on_monitor(x, y)
+        {
             return;
         }
         let notches = |delta: f32| match wheel.unit {
@@ -826,13 +868,11 @@ impl Host {
 
     /// A physical key went down or up.
     fn key(&mut self, key: Key) {
-        let Some(scan) = keys::scan(key.code) else {
-            return;
-        };
         if !key.down {
-            if let Some(at) = self.keys.iter().position(|code| *code == key.code) {
-                self.keys.remove(at);
+            if let Some(at) = self.keys.iter().position(|(code, _)| *code == key.code) {
+                let (_, scan) = self.keys.remove(at);
                 self.repeater.release(key.code);
+                // The key it went down as, whatever layout is in front now.
                 let up = [Input::Scan {
                     code: scan.code,
                     extended: scan.extended,
@@ -844,7 +884,7 @@ impl Host {
             }
             return;
         }
-        if self.keys.contains(&key.code) {
+        if self.keys.iter().any(|(code, _)| *code == key.code) {
             return;
         }
         let Some(index) = self.index_of(key.window) else {
@@ -853,6 +893,11 @@ impl Host {
         if self.elevated(index) || !self.bring_forward(index, None) {
             return;
         }
+        // The layout of the window in front, which translates the key.
+        let layout = HostLayout(desktop::foreground().and_then(input::Layout::of));
+        let Some(scan) = keys::mapped(key.code, &layout) else {
+            return;
+        };
         let inputs = match Modifier::of(key.code) {
             Some(_) => vec![Input::Scan {
                 code: scan.code,
@@ -860,32 +905,53 @@ impl Host {
                 down: true,
             }],
             None => {
-                let wanted: Vec<Modifier> =
-                    self.keys.iter().filter_map(|c| Modifier::of(*c)).collect();
                 self.repeater.press(key.code, Instant::now());
-                typing::key_press(scan, &wanted, &Self::modifiers_down())
+                typing::key_press(scan, &self.viewer_modifiers(), &Self::modifiers_down())
             }
         };
-        self.keys.push(key.code);
+        self.keys.push((key.code, scan));
         if let Err(error) = input::send(&inputs) {
             tracing::debug!(%error, "Windows took no key press");
         }
     }
 
-    /// Repeats the held key `code`, while one of the unit's windows has the
-    /// keyboard.
+    /// The modifiers viewers hold through this host.
+    fn viewer_modifiers(&self) -> Vec<Modifier> {
+        self.keys
+            .iter()
+            .filter_map(|(code, _)| Modifier::of(*code))
+            .collect()
+    }
+
+    /// Repeats the held key `code` as it went down, with its modifiers,
+    /// while one of the unit's windows has the keyboard.
     fn repeat(&mut self, code: KeyCode) {
         let ours = desktop::foreground().is_some_and(|w| self.belongs(w));
-        let Some(press) = repeat_press(code, ours, self.frozen) else {
+        let held = self
+            .keys
+            .iter()
+            .find(|(held, _)| *held == code)
+            .map(|(_, scan)| *scan);
+        let wanted = self.viewer_modifiers();
+        let inputs = held.and_then(|scan| {
+            repeat_inputs(scan, ours, self.frozen, &wanted, &Self::modifiers_down())
+        });
+        let Some(inputs) = inputs else {
             self.repeater.stop();
             return;
         };
-        if input::send(&[press]).is_err() {
+        if input::send(&inputs).is_err() {
             self.repeater.stop();
         }
     }
 
-    /// Types `text` into the window as given.
+    /// Types `text` into the window as given, a chunk at a time. Each chunk
+    /// is one `SendInput` call that lifts the modifiers held at that moment
+    /// and presses them again, so a modifier the person let go of meanwhile
+    /// is not pressed again later; before each chunk after the first the
+    /// unit's window must still be in front, or the rest is dropped, so text
+    /// never goes on into a window the person switched to. A viewer is not
+    /// told: the protocol has no answer for input a host dropped.
     fn text(&mut self, window: WindowId, text: &str) {
         let Some(index) = self.index_of(window) else {
             return;
@@ -893,8 +959,21 @@ impl Host {
         if self.elevated(index) || !self.bring_forward(index, None) {
             return;
         }
-        if let Err(error) = input::send(&typing::text(text, &Self::modifiers_down())) {
-            tracing::debug!(%error, "Windows took no text");
+        for (at, chunk) in typing::chunks(text, typing::CHUNK_UNITS)
+            .into_iter()
+            .enumerate()
+        {
+            let ours = desktop::foreground().is_some_and(|w| self.belongs(w));
+            if at > 0 && (!ours || self.frozen) {
+                tracing::warn!(
+                    "the unit's window left the front while text was typed; the rest of the text was dropped"
+                );
+                return;
+            }
+            if let Err(error) = input::send(&typing::text(chunk, &Self::modifiers_down())) {
+                tracing::debug!(%error, "Windows took no text");
+                return;
+            }
         }
     }
 
@@ -933,14 +1012,12 @@ impl Host {
     /// pointer is let go of, and the captures end.
     fn stop(&mut self) {
         let mut inputs: Vec<Input> = buttons(self.buttons, false).collect();
-        for code in self.keys.drain(..).rev() {
-            if let Some(scan) = keys::scan(code) {
-                inputs.push(Input::Scan {
-                    code: scan.code,
-                    extended: scan.extended,
-                    down: false,
-                });
-            }
+        for (_, scan) in self.keys.drain(..).rev() {
+            inputs.push(Input::Scan {
+                code: scan.code,
+                extended: scan.extended,
+                down: false,
+            });
         }
         if !inputs.is_empty() {
             let _ = input::send(&inputs);
@@ -973,40 +1050,83 @@ fn buttons(held: Buttons, down: bool) -> impl Iterator<Item = Input> {
     .map(move |(_, button)| Input::Button { button, down })
 }
 
-/// Where the pointer goes for `position` in a window whose visible frame is
-/// `bounds`, with `held` the buttons held before and `pressing` whether a
-/// button goes down now: a drag (buttons held) stays inside the window,
-/// since past its edge lies another program; plain motion over a spot where
-/// `ours_at` says another program covers the window goes nowhere (`None`),
-/// so the person's pointer is not moved over that program. A press goes
-/// where it is aimed; the caller brings the window forward first.
-fn aim(
+/// What a pointer event is aimed at.
+#[derive(Debug, Clone, Copy)]
+struct Aim {
+    /// The window's visible frame now.
     bounds: Rect,
+    /// Its frame when the buttons held now went down. Positions of a drag
+    /// are placed against it: once a press on a title bar starts Windows'
+    /// move loop the window follows the pointer, and placing each step
+    /// against where the window is now would add every step to the last.
+    pressed_at: Option<Rect>,
+    /// The position in the window's picture.
     position: Point,
+    /// The buttons held before this event.
     held: Buttons,
+    /// A button goes down now.
     pressing: bool,
-    ours_at: impl FnOnce(i32, i32) -> bool,
-) -> Option<(i32, i32)> {
-    let (x, y) = (bounds.left + position.x, bounds.top + position.y);
-    if !held.is_empty() {
-        return Some((
-            x.clamp(bounds.left, bounds.right - 1),
-            y.clamp(bounds.top, bounds.bottom - 1),
-        ));
-    }
-    (pressing || ours_at(x, y)).then_some((x, y))
 }
 
-/// The repeat of the held key `code`, or `None` when it stops: the unit's
-/// window lost the foreground (`ours` false), so a repeat would type into
-/// another program, or the lane is frozen.
-fn repeat_press(code: KeyCode, ours: bool, frozen: bool) -> Option<Input> {
-    let scan = keys::scan(code).filter(|_| ours && !frozen)?;
-    Some(Input::Scan {
-        code: scan.code,
-        extended: scan.extended,
-        down: true,
-    })
+/// Where the pointer goes for `aim`, or `None` for nowhere: a drag (buttons
+/// held) stays inside the frame it started on, since past its edge lies
+/// another program; plain motion over a spot where `ours_at` says another
+/// program covers the window goes nowhere, so the person's pointer is not
+/// moved over that program; and a point on no monitor (`on_monitor`), such
+/// as part of a window off the screen, goes nowhere, since `SendInput`
+/// would put it at the nearest screen edge, on another program. A press
+/// goes where it is aimed; the caller brings the window forward first.
+fn place(
+    aim: Aim,
+    ours_at: impl FnOnce(i32, i32) -> bool,
+    on_monitor: impl FnOnce(i32, i32) -> bool,
+) -> Option<(i32, i32)> {
+    let dragging = !aim.held.is_empty();
+    let bounds = match aim.pressed_at {
+        Some(pressed_at) if dragging => pressed_at,
+        _ => aim.bounds,
+    };
+    let (mut x, mut y) = (bounds.left + aim.position.x, bounds.top + aim.position.y);
+    if dragging {
+        x = x.clamp(bounds.left, bounds.right - 1);
+        y = y.clamp(bounds.top, bounds.bottom - 1);
+    } else if !aim.pressing && !ours_at(x, y) {
+        return None;
+    }
+    on_monitor(x, y).then_some((x, y))
+}
+
+/// The repeat of the held key `scan`, with exactly the `wanted` modifiers
+/// as its first press had them while the modifiers `down` are held now, or
+/// `None` when it stops: the unit's window lost the foreground (`ours`
+/// false), so a repeat would type into another program, or the lane is
+/// frozen.
+fn repeat_inputs(
+    scan: keys::Scan,
+    ours: bool,
+    frozen: bool,
+    wanted: &[Modifier],
+    down: &[Modifier],
+) -> Option<Vec<Input>> {
+    (ours && !frozen).then(|| typing::key_press(scan, wanted, down))
+}
+
+/// A Windows keyboard layout as the key mapping reads it.
+struct HostLayout(Option<input::Layout>);
+
+impl keys::LayoutKeys for HostLayout {
+    /// The key that types `character` in the layout with no modifier.
+    fn unshifted(&self, character: char) -> Option<keys::Scan> {
+        let mut unit = [0_u16; 2];
+        let [unit] = character.encode_utf16(&mut unit) else {
+            return None;
+        };
+        let key = self.0?.key_for(*unit)?;
+        (key.shift_state == 0).then_some(keys::Scan {
+            code: key.code,
+            extended: key.extended,
+        })
+    }
 }
 
 /// The protocol's shape for a system cursor; a cursor a program drew
@@ -1048,41 +1168,122 @@ mod tests {
             right: 300,
             bottom: 150,
         };
+        // The same window after Windows' move loop took it 50 pixels right.
+        let moved = Rect {
+            left: 150,
+            right: 350,
+            ..bounds
+        };
         let point = Point::new;
+        let (left, none) = (Buttons::LEFT, Buttons::NONE);
+        // (now, pressed at, position, held, pressing, covered, on a monitor, expected)
         let cases = [
-            // (position, held, pressing, covered, expected)
-            (point(-40, 10), Buttons::LEFT, false, true, Some((100, 60))),
             (
+                bounds,
+                Some(bounds),
+                point(-40, 10),
+                left,
+                false,
+                true,
+                true,
+                Some((100, 60)),
+            ),
+            (
+                bounds,
+                Some(bounds),
                 point(250, 130),
-                Buttons::LEFT,
+                left,
                 false,
                 false,
+                true,
                 Some((299, 149)),
             ),
-            (point(20, 20), Buttons::NONE, false, true, None),
-            (point(20, 20), Buttons::NONE, false, false, Some((120, 70))),
-            (point(20, 20), Buttons::NONE, true, true, Some((120, 70))),
+            // A title bar drag: placed against where the window was pressed.
+            (
+                moved,
+                Some(bounds),
+                point(30, 5),
+                left,
+                false,
+                false,
+                true,
+                Some((130, 55)),
+            ),
+            (
+                moved,
+                None,
+                point(30, 5),
+                none,
+                false,
+                false,
+                true,
+                Some((180, 55)),
+            ),
+            (bounds, None, point(20, 20), none, false, true, true, None),
+            (
+                bounds,
+                None,
+                point(20, 20),
+                none,
+                false,
+                false,
+                true,
+                Some((120, 70)),
+            ),
+            (
+                bounds,
+                None,
+                point(20, 20),
+                none,
+                true,
+                true,
+                true,
+                Some((120, 70)),
+            ),
+            // Part of the window off every monitor: nothing, press or not.
+            (bounds, None, point(20, 20), none, true, false, false, None),
+            (
+                bounds,
+                Some(bounds),
+                point(20, 20),
+                left,
+                false,
+                false,
+                false,
+                None,
+            ),
         ];
-        for (position, held, pressing, covered, expected) in cases {
-            let got = aim(bounds, position, held, pressing, |_, _| !covered);
-            assert_eq!(got, expected, "{position:?} held {held:?}");
+        for (now, pressed_at, position, held, pressing, covered, monitor, expected) in cases {
+            let aim = Aim {
+                bounds: now,
+                pressed_at,
+                position,
+                held,
+                pressing,
+            };
+            let got = place(aim, |_, _| !covered, |_, _| monitor);
+            assert_eq!(got, expected, "{aim:?}");
         }
     }
 
-    /// A held key repeats while the unit's window has the keyboard, and
-    /// stops once another window is in front or the lane froze.
+    /// A held key repeats while the unit's window has the keyboard, with
+    /// the modifiers of its first press (a Ctrl the person holds is lifted
+    /// around it), and stops once another window is in front or the lane
+    /// froze.
     #[test]
     fn key_repeat_stops_when_the_app_loses_the_foreground() {
-        let a = keys::letter(b'a').expect("A");
-        assert!(matches!(
-            repeat_press(a, true, false),
-            Some(Input::Scan {
-                code: 0x1e,
-                down: true,
-                ..
+        let a = keys::letter(b'a').and_then(crate::keys::scan).expect("A");
+        let person = [Modifier::ControlLeft];
+        let repeat = repeat_inputs(a, true, false, &[], &person).expect("a repeat");
+        let downs: Vec<(u16, bool)> = repeat
+            .iter()
+            .filter_map(|input| match input {
+                Input::Scan { code, down, .. } => Some((*code, *down)),
+                _ => None,
             })
-        ));
-        assert_eq!(repeat_press(a, false, false), None);
-        assert_eq!(repeat_press(a, true, true), None);
+            .collect();
+        assert_eq!(downs, [(0x1d, false), (0x1e, true), (0x1d, true)]);
+        assert_eq!(repeat_inputs(a, false, false, &[], &[]), None);
+        assert_eq!(repeat_inputs(a, true, true, &[], &[]), None);
     }
 }

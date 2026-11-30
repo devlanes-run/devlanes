@@ -1,6 +1,13 @@
 //! Physical keys: the protocol's USB HID codes as the scan codes (set 1) a
-//! PC keyboard sends, so a key is the same place on the keyboard whatever
-//! layout the host has.
+//! PC keyboard sends.
+//!
+//! Windows translates a scan code with the layout of the window that gets
+//! it, which on a Windows host is the person's, not a US one. A viewer sends
+//! a shortcut on a letter or a US punctuation key as the US key that types
+//! its character, so the host sends the key that types that character in
+//! the target's layout when one does without a modifier ([`mapped`]): Ctrl+Z
+//! is Ctrl+Z on a German or AZERTY host too. Other keys, the digit row among
+//! them, go by their position, as the shortcut rule says.
 
 use devlanes_gui_proto::{KeyCode, keys};
 
@@ -114,6 +121,49 @@ impl Modifier {
     }
 }
 
+/// A keyboard layout, as far as the host needs one.
+pub(crate) trait LayoutKeys {
+    /// The key that types `character` with no modifier held, if one does.
+    fn unshifted(&self, character: char) -> Option<Scan>;
+}
+
+/// The character a US layout types on the letter or punctuation key
+/// `code` without a modifier: the keys a viewer sends by character.
+fn us_character(code: KeyCode) -> Option<char> {
+    let punctuation = [
+        (keys::BACKQUOTE, '`'),
+        (keys::MINUS, '-'),
+        (keys::EQUAL, '='),
+        (keys::BRACKET_LEFT, '['),
+        (keys::BRACKET_RIGHT, ']'),
+        (keys::BACKSLASH, '\\'),
+        (keys::SEMICOLON, ';'),
+        (keys::QUOTE, '\''),
+        (keys::COMMA, ','),
+        (keys::PERIOD, '.'),
+        (keys::SLASH, '/'),
+    ];
+    (b'a'..=b'z')
+        .find(|letter| keys::letter(*letter) == Some(code))
+        .map(char::from)
+        .or_else(|| {
+            punctuation
+                .into_iter()
+                .find(|(key, _)| *key == code)
+                .map(|(_, character)| character)
+        })
+}
+
+/// The key to send for `code` into a window of `layout`: for a letter or US
+/// punctuation key, the key that types the same character in that layout
+/// without a modifier; otherwise, or when the layout has no such key, the
+/// key at the same position ([`scan`]).
+pub(crate) fn mapped(code: KeyCode, layout: &impl LayoutKeys) -> Option<Scan> {
+    us_character(code)
+        .and_then(|character| layout.unshifted(character))
+        .or_else(|| scan(code))
+}
+
 /// The scan code of `code`, or `None` for a key a PC keyboard does not have.
 pub(crate) fn scan(code: KeyCode) -> Option<Scan> {
     if let Some(modifier) = Modifier::of(code) {
@@ -213,4 +263,87 @@ fn table() -> Vec<(Option<KeyCode>, Scan)> {
     ];
     table.extend(named.into_iter().map(|(key, scan)| (Some(key), scan)));
     table
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A layout given as the scan code of each character it types without
+    /// a modifier, for the characters these tests use; every other
+    /// character, like those of the US layout's main block, sits where the
+    /// US layout has it unless the layout moved or shifted it.
+    struct Fake {
+        moved: &'static [(char, u16)],
+        shifted: &'static [char],
+    }
+
+    impl LayoutKeys for Fake {
+        fn unshifted(&self, character: char) -> Option<Scan> {
+            if self.shifted.contains(&character) {
+                return None;
+            }
+            if let Some((_, code)) = self.moved.iter().find(|(c, _)| *c == character) {
+                return Some(plain(*code));
+            }
+            let us = (b'a'..=b'z')
+                .find(|l| char::from(*l) == character)
+                .and_then(keys::letter)
+                .or_else(|| keys::us_key(character))?;
+            scan(us)
+        }
+    }
+
+    /// The keys from layouts the shortcut rule names: Ctrl+Z, Ctrl+Y,
+    /// Ctrl+A, Ctrl+W, Ctrl+V and Ctrl+- reach the app as those letters, and
+    /// a character the layout types only with a modifier, or a digit, goes
+    /// by position.
+    #[test]
+    fn shortcut_keys_follow_the_hosts_layout() {
+        let us = Fake {
+            moved: &[],
+            shifted: &[],
+        };
+        let german = Fake {
+            moved: &[('y', 0x2c), ('z', 0x15), ('-', 0x35)],
+            shifted: &['/', '[', ']', ';', '\'', '`', '\\', '='],
+        };
+        let azerty = Fake {
+            moved: &[
+                ('a', 0x10),
+                ('q', 0x1e),
+                ('z', 0x11),
+                ('w', 0x2c),
+                ('m', 0x27),
+                (',', 0x32),
+                (';', 0x33),
+                ('-', 0x07),
+            ],
+            shifted: &['.', '/'],
+        };
+        let dvorak = Fake {
+            moved: &[('v', 0x34), ('z', 0x35), ('-', 0x28), ('/', 0x1a)],
+            shifted: &[],
+        };
+        let letter = |l| keys::letter(l).expect("a letter");
+        let at = |layout: &Fake, code| mapped(code, layout).map(|scan| scan.code);
+        assert_eq!(at(&us, letter(b'z')), Some(0x2c));
+        assert_eq!(at(&german, letter(b'z')), Some(0x15));
+        assert_eq!(at(&german, letter(b'y')), Some(0x2c));
+        assert_eq!(at(&german, keys::MINUS), Some(0x35));
+        assert_eq!(
+            at(&german, keys::SLASH),
+            Some(0x35),
+            "by position: German types / with Shift"
+        );
+        assert_eq!(at(&azerty, letter(b'a')), Some(0x10));
+        assert_eq!(at(&azerty, letter(b'w')), Some(0x2c));
+        assert_eq!(
+            at(&azerty, keys::digit(b'1').expect("1")),
+            Some(0x02),
+            "digits by position"
+        );
+        assert_eq!(at(&dvorak, letter(b'v')), Some(0x34));
+        assert_eq!(at(&dvorak, keys::ENTER), Some(0x1c));
+    }
 }

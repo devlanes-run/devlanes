@@ -10,7 +10,8 @@ use std::io;
 use std::time::Duration;
 
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-    GetAsyncKeyState, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT,
+    GetAsyncKeyState, GetKeyboardLayout, HKL, INPUT, MAPVK_VK_TO_VSC_EX, MapVirtualKeyExW,
+    VkKeyScanExW, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT,
     KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, KEYEVENTF_SCANCODE, KEYEVENTF_UNICODE,
     MOUSEEVENTF_ABSOLUTE, MOUSEEVENTF_HWHEEL, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP,
     MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP, MOUSEEVENTF_MOVE, MOUSEEVENTF_RIGHTDOWN,
@@ -205,6 +206,65 @@ fn to_win32(input: Input, (x0, y0, width, height): (i32, i32, i32, i32)) -> INPU
         }
         Input::Virtual { key: vk, down } => key(vk, 0, up(down)),
         Input::Unicode { unit, down } => key(0, unit, KEYEVENTF_UNICODE | up(down)),
+    }
+}
+
+/// A keyboard layout, as Windows names it (an `HKL`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Layout(isize);
+
+/// The key that types a character in a layout.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LayoutKey {
+    /// Its scan code without the prefix.
+    pub code: u16,
+    /// It comes with the `E0` prefix.
+    pub extended: bool,
+    /// The modifiers it needs for the character: 1 Shift, 2 Ctrl, 4 Alt.
+    pub shift_state: u8,
+}
+
+impl Layout {
+    /// The layout of the thread that owns `window`, which is the layout
+    /// Windows translates keys sent to that window with; `None` when the
+    /// window is gone.
+    pub fn of(window: crate::desktop::Window) -> Option<Self> {
+        let hwnd = window.raw() as windows_sys::Win32::Foundation::HWND;
+        // SAFETY: plain query; any value is accepted as the window.
+        let thread = unsafe {
+            windows_sys::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId(
+                hwnd,
+                std::ptr::null_mut(),
+            )
+        };
+        if thread == 0 {
+            return None;
+        }
+        // SAFETY: plain query on a thread id.
+        let layout = unsafe { GetKeyboardLayout(thread) };
+        (!layout.is_null()).then_some(Self(layout as isize))
+    }
+
+    /// The key that types the UTF-16 unit `character` in this layout, or
+    /// `None` when no key does.
+    pub fn key_for(self, character: u16) -> Option<LayoutKey> {
+        let layout = self.0 as HKL;
+        // SAFETY: plain query with a layout handle Windows gave.
+        let found = unsafe { VkKeyScanExW(character, layout) };
+        if found == -1 {
+            return None;
+        }
+        let [virtual_key, shift_state] = found.to_le_bytes();
+        // SAFETY: plain query with a layout handle Windows gave.
+        let scan = unsafe { MapVirtualKeyExW(u32::from(virtual_key), MAPVK_VK_TO_VSC_EX, layout) };
+        if scan == 0 {
+            return None;
+        }
+        Some(LayoutKey {
+            code: (scan & 0xff) as u16,
+            extended: scan & 0xff00 == 0xe000,
+            shift_state,
+        })
     }
 }
 

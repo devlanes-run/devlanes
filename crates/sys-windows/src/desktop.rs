@@ -285,6 +285,19 @@ pub fn window_at(x: i32, y: i32) -> Option<Window> {
     found
 }
 
+/// Whether the point lies on a monitor, not in the dead area between
+/// monitors of different sizes or off the screen.
+pub fn on_monitor(x: i32, y: i32) -> bool {
+    // SAFETY: plain query.
+    !unsafe {
+        windows_sys::Win32::Graphics::Gdi::MonitorFromPoint(
+            POINT { x, y },
+            windows_sys::Win32::Graphics::Gdi::MONITOR_DEFAULTTONULL,
+        )
+    }
+    .is_null()
+}
+
 /// Asks Windows to give `window` an outer size of `width` by `height`,
 /// invisible borders included, keeping its position and stacking, without
 /// activating it. Returns at once: the change is posted to the window's
