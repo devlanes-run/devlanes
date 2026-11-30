@@ -666,9 +666,12 @@ impl Inner {
         };
         let reference = lane.st().reference(&project.name());
         let stream = args.events.then(|| {
-            let mut summary = lane_summary(&project.name(), &lane.st());
-            self.fill_queued(&mut summary);
-            LaneEvents::lane(project.clone(), lane.clone(), unit.clone()).with_snapshot(summary)
+            let (engine, name, read) = (self.clone(), project.name(), lane.clone());
+            LaneEvents::lane(project.clone(), lane.clone(), unit.clone()).with_snapshot(move || {
+                let mut summary = lane_summary(&name, &read.st());
+                engine.fill_queued(&mut summary);
+                summary
+            })
         });
         let disconnected = session.disconnected();
         let wait = async {
