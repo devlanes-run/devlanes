@@ -1759,13 +1759,21 @@ impl Hub {
             return;
         };
         let now = now();
+        // A size the app chose itself (none asked for), while nobody streams
+        // the window: no click can be aimed at the old layout of a picture
+        // nobody sees, and no frame would end the lock, so the window stays
+        // unlocked instead of locking until the timeout.
+        let asked = answers.is_some() || self.resizes.iter().any(|r| r.window == shown);
+        let streamed = self.streams.keys().any(|(window, _)| *window == shown);
         let Some(win) = self.windows.get_mut(&shown) else {
             return;
         };
-        win.lock.resize_applied(now);
+        if asked || streamed {
+            win.lock.resize_applied(now);
+            win.awaiting_frame = true;
+        }
         win.resized_at = Some(now);
         win.frame_after_resize = false;
-        win.awaiting_frame = true;
         // Requests are answered in order, so a merged change answers each
         // session with its newest request.
         let mut answered = HashMap::new();

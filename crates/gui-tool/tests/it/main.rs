@@ -220,3 +220,89 @@ async fn input_into_a_frozen_window_wakes_its_lane_first() {
         let _ = served.await;
     }
 }
+
+/// A window resizing because its app chose a new size while a viewer
+/// streams it: a click from a session welcomed then waits for the host's
+/// next frame, which ends Resizing, and reaches the app; so does a click
+/// whose session saw the window unlocked and the lock come on after. A
+/// window that keeps resizing past the host's own bound fails the step.
+#[tokio::test]
+async fn input_into_a_resizing_window_waits_for_it() {
+    let (backend, handle) = TestPattern::new(TestPatternOptions::default());
+    let running = start_backend(backend).await.expect("the pattern starts");
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let address = listener.local_addr().expect("address");
+    let options = ServeOptions::new("acme:desktop");
+    let shutdown = options.shutdown.clone();
+    let served = tokio::spawn(serve(listener, running, options));
+    let window = handle.first_window();
+    let pressed = || {
+        handle
+            .echoes()
+            .into_iter()
+            .filter(|echo| matches!(echo, Echo::Pressed { .. }))
+            .count()
+    };
+    let at = Point::new(30, 30);
+
+    let work = async {
+        // A viewer streams the window and reads what comes.
+        let viewer = ClientOptions::new(Role::Viewer, "viewer:1", "viewer");
+        let (viewer, mut seen) = devlanes_gui_client::connect(address, viewer)
+            .await
+            .expect("a viewer");
+        tokio::spawn(async move { while seen.next().await.is_some() {} });
+
+        // Welcomed while the window resizes.
+        handle.resize_by_app(window, Size::new(300, 180));
+        let mut session = loop {
+            let session = connect(address, "test").await.expect("connect");
+            if session.window(None).expect("main window").lock == LockState::Resizing {
+                break session;
+            }
+            session.close();
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        };
+        let after = session
+            .click(window, at, Buttons::LEFT, false)
+            .await
+            .expect("the click");
+        assert_eq!(after, After::Open);
+        assert_eq!(pressed(), 1, "the click reached the app");
+
+        // Welcomed unlocked; the app resizes before the click.
+        handle.resize_by_app(window, Size::new(320, 200));
+        session
+            .click(window, at, Buttons::LEFT, false)
+            .await
+            .expect("the click");
+        assert_eq!(pressed(), 2, "the click after the lock reached the app");
+        session.close();
+
+        // An app that keeps resizing, with no frame: the step gives up.
+        handle.hold_frames(true);
+        let mut session = connect(address, "test").await.expect("connect");
+        let keep = tokio::spawn({
+            let handle = handle.clone();
+            async move {
+                for n in 0..20u32 {
+                    handle.resize_by_app(window, Size::new(300 + n, 180));
+                    tokio::time::sleep(Duration::from_millis(500)).await;
+                }
+            }
+        });
+        let refused = session.click(window, at, Buttons::LEFT, false).await;
+        assert!(
+            matches!(refused, Err(ToolError::StillResizing)),
+            "{refused:?}"
+        );
+        keep.abort();
+        session.close();
+        viewer.close();
+    };
+    tokio::time::timeout(PATIENCE, work)
+        .await
+        .expect("the steps finish");
+    shutdown.cancel();
+    let _ = served.await;
+}

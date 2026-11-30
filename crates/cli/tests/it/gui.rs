@@ -286,6 +286,12 @@ fn gui_errors_are_worded() {
             1,
         ),
         RpcError::new(
+            "gui_window_locked",
+            json!({"lane": "acme@2", "unit": "desktop", "box": null,
+                   "window": {"id": 1, "title": "Test pattern 1"}, "lock": "resizing", "waited_ms": 3000}),
+            1,
+        ),
+        RpcError::new(
             "gui_failed",
             json!({"lane": "acme@2", "unit": "desktop", "box": null,
                    "message": "the GUI host did not answer the screenshot in time"}),
