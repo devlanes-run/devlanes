@@ -198,9 +198,15 @@ fn sentences(text: &str) -> (String, Option<String>) {
             format!("{part}.")
         }
     };
-    match text.split_once(". ") {
-        Some((head, rest)) if !rest.trim().is_empty() => (stop(head), Some(stop(rest))),
-        _ => (stop(text), None),
+    // A sentence starts with a capital, so the ". " inside a path such as
+    // `/home/j. doe` does not end one.
+    let end = text
+        .match_indices(". ")
+        .map(|(at, _)| at)
+        .find(|at| text[at + 2..].starts_with(|c: char| c.is_uppercase()));
+    match end {
+        Some(at) => (stop(&text[..at]), Some(stop(&text[at + 2..]))),
+        None => (stop(text), None),
     }
 }
 

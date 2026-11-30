@@ -83,6 +83,14 @@ pub fn api(error: &ApiError) -> Worded {
     }
 }
 
+/// Cells a box name from the daemon takes in a sentence: the daemon's own
+/// limit for one.
+const NAME_MAX: usize = 63;
+
+/// Cells a folder path from the daemon takes in a sentence, so a long one
+/// cannot fill the dialog.
+const FOLDER_MAX: usize = 260;
+
 /// A string field, cleaned; empty when absent.
 fn field(data: &Value, key: &str) -> String {
     match data.get(key) {
@@ -553,16 +561,21 @@ pub fn rpc(error: &RpcError) -> Worded {
                 None,
             )
         }
-        // Folders synced from an earlier box of the name: the daemon's first
-        // sentence names the folder, and its way out names `--name`, which is
-        // the Name row here. With `p2p_code_used` the box spent the pairing
-        // code, so a new one is needed first.
-        "box_name_taken" if field(data, "taken_by") == "synced_folder" && !message.is_empty() => {
-            let message = message.replace('`', "");
-            let folder = match message.split_once(". ") {
-                Some((folder, _)) => folder.to_owned(),
-                None => message.trim_end_matches('.').to_owned(),
-            };
+        // Folders synced from an earlier box of the name, in `folder`: the
+        // daemon's way out names `--name`, which is the Name row here. With
+        // `p2p_code_used` the box spent the pairing code, so a new one is
+        // needed first. A path may hold ". ", so the line is built from the
+        // field, never cut out of the message.
+        "box_name_taken"
+            if field(data, "taken_by") == "synced_folder"
+                && !field(data, "folder").is_empty()
+                && !field(data, "name").is_empty() =>
+        {
+            let folder = format!(
+                "folders synced from an earlier box named {} are in {}",
+                text::clip(&field(data, "name"), NAME_MAX),
+                text::clip(&field(data, "folder"), FOLDER_MAX)
+            );
             let mut detail = rest;
             if data.get("p2p_code_used").and_then(Value::as_bool) == Some(true) {
                 detail.push("The box used up the pairing code.".into());
@@ -963,24 +976,34 @@ mod tests {
                 "Otherwise pair again with a new pairing code and another name.",
             ]
         );
-        // Folders of an earlier box hold the name: the folder stays named,
-        // and the way out is the Name row, not `--name`.
+        // Folders of an earlier box hold the name: the line names the folder
+        // from `folder`, whole even with ". " in the path, and the way out is
+        // the Name row, not `--name`.
         let folders = worded(
             "box_name_taken",
             json!({"name": "acme", "taken_by": "synced_folder",
-                   "message": "folders synced from an earlier box named acme are in /home/me/.devlanes/sync/acme. Move them, or choose another name with `--name`."}),
+                   "folder": "/home/j. doe/.devlanes/sync/acme",
+                   "message": "folders synced from an earlier box named acme are in /home/j. doe/.devlanes/sync/acme. Move them, or choose another name with `--name`."}),
         );
         assert_eq!(
             folders.summary,
-            "folders synced from an earlier box named acme are in /home/me/.devlanes/sync/acme"
+            "folders synced from an earlier box named acme are in /home/j. doe/.devlanes/sync/acme"
         );
         assert_eq!(
             folders.detail,
             ["Move the folders, or type another name in the Name row."]
         );
+        // Without `folder`, from a daemon before it, the message stays whole.
+        let whole = "folders synced from an earlier box named acme are in /home/j. doe/.devlanes/sync/acme. Move them, or choose another name with --name.";
+        let unnamed = worded(
+            "box_name_taken",
+            json!({"name": "acme", "taken_by": "synced_folder", "message": whole}),
+        );
+        assert_eq!(unnamed.summary, whole);
         let spent_folders = worded(
             "box_name_taken",
             json!({"name": "acme", "taken_by": "synced_folder", "p2p_code_used": true,
+                   "folder": "/home/me/.devlanes/sync/acme",
                    "message": "folders synced from an earlier box named acme are in /home/me/.devlanes/sync/acme. This machine kept no pairing, and the box used up the pairing code. Get a new pairing code with `devlanes daemon pair` on the box. Then move the folders, or choose another name with `--name`."}),
         );
         assert_eq!(

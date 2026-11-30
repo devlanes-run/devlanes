@@ -2631,15 +2631,16 @@ fn forgot_line(name: &str, removed: bool, kept: Option<&str>, cx: &Ctx<'_>) -> S
         format!("forgot {shown}.")
     };
     line.push_str(" To use it again, get a new pairing code from the box.");
+    // No folder path: a name Windows reserves, such as `con`, lies on disk
+    // under another spelling.
     match kept {
-        Some("name_held") => line.push_str(&format!(
-            " The folders synced from it stay in sync/{shown}, because another box has the same \
-             name."
-        )),
-        Some(_) => line.push_str(&format!(
-            " Deleting the folders in sync/{shown} failed. {tick}devlanes daemon logs{tick} says \
+        Some("name_held") => line
+            .push_str(" The folders synced from it stay, because another box has the same name."),
+        Some("removal_failed") => line.push_str(&format!(
+            " Deleting the folders synced from it failed. {tick}devlanes daemon logs{tick} says \
              why."
         )),
+        Some(_) => line.push_str(" The folders synced from it stay."),
         None => {}
     }
     line.push_str(&format!(
@@ -2796,34 +2797,11 @@ pub(super) fn paired_lines(paired: &Value, cx: &Ctx<'_>) -> Vec<String> {
     lines
 }
 
-/// `pairing_empty` for a `remote.pair` answer with neither a short code nor
-/// a pairing code, which this release's daemon never sends. Printing it
-/// would leave a script an empty line and a person nothing to do.
-pub fn nothing_minted(data: &Value) -> Option<RpcError> {
-    if data.get("code").is_some() || data.get("p2p_code").is_some() {
-        return None;
-    }
-    Some(RpcError::new(
-        "pairing_empty",
-        json!({}),
-        crate::exit::FAILED,
-    ))
-}
-
 /// `daemon pair`: one code and what to run on the other machine. Plain
 /// output is the code alone, for scripts. Agents get one line saying what
 /// to do with it. The pairing code stands on a line of its own, so it
 /// copies whole.
 pub(super) fn daemon_pair(data: &Value, cx: &Ctx<'_>) -> Vec<String> {
-    // `devlanes` turns such an answer into this error before rendering.
-    // A caller that renders it anyway gets the same words.
-    if let Some(error) = nothing_minted(data) {
-        return if cx.mode == crate::OutputMode::Plain {
-            Vec::new()
-        } else {
-            vec![words::error_message(&error).0]
-        };
-    }
     let code = data.get("code").and_then(Value::as_str).map(clean);
     let p2p_code = data.get("p2p_code").and_then(Value::as_str).map(clean);
     if cx.mode == crate::OutputMode::Plain {

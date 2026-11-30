@@ -3196,24 +3196,6 @@ fn daemon_pair_prints_one_code_in_every_mode() {
             && unsupported.contains("devlanes daemon pair --short on the box"),
         "{unsupported}"
     );
-    // An answer with no code at all, which this release's daemon never
-    // sends: `devlanes` turns it into an error, and the renderer says the
-    // same and never prints an empty line.
-    let empty = json!({"expires_at_ms": now + 10 * 60_000});
-    assert_eq!(
-        devlanes_cli::nothing_minted(&empty).map(|error| error.code),
-        Some("pairing_empty".to_owned())
-    );
-    for mode in [OutputMode::Human, OutputMode::Agent] {
-        let text = render(mode, &empty);
-        assert!(
-            text.contains("the daemon made no pairing code")
-                && text.contains("devlanes daemon restart"),
-            "{text}"
-        );
-    }
-    assert_eq!(render(OutputMode::Plain, &empty), "", "no empty code");
-
     let away = json!({"p2p_code": p2p_code, "expires_at_ms": now + 10 * 60_000,
                       "starts_at_login": false});
     for mode in [OutputMode::Human, OutputMode::Agent] {
@@ -3912,20 +3894,26 @@ fn remote_disconnect_says_what_forgetting_did() {
     let kept = json!({"disconnected": ["preview"], "forgotten": ["preview"],
                       "kept_synced": [{"host": "preview", "reason": "name_held"}]});
     assert!(
-        render(OutputMode::Human, &kept).contains(
-            "The folders synced from it stay in sync/preview, because another box has the same name."
-        ),
+        render(OutputMode::Human, &kept)
+            .contains("The folders synced from it stay, because another box has the same name."),
         "{}",
         render(OutputMode::Human, &kept)
     );
     let failed = json!({"disconnected": ["preview"], "forgotten": ["preview"],
                         "kept_synced": [{"host": "preview", "reason": "removal_failed"}]});
     assert!(
-        render(OutputMode::Human, &failed).contains(
-            "Deleting the folders in sync/preview failed. devlanes daemon logs says why."
-        ),
+        render(OutputMode::Human, &failed)
+            .contains("Deleting the folders synced from it failed. devlanes daemon logs says why."),
         "{}",
         render(OutputMode::Human, &failed)
+    );
+    // A reason this devlanes does not know: the folders stay.
+    let unknown = json!({"disconnected": ["preview"], "forgotten": ["preview"],
+                         "kept_synced": [{"host": "preview", "reason": "something_new"}]});
+    let unknown = render(OutputMode::Human, &unknown);
+    assert!(
+        unknown.contains(" The folders synced from it stay. ") && !unknown.contains("failed"),
+        "{unknown}"
     );
     // The last state of a box forgotten while `remote connect` is attached,
     // or in `events -f`, says the same; plain output keeps the fields.

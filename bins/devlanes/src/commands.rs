@@ -677,16 +677,12 @@ async fn rpc_start(
                                 .await
                                 .unwrap_or(true);
                                 data["require_pairing"] = json!(require);
-                                // A box paired peer to peer is reached only while
-                                // its daemon runs, and the login start is this
-                                // user's. Only a sure `false` is added: an
-                                // installed unit may still be turned off.
-                                if let Some(error) = devlanes_cli::nothing_minted(&data) {
-                                    let rendered = reporter.error(&error, None);
-                                    emit(&rendered);
-                                    return Ok(rendered.exit_code);
-                                }
                                 if data.get("p2p_code").is_some() {
+                                    // A box paired peer to peer is reached only
+                                    // while its daemon runs, and the login start
+                                    // is this user's. Only a sure `false` is
+                                    // added: an installed unit may still be
+                                    // turned off.
                                     if crate::daemon::starts_at_login(&paths.home).await
                                         == Some(false)
                                     {

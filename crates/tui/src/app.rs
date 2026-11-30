@@ -4783,6 +4783,21 @@ impl App {
             }
             Err(error) => {
                 let mut worded = words::api(&error);
+                // A daemon older than this devlanes reads a pairing code as
+                // a request without a host. A `bad_request` with a name is a
+                // refused box name instead.
+                if dialog.p2p
+                    && let ApiError::Rpc(rpc) = &error
+                    && rpc.code == "bad_request"
+                    && rpc.data.get("name").is_none()
+                {
+                    worded = Worded {
+                        code: Some(rpc.code.clone()),
+                        summary: "the daemon running here is older than this devlanes".into(),
+                        detail: vec!["Close this, then press D, then R to restart it.".into()],
+                        ..Worded::default()
+                    };
+                }
                 // The connection broke before the answer: the box may have
                 // paired and used up the pairing code, so the list says first.
                 if dialog.pastes_again() && !matches!(error, ApiError::Rpc(_)) {
