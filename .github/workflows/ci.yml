@@ -235,17 +235,24 @@ jobs:
       # The Windows GUI host's tests need the signed-in user's desktop, where
       # Windows.Graphics.Capture pictures windows and SendInput reaches them.
       # Whether this runner has one is found out here: the step reports and
-      # does not fail the job. The timer probe shows how finely the async
-      # runtime sleeps on this runner, which the host core's pacing rests on.
+      # does not fail the job. After its first run on the pull request it
+      # becomes blocking if the runner has a desktop session, and is removed
+      # otherwise; it is not kept as a tolerated failure. The timer probe
+      # shows how finely the async runtime sleeps on this runner, which the
+      # host core's pacing rests on. Skipped when the affected tests leave
+      # the Windows host out (TESTS empty runs all).
       - name: Windows desktop tests (reported, not required)
-        if: runner.os == 'Windows' && !cancelled()
+        if: >-
+          runner.os == 'Windows' && !cancelled() && (needs.changes.outputs.tests == ''
+          || contains(needs.changes.outputs.tests, 'package(=devlanes-gui-host-windows)'))
         continue-on-error: true
+        timeout-minutes: 10
         shell: bash
         run: |
-          cargo build -p devlanes-gui-fixture --locked
+          cargo build -p devlanes-gui-fixture --all-features --locked
           export DEVLANES_GUI_FIXTURE="$GITHUB_WORKSPACE/target/debug/devlanes-gui-fixture.exe"
-          cargo run -p devlanes-gui-host-windows --locked --example frame_rate -- --timer-only
-          cargo nextest run -p devlanes-gui-host-windows --locked --no-fail-fast --failure-output immediate-final --run-ignored only --no-capture
+          cargo run -p devlanes-gui-host-windows --all-features --locked --example frame_rate -- --timer-only
+          cargo nextest run -p devlanes-gui-host-windows --all-features --locked --no-fail-fast --failure-output immediate-final --run-ignored only --no-capture
       # Which H.264 this runner has, or why it has none: nextest shows no
       # output of a passing test.
       - name: H.264 on this runner
@@ -559,10 +566,13 @@ jobs:
       - run: cargo nextest run -p devlanes-e2e --profile e2e --locked --no-fail-fast --failure-output immediate-final
       # The Windows GUI host needs the signed-in user's desktop; whether this
       # runner has one is found out here, reported and not failing the job,
-      # as the rust job's desktop step does.
+      # as the rust job's desktop step does. After its first run on the pull
+      # request it becomes blocking if the runner has a desktop session, and
+      # is removed otherwise; it is not kept as a tolerated failure.
       - name: Windows GUI host end to end (reported, not required)
         if: runner.os == 'Windows' && !cancelled()
         continue-on-error: true
+        timeout-minutes: 10
         run: cargo nextest run -p devlanes-e2e --profile e2e --locked --no-fail-fast --failure-output immediate-final --run-ignored only -E 'test(gui_commands_drive_an_app_on_the_windows_host)'
       # Only the Linux runners have Docker.
       - name: Docker tests
