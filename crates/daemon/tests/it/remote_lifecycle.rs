@@ -446,6 +446,46 @@ async fn a_connect_with_once_makes_one_attempt() {
     .expect("timeout");
 }
 
+#[tokio::test(flavor = "multi_thread")]
+/// `connect` with `once` and a wrong short code, as the TUI sends for a box
+/// that asks for one: the box's refusal comes back and the link waits in
+/// `needs_pairing`. The refusal does not end the link `failed`, and no
+/// second attempt replaces it with a request for a code.
+async fn a_refused_code_on_one_attempt_waits_for_pairing() {
+    tokio::time::timeout(LIMIT, async {
+        let tmp = temp();
+        let side = BoxSide::start(&tmp, "box", "20000-20124").await;
+        let client = ClientSide::start(&tmp, "client", "20125-20249", &side).await;
+        let refused = client
+            .h
+            .call(
+                Method::Connect,
+                json!({"host": "box", "background": true, "once": true, "code": "ABCD-EFGH"}),
+                Context::default(),
+            )
+            .await
+            .expect_err("the box refuses the code");
+        assert_eq!(refused.code, "remote_needs_pairing", "{refused:?}");
+        let message = refused.data["message"].as_str().unwrap_or_default();
+        assert!(
+            message.contains("wrong, expired or already used"),
+            "{refused:?}"
+        );
+        let host = client.host().await;
+        assert_eq!(host["state"], "needs_pairing", "{host}");
+        assert!(
+            host["error"]
+                .as_str()
+                .is_some_and(|error| error.contains("wrong, expired or already used")),
+            "{host}"
+        );
+        client.stop().await;
+        side.stop().await;
+    })
+    .await
+    .expect("timeout");
+}
+
 /// The next `remote.state` or prompt event on `frames`.
 async fn next_event(frames: &mut tokio::sync::mpsc::Receiver<Frame>) -> devlanes_proto::Event {
     loop {
