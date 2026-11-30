@@ -46,6 +46,13 @@ const RESCAN: Duration = Duration::from_secs(1);
 /// of a process not known yet.
 const MEMBERS_AGAIN: Duration = Duration::from_millis(250);
 
+/// The least time between two pictures of a window: the host core streams
+/// at most about 60 frames a second, so pictures beyond that would be read
+/// back from the GPU and copied only to be dropped. Whether a viewer wants
+/// the next picture at all is the host core's pacer's to know, so every
+/// picture at this pace is read.
+const CAPTURE_INTERVAL: Duration = Duration::from_micros(16_000);
+
 /// How often the cursor is read while someone watches.
 const CURSOR_POLL: Duration = Duration::from_millis(50);
 
@@ -304,6 +311,7 @@ impl Host {
     fn tick(&mut self, now: Instant) {
         if now >= self.next_scan {
             self.rescan();
+            self.renew_device();
             self.next_scan = now + RESCAN;
         }
         for index in 0..self.windows.len() {
@@ -324,6 +332,28 @@ impl Host {
         if self.windows.iter().any(|w| w.watched) && now >= self.next_cursor {
             self.next_cursor = now + CURSOR_POLL;
             self.poll_cursor();
+        }
+    }
+
+    /// Replaces a lost GPU device (a driver update or reset) and starts the
+    /// captures that ran on it again on the new one.
+    fn renew_device(&mut self) {
+        if !self.device.lost() {
+            return;
+        }
+        let device = match CaptureDevice::new() {
+            Ok(device) => Arc::new(device),
+            Err(error) => {
+                tracing::warn!(%error, "the GPU device was lost and no new one starts");
+                return;
+            }
+        };
+        tracing::info!("the GPU device was lost; capturing again on a new one");
+        self.device = device;
+        for index in 0..self.windows.len() {
+            if self.windows[index].capture.take().is_some() {
+                self.capture(index);
+            }
         }
     }
 
@@ -604,35 +634,36 @@ impl Host {
         let window = self.windows[index].window;
         let stream = self.windows[index].stream.clone();
         let sink = self.sink.clone();
-        let started = WindowCapture::start(&self.device, window.raw(), move |image| {
-            let Ok(frame) = Frame::packed(image.width, image.height, image.pixels) else {
-                return;
-            };
-            let frame = frame.with_timestamp(image.time);
-            let bounds = desktop::frame_bounds(window)
-                .map(|rect| Size::new(rect.width(), rect.height()))
-                .unwrap_or_default();
-            let mut stream = lock(&stream);
-            let mut out = Vec::new();
-            match stream.picture(frame, bounds, Instant::now(), &mut out) {
-                Picture::Taken => {}
-                Picture::Dropped => tracing::debug!(
-                    width = image.width,
-                    height = image.height,
-                    ?bounds,
-                    "dropped a picture of another size than the window"
-                ),
-                Picture::Adopted => tracing::warn!(
-                    width = image.width,
-                    height = image.height,
-                    ?bounds,
-                    "a window's pictures keep another size than its frame; taking theirs"
-                ),
-            }
-            for event in out {
-                let _ = sink.send(event);
-            }
-        });
+        let started =
+            WindowCapture::start(&self.device, window.raw(), CAPTURE_INTERVAL, move |image| {
+                let Ok(frame) = Frame::packed(image.width, image.height, image.pixels) else {
+                    return;
+                };
+                let frame = frame.with_timestamp(image.time);
+                let bounds = desktop::frame_bounds(window)
+                    .map(|rect| Size::new(rect.width(), rect.height()))
+                    .unwrap_or_default();
+                let mut stream = lock(&stream);
+                let mut out = Vec::new();
+                match stream.picture(frame, bounds, Instant::now(), &mut out) {
+                    Picture::Taken => {}
+                    Picture::Dropped => tracing::debug!(
+                        width = image.width,
+                        height = image.height,
+                        ?bounds,
+                        "dropped a picture of another size than the window"
+                    ),
+                    Picture::Adopted => tracing::warn!(
+                        width = image.width,
+                        height = image.height,
+                        ?bounds,
+                        "a window's pictures keep another size than its frame; taking theirs"
+                    ),
+                }
+                for event in out {
+                    let _ = sink.send(event);
+                }
+            });
         match started {
             Ok(capture) => {
                 let options = capture.options();

@@ -69,7 +69,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         tokio::time::sleep(Duration::from_millis(500)).await;
         let caught: Arc<Mutex<Vec<Frame>>> = Arc::default();
         let sink = caught.clone();
-        let capture = WindowCapture::start(&device, window.raw(), move |image| {
+        let interval = Duration::from_millis(16);
+        let capture = WindowCapture::start(&device, window.raw(), interval, move |image| {
             if image.width == width && image.height == height {
                 let mut caught = sink
                     .lock()

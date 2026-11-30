@@ -133,6 +133,14 @@ impl CaptureDevice {
         })
     }
 
+    /// Whether the GPU device is lost (a driver update or reset, a GPU that
+    /// went away): its captures deliver nothing more, and a new device and
+    /// new captures are needed.
+    pub fn lost(&self) -> bool {
+        // SAFETY: plain query on a live device.
+        unsafe { self.device.GetDeviceRemovedReason() }.is_err()
+    }
+
     /// Copies the top-left `width` by `height` pixels of `texture` into
     /// memory, through `staging`, a CPU-readable texture made or remade
     /// here at that size.
@@ -265,10 +273,13 @@ impl WindowCapture {
     /// Starts capturing the top-level window whose handle is `window`, with
     /// the border and the pointer off and secondary windows in where this
     /// Windows allows it, and calls `deliver` with each picture on a thread
-    /// of the pool. Windows asks the user nothing for this.
+    /// of the pool, at most one every `min_interval` however often the window
+    /// changes, which keeps copies off the GPU to the pace the caller uses.
+    /// Windows asks the user nothing for this.
     pub fn start(
         device: &Arc<CaptureDevice>,
         window: isize,
+        min_interval: Duration,
         deliver: impl Fn(CapturedImage) + Send + Sync + 'static,
     ) -> io::Result<Self> {
         mta();
@@ -288,8 +299,9 @@ impl WindowCapture {
             cursor_off: session.SetIsCursorCaptureEnabled(false).is_ok(),
             secondary_windows: session.SetIncludeSecondaryWindows(true).is_ok(),
         };
-        // Pictures as often as the window changes (1 ms); the host paces them.
-        let _ = session.SetMinUpdateInterval(TimeSpan { Duration: 10_000 });
+        // In 100 ns units; Windows builds without the property keep their default.
+        let ticks = i64::try_from(min_interval.as_nanos() / 100).unwrap_or(i64::MAX);
+        let _ = session.SetMinUpdateInterval(TimeSpan { Duration: ticks });
         let state = Mutex::new(Delivery {
             size,
             staging: None,
