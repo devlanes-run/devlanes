@@ -1261,10 +1261,18 @@ fn gui_checks(gui: &Value, services: bool, viewers: bool) -> Vec<Check> {
             format!("{problem}, so GUI services cannot run here"),
         )
         .fix(fix),
-        GuiUse::Shows => Check::new(
+        // Only a machine that views a box misses its windows now; one whose
+        // GUI services run without a GUI host needs it for that later.
+        GuiUse::Shows if viewers => Check::new(
             "gui",
             Outcome::Skip,
             format!("{problem}, so this machine cannot show a box's windows"),
+        )
+        .fix(fix),
+        GuiUse::Shows => Check::new(
+            "gui",
+            Outcome::Skip,
+            format!("{problem}; it is needed to show a box's windows"),
         )
         .fix(fix),
         GuiUse::Nothing => Check::new(

@@ -1017,6 +1017,13 @@ fn a_missing_devlanes_gui_fails_doctor_only_for_gui_services() {
         let shows = doctor(no_backend, Some(true), false);
         assert!(shows.contains("--- plain (exit 0)"), "{shows}");
         assert!(shows.contains("warn gui"), "{shows}");
+        if failed {
+            assert!(
+                shows.contains("it is needed to show a box's windows")
+                    && !shows.contains("cannot show"),
+                "{shows}"
+            );
+        }
         // A laptop that only shows a box's windows.
         let views = doctor(gui, Some(false), true);
         assert!(views.contains("--- plain (exit 0)"), "{views}");

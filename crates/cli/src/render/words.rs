@@ -2379,19 +2379,20 @@ fn gui_command_error(code: &str, data: &Value) -> (String, Option<Hint>) {
     match code {
         "gui_not_gui_service" => {
             let services: Vec<String> = list(data, "services").iter().map(display_value).collect();
-            let mut message = if services.is_empty() {
-                format!("{unit} is not a GUI service, and its lane has none")
-            } else {
-                format!(
+            let message = match (services.is_empty(), host.is_empty()) {
+                (true, true) => format!("{unit} is not a GUI service, and its lane has none"),
+                // A box without a GUI host (macOS, Windows) lists no GUI
+                // port for its `gui: true` services.
+                (true, false) => format!(
+                    "{} is not a GUI service of {}: its lane has none, or its box has no GUI host",
+                    field(data, "unit"),
+                    field(data, "lane")
+                ),
+                (false, _) => format!(
                     "{unit} is not a GUI service; GUI services there: {}",
                     services.join(", ")
-                )
+                ),
             };
-            // A box without a GUI host (macOS, Windows) lists no GUI port
-            // for its `gui: true` services.
-            if !host.is_empty() {
-                message.push_str(", or it runs on a box without a GUI host");
-            }
             (message, Some(ls()))
         }
         "gui_not_running" => (

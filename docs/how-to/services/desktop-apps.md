@@ -60,7 +60,7 @@ For a box's service, open the windows from a terminal on your desktop, naming th
 $ devlanes gui open myapp@1:desktop
 ```
 
-When `devlanes gui open` fails too, run `devlanes doctor` on this machine.
+When `devlanes gui open` fails too, run `devlanes doctor` on your machine.
 
 ## If the app runs on macOS or Windows
 
