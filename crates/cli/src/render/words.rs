@@ -948,11 +948,6 @@ const SHORT_INSTEAD: &str = "for a machine that reaches this one over SSH or thr
 const NOT_P2P_HERE: &str = "for a box reached over SSH or through a command, run devlanes daemon \
      pair --short on the box";
 
-/// What `daemon pair` says when the daemon answered with no code at all,
-/// which this release's daemon never does.
-const PAIRING_EMPTY: &str = "the daemon made no pairing code. Run devlanes daemon restart, \
-     then devlanes daemon pair again";
-
 /// Where to find a minimal `devlanes.yaml` to start from.
 pub(crate) const EXAMPLE_CONFIG: &str = devlanes_version::MINIMAL_CONFIG_URL;
 
@@ -1367,7 +1362,7 @@ fn more_errors(code: &str, data: &Value) -> Option<(String, Option<Hint>)> {
                     Some(rest) => format!("box {host} {rest}"),
                     None => format!("box {host}: {message}"),
                 },
-                None => format!("box {host} needs a new pairing code"),
+                None => format!("box {host} needs a new short pairing code"),
             };
             // A time, so the wait is right when this is shown.
             if let Some(wait) = data.get("retry_at_ms").and_then(super::other::until) {
@@ -1394,7 +1389,6 @@ fn more_errors(code: &str, data: &Value) -> Option<(String, Option<Hint>)> {
                 None,
             )
         }
-        "pairing_empty" => (PAIRING_EMPTY.to_owned(), None),
         // Tunnel-side answers of the box daemon, shown when someone calls
         // these methods by hand.
         "client_not_paired" => (
