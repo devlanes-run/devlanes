@@ -47,13 +47,11 @@ $ sudo pacman -S openh264
 If GUI services already run on the box, restart them, such as with `devlanes restart desktop`.
 :::
 :::tab[Windows]
-The apps open their windows on the box's desktop, so a user has to be signed in at the box with the screen unlocked, and the daemon has to run in that user's desktop session, not as administrator. A daemon started over SSH cannot reach the desktop. Sign in at the box, or with Remote Desktop and keep the session connected, then install the daemon so it starts at each sign-in:
+The apps open their windows on the box's desktop, so the daemon has to run in the desktop session of a user signed in at the box, not as administrator. A daemon started over SSH cannot reach the desktop. Sign in at the box, then install the daemon from a terminal there, so it starts at each sign-in:
 
 ```console title="on the box, in a terminal on its desktop"
 $ devlanes daemon install
 ```
-
-For a box nobody sits at, set Windows to sign in by itself at startup and turn off the lock screen, with the tools your organization allows. Viewers share the box's pointer, keyboard and clipboard with whoever uses it ([Windows](../../reference/windows.md#gui-apps-share-the-desktop)).
 
 Windows has H.264 built in; nothing else needs installing.
 :::

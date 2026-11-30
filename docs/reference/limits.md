@@ -62,9 +62,9 @@ What devlanes does not do, with the issue that tracks each limit. An empty Issue
 | Limit | Issue |
 |---|---|
 | macOS machines run no GUI host. There a `gui: true` service opens its windows on that machine's desktop, and no other machine can see them. | [#30](https://github.com/devlanes-run/devlanes/issues/30) |
-| On a Windows GUI host, a menu or dropdown that reaches past its window's edge is cut at that edge, and tooltips do not show. | [#261](https://github.com/devlanes-run/devlanes/issues/261) |
+| On a Windows GUI host, a menu or dropdown that reaches past its window's edge is cut at that edge. | [#261](https://github.com/devlanes-run/devlanes/issues/261) |
 | On a Windows GUI host, only windows of the service's own processes are shown; a window another program opens for it, such as an emulator started by a separate launcher, is not. | [#273](https://github.com/devlanes-run/devlanes/issues/273) |
-| A Windows GUI host needs the signed-in desktop, unlocked: while the screen is locked or a Remote Desktop session is disconnected, input does not reach the app. Viewers share the machine's pointer, keyboard and clipboard with the person at it, and cannot use an app that runs as administrator. | [#30](https://github.com/devlanes-run/devlanes/issues/30) |
+| A Windows GUI host needs a user signed in at the machine. Viewers cannot use an app that runs as administrator. | [#30](https://github.com/devlanes-run/devlanes/issues/30) |
 | A Windows GUI host shows a minimized window, or one entirely off the screen, with its last picture. A window on another virtual desktop is not shown until it is on the current one. | |
 | On Linux, H.264 video comes from OpenH264: sending windows needs version 2.2 to 2.7 and showing them needs 2.6 or 2.7. Ubuntu 22.04, Debian 12 and Ubuntu 24.04 can send but show a box's windows uncompressed; Debian 13 and Ubuntu 26.04 do both; Arch and Fedora do both while their OpenH264 is 2.6 or 2.7. OpenH264 2.8 or later is not used at all. | |
 | H.264 keeps colour at half resolution, so fine coloured detail one pixel wide, where two colours meet, stays blurred at any quality. Brightness sharpens once the picture is still. | |
