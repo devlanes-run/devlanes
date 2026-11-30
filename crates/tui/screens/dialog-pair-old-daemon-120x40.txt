@@ -11,20 +11,20 @@
 │                                                                                                                      │
 │                                                                                                                      │
 │                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                          ┌ pair another machine ─────────────────────────────────────────┐                           │
-│                          │ No pairing code: the daemon running here is older than this   │                           │
-│                          │ devlanes.                                                     │                           │
-│                          │ Close this, then press D, then R to restart it.               │                           │
-│                          │                                                               │                           │
-│                          │ A machine that reaches this one over SSH or through a command │                           │
-│                          │ needs a short pairing code. Press s to get one.               │                           │
-│                          │                                                               │                           │
-│                          │ s short code   p new code   esc close                         │                           │
-│                          └───────────────────────────────────────────────────────────────┘                           │
-│                                                                                                                      │
-│                                                                                                                      │
+│                           ┌ pair another machine ───────────────────────────────────────┐                            │
+│                           │ No pairing code: the daemon running here is older than this │                            │
+│                           │ devlanes.                                                   │                            │
+│                           │ Close this, then press D, then R to restart it.             │                            │
+│                           │                                                             │                            │
+│                           │ Short pairing code: K7QM-3XWD                               │                            │
+│                           │ It works once and expires in 10m.                           │                            │
+│                           │ On a machine that reaches this one over SSH or through a    │                            │
+│                           │ command, run:                                               │                            │
+│                           │   devlanes remote connect <box> --code K7QM-3XWD            │                            │
+│                           │ <box> is this machine's SSH name there.                     │                            │
+│                           │                                                             │                            │
+│                           │ y copy short code   s short code   p new code   esc close   │                            │
+│                           └─────────────────────────────────────────────────────────────┘                            │
 │                                                                                                                      │
 │                                                                                                                      │
 │                                                                                                                      │
@@ -53,20 +53,20 @@
 10: 0 darkgray, 119 darkgray
 11: 0 darkgray, 119 darkgray
 12: 0 darkgray, 119 darkgray
-13: 0 darkgray, 119 darkgray
-14: 0 darkgray, 119 darkgray
-15: 0 darkgray, 27-91 bold yellow, 119 darkgray
-16: 0 darkgray, 27 bold yellow, 29-87 yellow, 91 bold yellow, 119 darkgray
-17: 0 darkgray, 27 bold yellow, 29-37 yellow, 91 bold yellow, 119 darkgray
-18: 0 darkgray, 27 bold yellow, 29-75 dim, 91 bold yellow, 119 darkgray
-19: 0 darkgray, 27 bold yellow, 91 bold yellow, 119 darkgray
-20: 0 darkgray, 27 bold yellow, 29-89 dim, 91 bold yellow, 119 darkgray
-21: 0 darkgray, 27 bold yellow, 29-75 dim, 91 bold yellow, 119 darkgray
-22: 0 darkgray, 27 bold yellow, 91 bold yellow, 119 darkgray
-23: 0 darkgray, 27 bold yellow, 29 bold, 30-40 dim, 44 bold, 45-53 dim, 57-59 bold, 60-65 dim, 91 bold yellow, 119 darkgray
-24: 0 darkgray, 27-91 bold yellow, 119 darkgray
-25: 0 darkgray, 119 darkgray
-26: 0 darkgray, 119 darkgray
+13: 0 darkgray, 28-90 bold yellow, 119 darkgray
+14: 0 darkgray, 28 bold yellow, 30-88 yellow, 90 bold yellow, 119 darkgray
+15: 0 darkgray, 28 bold yellow, 30-38 yellow, 90 bold yellow, 119 darkgray
+16: 0 darkgray, 28 bold yellow, 30-76 dim, 90 bold yellow, 119 darkgray
+17: 0 darkgray, 28 bold yellow, 90 bold yellow, 119 darkgray
+18: 0 darkgray, 28 bold yellow, 50-58 bold yellow, 90 bold yellow, 119 darkgray
+19: 0 darkgray, 28 bold yellow, 30-62 dim, 90 bold yellow, 119 darkgray
+20: 0 darkgray, 28 bold yellow, 90 bold yellow, 119 darkgray
+21: 0 darkgray, 28 bold yellow, 90 bold yellow, 119 darkgray
+22: 0 darkgray, 28 bold yellow, 30-77 bold, 90 bold yellow, 119 darkgray
+23: 0 darkgray, 28 bold yellow, 30-68 dim, 90 bold yellow, 119 darkgray
+24: 0 darkgray, 28 bold yellow, 90 bold yellow, 119 darkgray
+25: 0 darkgray, 28 bold yellow, 30 bold, 31-46 dim, 50 bold, 51-61 dim, 65 bold, 66-74 dim, 78-80 bold, 81-86 dim, 90 bold yellow, 119 darkgray
+26: 0 darkgray, 28-90 bold yellow, 119 darkgray
 27: 0 darkgray, 119 darkgray
 28: 0 darkgray, 119 darkgray
 29: 0 darkgray, 119 darkgray

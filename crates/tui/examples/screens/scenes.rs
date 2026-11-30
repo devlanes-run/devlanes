@@ -1076,6 +1076,8 @@ fn scenes() -> Vec<Scene> {
                 f.shifted('B');
                 f.key(KeyCode::Char('p'));
                 f.send(Msg::Tick);
+                // `s` waits a second after the pairing code's answer.
+                f.later(1_000);
                 f.key(KeyCode::Char('s'));
             },
         },
@@ -1086,12 +1088,13 @@ fn scenes() -> Vec<Scene> {
                 f.short_pairing = Err(data::pairing_paused());
                 f.shifted('B');
                 f.key(KeyCode::Char('p'));
+                f.later(1_000);
                 f.key(KeyCode::Char('s'));
             },
         },
         Scene {
             name: "dialog-pair-old-daemon",
-            what: "p with a daemon older than this devlanes, which answers a short code: no pairing code, how to start this release's daemon, and s still works",
+            what: "p with a daemon older than this devlanes, which answers a short code: no pairing code, how to start this release's daemon, and the short code it made",
             setup: |f| {
                 f.pairing = Ok(data::short_code());
                 f.shifted('B');

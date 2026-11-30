@@ -6602,7 +6602,9 @@ impl App {
             KeyCode::Char('p' | 's') if repeat || dialog.asking() => {
                 self.dialog = Some(Dialog::Pair(dialog));
             }
-            KeyCode::Char('p') if dialog.too_soon(self.now()) => {
+            // Windows reports no key repeat, so a held key arrives as
+            // presses: each waits a second after the last answer.
+            KeyCode::Char('p' | 's') if dialog.too_soon(self.now()) => {
                 self.dialog = Some(Dialog::Pair(dialog));
             }
             KeyCode::Char('p') => self.pair(effects),

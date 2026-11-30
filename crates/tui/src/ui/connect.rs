@@ -253,6 +253,16 @@ pub(super) fn connect(app: &App, dialog: &ConnectDialog, width: usize) -> Parts 
             if let Some(hint) = &worded.hint {
                 body.extend(wrapped(&format!("run: {hint}"), width, theme.quiet()));
             }
+            // The pairing went through before the link failed: the pairing
+            // code is spent and the box is kept, so no new code is needed.
+            if let Some(paired) = &dialog.paired {
+                body.extend(wrapped(&paired.words(), width, Style::new()));
+                body.extend(wrapped(
+                    "Press enter to connect again.",
+                    width,
+                    Style::new(),
+                ));
+            }
             // A pairing code is not kept once sent, so trying again means
             // pasting it.
             let again = if dialog.pastes_again() {

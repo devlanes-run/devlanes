@@ -1148,8 +1148,18 @@ impl PairDialog {
                         }),
                         ..Offer::default()
                     },
+                    // An older daemon ignores `p2p_code` and makes a short
+                    // code, which stays valid; shown, it is not wasted.
                     None => Offer {
                         no_p2p_code: Some(NoP2pCode::OldDaemon),
+                        short: value
+                            .get("code")
+                            .and_then(Value::as_str)
+                            .map(|code| Short::Code {
+                                code: text::clean(code),
+                                valid_ms: valid_ms(&value),
+                                since: 0,
+                            }),
                         ..Offer::default()
                     },
                 })
@@ -1638,13 +1648,19 @@ mod tests {
             (reason, dialog.ask_short())
         };
         // A daemon older than this devlanes ignores `p2p_code` and answers
-        // a short code, which is not shown.
+        // a short code, which shows as the short pairing code it is.
         for old in [
             Ok(json!({"code": "K7QM-3XWD", "valid_ms": 600_000})),
             rpc("pairing_paused", json!({"retry_after_ms": 252_000})),
         ] {
             assert_eq!(no_code(old), (Some(NoP2pCode::OldDaemon), true));
         }
+        let mut old = PairDialog::loading();
+        old.answered(Ok(json!({"code": "K7QM-3XWD", "valid_ms": 600_000})));
+        assert_eq!(
+            (old.p2p_code(), old.short_code()),
+            (None, Some("K7QM-3XWD"))
+        );
         assert_eq!(
             no_code(rpc(
                 "p2p_unavailable",

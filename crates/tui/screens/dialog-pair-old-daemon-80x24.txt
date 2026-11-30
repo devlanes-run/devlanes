@@ -3,20 +3,20 @@
 │ no boxes yet                                                                 │
 │                                                                              │
 │   n   connect to a box with a pairing code, its SSH name or a command        │
-│                                                                              │
-│ A box is another machine that runs devlanes. Its projects show up in the top │
-│ bar. ┌ pair another machine ─────────────────────────────────────────┐       │
-│      │ No pairing code: the daemon running here is older than this   │       │
-│      │ devlanes.                                                     │       │
-│      │ Close this, then press D, then R to restart it.               │       │
-│      │                                                               │       │
-│      │ A machine that reaches this one over SSH or through a command │       │
-│      │ needs a short pairing code. Press s to get one.               │       │
-│      │                                                               │       │
-│      │ s short code   p new code   esc close                         │       │
-│      └───────────────────────────────────────────────────────────────┘       │
-│                                                                              │
-│                                                                              │
+│       ┌ pair another machine ───────────────────────────────────────┐        │
+│ A box │ No pairing code: the daemon running here is older than this │the top │
+│ bar. T│ devlanes.                                                   │        │
+│       │ Close this, then press D, then R to restart it.             │        │
+│       │                                                             │        │
+│       │ Short pairing code: K7QM-3XWD                               │        │
+│       │ It works once and expires in 10m.                           │        │
+│       │ On a machine that reaches this one over SSH or through a    │        │
+│       │ command, run:                                               │        │
+│       │   devlanes remote connect <box> --code K7QM-3XWD            │        │
+│       │ <box> is this machine's SSH name there.                     │        │
+│       │                                                             │        │
+│       │ y copy short code   s short code   p new code   esc close   │        │
+│       └─────────────────────────────────────────────────────────────┘        │
 └──────────────────────────────────────────────────────────────────────────────┘
 ┌ this machine ────────────────────────────────────────────────────────────────┐
 │ No other machine connects here yet. Press p for a pairing code.              │
@@ -29,20 +29,20 @@
 2: 0 darkgray, 2-13 bold, 79 darkgray
 3: 0 darkgray, 79 darkgray
 4: 0 darkgray, 4 bold, 8-70 dim, 79 darkgray
-5: 0 darkgray, 79 darkgray
-6: 0 darkgray, 2-77 dim, 79 darkgray
-7: 0 darkgray, 2-6 dim, 7-71 bold yellow, 79 darkgray
-8: 0 darkgray, 7 bold yellow, 9-67 yellow, 71 bold yellow, 79 darkgray
-9: 0 darkgray, 7 bold yellow, 9-17 yellow, 71 bold yellow, 79 darkgray
-10: 0 darkgray, 7 bold yellow, 9-55 dim, 71 bold yellow, 79 darkgray
-11: 0 darkgray, 7 bold yellow, 71 bold yellow, 79 darkgray
-12: 0 darkgray, 7 bold yellow, 9-69 dim, 71 bold yellow, 79 darkgray
-13: 0 darkgray, 7 bold yellow, 9-55 dim, 71 bold yellow, 79 darkgray
-14: 0 darkgray, 7 bold yellow, 71 bold yellow, 79 darkgray
-15: 0 darkgray, 7 bold yellow, 9 bold, 10-20 dim, 24 bold, 25-33 dim, 37-39 bold, 40-45 dim, 71 bold yellow, 79 darkgray
-16: 0 darkgray, 7-71 bold yellow, 79 darkgray
-17: 0 darkgray, 79 darkgray
-18: 0 darkgray, 79 darkgray
+5: 0 darkgray, 8-70 bold yellow, 79 darkgray
+6: 0 darkgray, 2-7 dim, 8 bold yellow, 10-68 yellow, 70 bold yellow, 71-77 dim, 79 darkgray
+7: 0 darkgray, 2-7 dim, 8 bold yellow, 10-18 yellow, 70 bold yellow, 79 darkgray
+8: 0 darkgray, 8 bold yellow, 10-56 dim, 70 bold yellow, 79 darkgray
+9: 0 darkgray, 8 bold yellow, 70 bold yellow, 79 darkgray
+10: 0 darkgray, 8 bold yellow, 30-38 bold yellow, 70 bold yellow, 79 darkgray
+11: 0 darkgray, 8 bold yellow, 10-42 dim, 70 bold yellow, 79 darkgray
+12: 0 darkgray, 8 bold yellow, 70 bold yellow, 79 darkgray
+13: 0 darkgray, 8 bold yellow, 70 bold yellow, 79 darkgray
+14: 0 darkgray, 8 bold yellow, 10-57 bold, 70 bold yellow, 79 darkgray
+15: 0 darkgray, 8 bold yellow, 10-48 dim, 70 bold yellow, 79 darkgray
+16: 0 darkgray, 8 bold yellow, 70 bold yellow, 79 darkgray
+17: 0 darkgray, 8 bold yellow, 10 bold, 11-26 dim, 30 bold, 31-41 dim, 45 bold, 46-54 dim, 58-60 bold, 61-66 dim, 70 bold yellow, 79 darkgray
+18: 0 darkgray, 8-70 bold yellow, 79 darkgray
 19: 0-79 darkgray
 20: 0 darkgray, 1-14 bold, 15-79 darkgray
 21: 0 darkgray, 2-64 dim, 79 darkgray

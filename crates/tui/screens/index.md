@@ -476,7 +476,7 @@ s while 5 wrong short codes keep them paused: the pairing code stays, and how lo
 
 ## dialog-pair-old-daemon
 
-p with a daemon older than this devlanes, which answers a short code: no pairing code, how to start this release's daemon, and s still works
+p with a daemon older than this devlanes, which answers a short code: no pairing code, how to start this release's daemon, and the short code it made
 
 - 200x60: [txt](dialog-pair-old-daemon-200x60.txt) · [png](dialog-pair-old-daemon-200x60.png) · [ansi](dialog-pair-old-daemon-200x60.ansi)
 - 120x40: [txt](dialog-pair-old-daemon-120x40.txt) · [png](dialog-pair-old-daemon-120x40.png) · [ansi](dialog-pair-old-daemon-120x40.ansi)

@@ -895,6 +895,46 @@ async fn a_failed_attempt_ends_the_modal_with_its_error() -> TestResult {
     Ok(())
 }
 
+/// A pairing that went through before its first attempt failed says the
+/// box is kept, so the user connects again instead of asking for a new
+/// pairing code.
+#[tokio::test]
+async fn a_paired_box_whose_attempt_failed_connects_again() -> TestResult {
+    let mut app = boxes_app(100, 30, json!([])).await;
+    app.update(key(KeyCode::Char('n')));
+    app.update(Msg::Paste(test_p2p_code()));
+    let effects = app.update(key(KeyCode::Enter));
+    let generation = effects
+        .iter()
+        .find_map(|e| match e {
+            Effect::ConnectP2pCode { generation, .. } => Some(*generation),
+            _ => None,
+        })
+        .ok_or("no pairing")?;
+    app.update(connect_event(
+        generation,
+        STATE_EVENT,
+        json!({"host": "acme", "state": "connecting", "attempt": 1,
+               "paired": {"name": "acme", "kept": false, "name_ignored": false}}),
+    ));
+    app.update(connect_event(
+        generation,
+        STATE_EVENT,
+        json!({"host": "acme", "state": "failed",
+               "error": "the box is not reachable (timed out)"}),
+    ));
+    let text = screen(&render(&app)?);
+    assert!(text.contains("acme is not reachable (timed out)."), "{text}");
+    assert!(
+        text.contains("Paired. This machine keeps the box as acme."),
+        "{text}"
+    );
+    assert!(text.contains("Press enter to connect again."), "{text}");
+    let (_, host) = opened(&app.update(key(KeyCode::Enter))).ok_or("no connect")?;
+    assert_eq!(host, "acme");
+    Ok(())
+}
+
 /// A throwaway box the daemon forgot on its own announces its last state,
 /// and the notice says what happened to the folders synced from it. `f`'s
 /// answer for a throwaway box says the same.
@@ -1155,6 +1195,7 @@ async fn the_pairing_code_modal() -> TestResult {
         "{effects:?}"
     );
 
+    after_a_while(&mut app);
     let effects = app.update(key(KeyCode::Char('s')));
     assert!(
         effects
@@ -1235,6 +1276,7 @@ async fn the_pairing_code_modal() -> TestResult {
     );
 
     // Wrong short codes pause them, and the pause counts down.
+    after_a_while(&mut app);
     app.update(key(KeyCode::Char('s')));
     let paused = RpcError::new(
         "pairing_paused",
@@ -1249,7 +1291,8 @@ async fn the_pairing_code_modal() -> TestResult {
     );
     assert!(text.contains("Press s again in 4m 12s."), "{text}");
 
-    // A daemon older than this devlanes answers a short code, not shown.
+    // A daemon older than this devlanes answers a short code, which shows
+    // as the short pairing code under the reason there is no pairing code.
     after_a_while(&mut app);
     app.update(key(KeyCode::Char('p')));
     app.update(paired(&app, Ok(short_reply("K7QM-3XWD"))));
@@ -1262,7 +1305,7 @@ async fn the_pairing_code_modal() -> TestResult {
         text.contains("Close this, then press D, then R to restart it."),
         "{text}"
     );
-    assert!(!text.contains("K7QM-3XWD"), "{text}");
+    assert!(text.contains("Short pairing code: K7QM-3XWD"), "{text}");
 
     let off = RpcError::new("connections_off", json!({"invalid": false}), 4);
     after_a_while(&mut app);
@@ -1329,6 +1372,10 @@ async fn the_pairing_modal_asks_for_the_short_code_only_when_told() -> TestResul
     ));
     assert_eq!(asks(&app.update(key(KeyCode::Char('s')))), 0, "nothing yet");
     app.update(paired(&app, Ok(pair_reply(&test_p2p_code()))));
+    // `s` waits a second after an answer too, as a held `s` on Windows
+    // comes as presses.
+    assert_eq!(asks(&app.update(key(KeyCode::Char('s')))), 0, "too soon");
+    after_a_while(&mut app);
     assert_eq!(asks(&app.update(key(KeyCode::Char('s')))), 1);
     assert_eq!(
         asks(&app.update(key(KeyCode::Char('s')))),
@@ -1336,6 +1383,11 @@ async fn the_pairing_modal_asks_for_the_short_code_only_when_told() -> TestResul
         "one at a time"
     );
     app.update(short_minted(&app, Ok(short_reply("K7QM-3XWD"))));
+    assert_eq!(
+        asks(&app.update(key(KeyCode::Char('s')))),
+        0,
+        "too soon after the short code"
+    );
     let text = screen(&render(&app)?);
     assert!(text.contains(&test_p2p_code()[..40]), "{text}");
     assert!(text.contains("--code K7QM-3XWD"), "{text}");
