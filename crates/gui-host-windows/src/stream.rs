@@ -65,6 +65,26 @@ fn blank(frame: &Frame) -> bool {
     })
 }
 
+/// Pictures of another size than the window's frame in a row, after which
+/// the capture's size counts: a resize settles within one or two.
+pub(crate) const MISMATCHES: u32 = 5;
+
+/// How long a frame request waits for a window's first picture before it
+/// is given up, so the capture started for it ends. The host core answers a
+/// sync after 3 seconds whatever comes.
+pub(crate) const REQUEST_GIVE_UP: Duration = Duration::from_secs(3);
+
+/// What became of a picture.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Picture {
+    /// Taken, of the window's size.
+    Taken,
+    /// Taken after [`MISMATCHES`] in a row, its size now the window's.
+    Adopted,
+    /// Dropped: of another size than the window, or the window went.
+    Dropped,
+}
+
 /// What one window's thread-shared state holds.
 #[derive(Debug)]
 pub(crate) struct Stream {
@@ -79,6 +99,11 @@ pub(crate) struct Stream {
     requests: Vec<(u64, Instant)>,
     /// Pictures are held back, a window that just appeared.
     settling: Option<Settling>,
+    /// Pictures in a row whose size differs from the window's frame.
+    mismatched: u32,
+    /// How much wider and taller the capture is than the frame bounds, once
+    /// [`MISMATCHES`] showed they differ for good.
+    skew: (i64, i64),
     /// The window went; nothing more is sent for it.
     gone: bool,
 }
@@ -96,6 +121,8 @@ impl Stream {
                 at_most: now + SETTLE_MAX,
                 drawn: false,
             }),
+            mismatched: 0,
+            skew: (0, 0),
             gone: false,
         }
     }
@@ -114,29 +141,50 @@ impl Stream {
     /// `bounds`. It answers the frame requests whose wait is over; younger
     /// ones wait for what the app draws next. A window that just appeared
     /// keeps it until [`SETTLE`] passed and its app drew, at most
-    /// [`SETTLE_MAX`]. Returns whether it was taken.
+    /// [`SETTLE_MAX`]. A picture of another size than `bounds` is from
+    /// before or after a resize and is dropped, unless [`MISMATCHES`] come
+    /// in a row: then the two measure the window differently and the
+    /// capture's size is taken.
     pub(crate) fn picture(
         &mut self,
         frame: Frame,
         bounds: Size,
         now: Instant,
         out: &mut Vec<Event>,
-    ) -> bool {
+    ) -> Picture {
         let size = Size::new(frame.width(), frame.height());
-        if self.gone || size != bounds {
-            return false;
+        if self.gone {
+            return Picture::Dropped;
+        }
+        let mut taken = Picture::Taken;
+        if size == self.skewed(bounds) {
+            self.mismatched = 0;
+        } else {
+            self.mismatched += 1;
+            if self.mismatched < MISMATCHES {
+                return Picture::Dropped;
+            }
+            // The capture and the frame bounds disagree for good, by a
+            // pixel or more: the capture's size is the picture's, and the
+            // frame bounds read later are taken with the same difference.
+            self.skew = (
+                i64::from(size.width) - i64::from(bounds.width),
+                i64::from(size.height) - i64::from(bounds.height),
+            );
+            self.mismatched = 0;
+            taken = Picture::Adopted;
         }
         self.sized(size, out);
         if let Some(settling) = &mut self.settling {
             settling.drawn |= !blank(&frame);
             if now < settling.end() {
                 self.last = Some(frame);
-                return true;
+                return taken;
             }
             self.settling = None;
         }
         self.send(frame, now, out);
-        true
+        taken
     }
 
     /// Sends `frame`, answering the frame requests whose wait is over, and
@@ -165,9 +213,32 @@ impl Stream {
 
     /// The window's frame measures `size` now, as the desktop thread read it.
     pub(crate) fn bounds(&mut self, size: Size, out: &mut Vec<Event>) {
+        let size = self.skewed(size);
         if !self.gone && size.is_nonzero() {
             self.sized(size, out);
         }
+    }
+
+    /// The frame size that makes the capture's picture `picture` big.
+    pub(crate) fn frame_for(&self, picture: Size) -> Size {
+        let side = |side: u32, skew: i64| {
+            u32::try_from((i64::from(side) - skew).max(1)).unwrap_or(u32::MAX)
+        };
+        Size::new(
+            side(picture.width, self.skew.0),
+            side(picture.height, self.skew.1),
+        )
+    }
+
+    /// The size the capture gives a window whose frame measures `bounds`.
+    fn skewed(&self, bounds: Size) -> Size {
+        let side = |side: u32, skew: i64| {
+            u32::try_from((i64::from(side) + skew).max(0)).unwrap_or(u32::MAX)
+        };
+        Size::new(
+            side(bounds.width, self.skew.0),
+            side(bounds.height, self.skew.1),
+        )
     }
 
     /// The description changed in something other than the size.
@@ -263,6 +334,10 @@ impl Stream {
             None => {}
         }
         let Some(last) = self.last.clone() else {
+            // No picture to answer with: requests that waited long enough
+            // are given up, so the capture started for them can end.
+            self.requests
+                .retain(|(_, due)| now < *due + REQUEST_GIVE_UP);
             return;
         };
         let (due, waiting): (Vec<_>, Vec<_>) = self
@@ -283,12 +358,18 @@ impl Stream {
     /// The next time [`Stream::expire`] has something to do.
     pub(crate) fn deadline(&self) -> Option<Instant> {
         let settled = self.settling.map(Settling::end);
-        let requests = self.last.as_ref().and_then(|_| {
-            self.requests
+        let requests = match self.last {
+            Some(_) => self
+                .requests
                 .iter()
                 .map(|(_, at)| (*at).max(settled.unwrap_or(*at)))
-                .min()
-        });
+                .min(),
+            None => self
+                .requests
+                .iter()
+                .map(|(_, at)| *at + REQUEST_GIVE_UP)
+                .min(),
+        };
         self.resizes
             .iter()
             .map(|(_, at)| *at)
@@ -463,6 +544,32 @@ mod tests {
                 "removed"
             ]
         );
+    }
+
+    /// Pictures that keep another size than the frame bounds, by a pixel,
+    /// are taken after a few in a row and the frame bounds read later are
+    /// taken with that difference, so the size does not flip back; a frame
+    /// request for a window with no picture is given up, so its capture
+    /// can end.
+    #[test]
+    fn stuck_pictures_and_requests_come_loose() {
+        let now = Instant::now();
+        let mut stream = stream(now);
+        let mut out = Vec::new();
+        let got: Vec<Picture> = (0..MISMATCHES)
+            .map(|_| stream.picture(picture(401, 300), Size::new(400, 300), now, &mut out))
+            .collect();
+        assert_eq!(got.last(), Some(&Picture::Adopted));
+        assert!(got[..got.len() - 1].iter().all(|p| *p == Picture::Dropped));
+        stream.bounds(Size::new(400, 300), &mut out);
+        assert_eq!(stream.info().size, Size::new(401, 300));
+        assert_eq!(stream.frame_for(Size::new(301, 200)), Size::new(300, 200));
+
+        let mut empty = stream_at(now);
+        empty.request(1, now);
+        assert!(empty.wants_picture());
+        empty.expire(now + REQUEST_WAIT + REQUEST_GIVE_UP, &mut Vec::new());
+        assert!(!empty.wants_picture());
     }
 
     /// A frame request is answered by the newest picture once its wait is

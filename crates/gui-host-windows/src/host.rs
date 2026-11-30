@@ -34,7 +34,7 @@ use devlanes_sys_windows::token;
 use crate::clip;
 use crate::filter::{self, Shape, Verdict};
 use crate::keys::{self, Modifier};
-use crate::stream::Stream;
+use crate::stream::{Picture, Stream};
 use crate::typing::{self, Repeater};
 use crate::unit::Unit;
 
@@ -614,13 +614,20 @@ impl Host {
                 .unwrap_or_default();
             let mut stream = lock(&stream);
             let mut out = Vec::new();
-            if !stream.picture(frame, bounds, Instant::now(), &mut out) {
-                tracing::debug!(
+            match stream.picture(frame, bounds, Instant::now(), &mut out) {
+                Picture::Taken => {}
+                Picture::Dropped => tracing::debug!(
                     width = image.width,
                     height = image.height,
                     ?bounds,
                     "dropped a picture of another size than the window"
-                );
+                ),
+                Picture::Adopted => tracing::warn!(
+                    width = image.width,
+                    height = image.height,
+                    ?bounds,
+                    "a window's pictures keep another size than its frame; taking theirs"
+                ),
             }
             for event in out {
                 let _ = sink.send(event);
@@ -666,14 +673,16 @@ impl Host {
             self.with_stream(index, |stream, out| stream.refuse_resize(id, out));
             return;
         }
-        let mut apply = false;
+        let mut apply = None;
         let now = Instant::now();
         self.with_stream(index, |stream, out| {
-            apply = stream.resize(id, size, now, out)
+            apply = stream
+                .resize(id, size, now, out)
+                .then(|| stream.frame_for(size));
         });
-        if !apply {
+        let Some(size) = apply else {
             return;
-        }
+        };
         if facts.is_some_and(|f| f.maximized) {
             desktop::restore(handle);
         }
