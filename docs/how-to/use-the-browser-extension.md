@@ -1,23 +1,18 @@
 ---
 title: Use the browser extension
-description: See your lanes and their URLs in Chromium-based browsers such as Chrome, Edge and Brave, open a page in another lane, and pick which box serves a lane.
+description: See the services of the current tab's lane and their URLs in Chromium-based browsers such as Chrome, Edge and Brave, open a page in another lane, and pick which box serves a lane.
 kind: how-to
 ---
 
-The devlanes browser extension lists your projects and lanes with their URLs in a popup, and the toolbar badge shows the lane number of the current tab. It works in Chromium-based browsers such as Chrome, Edge and Brave. [Fill test logins on lanes](fill-test-logins.md) covers filling the sign-in forms of a project's lanes.
+The devlanes browser extension shows the services of the current tab's lane and their URLs in a popup, and lists your projects and lanes. The toolbar badge shows the lane number of the current tab. It works in Chromium-based browsers such as Chrome, Edge and Brave. [Fill test logins on lanes](fill-test-logins.md) covers filling the sign-in forms of a project's lanes.
 
-## Build and load the extension
+## Install the extension
 
-The extension is built from its repository, devlanes-run/browser. You need Node.js 24.16 or later and pnpm 12.6.
+Open the [devlanes extension on the Chrome Web Store](https://chromewebstore.google.com/detail/devlanes/konofbnhgejkgkonkleipkkpkphbfgee) in Chrome, Brave or Edge and add it to the browser. In Edge, selecting "Get" may show an "Allow extensions from other stores" prompt. Select "Allow" to continue.
 
-```console
-$ git clone https://github.com/devlanes-run/browser
-$ cd browser
-$ pnpm install
-$ pnpm build
-```
+The extension needs devlanes 0.17.0 or later. On an older devlanes, the popup shows "Not allowed". Update devlanes and run `devlanes setup` again.
 
-Open `chrome://extensions`, or `edge://extensions` in Edge, and turn on Developer mode. Click "Load unpacked" and pick the `apps/chromium/dist` folder.
+To change the extension, build it from source as the [devlanes-run/browser contributing guide](https://github.com/devlanes-run/browser/blob/main/CONTRIBUTING.md) shows.
 
 ## Register devlanes with the browser
 
@@ -31,7 +26,9 @@ Setup registers devlanes as the extension's native messaging host in each browse
 
 ## Open the popup
 
-Click the devlanes icon in the toolbar. The popup shows whether the daemon runs, then each project with its lanes, their branch, state and routes. Click a route to open it. A wildcard route, such as `*.myapp.localhost`, has no single page, so it shows as text. The lane of the current tab is marked "This tab".
+Click the devlanes icon in the toolbar. The popup shows whether the daemon runs, then the lane of the current tab. When the tab isn't on a lane and devlanes has only one lane, it opens on that lane. Otherwise it lists each project with its lanes and their state. Click a lane to open it, and click "All lanes" to go back to the list.
+
+A lane shows one row per service, with its state and its hostnames. Click a hostname to open it. A service that isn't ready shows its state in words, such as failed or starting. Idle services stay hidden behind a line such as "Show 3 idle services". A wildcard hostname such as `*.myapp.localhost` has no single page, so it shows as plain text, and only when the service has no other hostname. On a page under it, the service's row shows that page's hostname instead. In the list, the current tab's lane is highlighted. In a lane, the current tab's service comes first and its hostname is highlighted.
 
 On a lane's page, the badge shows the lane number. It has a dot and turns blue when a box serves the lane.
 
@@ -43,7 +40,7 @@ On a lane's page, open the popup and pick another lane of the project under "Ope
 
 ## Switch which box serves a lane
 
-When more than one machine has a lane, such as your machine and a box, the lane shows a "Served by" row with "This machine" and each box. Pick the one that should serve the lane. [Work with several boxes](remote/several-boxes.md) covers what that changes.
+When more than one machine has a lane, such as your machine and a box, the lane shows "Served by" with "This machine" and each box. Pick the one that should serve the lane. [Work with several boxes](remote/several-boxes.md) covers what that changes.
 
 When the lane runs on your machine, the popup asks before it stops it. "Stop and switch" stops the lane and then switches. When the lane's containers hold its ports, the popup lists the commands that stop them, each with a copy button. Run them, then click "Switch again".
 
