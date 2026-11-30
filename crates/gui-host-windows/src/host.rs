@@ -259,6 +259,77 @@ impl Hold {
     }
 }
 
+/// The host core's commands that wait, in order, behind a press's
+/// [`Hold`]. State changes (watching, the unit's identity, freeze and
+/// thaw) never wait.
+#[derive(Debug, Default)]
+struct Deferral {
+    hold: Option<Hold>,
+    queue: VecDeque<Command>,
+}
+
+impl Deferral {
+    /// `command`, when it goes out now; otherwise it waits. A freeze drops
+    /// the presses, keys and text that wait, which would reach the app only
+    /// after it froze; releases still go, so nothing stays held.
+    fn take(&mut self, command: Command) -> Option<Command> {
+        match command {
+            Command::Watch { .. } | Command::UnitIdentity { .. } | Command::Thawed => Some(command),
+            Command::Frozen => {
+                self.queue.retain(goes_after_a_freeze);
+                Some(command)
+            }
+            _ if self.hold.is_some() || !self.queue.is_empty() => {
+                self.queue.push_back(command);
+                None
+            }
+            _ => Some(command),
+        }
+    }
+
+    /// Makes what follows wait for `hold`.
+    fn hold(&mut self, hold: Hold) {
+        self.hold = Some(hold);
+    }
+
+    /// Whether input waits for a press.
+    fn holding(&self) -> bool {
+        self.hold.is_some()
+    }
+
+    /// When the hold ends at the latest.
+    fn deadline(&self) -> Option<Instant> {
+        self.hold.map(|hold| hold.until)
+    }
+
+    /// Ends the hold once it is over at `now`, `arrived` telling the
+    /// pictures a window's capture delivered (`None` without one); then the
+    /// next waiting command, while no hold is set. A press among them sets
+    /// one again ([`Deferral::hold`]), which stops the rest.
+    fn next(&mut self, now: Instant, arrived: impl Fn(Window) -> Option<u64>) -> Option<Command> {
+        if let Some(hold) = self.hold
+            && hold.over(now, arrived(hold.window))
+        {
+            self.hold = None;
+        }
+        if self.hold.is_some() {
+            return None;
+        }
+        self.queue.pop_front()
+    }
+}
+
+/// Whether a waiting command still goes once the lane froze: releases and
+/// what is no input, but no press, key, text or scroll.
+fn goes_after_a_freeze(command: &Command) -> bool {
+    match command {
+        Command::Pointer(pointer) => pointer.buttons.is_empty(),
+        Command::Key(key) => !key.down,
+        Command::Text { .. } | Command::Wheel(_) => false,
+        _ => true,
+    }
+}
+
 /// The least time between two reads of the unit's processes for a window
 /// of a process not known yet.
 const MEMBERS_AGAIN: Duration = Duration::from_millis(250);
@@ -439,9 +510,7 @@ struct Host {
     /// Problems already logged, so each is logged once per window.
     warned: HashSet<(isize, &'static str)>,
     /// The wait of input after a press.
-    settle: Option<Hold>,
-    /// Commands waiting, in order, for the settle to end.
-    deferred: VecDeque<Command>,
+    deferral: Deferral,
 }
 
 impl Host {
@@ -478,8 +547,7 @@ impl Host {
                 .map(|facts| facts.integrity)
                 .unwrap_or(token::MEDIUM_INTEGRITY),
             warned: HashSet::new(),
-            settle: None,
-            deferred: VecDeque::new(),
+            deferral: Deferral::default(),
         }
     }
 
@@ -546,11 +614,16 @@ impl Host {
                 next = next.min(at);
             }
         }
-        if let Some(at) = self.repeater.deadline() {
+        // No repeats while input waits for a press.
+        if let Some(at) = self
+            .repeater
+            .deadline()
+            .filter(|_| !self.deferral.holding())
+        {
             next = next.min(at);
         }
-        if let Some(hold) = self.settle {
-            next = next.min(hold.until);
+        if let Some(at) = self.deferral.deadline() {
+            next = next.min(at);
         }
         if self.windows.iter().any(|w| w.watched) {
             next = next.min(self.next_cursor);
@@ -560,20 +633,22 @@ impl Host {
 
     /// Does what is due at `now`.
     fn tick(&mut self, now: Instant) {
-        if let Some(hold) = self.settle
-            && hold.over(now, self.arrived(hold.window))
-        {
-            self.settle = None;
-            self.shared.holding.store(false, Ordering::SeqCst);
-        }
         // What waited for a press goes out, until another press makes the
         // rest wait again.
-        while self.settle.is_none() {
-            let Some(command) = self.deferred.pop_front() else {
+        loop {
+            let arrived = self
+                .deferral
+                .hold
+                .and_then(|hold| self.arrived(hold.window));
+            let next = self.deferral.next(now, |_| arrived);
+            let Some(command) = next else {
                 break;
             };
             self.dispatch(command);
         }
+        self.shared
+            .holding
+            .store(self.deferral.holding(), Ordering::SeqCst);
         if now >= self.next_scan {
             self.rescan();
             self.renew_device();
@@ -591,7 +666,11 @@ impl Host {
                 tracked.capture = None;
             }
         }
-        if let Some(code) = self.repeater.due(now) {
+        // No repeat while input waits for a press: it would reach the app
+        // ahead of the commands that wait.
+        if !self.deferral.holding()
+            && let Some(code) = self.repeater.due(now)
+        {
             self.repeat(code);
         }
         if self.windows.iter().any(|w| w.watched) && now >= self.next_cursor {
@@ -834,15 +913,8 @@ impl Host {
     /// Takes one command of the host core: state changes at once, the rest
     /// in order behind a settling press.
     fn command(&mut self, command: Command) {
-        match command {
-            Command::Watch { .. }
-            | Command::UnitIdentity { .. }
-            | Command::Frozen
-            | Command::Thawed => self.dispatch(command),
-            _ if self.settle.is_some() || !self.deferred.is_empty() => {
-                self.deferred.push_back(command);
-            }
-            _ => self.dispatch(command),
+        if let Some(command) = self.deferral.take(command) {
+            self.dispatch(command);
         }
     }
 
@@ -1155,7 +1227,8 @@ impl Host {
             if !accepted.is_empty() {
                 let window = self.windows[index].window;
                 let arrived = lock(&self.windows[index].stream).arrived();
-                self.settle = Some(Hold::new(window, arrived, Instant::now()));
+                self.deferral
+                    .hold(Hold::new(window, arrived, Instant::now()));
                 self.shared.holding.store(true, Ordering::SeqCst);
             }
             inputs.extend(buttons(released, false));
@@ -1714,6 +1787,132 @@ mod tests {
                 .count(),
             FOREGROUND_TRIES as usize
         );
+    }
+
+    /// Commands as the deferral tests write them.
+    fn said(command: &Command) -> String {
+        match command {
+            Command::Pointer(p) if p.buttons.is_empty() => "release".into(),
+            Command::Pointer(_) => "press".into(),
+            Command::Key(k) => format!("key {}", if k.down { "down" } else { "up" }),
+            Command::Text { text, .. } => format!("text {text}"),
+            other => format!("{other:?}"),
+        }
+    }
+
+    /// Feeds `commands` to `deferral` at `now`, as the desktop thread does,
+    /// and returns what went out; a press that goes out sets a hold.
+    fn feed(deferral: &mut Deferral, commands: Vec<Command>, now: Instant) -> Vec<String> {
+        let mut out = Vec::new();
+        for command in commands {
+            if let Some(command) = deferral.take(command) {
+                sent(deferral, &command, (now, 0), &mut out);
+            }
+        }
+        out
+    }
+
+    /// Records `command` as sent at `now`, with `arrived` pictures so far;
+    /// a press holds what follows.
+    fn sent(
+        deferral: &mut Deferral,
+        command: &Command,
+        (now, arrived): (Instant, u64),
+        out: &mut Vec<String>,
+    ) {
+        if matches!(command, Command::Pointer(p) if !p.buttons.is_empty()) {
+            deferral.hold(Hold::new(Window::from_raw(1), arrived, now));
+        }
+        out.push(said(command));
+    }
+
+    /// What goes out once the pressed window's capture delivered `arrived`
+    /// pictures at `now`.
+    fn drain(deferral: &mut Deferral, now: Instant, arrived: u64) -> Vec<String> {
+        let mut out = Vec::new();
+        while let Some(command) = deferral.next(now, |_| Some(arrived)) {
+            sent(deferral, &command, (now, arrived), &mut out);
+        }
+        out
+    }
+
+    fn pointer(down: bool) -> Command {
+        Command::Pointer(Pointer {
+            window: WindowId(1),
+            position: Point::new(5, 5),
+            buttons: if down { Buttons::LEFT } else { Buttons::NONE },
+            screen_delta: None,
+        })
+    }
+
+    fn key(down: bool) -> Command {
+        Command::Key(Key {
+            window: WindowId(1),
+            code: keys::letter(b'a').expect("A"),
+            down,
+        })
+    }
+
+    /// Input behind a press waits for the pressed window's next picture and
+    /// then goes out in order; a second press among it holds the rest
+    /// again; a freeze in the middle drops the waiting presses, keys and
+    /// text and keeps the releases.
+    #[test]
+    fn input_behind_a_press_goes_out_in_order() {
+        let now = Instant::now();
+        let text = |t: &str| Command::Text {
+            window: WindowId(1),
+            text: t.into(),
+        };
+
+        let mut deferral = Deferral::default();
+        let out = feed(
+            &mut deferral,
+            vec![pointer(true), key(true), key(false), pointer(false)],
+            now,
+        );
+        assert_eq!(out, ["press"]);
+        assert!(drain(&mut deferral, now, 0).is_empty(), "no picture yet");
+        assert_eq!(
+            drain(&mut deferral, now, 1),
+            ["key down", "key up", "release"]
+        );
+        assert!(!deferral.holding());
+
+        let mut twice = Deferral::default();
+        feed(
+            &mut twice,
+            vec![
+                pointer(true),
+                text("a"),
+                pointer(false),
+                pointer(true),
+                text("b"),
+            ],
+            now,
+        );
+        assert_eq!(drain(&mut twice, now, 1), ["text a", "release", "press"]);
+        assert!(
+            drain(&mut twice, now, 1).is_empty(),
+            "the second press holds"
+        );
+        assert_eq!(drain(&mut twice, now + PRESS_SETTLE, 1), ["text b"]);
+
+        let mut frozen = Deferral::default();
+        let out = feed(
+            &mut frozen,
+            vec![
+                pointer(true),
+                key(true),
+                text("c"),
+                key(false),
+                pointer(false),
+                Command::Frozen,
+            ],
+            now,
+        );
+        assert_eq!(out, ["press", "Frozen"]);
+        assert_eq!(drain(&mut frozen, now, 1), ["key up", "release"]);
     }
 
     /// After a refusal the window is not asked for again for a second, so
