@@ -26,7 +26,7 @@ The viewer is the program that shows those windows. It opens one window on your 
 
 ## On Windows the windows stay on the desktop
 
-On a Windows machine the GUI host has no display of its own. The app opens its windows on the desktop of the user signed in at the machine, and the GUI host shows those windows to viewers one by one, title bar included. The daemon has to run in that desktop session, as `devlanes daemon install` starts it, and not as administrator. Viewers share the machine's pointer, keyboard and clipboard with the person at it: a click from a viewer moves the real pointer and brings the app's window to the front, as [Windows](../reference/windows.md#gui-apps-share-the-desktop) describes.
+On a Windows machine the app opens its windows on the signed-in user's desktop, and viewers share that desktop's pointer, keyboard and clipboard ([Windows](../reference/windows.md#gui-apps-share-the-desktop)).
 
 On macOS, devlanes has no GUI host. A service with `gui: true` runs there as any service does, with its windows on that machine's desktop, and they cannot be seen from another machine. A project can set the key for everyone, and the service keeps working for teammates on macOS.
 

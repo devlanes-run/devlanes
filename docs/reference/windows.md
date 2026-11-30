@@ -30,7 +30,4 @@ A service with `gui: true` opens its windows on your own desktop, and viewers on
 | Desktop session | The daemon has to run in the desktop session of the user signed in at the machine, not as a service and not from an SSH session, and not as administrator. Otherwise a GUI service fails to start and `devlanes doctor` says why. `devlanes daemon install` starts the daemon at sign-in, in that session. |
 | Pointer and keyboard | A viewer's clicks and keys go through the machine's one pointer and keyboard. A click moves the real pointer and brings the app's window to the front; typing brings it to the front too. When Windows keeps another window in front, the input is dropped. A drag stops at the window's edge. |
 | Keys you hold | Keys the person at the machine holds do not change what a viewer types: text arrives as the viewer typed it, and a viewer's shortcut gets only the viewer's modifiers. |
-| Clipboard | The clipboard is the machine's. Text a viewer copies replaces what the person at the machine copied. What the app copies goes to viewers; what the person copies in other programs does not. |
-| Administrator apps | Windows does not let input reach an app that runs as administrator from a GUI host that does not. Viewers see its windows but cannot use them. |
-| Minimized windows | A minimized window keeps its last picture, and a viewer's click restores it. |
-| Capture border | Windows can draw a yellow border around a window that is being captured; devlanes turns it off. |
+| Clipboard | The clipboard is the machine's. Text a viewer copies replaces what the person at the machine copied. Text copied while the app's window is in front goes to viewers, whichever program copied it; text copied while another window is in front stays on the machine. |
