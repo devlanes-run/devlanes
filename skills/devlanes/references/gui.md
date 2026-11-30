@@ -7,7 +7,8 @@ A service with `gui: true` opens windows: a desktop app, an emulator, a native a
 | Host OS | Effect |
 |---|---|
 | Linux | devlanes runs each replica on a display of its own with no screen and serves its windows on the lane port `devlanes_gui`. Nothing opens on the machine's desktop. The user sees the windows on their machine; you see them through `devlanes gui`. |
-| macOS, Windows | The service runs as without the key, its windows on that desktop; `devlanes gui` cannot reach them (`gui_no_host`). |
+| Windows | The windows open on the signed-in user's desktop, and devlanes serves them on the lane port `devlanes_gui`. `click`, `type`, `key` and `scroll` move that desktop's real pointer and keyboard and bring the app to the front, so on the user's own Windows machine ask the user before you drive the app. |
+| macOS | The service runs as without the key, its windows on that desktop; `devlanes gui` cannot reach them (`gui_no_host`). |
 
 ```yaml
 services:
@@ -40,7 +41,7 @@ After a code change, check the app this way: `devlanes restart desktop` unless t
 
 The MCP tools `gui_ls`, `gui_screenshot`, `gui_click`, `gui_type`, `gui_key`, `gui_scroll` and `gui_resize` do the same; `gui_screenshot` returns the image.
 
-`devlanes gui open UNIT` shows the windows on the user's desktop and fails for an agent (`gui_open_for_people`). Ask the user to run it, or to press `w` on the service in the TUI. Windows of a box's GUI services, and of GUI services on the user's own Linux machine, open by themselves unless `gui.auto_open` is false.
+`devlanes gui open UNIT` shows the windows on the user's desktop and fails for an agent (`gui_open_for_people`). Ask the user to run it, or to press `w` on the service in the TUI. Windows of a box's GUI services, and of GUI services on the user's own Linux machine, open by themselves unless `gui.auto_open` is false. No viewer opens on the user's own Windows machine, where the windows are already on the desktop.
 
 ## Errors
 
@@ -50,7 +51,7 @@ The MCP tools `gui_ls`, `gui_screenshot`, `gui_click`, `gui_type`, `gui_key`, `g
 | `gui_host_failed`, `gui_unavailable` | The display did not start. With `library` in the data, a system library on Linux is missing or too old. On Windows, reason `no_desktop_session` or `elevated`: the daemon runs outside the signed-in desktop session (a service, SSH) or as administrator. | The user installs the packages the hint names ([Prepare a box for GUI apps](https://devlanes.run/docs/how-to/remote/prepare-a-box-for-gui-apps.md)); otherwise `devlanes doctor`. |
 | `gui_window_locked` | The window takes no input: `frozen` (the lane did not thaw within 5 seconds), `waiting` (the app is reopening it) or `resizing`. | Run the hint: `devlanes debug thaw LANE` for a local lane, `devlanes gui ls` for a box's; otherwise take a screenshot and retry. |
 | `gui_no_host` | The service runs on macOS, without a GUI host. | Nothing to drive; its windows are on that machine's desktop. |
-| `gui_outside_window` | The point is outside the window. | Take a screenshot for the current size. |
+| `gui_outside_window` | The coordinates are outside the window. | Take a screenshot for the current size. |
 | `gui_off_in_daemon`, or a `config_error` saying the daemon is from a release without GUI services | The daemon is of a release without GUI services. | Ask the user before `devlanes daemon restart`, which restarts the services. |
 
-A Linux machine needs `libpixman-1-0 libxkbcommon0 xkb-data` (Debian and Ubuntu names), and `xwayland libegl1` for X11 apps; installing packages needs `sudo`, so the user runs it. Without OpenH264, windows travel uncompressed: slower, still correct.
+A Linux machine needs `libpixman-1-0 libxkbcommon0 xkb-data` (Debian and Ubuntu names), and `xwayland libegl1` for X11 apps; installing packages needs `sudo`, so the user runs it. Without OpenH264, windows are sent uncompressed: slower, still correct.

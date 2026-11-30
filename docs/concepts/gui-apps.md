@@ -60,7 +60,7 @@ A window shows its last picture with a line of text while it cannot take input: 
 
 The viewer lives as long as the service runs. When the app closes its last window, the viewer stays and shows the app's next window, and a restart of the service brings the new windows up in the same viewer. Viewers also stay open across `devlanes daemon restart` and updates, and reconnect once the service is back; `devlanes daemon stop` shows them closed.
 
-## The pictures travel as H.264 video
+## The pictures are sent as H.264 video
 
 The GUI host sends each window as H.264 video when both ends have it, and as uncompressed pictures otherwise, which is slow over a network. macOS and Windows have H.264 built in; on Linux it comes from OpenH264, which you install, and [Limits](../reference/limits.md#gui-apps) says which Linux releases have a version devlanes uses.
 
