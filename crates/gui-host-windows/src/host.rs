@@ -349,15 +349,17 @@ impl Host {
             for (window, _) in windows.iter().rev() {
                 let has_owner = desktop::facts(*window).is_some_and(|f| f.owner.is_some());
                 if has_owner == owned {
-                    self.consider(*window);
+                    self.consider(*window, false);
                 }
             }
         }
     }
 
     /// Starts tracking `window` when it is one of the unit's windows that
-    /// viewers get.
-    fn consider(&mut self, window: Window) {
+    /// viewers get. With `shown`, the window just appeared, possibly from a
+    /// process started since the unit's processes were last read, which
+    /// are read again then (other programs' title changes do not).
+    fn consider(&mut self, window: Window, shown: bool) {
         if self.index(window).is_some() || desktop::root(window) != Some(window) {
             return;
         }
@@ -365,7 +367,7 @@ impl Host {
             return;
         };
         if !self.shared.owns(facts.pid) {
-            if self.members_read.elapsed() < MEMBERS_AGAIN {
+            if !shown || !facts.visible || self.members_read.elapsed() < MEMBERS_AGAIN {
                 return;
             }
             // A process that started since the last read.
@@ -494,14 +496,14 @@ impl Host {
                 self.moved(index);
             }
             (WindowEventKind::TitleChanged, Some(index)) => self.refresh(index),
+            (WindowEventKind::Shown, None) => self.consider(event.window, true),
             (
                 WindowEventKind::Created
-                | WindowEventKind::Shown
                 | WindowEventKind::Uncloaked
                 | WindowEventKind::Restored
                 | WindowEventKind::TitleChanged,
                 None,
-            ) => self.consider(event.window),
+            ) => self.consider(event.window, false),
             _ => {}
         }
     }
