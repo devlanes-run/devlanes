@@ -22,6 +22,10 @@ use winit::window::{Window, WindowAttributes, WindowId};
 /// The size of the first window when `--size` is not given.
 const DEFAULT_SIZE: (u32, u32) = (320, 200);
 
+/// The side of each square of the draw count along the bottom edge, large
+/// enough for H.264 to keep each one black or white.
+const COUNTER_SQUARE: usize = 8;
+
 /// A command read from standard input.
 #[derive(Debug)]
 enum Line {
@@ -290,14 +294,23 @@ impl App {
                     }
                 }
             }
-            // The draw count as bits along the bottom row, white for 1, so
-            // every picture differs from the one before and a codec that
-            // skips unchanged pictures still sends it. The grid checks look
-            // only at the cells' centres.
-            let bottom = (size.height as usize - 1) * size.width as usize;
-            for bit in 0..32.min(size.width as usize) {
-                let on = draws >> bit & 1 == 1;
-                buffer[bottom + bit] = if on { 0x00ff_ffff } else { 0 };
+            // The draw count as bits in squares of COUNTER_SQUARE pixels
+            // along the bottom edge, white for 1, so every picture differs
+            // from the one before, a codec that skips unchanged pictures
+            // still sends it, and a lossy codec keeps it readable. The grid
+            // checks look only at the cells' centres.
+            let (width, height) = (size.width as usize, size.height as usize);
+            let square = COUNTER_SQUARE.min(height);
+            for bit in 0..32.min(width / COUNTER_SQUARE) {
+                let colour = if draws >> bit & 1 == 1 {
+                    0x00ff_ffff
+                } else {
+                    0
+                };
+                for row in height - square..height {
+                    let start = row * width + bit * COUNTER_SQUARE;
+                    buffer[start..start + COUNTER_SQUARE].fill(colour);
+                }
             }
             // Asks for a frame callback with the picture, so the next redraw
             // waits for the display, as a toolkit's does.

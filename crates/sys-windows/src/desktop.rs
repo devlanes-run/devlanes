@@ -285,6 +285,21 @@ pub fn window_at(x: i32, y: i32) -> Option<Window> {
     found
 }
 
+/// The refresh rate of the primary display in hertz, as Windows reports it;
+/// `None` when it cannot be read or is the hardware default (0 or 1).
+pub fn refresh_rate() -> Option<u32> {
+    use windows_sys::Win32::Graphics::Gdi::{
+        DEVMODEW, ENUM_CURRENT_SETTINGS, EnumDisplaySettingsW,
+    };
+    // SAFETY: DEVMODEW is plain data, all zero is a valid value.
+    let mut mode: DEVMODEW = unsafe { std::mem::zeroed() };
+    mode.dmSize = std::mem::size_of::<DEVMODEW>() as u16;
+    // SAFETY: no device name (the primary display) and a sized DEVMODEW to fill.
+    let ok =
+        unsafe { EnumDisplaySettingsW(std::ptr::null(), ENUM_CURRENT_SETTINGS, &raw mut mode) };
+    (ok != 0 && mode.dmDisplayFrequency > 1).then_some(mode.dmDisplayFrequency)
+}
+
 /// Whether the point lies on a monitor, not in the dead area between
 /// monitors of different sizes or off the screen.
 pub fn on_monitor(x: i32, y: i32) -> bool {

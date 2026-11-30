@@ -4,8 +4,10 @@
 //! second ramp. It opens a window on this desktop without taking the focus
 //! and sends no input. First it prints how long a 1 ms sleep of the async
 //! runtime takes and whether this process is elevated and has a desktop
-//! session, which is all `--timer-only` does (no window). Run it in
-//! release from the workspace root:
+//! session, which is all `--timer-only` does (no window). Next to the
+//! frames the viewer gets it prints the pictures the capture delivered,
+//! before the host core paces them, and the display's refresh rate. Run it
+//! in release from the workspace root:
 //!
 //! ```sh
 //! cargo build --release -p devlanes-gui-fixture
@@ -48,7 +50,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     if std::env::args().any(|arg| arg == "--timer-only") {
         return Ok(());
     }
-    let running = start_backend(WindowsBackend::new()).await?;
+    println!(
+        "display refresh rate: {:?} Hz",
+        devlanes_sys_windows::desktop::refresh_rate()
+    );
+    // Elevated too: a CI runner's user is an administrator, and this sends
+    // no input.
+    let running = start_backend(WindowsBackend::allowing_elevated()).await?;
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let address = listener.local_addr()?;
     let mut options = ServeOptions::new("acme:desktop");
@@ -97,17 +105,24 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut frames = 0_u32;
     let mut gaps = Vec::new();
     let mut last = None;
-    // The fixture writes its draw count as bits along its bottom row, white
-    // for 1, so the frames tell how often the app drew.
+    let mut captured_from = None;
+    // The fixture writes its draw count as bits in 8 pixel squares along
+    // its bottom edge, white for 1, so the frames tell how often the app
+    // drew; the centre of each square survives H.264.
     let mut draws: Option<(u32, u32)> = None;
     let count = |frame: &devlanes_gui_codec::Frame| -> Option<u32> {
-        let row = frame.row(frame.height() - 1)?;
+        let row = frame.row(frame.height().checked_sub(4)?)?;
         Some((0..32).fold(0_u32, |count, bit| {
-            let on = row.get(bit * 4 + 1).is_some_and(|green| *green > 0x80);
+            let on = row
+                .get((bit * 8 + 4) * 4 + 1)
+                .is_some_and(|green| *green > 0x80);
             count | (u32::from(on) << bit)
         }))
     };
     while Instant::now() < end {
+        if captured_from.is_none() && Instant::now() >= ramp {
+            captured_from = Some(devlanes_gui_host_windows::captured_pictures());
+        }
         let Ok(Some(event)) = tokio::time::timeout(Duration::from_secs(1), events.next()).await
         else {
             continue;
@@ -127,6 +142,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
     }
+    let captured = devlanes_gui_host_windows::captured_pictures() - captured_from.unwrap_or(0);
+    println!(
+        "the capture delivered {captured} pictures in 10 s: {:.1} a second",
+        captured as f64 / 10.0
+    );
     if let Some((first, latest)) = draws {
         println!(
             "the app drew {} pictures meanwhile: {:.1} a second",
