@@ -252,7 +252,13 @@ jobs:
           cargo build -p devlanes-gui-fixture --all-features --locked
           export DEVLANES_GUI_FIXTURE="$GITHUB_WORKSPACE/target/debug/devlanes-gui-fixture.exe"
           cargo run -p devlanes-gui-host-windows --all-features --locked --example frame_rate -- --timer-only
-          cargo nextest run -p devlanes-gui-host-windows --all-features --locked --no-fail-fast --failure-output immediate-final --run-ignored only --no-capture
+          # Three times while bringing a window forward is being proven.
+          failed=0
+          for run in 1 2 3; do
+            echo "desktop tests, run $run"
+            cargo nextest run -p devlanes-gui-host-windows --all-features --locked --no-fail-fast --failure-output immediate-final --run-ignored only --no-capture || failed=1
+          done
+          exit $failed
       # Which H.264 this runner has, or why it has none: nextest shows no
       # output of a passing test.
       - name: H.264 on this runner

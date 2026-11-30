@@ -48,6 +48,154 @@ const RESCAN: Duration = Duration::from_secs(1);
 /// the Linux host's wait for the app's next commit.
 const PRESS_SETTLE: Duration = Duration::from_millis(150);
 
+/// How often, after asking Windows for the foreground or the top of the
+/// windows, the answer is read again, and how far apart: the switch is not
+/// synchronous, and a check in the same instant can read the old window.
+const FORWARD_CHECKS: u32 = 3;
+const FORWARD_STEP: Duration = Duration::from_millis(10);
+
+/// How many times the foreground is asked for before the input is dropped.
+/// AutoHotkey's `WinActivate` tries five times, and found two enough
+/// (`SetForegroundWindowEx` in its `source/window.cpp`).
+const FOREGROUND_TRIES: u32 = 5;
+
+/// What bringing a window forward needs from the desktop, so the steps can
+/// be tested without one.
+trait Forward {
+    /// Whether input now reaches the window: it is on top at the point for
+    /// a press, or the foreground window for keys.
+    fn reaches(&mut self) -> bool;
+    /// Puts the window on top without activating it.
+    fn raise(&mut self) -> bool;
+    /// Asks for the foreground; the answer is not to be trusted either way.
+    fn set_foreground(&mut self) -> bool;
+    /// Sends a release of Alt.
+    fn alt_up(&mut self);
+    /// Waits a moment.
+    fn pause(&mut self, how_long: Duration);
+}
+
+/// How the window came forward.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Forwarded {
+    /// Input reached it already.
+    Already,
+    /// Raised above the others without activating it, for a press, which
+    /// then activates it as a real click does.
+    Raised,
+    /// It became the foreground window at this attempt, after a release of
+    /// Alt from the second attempt on.
+    Foreground(u32),
+    /// Windows kept another window in front.
+    Refused,
+}
+
+/// Brings the window forward for a press (`press`) or for keys.
+///
+/// A press only needs the window on top at its point, which Windows allows
+/// without the foreground: it is raised without activation first. Keys need
+/// the foreground. `SetForegroundWindow` is refused unless this process may
+/// take it (Microsoft's documented conditions: it received the last input
+/// event, the foreground process did not call `LockSetForegroundWindow`,
+/// no menu is open, the foreground lock timeout passed). As AutoHotkey's
+/// `WinActivate` does, its answer is not trusted but the foreground read
+/// again after a short wait, and from the second attempt on a release of
+/// Alt goes first: "the system automatically enables calls to
+/// SetForegroundWindow if the user presses the ALT key"
+/// (`LockSetForegroundWindow`'s documentation); AutoHotkey found the
+/// release alone as effective with fewer side effects. `AttachThreadInput`,
+/// AutoHotkey's other means, is not used: it can block on a hung program.
+fn forward(desk: &mut impl Forward, press: bool) -> Forwarded {
+    if desk.reaches() {
+        return Forwarded::Already;
+    }
+    let settled = |desk: &mut dyn Forward| {
+        (0..FORWARD_CHECKS).any(|_| {
+            desk.pause(FORWARD_STEP);
+            desk.reaches()
+        })
+    };
+    if press && desk.raise() && settled(desk) {
+        return Forwarded::Raised;
+    }
+    for attempt in 1..=FOREGROUND_TRIES {
+        if attempt > 1 {
+            desk.alt_up();
+        }
+        desk.set_foreground();
+        if settled(desk) {
+            return Forwarded::Foreground(attempt);
+        }
+    }
+    Forwarded::Refused
+}
+
+/// The desktop as [`forward`] sees it, for window `window` of the unit and
+/// a press at `point`, if any. Keeps what was asked and what Windows
+/// answered, for the log.
+struct Desk<'a> {
+    host: &'a Host,
+    window: Window,
+    point: Option<(i32, i32)>,
+    asked: Vec<(&'static str, bool)>,
+}
+
+impl Forward for Desk<'_> {
+    fn reaches(&mut self) -> bool {
+        match self.point {
+            Some((x, y)) => desktop::window_at(x, y).is_some_and(|w| self.host.belongs(w)),
+            None => desktop::foreground().is_some_and(|w| self.host.belongs(w)),
+        }
+    }
+
+    fn raise(&mut self) -> bool {
+        let raised = desktop::raise(self.window);
+        self.asked.push(("raise", raised));
+        raised
+    }
+
+    fn set_foreground(&mut self) -> bool {
+        let granted = desktop::bring_to_front(self.window);
+        self.asked.push(("set_foreground", granted));
+        granted
+    }
+
+    fn alt_up(&mut self) {
+        // Not while Alt is down, held by the person or for a viewer: the
+        // release would let go of it for them.
+        if input::is_down(VK_ALT) {
+            self.asked.push(("alt_up skipped, Alt held", false));
+            return;
+        }
+        let sent = input::send(&[Input::Virtual {
+            key: VK_ALT,
+            down: false,
+        }])
+        .is_ok();
+        self.asked.push(("alt_up", sent));
+    }
+
+    fn pause(&mut self, how_long: Duration) {
+        std::thread::sleep(how_long);
+    }
+}
+
+/// `window` for the log: its class, title and process.
+fn describe(window: Option<Window>) -> String {
+    let Some(facts) = window.and_then(desktop::facts) else {
+        return "none".to_owned();
+    };
+    let name = devlanes_sys_windows::proc::process(facts.pid)
+        .ok()
+        .flatten()
+        .map(|process| process.name)
+        .unwrap_or_default();
+    format!(
+        "{name} ({}), class {:?}, title {:?}",
+        facts.pid, facts.class, facts.title
+    )
+}
+
 /// Pictures every capture of this process delivered, before the host core
 /// paces them, for the frame rate example (`captured_pictures`).
 pub(crate) static CAPTURED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -108,10 +256,9 @@ const LINE_PIXELS: f32 = 15.0;
 /// One notch of a wheel, in `SendInput`'s units.
 const NOTCH: f32 = 120.0;
 
-/// An unassigned virtual key: sending it makes this process the last one
-/// that sent input, which Windows requires before it lets a background
-/// process bring a window to the front.
-const MASK_KEY: u16 = 0xe8;
+/// The virtual key of Alt, whose release lets this process take the
+/// foreground ([`forward`]).
+const VK_ALT: u16 = 0x12;
 
 /// What the desktop thread shares with the clipboard thread.
 #[derive(Debug, Default)]
@@ -872,50 +1019,50 @@ impl Host {
     }
 
     /// Makes window `index` the one input reaches: on top at `point` for
-    /// the pointer, or the foreground window for keys. Returns whether it
-    /// is; when Windows refuses the foreground, the input is dropped.
+    /// the pointer, or the foreground window for keys ([`forward`]).
+    /// Returns whether it is; when Windows refuses, the input is dropped.
     fn bring_forward(&mut self, index: usize, point: Option<(i32, i32)>) -> bool {
-        let reaches = |host: &Self| match point {
-            Some((x, y)) => desktop::window_at(x, y).is_some_and(|w| host.belongs(w)),
-            None => desktop::foreground().is_some_and(|w| host.belongs(w)),
-        };
-        if reaches(self) {
-            return true;
-        }
         if !self.current(index) {
             return false;
         }
         let window = self.windows[index].window;
-        let first = desktop::bring_to_front(window);
-        let mut second = None;
-        if !first {
-            // Windows lets the process that sent the last input take the
-            // foreground; the mask key makes this one that process.
-            let mask = [
-                Input::Virtual {
-                    key: MASK_KEY,
-                    down: true,
-                },
-                Input::Virtual {
-                    key: MASK_KEY,
-                    down: false,
-                },
-            ];
-            let _ = input::send(&mask);
-            second = Some(desktop::bring_to_front(window));
+        let before = (
+            point.and_then(|(x, y)| desktop::window_at(x, y)),
+            desktop::foreground(),
+        );
+        let mut desk = Desk {
+            host: self,
+            window,
+            point,
+            asked: Vec::new(),
+        };
+        let outcome = forward(&mut desk, point.is_some());
+        let asked = desk.asked;
+        if outcome == Forwarded::Already {
+            return true;
         }
+        let after = (
+            point.and_then(|(x, y)| desktop::window_at(x, y)),
+            desktop::foreground(),
+        );
         tracing::debug!(
             window = window.raw(),
-            first,
-            ?second,
-            foreground = ?desktop::foreground().map(Window::raw),
+            ?outcome,
+            ?asked,
+            on_top_before = %describe(before.0),
+            in_front_before = %describe(before.1),
+            on_top_after = %describe(after.0),
+            in_front_after = %describe(after.1),
             "brought the unit's window forward"
         );
-        if reaches(self) {
+        if outcome != Forwarded::Refused {
             return true;
         }
         tracing::warn!(
             window = window.raw(),
+            ?asked,
+            in_front = %describe(after.1),
+            on_top = %describe(after.0),
             "Windows keeps another window in front of the unit's; the input was dropped"
         );
         false
@@ -1447,6 +1594,98 @@ mod tests {
             let got = place(aim, |_, _| !covered, |_, _| monitor);
             assert_eq!(got, expected, "{aim:?}");
         }
+    }
+
+    /// A desktop on which input reaches the window after `reach_after`
+    /// checks, counted from the step that `granted_by` names, recording the
+    /// steps.
+    struct FakeDesk {
+        granted_by: &'static str,
+        reach_after: u32,
+        granted: bool,
+        checks: u32,
+        steps: Vec<&'static str>,
+    }
+
+    impl FakeDesk {
+        fn new(granted_by: &'static str, reach_after: u32) -> Self {
+            Self {
+                granted_by,
+                reach_after,
+                granted: granted_by == "already",
+                checks: 0,
+                steps: Vec::new(),
+            }
+        }
+
+        fn step(&mut self, name: &'static str) -> bool {
+            self.steps.push(name);
+            if name == self.granted_by {
+                self.granted = true;
+            }
+            true
+        }
+    }
+
+    impl Forward for FakeDesk {
+        fn reaches(&mut self) -> bool {
+            if !self.granted {
+                return false;
+            }
+            self.checks += 1;
+            self.checks > self.reach_after
+        }
+        fn raise(&mut self) -> bool {
+            self.step("raise")
+        }
+        fn set_foreground(&mut self) -> bool {
+            self.step("set_foreground")
+        }
+        fn alt_up(&mut self) {
+            self.step("alt_up");
+        }
+        fn pause(&mut self, _: Duration) {}
+    }
+
+    /// A press is first raised without activation; keys ask for the
+    /// foreground, again after a release of Alt; a switch that shows a
+    /// moment late still counts; a desktop that never lets the window
+    /// forward is refused after the last attempt.
+    #[test]
+    fn a_window_comes_forward_by_the_least_it_needs() {
+        let mut already = FakeDesk::new("already", 0);
+        assert_eq!(forward(&mut already, true), Forwarded::Already);
+        assert!(already.steps.is_empty());
+
+        let mut raised = FakeDesk::new("raise", 0);
+        assert_eq!(forward(&mut raised, true), Forwarded::Raised);
+        assert_eq!(raised.steps, ["raise"]);
+
+        // Keys never just raise; the foreground shows on the second read.
+        let mut keys = FakeDesk::new("set_foreground", 1);
+        assert_eq!(forward(&mut keys, false), Forwarded::Foreground(1));
+        assert_eq!(keys.steps, ["set_foreground"]);
+
+        // Windows keeps the foreground until Alt was released.
+        let mut alt = FakeDesk::new("alt_up", 0);
+        assert_eq!(forward(&mut alt, false), Forwarded::Foreground(2));
+        assert_eq!(alt.steps, ["set_foreground", "alt_up", "set_foreground"]);
+
+        // A press that raising does not bring on top falls back to the foreground.
+        let mut covered = FakeDesk::new("set_foreground", 0);
+        assert_eq!(forward(&mut covered, true), Forwarded::Foreground(1));
+        assert_eq!(covered.steps, ["raise", "set_foreground"]);
+
+        let mut never = FakeDesk::new("nothing", 0);
+        assert_eq!(forward(&mut never, false), Forwarded::Refused);
+        assert_eq!(
+            never
+                .steps
+                .iter()
+                .filter(|s| **s == "set_foreground")
+                .count(),
+            FOREGROUND_TRIES as usize
+        );
     }
 
     /// Input after a press goes once the pressed window's capture delivers
