@@ -886,7 +886,9 @@ impl Host {
             return false;
         }
         let window = self.windows[index].window;
-        if !desktop::bring_to_front(window) {
+        let first = desktop::bring_to_front(window);
+        let mut second = None;
+        if !first {
             // Windows lets the process that sent the last input take the
             // foreground; the mask key makes this one that process.
             let mask = [
@@ -900,8 +902,15 @@ impl Host {
                 },
             ];
             let _ = input::send(&mask);
-            desktop::bring_to_front(window);
+            second = Some(desktop::bring_to_front(window));
         }
+        tracing::debug!(
+            window = window.raw(),
+            first,
+            ?second,
+            foreground = ?desktop::foreground().map(Window::raw),
+            "brought the unit's window forward"
+        );
         if reaches(self) {
             return true;
         }
@@ -1120,8 +1129,15 @@ impl Host {
     /// a host dropped.
     fn text(&mut self, window: WindowId, text: &str) {
         let Some(index) = self.index_of(window) else {
+            tracing::debug!(?window, "text for a window this host does not have");
             return;
         };
+        tracing::debug!(
+            ?window,
+            units = text.encode_utf16().count(),
+            foreground = ?desktop::foreground().map(Window::raw),
+            "typing"
+        );
         if self.elevated(index) || !self.bring_forward(index, None) {
             return;
         }

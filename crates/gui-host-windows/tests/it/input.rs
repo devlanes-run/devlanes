@@ -91,6 +91,42 @@ async fn the_fixture_passes_the_suite() {
     host.stop().await;
 }
 
+/// Text typed into a window that was just opened and never clicked, as an
+/// agent types right after the service started, arrives. It is typed at
+/// once, with the window's lock state as a tool sees it then, and again
+/// once the window is unlocked, so the log tells which of the two reached
+/// the app.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs a desktop session; moves the real pointer and types"]
+async fn text_reaches_a_window_never_clicked() {
+    let host = Host::start().await;
+    let mut app = FixtureApp::start(fixture(), &[], &[])
+        .await
+        .expect("the fixture starts");
+    let (tool, _events) = host.connect(Role::Tool).await;
+    let main = host.titled(&app.first_title()).await;
+    eprintln!("typing at once into a window that is {:?}", main.lock);
+    let at_once = conformance::check_typed(&tool, &main, &mut app, &[(&[], "acme")]).await;
+    eprintln!("typed at once: {at_once:?}");
+    let unlocked = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        loop {
+            let window = host.titled(&app.first_title()).await;
+            if window.lock == devlanes_gui_proto::LockState::Unlocked {
+                return window;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("the window unlocks");
+    let later = conformance::check_typed(&tool, &unlocked, &mut app, &[(&[], "acme")]).await;
+    eprintln!("typed once unlocked: {later:?}");
+    at_once.expect("text typed at once arrives");
+    later.expect("text typed once unlocked arrives");
+    app.stop().await;
+    host.stop().await;
+}
+
 /// The same character typed several times in a row arrives that many
 /// times. Windows can merge identical `VK_PACKET` presses into one message
 /// with a repeat count, which winit types once (rust-windowing/winit#4827);
