@@ -59,6 +59,12 @@ pub struct Seen {
     pub popups_done: usize,
     /// Frame callbacks answered.
     pub frames: usize,
+    /// The client read a press and has not drawn since, as a toolkit that
+    /// moves focus on its next frame is then still on the old field.
+    focusing: bool,
+    /// For each key press: whether the client had drawn since the last
+    /// press it read when the key came.
+    pub keys_after_draw: Vec<bool>,
 }
 
 /// One surface the client shows: the size of its window geometry, and the
@@ -261,6 +267,23 @@ impl RawClient {
         let _ = self.conn.flush();
     }
 
+    /// Waits until the compositor has sent events the paused client has not
+    /// read yet.
+    pub fn wait_unread(&self) {
+        let backend = self.conn.backend();
+        let fd = backend.poll_fd();
+        let mut fds = [rustix::event::PollFd::new(
+            &fd,
+            rustix::event::PollFlags::IN,
+        )];
+        let timeout = rustix::time::Timespec {
+            tv_sec: 10,
+            tv_nsec: 0,
+        };
+        let ready = rustix::event::poll(&mut fds, Some(&timeout)).unwrap_or(0);
+        assert!(ready > 0, "the compositor sent nothing in 10 s");
+    }
+
     /// Stops reading the connection (`true`), as a stopped process does, or
     /// reads it again.
     pub fn pause(&self, paused: bool) {
@@ -305,6 +328,8 @@ impl State {
     /// Draws the grid over the window geometry of `shown`, its shadow grey
     /// around it, into a new buffer, and commits.
     fn draw(&self, qh: &QueueHandle<State>, shown: &Shown) {
+        // A picture drawn after the events read so far, a press included.
+        lock(&self.seen).focusing = false;
         let (inner_w, inner_h) = (shown.size.0.max(1), shown.size.1.max(1));
         let shadow = shown.shadow;
         let (width, height) = (inner_w + 2 * shadow, inner_h + 2 * shadow);
@@ -470,6 +495,8 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for State {
             } => {
                 let focus = seen.keyboard_focus;
                 seen.keys.push((focus, key));
+                let drawn = !seen.focusing;
+                seen.keys_after_draw.push(drawn);
             }
             _ => {}
         }
@@ -506,6 +533,7 @@ impl Dispatch<wl_pointer::WlPointer, ()> for State {
                 let at = seen.pointer;
                 seen.pressed.push(at);
                 seen.button_serial = Some(serial);
+                seen.focusing = true;
             }
             _ => {}
         }
