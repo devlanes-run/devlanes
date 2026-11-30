@@ -25,14 +25,26 @@
 #![deny(unsafe_code)]
 #![warn(clippy::undocumented_unsafe_blocks)]
 
+#[cfg(feature = "gui-host")]
+#[allow(unsafe_code)]
+pub mod capture;
 #[allow(unsafe_code)]
 pub mod cert;
+#[cfg(feature = "gui-host")]
+#[allow(unsafe_code)]
+pub mod clipboard;
 #[allow(unsafe_code)]
 pub mod conpty;
 #[allow(unsafe_code)]
 pub mod console;
+#[cfg(feature = "gui-host")]
+#[allow(unsafe_code)]
+pub mod desktop;
 #[allow(unsafe_code)]
 pub mod file;
+#[cfg(feature = "gui-host")]
+#[allow(unsafe_code)]
+pub mod input;
 #[allow(unsafe_code)]
 pub mod job;
 #[cfg(feature = "media-foundation")]

@@ -12,7 +12,9 @@ use std::io;
 use std::os::windows::io::{AsHandle, AsRawHandle, BorrowedHandle, OwnedHandle};
 use std::ptr;
 
-use windows_sys::Win32::Foundation::{ERROR_MORE_DATA, HANDLE};
+use windows_sys::Win32::Foundation::{
+    DUPLICATE_SAME_ACCESS, DuplicateHandle, ERROR_MORE_DATA, HANDLE,
+};
 use windows_sys::Win32::System::JobObjects::{
     AssignProcessToJobObject, CreateJobObjectW, IsProcessInJob, JOB_OBJECT_LIMIT_BREAKAWAY_OK,
     JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
@@ -23,7 +25,8 @@ use windows_sys::Win32::System::JobObjects::{
     TerminateJobObject,
 };
 use windows_sys::Win32::System::Threading::{
-    GetCurrentProcess, PROCESS_SET_QUOTA, PROCESS_SUSPEND_RESUME, PROCESS_TERMINATE,
+    GetCurrentProcess, PROCESS_DUP_HANDLE, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_QUOTA,
+    PROCESS_SUSPEND_RESUME, PROCESS_TERMINATE,
 };
 
 use crate::proc::{ProcessEntry, process_where};
@@ -82,49 +85,149 @@ impl Job {
 
     /// PIDs of the processes in the job now; exited members are not listed.
     pub fn members(&self) -> io::Result<Vec<u32>> {
-        let header = std::mem::offset_of!(JOBOBJECT_BASIC_PROCESS_ID_LIST, ProcessIdList);
-        let mut capacity = 64_usize;
-        // Members can be added between two reads; a few rounds of growing
-        // settle any real unit.
-        for _ in 0..8 {
-            // usize elements keep the list aligned for its header and PIDs.
-            let mut buffer = vec![0_usize; header.div_ceil(size_of::<usize>()) + capacity];
-            let bytes = u32::try_from(buffer.len() * size_of::<usize>())
-                .map_err(|_| io::Error::other("job member list too large"))?;
-            // SAFETY: `buffer` holds `bytes` writable, aligned bytes.
-            let ok = unsafe {
-                QueryInformationJobObject(
-                    self.raw(),
-                    JobObjectBasicProcessIdList,
-                    buffer.as_mut_ptr().cast(),
-                    bytes,
-                    ptr::null_mut(),
-                )
-            };
-            // SAFETY: the buffer starts with the list's header, written by the
-            // call (also when it reports more data) or still zero.
-            let list = unsafe { &*buffer.as_ptr().cast::<JOBOBJECT_BASIC_PROCESS_ID_LIST>() };
-            let (assigned, listed) = (
-                list.NumberOfAssignedProcesses as usize,
-                list.NumberOfProcessIdsInList as usize,
-            );
-            if ok == 0 {
-                let error = io::Error::last_os_error();
-                if error.raw_os_error() != Some(ERROR_MORE_DATA.cast_signed()) {
-                    return Err(error);
-                }
-                capacity = capacity.max(assigned) * 2;
-                continue;
-            }
-            let ids = &buffer[header.div_ceil(size_of::<usize>())..];
-            return Ok(ids[..listed.min(ids.len())]
-                .iter()
-                .filter_map(|&pid| u32::try_from(pid).ok())
-                .collect());
-        }
-        Err(io::Error::other("the job kept growing while being read"))
+        members_of(self.raw())
     }
 
+    /// Puts a handle of this job into the process `pid` that started at
+    /// `start_time`, with query rights only, and returns its value in that
+    /// process, for [`SharedJob::open`] there. `None` when the process is
+    /// gone or another one holds its PID. The handle stays open in that
+    /// process until it closes it or exits.
+    pub fn share_with(&self, pid: u32, start_time: u64) -> io::Result<Option<u64>> {
+        let Some(target) = crate::proc::open(pid, PROCESS_DUP_HANDLE | PROCESS_QUERY_LIMITED_INFORMATION)? else {
+            return Ok(None);
+        };
+        if crate::proc::creation_time(&target)? != start_time {
+            return Ok(None);
+        }
+        let mut copy: HANDLE = ptr::null_mut();
+        // SAFETY: the job and the target process are open, the latter with
+        // PROCESS_DUP_HANDLE; `copy` receives a value valid in the target
+        // process only, which this process never uses as a handle.
+        let ok = unsafe {
+            DuplicateHandle(
+                GetCurrentProcess(),
+                self.raw(),
+                raw(&target),
+                &raw mut copy,
+                JOB_OBJECT_QUERY,
+                0,
+                0,
+            )
+        };
+        if ok == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(Some(copy as u64))
+    }
+}
+
+/// `JOB_OBJECT_QUERY`: list members and test membership.
+const JOB_OBJECT_QUERY: u32 = 0x0004;
+
+/// A job another process shared with this one through [`Job::share_with`],
+/// open for queries only: who is in it.
+#[derive(Debug)]
+pub struct SharedJob(OwnedHandle);
+
+impl SharedJob {
+    /// Opens the job behind `value`, a handle another process put into this
+    /// one. The handle is duplicated, so the original stays where it was,
+    /// and a value that names no job of this process is an error.
+    pub fn open(value: u64) -> io::Result<Self> {
+        let source = usize::try_from(value)
+            .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "not a handle value"))?;
+        let mut copy: HANDLE = ptr::null_mut();
+        // SAFETY: duplicating within this process reads `source` only as a
+        // handle table entry: a value that names nothing fails, and one that
+        // names another kind of object yields a handle the job query below
+        // refuses. The original is neither used further nor closed here.
+        let ok = unsafe {
+            DuplicateHandle(
+                GetCurrentProcess(),
+                source as HANDLE,
+                GetCurrentProcess(),
+                &raw mut copy,
+                0,
+                0,
+                DUPLICATE_SAME_ACCESS,
+            )
+        };
+        if ok == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let job = Self(owned(copy)?);
+        // A query that only a job answers.
+        members_of(raw(&job.0))?;
+        Ok(job)
+    }
+
+    /// PIDs of the processes in the job now.
+    pub fn members(&self) -> io::Result<Vec<u32>> {
+        members_of(raw(&self.0))
+    }
+
+    /// Whether the running process `pid` is in the job. A process that is
+    /// gone or cannot be queried is not.
+    pub fn contains(&self, pid: u32) -> bool {
+        let Ok(Some(process)) = crate::proc::open(pid, PROCESS_QUERY_LIMITED_INFORMATION) else {
+            return false;
+        };
+        let mut member = 0;
+        // SAFETY: both handles are open; the job has JOB_OBJECT_QUERY and the
+        // process query rights.
+        let ok = unsafe { IsProcessInJob(raw(&process), raw(&self.0), &raw mut member) };
+        ok != 0 && member != 0
+    }
+}
+
+/// PIDs of the processes in `job` now; exited members are not listed.
+fn members_of(job: HANDLE) -> io::Result<Vec<u32>> {
+    let header = std::mem::offset_of!(JOBOBJECT_BASIC_PROCESS_ID_LIST, ProcessIdList);
+    let mut capacity = 64_usize;
+    // Members can be added between two reads; a few rounds of growing
+    // settle any real unit.
+    for _ in 0..8 {
+        // usize elements keep the list aligned for its header and PIDs.
+        let mut buffer = vec![0_usize; header.div_ceil(size_of::<usize>()) + capacity];
+        let bytes = u32::try_from(buffer.len() * size_of::<usize>())
+            .map_err(|_| io::Error::other("job member list too large"))?;
+        // SAFETY: `job` is open with query rights; `buffer` holds `bytes`
+        // writable, aligned bytes.
+        let ok = unsafe {
+            QueryInformationJobObject(
+                job,
+                JobObjectBasicProcessIdList,
+                buffer.as_mut_ptr().cast(),
+                bytes,
+                ptr::null_mut(),
+            )
+        };
+        // SAFETY: the buffer starts with the list's header, written by the
+        // call (also when it reports more data) or still zero.
+        let list = unsafe { &*buffer.as_ptr().cast::<JOBOBJECT_BASIC_PROCESS_ID_LIST>() };
+        let (assigned, listed) = (
+            list.NumberOfAssignedProcesses as usize,
+            list.NumberOfProcessIdsInList as usize,
+        );
+        if ok == 0 {
+            let error = io::Error::last_os_error();
+            if error.raw_os_error() != Some(ERROR_MORE_DATA.cast_signed()) {
+                return Err(error);
+            }
+            capacity = capacity.max(assigned) * 2;
+            continue;
+        }
+        let ids = &buffer[header.div_ceil(size_of::<usize>())..];
+        return Ok(ids[..listed.min(ids.len())]
+            .iter()
+            .filter_map(|&pid| u32::try_from(pid).ok())
+            .collect());
+    }
+    Err(io::Error::other("the job kept growing while being read"))
+}
+
+impl Job {
     /// The processes in the job now. Each listed PID is opened and confirmed
     /// as a member on that handle, so a PID that another process took over
     /// after the list was read is never reported as a member. Members that

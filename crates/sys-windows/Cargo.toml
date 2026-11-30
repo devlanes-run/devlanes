@@ -17,6 +17,24 @@ test-support = []
 # `media_foundation`: the Media Foundation H.264 encoder and decoder for the
 # GUI host and viewer. Only devlanes-gui enables it.
 media-foundation = ["dep:windows"]
+# `desktop`, `input`, `clipboard` and `capture`: the unit's windows on the
+# user's desktop, Windows.Graphics.Capture, SendInput and the clipboard, for
+# the Windows GUI host. Only devlanes-gui enables it.
+gui-host = [
+    "dep:windows",
+    "windows/Foundation",
+    "windows/Graphics",
+    "windows/Graphics_Capture",
+    "windows/Graphics_DirectX",
+    "windows/Graphics_DirectX_Direct3D11",
+    "windows/Win32_Graphics_Direct3D",
+    "windows/Win32_Graphics_Direct3D11",
+    "windows/Win32_Graphics_Dxgi",
+    "windows/Win32_Graphics_Dxgi_Common",
+    "windows/Win32_System_WinRT",
+    "windows/Win32_System_WinRT_Direct3D11",
+    "windows/Win32_System_WinRT_Graphics_Capture",
+]
 
 # The crate is empty on other platforms, so its dependencies are Windows-only too.
 [target.'cfg(windows)'.dependencies]
@@ -27,8 +45,12 @@ windows-sys = { workspace = true, features = [
     "Wdk_System_SystemInformation",
     "Wdk_System_Threading",
     "Win32_Foundation",
+    # The frame bounds of a window, for the GUI host.
+    "Win32_Graphics_Dwm",
     # `WNDCLASSW` names a GDI brush.
     "Win32_Graphics_Gdi",
+    # `timeBeginPeriod`, while the GUI host streams.
+    "Win32_Media",
     "Win32_NetworkManagement_IpHelper",
     "Win32_Networking_WinSock",
     "Win32_Security",
@@ -37,6 +59,7 @@ windows-sys = { workspace = true, features = [
     "Win32_Storage_FileSystem",
     "Win32_System_Com",
     "Win32_System_Console",
+    "Win32_System_DataExchange",
     "Win32_System_Diagnostics_ToolHelp",
     "Win32_System_IO",
     "Win32_System_JobObjects",
@@ -44,12 +67,17 @@ windows-sys = { workspace = true, features = [
     "Win32_System_Kernel",
     "Win32_System_LibraryLoader",
     "Win32_System_Memory",
+    # `CF_UNICODETEXT`.
+    "Win32_System_Ole",
     "Win32_System_Pipes",
     "Win32_System_ProcessStatus",
     "Win32_System_Registry",
     "Win32_System_StationsAndDesktops",
     "Win32_System_SystemInformation",
     "Win32_System_Threading",
+    "Win32_UI_Accessibility",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
 ] }

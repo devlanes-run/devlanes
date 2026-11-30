@@ -189,7 +189,45 @@ pub struct TokenFacts {
 /// The facts of this process's token.
 pub fn current_facts() -> io::Result<TokenFacts> {
     let token = current_process_token()?;
-    let label = information(&token, TokenIntegrityLevel)?;
+    let integrity = integrity(&token)?;
+    let container = information(&token, TokenIsAppContainer)?;
+    // SAFETY: the token is open with TOKEN_QUERY.
+    let restricted = unsafe { IsTokenRestricted(raw(&token)) } != 0;
+    Ok(TokenFacts {
+        elevated: is_elevated(&token)?,
+        integrity,
+        restricted,
+        app_container: container
+            .first()
+            .is_some_and(|&value| value & 0xffff_ffff != 0),
+    })
+}
+
+/// The integrity level of the running process `pid`, as in
+/// [`TokenFacts::integrity`]. `None` when no process has the PID. A process
+/// whose token this one may not read is an error of kind
+/// `PermissionDenied`, which for a process of the same user usually means
+/// it runs at a higher level (elevated).
+pub fn process_integrity(pid: u32) -> io::Result<Option<u32>> {
+    let Some(process) = crate::proc::open(
+        pid,
+        windows_sys::Win32::System::Threading::PROCESS_QUERY_LIMITED_INFORMATION,
+    )?
+    else {
+        return Ok(None);
+    };
+    let mut token: HANDLE = ptr::null_mut();
+    // SAFETY: the process handle is open with query rights; `token`
+    // receives a new handle.
+    if unsafe { OpenProcessToken(raw(&process), TOKEN_QUERY, &raw mut token) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    integrity(&owned(token)?).map(Some)
+}
+
+/// The mandatory integrity level RID of `token`.
+fn integrity(token: &OwnedHandle) -> io::Result<u32> {
+    let label = information(token, TokenIntegrityLevel)?;
     // SAFETY: the buffer holds a TOKEN_MANDATORY_LABEL whose SID points into
     // the same buffer, alive for these calls.
     let integrity = unsafe {
@@ -210,17 +248,7 @@ pub fn current_facts() -> io::Result<TokenFacts> {
         }
         *GetSidSubAuthority(sid, u32::from(count) - 1)
     };
-    let container = information(&token, TokenIsAppContainer)?;
-    // SAFETY: the token is open with TOKEN_QUERY.
-    let restricted = unsafe { IsTokenRestricted(raw(&token)) } != 0;
-    Ok(TokenFacts {
-        elevated: is_elevated(&token)?,
-        integrity,
-        restricted,
-        app_container: container
-            .first()
-            .is_some_and(|&value| value & 0xffff_ffff != 0),
-    })
+    Ok(integrity)
 }
 
 /// Whether this process runs elevated (as administrator under UAC).

@@ -84,7 +84,7 @@ pub fn visible_windows() -> Vec<VisibleWindow> {
 
 /// Calls `visit` with every top-level window on the caller's desktop and the
 /// PID that owns it, until `visit` returns `false`.
-fn for_each_window(mut visit: impl FnMut(HWND, u32) -> bool) {
+pub(crate) fn for_each_window(mut visit: impl FnMut(HWND, u32) -> bool) {
     let mut visit: &mut dyn FnMut(HWND, u32) -> bool = &mut visit;
     // SAFETY: the callback only runs during this call, so the pointer to
     // `visit` stays valid; a FALSE result only means the walk was stopped.
