@@ -220,6 +220,96 @@ fn every_encoder_gives_a_keyframe() {
     }
 }
 
+/// Large and portrait windows through every encoder of this machine and its
+/// decoder: each size an encoder takes (`fits`) is encoded, two frames, and
+/// decoded on a decoder of its own, which must give the grid at that size.
+/// Prints, per encoder and size, whether it fits, encodes and decodes, and
+/// how long. A Windows viewer's decoder is documented up to 4096x2304, and
+/// a hardware encoder takes taller windows than that.
+#[test]
+#[ignore = "needs a GPU with an H.264 encoder; encodes 4K pictures"]
+fn large_and_portrait_windows_decode() {
+    let sizes = [(3840, 2160), (2160, 3840), (2304, 4096), (3000, 3000)];
+    let found = h264();
+    let Some(decoders) = found.decoders.first().cloned() else {
+        skip("decode", &found.decode);
+        return;
+    };
+    eprintln!("decoding with {:?}", decoders.offer());
+    for encoders in found.encoders {
+        let decoders = decoders.clone();
+        bounded(move || {
+            let offer = encoders.offer();
+            let mut failures = Vec::new();
+            for (width, height) in sizes {
+                if !encoders.fits(width, height) {
+                    eprintln!("{offer:?} {width}x{height}: does not fit this encoder");
+                    continue;
+                }
+                let frame = grid(width, height);
+                let started = std::time::Instant::now();
+                let mut encoder = encoders.encoder().expect("an encoder");
+                let encoded: Vec<_> = (0..2)
+                    .filter_map(|n| match encoder.encode(&frame, &params(n == 0)) {
+                        Ok(encoded) => encoded,
+                        Err(error) => {
+                            failures.push(format!("{width}x{height}: encode: {error}"));
+                            None
+                        }
+                    })
+                    .collect();
+                let encode_ms = started.elapsed().as_millis();
+                let started = std::time::Instant::now();
+                let mut decoder = decoders.decoder().expect("a decoder");
+                for unit in &encoded {
+                    let result = decoder.decode(&Packet {
+                        payload: &unit.payload,
+                        width: unit.width,
+                        height: unit.height,
+                        keyframe: unit.keyframe,
+                        timestamp: Duration::ZERO,
+                    });
+                    let outcome = match result {
+                        Ok(Some(picture))
+                            if (picture.width(), picture.height()) == (width, height)
+                                && shows_grid(&picture) =>
+                        {
+                            "the grid".to_owned()
+                        }
+                        Ok(Some(picture)) => {
+                            let wrong = format!(
+                                "a wrong picture, {}x{}",
+                                picture.width(),
+                                picture.height()
+                            );
+                            failures.push(format!("{width}x{height}: {wrong}"));
+                            wrong
+                        }
+                        Ok(None) => {
+                            failures.push(format!("{width}x{height}: no picture"));
+                            "no picture".to_owned()
+                        }
+                        Err(error) => {
+                            failures.push(format!("{width}x{height}: decode: {error}"));
+                            format!("error {error}")
+                        }
+                    };
+                    eprintln!(
+                        "{offer:?} {width}x{height}: {} bytes, keyframe {}, decoded: {outcome}",
+                        unit.payload.len(),
+                        unit.keyframe
+                    );
+                }
+                eprintln!(
+                    "{offer:?} {width}x{height}: encode {encode_ms} ms, decode {} ms",
+                    started.elapsed().as_millis()
+                );
+            }
+            assert!(failures.is_empty(), "{offer:?}: {failures:#?}");
+        });
+    }
+}
+
 /// The committed stream (`examples/h264_fixture.rs` wrote it from the test
 /// pattern with Microsoft's encoder; written again on another OS, its bytes
 /// differ) decodes to the grid with every decoder of this machine. It is the
