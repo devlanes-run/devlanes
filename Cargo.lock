@@ -1835,6 +1835,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "devlanes-gui-host-windows"
+version = "0.1.0"
+dependencies = [
+ "devlanes-gui-client",
+ "devlanes-gui-codec",
+ "devlanes-gui-host",
+ "devlanes-gui-proto",
+ "devlanes-sys",
+ "devlanes-sys-windows",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-util",
+ "tracing",
+]
+
+[[package]]
 name = "devlanes-gui-proto"
 version = "0.1.0"
 dependencies = [

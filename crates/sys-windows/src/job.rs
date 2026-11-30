@@ -94,7 +94,9 @@ impl Job {
     /// gone or another one holds its PID. The handle stays open in that
     /// process until it closes it or exits.
     pub fn share_with(&self, pid: u32, start_time: u64) -> io::Result<Option<u64>> {
-        let Some(target) = crate::proc::open(pid, PROCESS_DUP_HANDLE | PROCESS_QUERY_LIMITED_INFORMATION)? else {
+        let Some(target) =
+            crate::proc::open(pid, PROCESS_DUP_HANDLE | PROCESS_QUERY_LIMITED_INFORMATION)?
+        else {
             return Ok(None);
         };
         if crate::proc::creation_time(&target)? != start_time {

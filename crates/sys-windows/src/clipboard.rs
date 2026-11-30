@@ -22,7 +22,9 @@ use windows_sys::Win32::System::DataExchange::{
     GetClipboardSequenceNumber, IsClipboardFormatAvailable, OpenClipboard, SetClipboardData,
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows_sys::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock};
+use windows_sys::Win32::System::Memory::{
+    GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock,
+};
 use windows_sys::Win32::System::Ole::CF_UNICODETEXT;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, GetWindowThreadProcessId, HWND_MESSAGE,
@@ -136,7 +138,10 @@ impl Clipboard {
                 return Err(io::Error::last_os_error());
             }
             let units = std::slice::from_raw_parts(pointer, size / 2);
-            let end = units.iter().position(|&unit| unit == 0).unwrap_or(units.len());
+            let end = units
+                .iter()
+                .position(|&unit| unit == 0)
+                .unwrap_or(units.len());
             let text = String::from_utf16_lossy(&units[..end]);
             GlobalUnlock(data);
             Ok(Some(text))

@@ -18,8 +18,8 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     MOUSEEVENTF_XUP, MOUSEINPUT, SendInput,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    GetSystemMetrics, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN,
-    SM_YVIRTUALSCREEN, SPI_GETKEYBOARDDELAY, SPI_GETKEYBOARDSPEED, SystemParametersInfoW,
+    GetSystemMetrics, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
+    SPI_GETKEYBOARDDELAY, SPI_GETKEYBOARDSPEED, SystemParametersInfoW,
 };
 
 /// A mouse button.
@@ -194,9 +194,7 @@ fn to_win32(input: Input, (x0, y0, width, height): (i32, i32, i32, i32)) -> INPU
             mouse(0, 0, data, flags)
         }
         Input::Wheel { delta } => mouse(0, 0, delta.cast_unsigned(), MOUSEEVENTF_WHEEL),
-        Input::HorizontalWheel { delta } => {
-            mouse(0, 0, delta.cast_unsigned(), MOUSEEVENTF_HWHEEL)
-        }
+        Input::HorizontalWheel { delta } => mouse(0, 0, delta.cast_unsigned(), MOUSEEVENTF_HWHEEL),
         Input::Scan {
             code,
             extended,

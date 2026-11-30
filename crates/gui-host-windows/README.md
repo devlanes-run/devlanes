@@ -1,0 +1,42 @@
+# devlanes-gui-host-windows
+
+The Windows GUI backend: it shows the unit's windows, which open on the signed-in user's own desktop, to viewers, and drives them with the desktop's one pointer and keyboard. It implements `devlanes_gui_host::Backend`; `devlanes-gui host --backend windows` runs it, and every call into Windows goes through `devlanes-sys-windows`.
+
+## Usage
+
+```rust,no_run
+use devlanes_gui_host::{ServeOptions, serve, start_backend};
+use devlanes_gui_host_windows::WindowsBackend;
+use tokio::net::TcpListener;
+
+async fn host(port: u16) -> Result<(), Box<dyn std::error::Error>> {
+    // Fails with NoDesktopSession outside the user's desktop, Elevated as administrator.
+    let running = start_backend(WindowsBackend::new()).await?;
+    assert!(running.real_desktop());
+    let listener = TcpListener::bind(("127.0.0.1", port)).await?;
+    serve(listener, running, ServeOptions::new("acme:desktop")).await?;
+    Ok(())
+}
+```
+
+## Windows
+
+The unit's processes are the members of its job, which the daemon shares with the host as a query-only handle; without one, the process tree under the unit's first process. A window event hook reports their windows as they appear, and a scan every second catches what it missed. Viewers get main windows and dialogs that are shown and not cloaked; helper windows, menus, dropdowns and tooltips are not windows of their own. Windows of any other process are never captured and never get input.
+
+A picture is the whole visible window, title bar included, in physical pixels: the host thread is per-monitor DPI aware, so sizes, pictures and pointer positions agree on a scaled monitor. Every window keeps the viewer's own frame around that picture. Menus over the window are in its picture, cut at its edge. Windows.Graphics.Capture sends a picture only when the window changes, so the last one answers frame requests. A minimized window keeps its last picture and size; a resize asked of it is answered without a change, and a press on it restores it instead of reaching the app. A maximized window is restored before a resize.
+
+## Input
+
+The pointer and the keyboard are the machine's own, shared with the person at it. Before a press the host checks which window is on top at that point, before a key or text which window is in front; when it is not the unit's, the host brings the unit's window to the front, and when Windows refuses that, the input is dropped. A drag that leaves the window stops at its edge. Keys go by scan code, so a key is the same place on the keyboard whatever the host's layout. A key press gets exactly the modifiers the viewer holds: modifiers the person holds are lifted around it. Text goes as Unicode input with every held modifier lifted first, so it arrives as given, and the release of Alt or the Windows key is masked so it opens no menu. A held key repeats at the delay and speed set in Windows. Windows drops input to an elevated program from a host that is not elevated; the host logs it once per window.
+
+## Clipboard
+
+The clipboard is the machine's too. Text from a viewer replaces what the person at the machine copied. The unit's clipboard changes reach viewers: when the clipboard's owner is the unit, or one of its windows was in front when the text changed; what the person copies elsewhere stays on the machine.
+
+## Requires
+
+The signed-in user's interactive session (not a service, not an SSH session) and a process that is not elevated; otherwise the backend does not start and says which. While a viewer watches, the host holds a 1 ms timer resolution for its own process so frames keep their pace.
+
+## License
+
+Apache-2.0

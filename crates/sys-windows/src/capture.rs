@@ -165,7 +165,10 @@ impl CaptureDevice {
             };
             let mut made = None;
             // SAFETY: `wanted` describes a CPU-readable texture; `made` is writable.
-            unsafe { self.device.CreateTexture2D(&wanted, None, Some(&mut made))? };
+            unsafe {
+                self.device
+                    .CreateTexture2D(&wanted, None, Some(&mut made))?
+            };
             *staging = made.map(|texture| (texture, width, height));
         }
         let Some((target, _, _)) = staging.as_ref() else {
