@@ -67,7 +67,7 @@ use tokio_util::sync::CancellationToken;
 
 pub use backend::{
     Backend, BackendControl, BackendError, CapturedFrame, Command, Event, EventSink, HostGone,
-    Rect, Started, Unavailable,
+    Rect, Started, Unavailable, Wait,
 };
 pub use devlanes_gui_proto::MAX_SCREENSHOTS_IN_FLIGHT;
 pub use test_pattern::{

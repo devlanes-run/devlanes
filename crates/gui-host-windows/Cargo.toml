@@ -29,6 +29,8 @@ devlanes-gui-proto = { path = "../gui-proto" }
 devlanes-sys = { path = "../sys" }
 devlanes-sys-windows = { path = "../sys-windows", features = ["gui-host"] }
 thiserror.workspace = true
+# The high-resolution timer's answers to the host core.
+tokio.workspace = true
 tracing.workspace = true
 
 [target.'cfg(windows)'.dev-dependencies]

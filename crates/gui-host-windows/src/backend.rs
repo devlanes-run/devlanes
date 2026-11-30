@@ -1,18 +1,20 @@
 //! Starting the backend: the checks that it can run here, the desktop
 //! thread, and the host's way to it.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
 use devlanes_gui_host::{
-    Backend, BackendControl, BackendError, Command, EventSink, Started, Unavailable,
+    Backend, BackendControl, BackendError, Command, EventSink, Started, Unavailable, Wait,
 };
 use devlanes_sys_windows::capture::{self, CaptureDevice};
 use devlanes_sys_windows::desktop::Waker;
 use devlanes_sys_windows::{cert, token};
 
 use crate::host;
+use crate::timer::Timer;
 
 /// How long dropping the control waits for the desktop thread, which lets
 /// go of held keys and buttons on its way out.
@@ -100,12 +102,23 @@ impl Backend for WindowsBackend {
         let (done_tx, done) = mpsc::channel();
         let (waker, shared, thread) = host::start(events, device, inbox, done_tx)
             .map_err(|error| BackendError::Failed(Box::new(error)))?;
-        tracing::info!("desktop backend up");
+        // Windows wakes the async runtime on its 15.6 ms tick unless some
+        // program raised the timer's resolution; the host core's schedule
+        // loses about one frame in five on it (see the host core's
+        // `a_coarse_timer_costs_frames_of_a_window_at_60`).
+        let timer = Timer::start()
+            .inspect_err(|error| {
+                tracing::warn!(%error, "no high-resolution timer; using the runtime's");
+            })
+            .ok();
+        tracing::info!(fine_timer = timer.is_some(), "desktop backend up");
         Ok(Started {
             control: Box::new(Control {
                 commands: Some(commands),
                 waker,
                 shared,
+                timer,
+                timer_used: AtomicBool::new(false),
                 done,
                 thread: Some(thread),
             }),
@@ -122,6 +135,10 @@ struct Control {
     waker: Waker,
     /// What the desktop thread shares, whose frozen flag a freeze sets here.
     shared: Arc<host::Shared>,
+    /// The host core's waits, finer than the runtime's 15.6 ms tick.
+    timer: Option<Timer>,
+    /// The timer served a wait, which is logged once.
+    timer_used: AtomicBool,
     /// Says the thread ended.
     done: mpsc::Receiver<()>,
     thread: Option<JoinHandle<()>>,
@@ -139,6 +156,15 @@ impl BackendControl for Control {
         {
             self.waker.wake();
         }
+    }
+
+    /// On the high-resolution timer, while it works.
+    fn wait_until(&self, at: std::time::Instant) -> Option<Wait> {
+        let wait = self.timer.as_ref()?.wait_until(at);
+        if wait.is_some() && !self.timer_used.swap(true, Ordering::Relaxed) {
+            tracing::debug!("the host's schedule waits on the high-resolution timer");
+        }
+        wait
     }
 }
 

@@ -9,8 +9,7 @@
 //! text (`KeyEventBuilder::process_message` and `finalize` in its
 //! `platform_impl/windows/keyboard.rs`), so the fixture, a winit app, reads
 //! such characters here instead. Each message's repeat count shows whether
-//! Windows merged identical presses into one message, which winit types once
-//! (rust-windowing/winit#4827).
+//! Windows merged identical presses into one message.
 
 use std::io;
 

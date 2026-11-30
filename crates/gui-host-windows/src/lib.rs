@@ -25,6 +25,8 @@ mod keys;
 #[cfg(windows)]
 mod stream;
 #[cfg(windows)]
+mod timer;
+#[cfg(windows)]
 mod typing;
 #[cfg(windows)]
 mod unit;

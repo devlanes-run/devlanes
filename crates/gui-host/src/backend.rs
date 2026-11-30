@@ -63,7 +63,22 @@ pub trait BackendControl: Send {
     /// should merge queued pointer motion (keeping the last position of each
     /// run of motion with the same buttons) rather than replay all of it.
     fn send(&mut self, command: Command);
+
+    /// A wait until `at` for the host's own schedule (encodes, resizes,
+    /// heartbeats), for a backend whose OS wakes the async runtime's timer
+    /// too coarsely: Windows wakes it on a 15.6 ms tick, past the frame
+    /// pacer's 2 ms of slack, which costs a window redrawing at 60 a second
+    /// about one frame in five. `None`, the default, uses the runtime's
+    /// timer.
+    fn wait_until(&self, at: std::time::Instant) -> Option<Wait> {
+        let _ = at;
+        None
+    }
 }
+
+/// A wait a backend provides ([`BackendControl::wait_until`]); dropping it
+/// gives it up.
+pub type Wait = std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>>;
 
 /// What keeps a backend from running, so callers can tell the cases apart.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

@@ -431,10 +431,12 @@ impl Hub {
         let shutdown = self.shutdown.clone();
         loop {
             let wake = self.next_wake(now());
+            let backend_wait = wake.and_then(|at| self.backend.wait_until(at));
             let timer = async {
-                match wake {
-                    Some(at) => tokio::time::sleep_until(at.into()).await,
-                    None => std::future::pending().await,
+                match (wake, backend_wait) {
+                    (_, Some(wait)) => wait.await,
+                    (Some(at), None) => tokio::time::sleep_until(at.into()).await,
+                    (None, None) => std::future::pending().await,
                 }
             };
             tokio::select! {

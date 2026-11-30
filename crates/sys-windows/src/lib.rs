@@ -68,6 +68,9 @@ pub mod shell_execute;
 pub mod spawn;
 #[allow(unsafe_code)]
 pub mod system;
+#[cfg(feature = "gui-host")]
+#[allow(unsafe_code)]
+pub mod timer;
 #[allow(unsafe_code)]
 pub mod token;
 #[cfg(feature = "test-support")]
