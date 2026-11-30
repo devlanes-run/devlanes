@@ -220,7 +220,7 @@ impl ErrorCode {
                 "The service runs on a remote box, and SSH needs you to sign in again. devlanes stopped retrying until you do."
             }
             Self::BoxPairingNeeded => {
-                "The service runs on a remote box that needs a new pairing code from this machine. devlanes stopped retrying until you pair again."
+                "The service runs on a remote box that no longer accepts this machine's pairing. devlanes stopped retrying until you pair again."
             }
             Self::UpstreamUnreachable => {
                 "devlanes has the service as running, but nothing accepted connections on its port while the proxy retried."

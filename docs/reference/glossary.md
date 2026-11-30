@@ -38,6 +38,7 @@ The words the devlanes docs use most, in alphabetical order, each with the page 
 | Shared container | A container every lane of the project uses, such as one Postgres with a database per lane. | [Share one database server between lanes](../how-to/infra/shared-database.md) |
 | Short pairing code | A one-time code such as `K7QM-3XWD` from `devlanes daemon pair --short`, for a box reached over SSH or through a command. | [Connect to a box over SSH](../how-to/remote/connect-over-ssh.md) |
 | Task | A one-off command of a lane, such as an install or a migration. | [Run installs, migrations and seeds](../how-to/services/tasks.md) |
+| Throwaway box | A box paired from `devlanes daemon pair --ephemeral`. Your machine forgets it when you disconnect it or when it stops answering, and deletes the folders synced from it. | [Connect to a box](../how-to/remote/connect.md#pair-a-throwaway-box) |
 | Unit | A service, task or command that a lane runs. | [Lane and unit references](lane-and-unit-references.md#unit-references) |
 | User config | `~/.devlanes/config.yaml`. | [Files and folders](files.md#the-devlanes-home) |
 | Worktree | A Git worktree. | [Every worktree gets a lane](../learn/worktrees.md) |

@@ -103,8 +103,8 @@ A machine that waits in `needs_pairing` (SSH or a command) needs a new short pai
 |---|---|---|
 | `reconnecting` in `remote ls` | The box is unreachable, and devlanes retries on its own with growing waits | When the user says the box is back, `devlanes remote connect my-vps --background` tries again at once. |
 | `needs_auth` in `remote ls`, `box my-vps needs you to sign in again` | SSH asks for a password, passphrase or host key | The user runs `devlanes remote connect my-vps` in a terminal. |
-| `needs_pairing`, `box my-vps needs a new pairing code` | The box has no pairing for this machine | A new short pairing code from `devlanes daemon pair --short` on the box, then `devlanes remote connect my-vps --code CODE`. |
-| `the pairing code is wrong, expired or already used` | A typo, an old code, or a used one | A new code from the box. |
+| `needs_pairing`, `box my-vps needs a new short pairing code` | The box has no pairing for this machine | A new short pairing code from `devlanes daemon pair --short` on the box, then `devlanes remote connect my-vps --code CODE`. |
+| `the short pairing code is wrong, expired or already used` | A typo, an old code, or a used one | A new short pairing code from `devlanes daemon pair --short` on the box. |
 | `pairing is paused for N minutes after 5 wrong codes` | Too many wrong short codes | Wait, then a new short code. Pairing codes still work. |
 | `this is a pairing code, not a short pairing code` | A pairing code was given to `--code` | `devlanes remote connect <pairing-code>` without a box name or `--code`. |
 | `the box has no valid pairing code` | The pairing code expired, was used, or the box's daemon restarted | A new pairing code from `devlanes daemon pair` on the box. |
