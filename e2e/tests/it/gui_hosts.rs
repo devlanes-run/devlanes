@@ -63,6 +63,13 @@ fn gui_commands_drive_an_app_on_the_windows_host() -> Result<()> {
 /// and a chord arrive as sent, and a resize applies.
 fn drive_the_fixture(program: &str, real_desktop: bool) -> Result<()> {
     let fixture = bin_dir()?.join(program);
+    // Built only for this test: on Linux by the harness, on Windows by hand.
+    if !fixture.is_file() {
+        return Err(Error::Unexpected(format!(
+            "{} is missing; build it with cargo build -p devlanes-gui-fixture",
+            fixture.display()
+        )));
+    }
     let config = format!(
         "project: fixture-gui-host\nservices:\n  desktop:\n    run: [{}, --size, 320x200]\n    gui: true\n",
         serde_json::Value::String(fixture.to_string_lossy().into_owned())

@@ -64,9 +64,9 @@ macro_rules! service_fields {
             /// `devlanes` or cannot start its display. On macOS, and on Windows while the
             /// daemon runs as administrator or outside the signed-in desktop session, the
             /// windows open on that machine's desktop, as without this key, and cannot be
-            /// viewed from another machine. A plain `true`
-            /// or `false`, the same in every lane, because the port is reserved in every
-            /// lane's block; `${{ ... }}` expressions are not allowed. Defaults to false.
+            /// viewed from another machine. A plain `true` or `false`, the same in every
+            /// lane, because the port is reserved in every lane's block; `${{ ... }}`
+            /// expressions are not allowed. Defaults to false.
             #[schemars(extend("examples" = [true]))]
             pub gui: Option<bool>,
         }

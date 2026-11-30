@@ -62,7 +62,7 @@ $ devlanes gui open myapp@1:desktop
 
 When `devlanes gui open` fails too, run `devlanes doctor` on your machine.
 
-For a Windows box, `devlanes status` on the box says when the service runs without its GUI host, because the daemon runs as administrator or was started over SSH; `devlanes doctor` on the box says what to do.
+On a Windows box whose daemon runs as administrator or was started over SSH, the service runs without its GUI host: `devlanes status` on the box says so, and `devlanes doctor` there says what to do.
 
 ## If the app runs on macOS
 

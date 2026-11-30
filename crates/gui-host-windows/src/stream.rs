@@ -196,7 +196,9 @@ impl Stream {
                 return Picture::Dropped;
             }
             if difference.0.abs() > MAX_SKEW || difference.1.abs() > MAX_SKEW {
-                // Said once per run; the pictures stay dropped.
+                // Said once per run: a row of mismatched pictures, off by
+                // one difference, between two matching ones. The pictures
+                // stay dropped.
                 return if self.mismatched == MISMATCHES {
                     Picture::TooFarOff
                 } else {

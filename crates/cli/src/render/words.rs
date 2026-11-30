@@ -2434,7 +2434,7 @@ fn gui_command_error(code: &str, data: &Value) -> (String, Option<Hint>) {
         "gui_no_host" => match data.get("hostless").and_then(Value::as_str) {
             Some(why) => (
                 format!(
-                    "{unit} runs without its GUI host because {}, so its windows open on this machine's desktop and the gui commands cannot reach them",
+                    "{unit} runs without its GUI host because {}, so the gui commands cannot reach it",
                     hostless_cause(why)
                 ),
                 Some(Hint::command(["doctor"])),
