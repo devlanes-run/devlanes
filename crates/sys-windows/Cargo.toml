@@ -11,8 +11,9 @@ publish.workspace = true
 workspace = true
 
 [features]
-# `cert::ScratchStore`, throwaway certificate stores for tests; only
-# dev-dependencies enable it.
+# `cert::ScratchStore`, throwaway certificate stores for tests, and
+# `typed`, emoji typed into a winit window; only dev-dependencies and the GUI
+# test fixture enable it.
 test-support = []
 # `media_foundation`: the Media Foundation H.264 encoder and decoder for the
 # GUI host and viewer. Only devlanes-gui enables it.

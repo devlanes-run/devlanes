@@ -226,6 +226,7 @@ impl App {
             .and_then(|context| Surface::new(context, window.clone()).ok());
         let inner = window.inner_size();
         say(&format!("opened {number} {} {}", inner.width, inner.height));
+        platform::paired_text(&window, number);
         window.request_redraw();
         self.windows.insert(
             window.id(),
@@ -502,6 +503,9 @@ mod platform {
         WindowAttributesExtX11::with_name(attributes, APP_ID, APP_ID)
     }
 
+    /// Nothing to do: winit gives the text of every key here.
+    pub(crate) fn paired_text(_window: &winit::window::Window, _number: usize) {}
+
     /// A menu window at `at` on the X screen: an override-redirect window,
     /// which X11 apps use for menus. Wayland has no such window in winit.
     pub(crate) fn popup(
@@ -530,6 +534,34 @@ mod platform {
     pub(crate) fn app_id(attributes: WindowAttributes) -> WindowAttributes {
         attributes
     }
+
+    /// On Windows, prints a text line for each character outside the Basic
+    /// Multilingual Plane the window is typed, such as an emoji: typed with
+    /// `SendInput`, as by the GUI host, Windows' emoji panel and Chrome
+    /// Remote Desktop, it comes as two keys with half a surrogate pair each,
+    /// which winit 0.30 turns into keys without text (see
+    /// `devlanes_sys_windows::typed`). `--focus-delay` does not drop these;
+    /// no check types one right after a click.
+    #[cfg(windows)]
+    pub(crate) fn paired_text(window: &winit::window::Window, number: usize) {
+        use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        let Ok(handle) = window.window_handle() else {
+            return;
+        };
+        let RawWindowHandle::Win32(handle) = handle.as_raw() else {
+            return;
+        };
+        let watched = devlanes_sys_windows::typed::on_paired_chars(handle.hwnd.get(), move |c| {
+            super::say(&format!("text {number} {}", super::json(&c.to_string())));
+        });
+        if let Err(error) = watched {
+            super::say(&format!("error cannot read emoji: {error}"));
+        }
+    }
+
+    /// Nothing to do elsewhere.
+    #[cfg(not(windows))]
+    pub(crate) fn paired_text(_window: &winit::window::Window, _number: usize) {}
 
     /// No popups here.
     pub(crate) fn popup(

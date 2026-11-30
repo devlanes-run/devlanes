@@ -72,6 +72,11 @@ pub(crate) fn text(text: &str, down: &[Modifier]) -> Vec<Input> {
                 out.push(key(scan, true));
                 out.push(key(scan, false));
             }
+            // Each UTF-16 unit down and up, a surrogate pair half by half, as
+            // Chrome Remote Desktop sends text (`HandleText` in
+            // remoting/host/input_injector_win.cc) and as Windows' emoji panel
+            // does (seen in crossterm-rs/crossterm#1072). Windows makes each
+            // unit a VK_PACKET key with one WM_CHAR, and apps join the pair.
             None => {
                 let mut units = [0_u16; 2];
                 for unit in character.encode_utf16(&mut units) {
@@ -261,6 +266,23 @@ mod tests {
         assert_eq!(got, want);
         // With nothing held there is nothing to release or restore.
         assert_eq!(describe(&text("a", &[])), ["a down", "a up"]);
+    }
+
+    /// An emoji goes as its high surrogate down and up, then its low one
+    /// down and up, in one call, as Chrome Remote Desktop and Windows' emoji
+    /// panel send it.
+    #[test]
+    fn a_surrogate_pair_goes_half_by_half() {
+        let unicode = |unit, down| Input::Unicode { unit, down };
+        assert_eq!(
+            text("😀", &[]),
+            [
+                unicode(0xd83d, true),
+                unicode(0xd83d, false),
+                unicode(0xde00, true),
+                unicode(0xde00, false),
+            ]
+        );
     }
 
     /// A long text is cut on character boundaries into chunks of at most

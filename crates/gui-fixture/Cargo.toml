@@ -23,3 +23,7 @@ arboard = { version = "3.7", default-features = false }
 serde_json.workspace = true
 softbuffer.workspace = true
 winit.workspace = true
+
+# Emoji typed into its windows, which winit gives without text on Windows.
+[target.'cfg(windows)'.dependencies]
+devlanes-sys-windows = { path = "../sys-windows", features = ["test-support"] }

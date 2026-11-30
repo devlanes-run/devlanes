@@ -70,6 +70,9 @@ pub mod spawn;
 pub mod system;
 #[allow(unsafe_code)]
 pub mod token;
+#[cfg(feature = "test-support")]
+#[allow(unsafe_code)]
+pub mod typed;
 #[allow(unsafe_code)]
 pub mod usage;
 #[allow(unsafe_code)]

@@ -1794,6 +1794,7 @@ dependencies = [
  "arboard",
  "devlanes-gui-host",
  "devlanes-gui-proto",
+ "devlanes-sys-windows",
  "serde_json",
  "softbuffer",
  "winit",
