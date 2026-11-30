@@ -64,6 +64,7 @@ What devlanes does not do, with the issue that tracks each limit. An empty Issue
 | macOS machines run no GUI host. There a `gui: true` service opens its windows on that machine's desktop, and no other machine can see them. | [#30](https://github.com/devlanes-run/devlanes/issues/30) |
 | On a Windows GUI host, a menu or dropdown that reaches past its window's edge is cut at that edge. | [#261](https://github.com/devlanes-run/devlanes/issues/261) |
 | On a Windows GUI host, a shortcut on a character that the machine's layout types only with Shift or AltGr goes by its place on the keyboard, so it can reach the app as another shortcut. | |
+| On a Windows host, `devlanes gui type` reports success when another window came to the front and the rest of the text was dropped. | |
 | On a Windows GUI host, only windows of the service's own processes are shown; a window another program opens for it, such as an emulator started by a separate launcher, is not. | [#273](https://github.com/devlanes-run/devlanes/issues/273) |
 | A Windows GUI host needs a user signed in at the machine. Viewers cannot use an app that runs as administrator. | [#30](https://github.com/devlanes-run/devlanes/issues/30) |
 | A Windows GUI host shows a minimized window, or one entirely off the screen, with its last picture; a viewer's click restores a minimized window. A window on another virtual desktop is not shown until it is on the current one. | |

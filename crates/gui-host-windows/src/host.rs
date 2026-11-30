@@ -1007,8 +1007,9 @@ impl Host {
     /// and presses them again, so a modifier the person let go of meanwhile
     /// is not pressed again later; before each chunk after the first the
     /// unit's window must still be in front, or the rest is dropped, so text
-    /// never goes on into a window the person switched to. A viewer is not
-    /// told: the protocol has no answer for input a host dropped.
+    /// never goes on into a window the person switched to. Neither a viewer
+    /// nor `devlanes gui type` is told: the protocol has no answer for input
+    /// a host dropped.
     fn text(&mut self, window: WindowId, text: &str) {
         let Some(index) = self.index_of(window) else {
             return;

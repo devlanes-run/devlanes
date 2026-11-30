@@ -7,7 +7,7 @@ A service with `gui: true` opens windows: a desktop app, an emulator, a native a
 | Host OS | Effect |
 |---|---|
 | Linux | devlanes runs each replica on a display of its own with no screen and serves its windows on the lane port `devlanes_gui`. Nothing opens on the machine's desktop. The user sees the windows on their machine; you see them through `devlanes gui`. |
-| Windows | The windows open on the signed-in user's desktop, and devlanes serves them on the lane port `devlanes_gui`. `click`, `type`, `key` and `scroll` move that desktop's real pointer and keyboard and bring the app to the front, so on the user's own Windows machine ask the user before you drive the app. |
+| Windows | The windows open on the signed-in user's desktop, and devlanes serves them on the lane port `devlanes_gui`. `click`, `type`, `key` and `scroll` move that desktop's real pointer and keyboard and bring the app to the front, so on the user's own Windows machine ask the user before you drive the app. When another window comes to the front, the rest of a text is dropped while `type` still succeeds, so take a screenshot after typing a long text. |
 | macOS | The service runs as without the key, its windows on that desktop; `devlanes gui` cannot reach them (`gui_no_host`). |
 
 ```yaml
