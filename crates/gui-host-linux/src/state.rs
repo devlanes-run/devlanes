@@ -49,6 +49,29 @@ use crate::windows::{Shell, Target, Tracked};
 /// frame after the click, and drop keys that come in that frame.
 pub(crate) const PRESS_SETTLE: Duration = Duration::from_millis(150);
 
+/// Input after a press waits until the pressed app has drawn after it, or
+/// [`PRESS_SETTLE`] passed.
+///
+/// A commit releases it only when the app made it after it read the press:
+/// a commit already on its way when the press went out (a picture the app
+/// was drawing for earlier input) says nothing about the press, and a
+/// toolkit that drops keys until its next frame would drop the text sent
+/// behind it. For an xdg window the press is followed by a configure, which
+/// the app acknowledges only after it read the press (events reach it in
+/// order); a commit after that acknowledgement is a picture of the app that
+/// saw the press. Other surfaces (X11 windows, popups) are released by the
+/// client's next commit.
+#[derive(Debug)]
+pub(crate) struct Settle {
+    /// The client the press went to.
+    pub client: Option<ClientId>,
+    /// When the input goes on anyway.
+    pub until: Instant,
+    /// The xdg window and the configure sent after the press, whose
+    /// acknowledgement a releasing commit must follow.
+    pub after: Option<(WlSurface, Serial)>,
+}
+
 /// How long a frame request waits for the app to draw after input or a
 /// configure went to it, before the current picture answers it.
 const INPUT_SETTLE: Duration = Duration::from_millis(250);
@@ -145,8 +168,8 @@ pub(crate) struct State {
     pub inbox: VecDeque<Command>,
     /// Commands that wait for the pressed app to settle.
     pub deferred: VecDeque<Command>,
-    /// The client a press went to and until when its keys wait.
-    pub settle: Option<(Option<ClientId>, Instant)>,
+    /// The press input waits behind: see [`Settle`].
+    pub settle: Option<Settle>,
     pub cursor: CursorState,
     /// The last configure each toplevel acknowledged.
     pub acked: HashMap<WlSurface, Serial>,
@@ -426,12 +449,20 @@ impl State {
         let client = root.client().map(|c| c.id());
         // The pointer's cursor surface changing is no sign the app took the click.
         let cursor = self.cursor_surface().as_ref() == Some(root);
-        if let Some((settling, _)) = &self.settle
-            && settling.is_some()
-            && *settling == client
+        if let Some(settle) = &self.settle
+            && settle.client.is_some()
+            && settle.client == client
             && !cursor
         {
-            self.settle = None;
+            // An xdg window's commit counts once it acknowledged the
+            // configure sent after the press.
+            let after_press = match &settle.after {
+                Some((surface, sent)) => self.acked.get(surface).is_some_and(|acked| acked >= sent),
+                None => true,
+            };
+            if after_press {
+                self.settle = None;
+            }
         }
         if let Some(index) = self.index_of_surface(root) {
             self.windows[index].dirty = true;
@@ -567,7 +598,11 @@ impl State {
     /// pictures of watched windows that changed.
     pub(crate) fn tick(&mut self) {
         let now = Instant::now();
-        if self.settle.as_ref().is_some_and(|(_, until)| now >= *until) {
+        if self
+            .settle
+            .as_ref()
+            .is_some_and(|settle| now >= settle.until)
+        {
             self.settle = None;
         }
         // A long text that gave way goes on, on the next turn or once the

@@ -246,10 +246,12 @@ async fn the_x11_clipboard_goes_both_ways() {
     let ours = "acme from a viewer é";
     let reader = display.clone();
     let (go, sent_at) = std::sync::mpsc::channel::<Instant>();
+    let (connected, reader_connected) = tokio::sync::oneshot::channel::<()>();
     let read = tokio::task::spawn_blocking(move || {
         // Connected before the viewer sends, so the first read comes right
         // after it, as an app that pastes at once reads.
         let client = X11Client::connect(&reader);
+        let _ = connected.send(());
         let sent = sent_at.recv().expect("the viewer sent");
         let end = Instant::now() + PATIENCE;
         let mut attempts = 0;
@@ -276,8 +278,10 @@ async fn the_x11_clipboard_goes_both_ways() {
             std::thread::sleep(Duration::from_millis(20));
         }
     });
-    // Give the reader time to connect.
-    tokio::time::sleep(Duration::from_millis(500)).await;
+    tokio::time::timeout(PATIENCE, reader_connected)
+        .await
+        .expect("the reader connects in time")
+        .expect("the reader connected");
     viewer.clipboard(ours).expect("sends");
     go.send(Instant::now()).expect("the reader waits");
     let read = read.await.expect("the reader ran");
@@ -623,6 +627,45 @@ async fn a_grabbing_popup_keeps_the_keys_sent_to_its_window() {
         client.main_surface()
     );
     assert_eq!(popups_done, 0, "the menu was dismissed");
+    drop(client);
+    host.stop().await;
+}
+
+/// Text sent right after a click waits until the app drew after it read the
+/// press, not merely its next commit: a commit already on its way when the
+/// press went out is a picture of the app before it, and a toolkit that
+/// moves focus on its next frame would drop keys sent behind it. The client
+/// stops reading, the click and the text go out, and it commits once more
+/// without having read the press.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn text_after_a_click_waits_for_a_picture_after_the_press() {
+    use devlanes_gui_proto::{Buttons, Point};
+    let host = Host::start(false, Vec::new()).await;
+    let client = tokio::task::block_in_place(|| RawClient::open(&host.socket, "acme click", 0));
+    let main = titled(&host, "acme click").await;
+    let (tool, _events) = host.connect(Role::Tool).await;
+    tokio::task::block_in_place(|| {
+        client.wait("the keyboard", |seen| seen.keyboard_serial.is_some());
+        // Everything sent so far is read, so what comes next is the press.
+        client.round_trip();
+        client.pause(true);
+    });
+    tool.click(main.id, Point::new(50, 40), Buttons::LEFT)
+        .expect("clicks");
+    tool.text(main.id, "acme").expect("types");
+    tokio::task::block_in_place(|| {
+        client.wait_unread();
+        // A picture of before the press: it was on its way when the press
+        // went out.
+        client.frame();
+        client.pause(false);
+        client.wait("four keys", |seen| seen.keys.len() >= 4);
+    });
+    let after_draw = client.seen().keys_after_draw.clone();
+    assert!(
+        after_draw.iter().all(|drawn| *drawn),
+        "keys reached the client before it drew after the press: {after_draw:?}"
+    );
     drop(client);
     host.stop().await;
 }
