@@ -61,8 +61,8 @@ pub fn check() -> Result<(), BackendError> {
     }
     if !capture::supported() {
         return Err(unavailable(
-            Unavailable::Other,
-            "this Windows cannot capture windows (Windows.Graphics.Capture)",
+            Unavailable::NoCapture,
+            "Windows.Graphics.Capture is not supported here",
         ));
     }
     Ok(())

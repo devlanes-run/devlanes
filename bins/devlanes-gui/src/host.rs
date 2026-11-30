@@ -267,6 +267,7 @@ fn unready_reason(reason: Unavailable) -> UnavailableReason {
         Unavailable::Elevated => UnavailableReason::Elevated,
         Unavailable::MissingLibrary => UnavailableReason::MissingLibrary,
         Unavailable::UnsupportedOs => UnavailableReason::UnsupportedOs,
+        Unavailable::NoCapture => UnavailableReason::NoCapture,
         // `Other`, and reasons added to the backend later.
         _ => UnavailableReason::Other,
     }

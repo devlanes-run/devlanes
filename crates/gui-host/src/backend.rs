@@ -77,6 +77,9 @@ pub enum Unavailable {
     MissingLibrary,
     /// This OS has no backend.
     UnsupportedOs,
+    /// This OS cannot capture windows, such as a Windows without
+    /// Windows.Graphics.Capture.
+    NoCapture,
     /// Anything else; the message says what.
     Other,
 }

@@ -1136,7 +1136,10 @@ fn a_daemon_that_cannot_start_gui_hosts_is_reported() {
     // A machine that never runs GUI services hears nothing of them.
     let unused = doctor(false, true, false, json!("windows"));
     assert!(unused.contains("--- plain (exit 0)"), "{unused}");
-    assert!(!unused.contains("gui: true services cannot start"), "{unused}");
+    assert!(
+        !unused.contains("gui: true services cannot start"),
+        "{unused}"
+    );
     let fine = doctor(true, false, true, json!("windows"));
     assert!(!fine.contains("cannot start"), "{fine}");
     let no_backend = doctor(false, false, true, Value::Null);

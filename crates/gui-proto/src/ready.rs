@@ -401,6 +401,8 @@ pub enum UnavailableReason {
     MissingLibrary,
     /// This OS has no backend.
     UnsupportedOs,
+    /// This Windows cannot capture windows (no Windows.Graphics.Capture).
+    NoCapture,
     /// Anything else; the message says what.
     #[serde(other)]
     Other,
@@ -414,6 +416,7 @@ impl UnavailableReason {
             Self::Elevated => "elevated",
             Self::MissingLibrary => "missing_library",
             Self::UnsupportedOs => "unsupported_os",
+            Self::NoCapture => "no_capture",
             Self::Other => "other",
         }
     }

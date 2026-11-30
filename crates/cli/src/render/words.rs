@@ -2624,6 +2624,9 @@ pub(crate) fn gui_cause(code: &str, data: &Value) -> (String, Option<Hint>) {
                 }
                 "elevated" => "its GUI host cannot drive windows from an elevated process".into(),
                 "unsupported_os" => "this OS has no GUI host".into(),
+                "no_capture" => {
+                    "its GUI host cannot capture windows on this edition of Windows".into()
+                }
                 _ => format!("its GUI host cannot run here: {message}"),
             },
             Some(Hint::command(["doctor"])),
