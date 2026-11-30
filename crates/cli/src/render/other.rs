@@ -1269,10 +1269,7 @@ fn p2p_ports(p2p: &Value, v4: bool, v6: bool) -> Option<String> {
     let report = &p2p["report"];
     let flag = |key: &str| report.get(key).and_then(Value::as_bool);
     let (own, probed) = (flag("varies_by_destination_v4"), flag("probed_v4"));
-    // As `NetworkReport::ports`: the test socket's changing ports count for
-    // nothing while the router offers a mapping.
-    let counted = probed.filter(|varies| !(*varies && flag("port_mapping") == Some(true)));
-    let ipv4 = own.or(counted).filter(|_| v4);
+    let ipv4 = own.or(probed).filter(|_| v4);
     let ipv6 = flag("varies_by_destination_v6").filter(|_| v6);
     let port = |varies: bool, version: &str| {
         if varies {
@@ -1282,6 +1279,12 @@ fn p2p_ports(p2p: &Value, v4: bool, v6: bool) -> Option<String> {
         }
     };
     match (ipv4, ipv6) {
+        // Only the test socket saw the change, and the router's mapping may
+        // keep the endpoint's own port the same for every destination.
+        (Some(true), _) if own.is_none() && flag("port_mapping") == Some(true) => Some(
+            "a test socket got a new port per destination; the router's mapping may avoid that"
+                .to_owned(),
+        ),
         (Some(varies), _) => {
             let mut notes = Vec::new();
             if matches!((own, probed), (Some(own), Some(probed)) if own != probed) {
@@ -1308,13 +1311,8 @@ fn p2p_ports(p2p: &Value, v4: bool, v6: bool) -> Option<String> {
                 Some("ports not compared yet: devlanes doctor --p2p compares them")
             }
             "comparing" => Some("ports not compared yet: the comparison is running"),
-            "did_not_finish" => Some("ports not compared: the comparison ran out of time"),
+            "did_not_finish" => Some("ports not compared: the comparison did not finish"),
             "fewer_than_two_answered" => Some("ports not compared: fewer than two relays answered"),
-            // The router's mapping may keep the endpoint's own port, which
-            // the comparison's new socket does not use.
-            "mapping_may_avoid" => Some(
-                "a test socket got a new port per destination; the router's mapping may avoid that",
-            ),
             _ => None,
         }
         .map(str::to_owned),

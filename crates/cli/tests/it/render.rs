@@ -1447,6 +1447,21 @@ fn doctor_words_each_p2p_state() {
             ),
         ),
         (
+            "changing ports on the test socket behind a router that offers a mapping",
+            report(
+                "limited",
+                json!("varies_by_destination"),
+                json!({"varies_by_destination_v4": null, "probed_v4": true, "probed_relays": 2,
+                       "probe_finished": true, "port_mapping": true}),
+            ),
+            "warn",
+            "direct connections may fail: the router changes the port for each destination",
+            Some(
+                "if the box has no public address or forwarded port and connecting fails, connect \
+                 over SSH or Tailscale",
+            ),
+        ),
+        (
             "listener failure",
             with(
                 json!({"clients": 2, "listen_error": "peer-to-peer key /u/.devlanes/p2p-key: denied"}),
@@ -1560,14 +1575,14 @@ fn doctor_words_each_p2p_state() {
         (
             "the comparison was cut off",
             with(json!({"probe_finished": false}), json!("did_not_finish")),
-            "ports not compared: the comparison ran out of time",
+            "ports not compared: the comparison did not finish",
         ),
         (
             "the test socket's ports changed, the router offers a mapping",
             with(
                 json!({"probed_v4": true, "probed_relays": 2, "probe_finished": true,
                        "port_mapping": true}),
-                json!("mapping_may_avoid"),
+                Value::Null,
             ),
             "a test socket got a new port per destination; the router's mapping may avoid that",
         ),

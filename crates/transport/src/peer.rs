@@ -187,7 +187,8 @@ pub struct NetworkReport {
     /// How many relays answered that check; `None` until it finished on
     /// this network.
     pub probed_relays: Option<usize>,
-    /// Whether that check finished: `Some(false)` when it ran out of time.
+    /// Whether that check finished: `Some(false)` when it ran out of time
+    /// or could not open its socket.
     /// `None` until it ran on this network, while it runs, and again an
     /// hour after.
     pub probe_finished: Option<bool>,
@@ -268,11 +269,10 @@ impl NetworkReport {
             return Outlook::Blocked(Obstacle::NoUdp);
         }
         // One IP version with stable ports is enough for a direct path. A
-        // router that offers a port mapping does not lift a limit iroh saw on
-        // the endpoint's own socket: the router probe learns only that the
-        // router answers, not that a mapping was made or that nothing, such
-        // as an internet provider's NAT, sits in front (see `ports` for the
-        // doctor's own check).
+        // router that offers a port mapping does not lift the limit, whichever
+        // check saw the ports change: the router probe learns only that the
+        // router answered once, in a short window, not that a mapping was made
+        // or that nothing, such as an internet provider's NAT, sits in front.
         let (v4, v6) = self.ports();
         let stable = v4 == Some(false) || v6 == Some(false);
         let varies = v4 == Some(true) || v6 == Some(true);
@@ -285,15 +285,9 @@ impl NetworkReport {
     /// Whether ports change per destination over IPv4 and over IPv6, for
     /// the versions with UDP. Over IPv4 iroh's answer counts before the
     /// doctor's own check: it is about the socket connections use, while
-    /// the check's socket is a new one. That difference matters when the
-    /// router offers a port mapping: the endpoint's mapped port can stay
-    /// the same for every destination while the new socket gets a new one,
-    /// so the check's changing ports count for nothing then.
+    /// the check's socket is a new one.
     pub fn ports(&self) -> (Option<bool>, Option<bool>) {
-        let probed = self
-            .probed_v4
-            .filter(|varies| !(*varies && self.port_mapping == Some(true)));
-        let v4 = self.varies_by_destination_v4.or(probed);
+        let v4 = self.varies_by_destination_v4.or(self.probed_v4);
         (
             v4.filter(|_| self.udp_v4),
             self.varies_by_destination_v6.filter(|_| self.udp_v6),
@@ -325,7 +319,6 @@ impl NetworkReport {
             match self.probe_finished {
                 None => PortsUnknown::NotComparedYet,
                 Some(false) => PortsUnknown::DidNotFinish,
-                Some(true) if self.probed_v4 == Some(true) => PortsUnknown::MappingMayAvoid,
                 Some(true) => PortsUnknown::FewerThanTwoAnswered,
             }
         })
@@ -345,14 +338,10 @@ pub enum PortsUnknown {
     NotComparedYet,
     /// The doctor's comparison is running.
     Comparing,
-    /// The doctor's comparison ran out of time.
+    /// The doctor's comparison ran out of time or could not open its socket.
     DidNotFinish,
     /// Fewer than two relays answered the doctor's comparison.
     FewerThanTwoAnswered,
-    /// The comparison's new socket got a new port per destination, but the
-    /// router offers a port mapping, which may keep the endpoint's own port
-    /// the same for every destination.
-    MappingMayAvoid,
 }
 
 impl PortsUnknown {
@@ -365,7 +354,6 @@ impl PortsUnknown {
             Self::Comparing => "comparing",
             Self::DidNotFinish => "did_not_finish",
             Self::FewerThanTwoAnswered => "fewer_than_two_answered",
-            Self::MappingMayAvoid => "mapping_may_avoid",
         }
     }
 }
@@ -984,7 +972,7 @@ mod tests {
                     r.probe_finished = Some(true);
                     r.port_mapping = Some(true);
                 }),
-                Outlook::Likely,
+                limited,
             ),
             (
                 "the doctor's check disagrees with iroh's answer, which counts",
@@ -1132,7 +1120,7 @@ mod tests {
                     r.probe_finished = Some(true);
                     r.port_mapping = Some(true);
                 }),
-                Some(PortsUnknown::MappingMayAvoid),
+                None,
             ),
             (
                 "no relay connected",
