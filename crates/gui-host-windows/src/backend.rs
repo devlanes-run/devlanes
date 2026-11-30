@@ -98,13 +98,14 @@ impl Backend for WindowsBackend {
             Arc::new(CaptureDevice::new().map_err(|error| BackendError::Failed(Box::new(error)))?);
         let (commands, inbox) = mpsc::channel();
         let (done_tx, done) = mpsc::channel();
-        let (waker, thread) = host::start(events, device, inbox, done_tx)
+        let (waker, shared, thread) = host::start(events, device, inbox, done_tx)
             .map_err(|error| BackendError::Failed(Box::new(error)))?;
         tracing::info!("desktop backend up");
         Ok(Started {
             control: Box::new(Control {
                 commands: Some(commands),
                 waker,
+                shared,
                 done,
                 thread: Some(thread),
             }),
@@ -119,14 +120,20 @@ impl Backend for WindowsBackend {
 struct Control {
     commands: Option<mpsc::Sender<Command>>,
     waker: Waker,
+    /// What the desktop thread shares, whose frozen flag a freeze sets here.
+    shared: Arc<host::Shared>,
     /// Says the thread ended.
     done: mpsc::Receiver<()>,
     thread: Option<JoinHandle<()>>,
 }
 
 impl BackendControl for Control {
-    /// Queues `command` and wakes the thread.
+    /// Queues `command` and wakes the thread. A freeze is also marked at
+    /// once, so text the thread is typing stops at its next chunk.
     fn send(&mut self, command: Command) {
+        if matches!(command, Command::Frozen) {
+            self.shared.freeze();
+        }
         if let Some(commands) = &self.commands
             && commands.send(command).is_ok()
         {

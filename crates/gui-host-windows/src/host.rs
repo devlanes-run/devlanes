@@ -90,6 +90,12 @@ impl Shared {
     pub(crate) fn frozen(&self) -> bool {
         self.frozen.load(Ordering::SeqCst)
     }
+
+    /// The lane froze, said by the thread that queues the command, ahead of
+    /// the desktop thread reading it.
+    pub(crate) fn freeze(&self) {
+        self.frozen.store(true, Ordering::SeqCst);
+    }
 }
 
 /// Locks `mutex`, also after a panic on another thread.
@@ -109,24 +115,28 @@ struct Tracked {
     elevated: Option<bool>,
 }
 
-/// Starts the desktop thread and returns its waker once its hooks are in.
+/// Starts the desktop thread and returns its waker once its hooks are in,
+/// with the state it shares, which the sender of [`Command::Frozen`] sets
+/// at once so text being typed stops before the thread reads the command.
 pub(crate) fn start(
     sink: EventSink,
     device: Arc<CaptureDevice>,
     commands: mpsc::Receiver<Command>,
     done: mpsc::Sender<()>,
-) -> io::Result<(Waker, std::thread::JoinHandle<()>)> {
+) -> io::Result<(Waker, Arc<Shared>, std::thread::JoinHandle<()>)> {
     let (ready, up) = mpsc::channel();
+    let shared = Arc::new(Shared::default());
+    let thread_shared = shared.clone();
     let thread = std::thread::Builder::new()
         .name("devlanes-gui-desktop".into())
         .spawn(move || {
-            run(sink, device, commands, ready);
+            run(sink, device, commands, thread_shared, ready);
             let _ = done.send(());
         })?;
     let waker = up
         .recv()
         .map_err(|_| io::Error::other("the desktop thread ended early"))??;
-    Ok((waker, thread))
+    Ok((waker, shared, thread))
 }
 
 /// The thread's body.
@@ -134,6 +144,7 @@ fn run(
     sink: EventSink,
     device: Arc<CaptureDevice>,
     commands: mpsc::Receiver<Command>,
+    shared: Arc<Shared>,
     ready: mpsc::Sender<io::Result<Waker>>,
 ) {
     if !desktop::per_monitor_dpi() {
@@ -149,7 +160,6 @@ fn run(
             return;
         }
     };
-    let shared = Arc::new(Shared::default());
     let clipboard = match clip::start(sink.clone(), shared.clone()) {
         Ok(clipboard) => clipboard,
         Err(error) => {
@@ -1010,7 +1020,8 @@ impl Host {
             .enumerate()
         {
             let ours = desktop::foreground().is_some_and(|w| self.belongs(w));
-            if at > 0 && (!ours || self.frozen) {
+            // The shared flag, which a freeze sets while this loop runs.
+            if at > 0 && (!ours || self.shared.frozen()) {
                 tracing::warn!(
                     "the unit's window left the front while text was typed; the rest of the text was dropped"
                 );
