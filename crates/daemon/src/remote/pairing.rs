@@ -343,8 +343,8 @@ const PAUSED: &str = "the box paused pairing after 5 wrong codes in 10 minutes";
 fn refused(refusal: Refusal) -> RpcError {
     let (message, retry_after_ms) = match refusal {
         Refusal::Wrong => (
-            "the pairing code is wrong, expired or already used. Get a new one with \
-             `devlanes daemon pair` on the box"
+            "the short pairing code is wrong, expired or already used. Get a new one with \
+             `devlanes daemon pair --short` on the box"
                 .to_owned(),
             None,
         ),
@@ -536,7 +536,7 @@ impl Inner {
             Err(MintError::Paused(wait)) => return Err(paused(wait)),
             Err(MintError::Random(error)) => return Err(random_error(error)),
         };
-        tracing::info!(expires_at_ms, "issued a pairing code");
+        tracing::info!(expires_at_ms, "issued a short pairing code");
         Ok(json!({
             "code": code,
             "expires_at_ms": expires_at_ms,
@@ -679,12 +679,12 @@ impl Inner {
             match refusal {
                 Refusal::Wrong => tracing::warn!(
                     client_id = %id, %name, address = ?address,
-                    "refused a pairing code; every outstanding code is void now"
+                    "refused a short pairing code; every outstanding short code is void now"
                 ),
                 Refusal::Locked { retry_after } => tracing::warn!(
                     client_id = %id, %name, address = ?address,
                     retry_after_ms = millis(retry_after),
-                    "refused a pairing code after too many failures"
+                    "refused a short pairing code after too many failures"
                 ),
             }
             return Err(refused(refusal));
@@ -961,8 +961,12 @@ impl PairingClient for HostPairing {
             None => {}
         }
         let prompt = match reason {
-            PairingReason::Missing => "pairing code from `devlanes daemon pair` on the box:",
-            PairingReason::Invalid => "new pairing code from `devlanes daemon pair` on the box:",
+            PairingReason::Missing => {
+                "short pairing code from `devlanes daemon pair --short` on the box:"
+            }
+            PairingReason::Invalid => {
+                "new short pairing code from `devlanes daemon pair --short` on the box:"
+            }
         };
         self.prompter
             .ask(RemotePrompt {
