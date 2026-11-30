@@ -333,7 +333,12 @@ fn starts_line(row: &str, prefix: char) -> bool {
 /// its last row full, and the lines must fill the pane down to the row the
 /// cursor waits on after the last one.
 fn filled_problem(width: usize, rows: &[String], prefix: char) -> Option<String> {
-    let filled = rows.iter().take_while(|row| !row.is_empty()).count();
+    // While a person types into the unit, the TUI draws the program's cursor
+    // as a block on the row it waits on, which holds no line.
+    let filled = rows
+        .iter()
+        .take_while(|row| !row.is_empty() && row.as_str() != "█")
+        .count();
     if filled + 1 < rows.len() {
         return Some(format!("only {filled} of {} rows filled", rows.len()));
     }
@@ -578,6 +583,8 @@ fn tui_scrollback_joins_the_screen_and_the_log() -> Result<()> {
     let mut problems = Vec::new();
     // Typing takes the unit's size where its stream is; Ctrl+] goes back.
     tui.keys(b"\r")?;
+    // Until the TUI handles the key, the pane still shows the list's view.
+    tui.wait_for_text("TYPING into ttyloop")?;
     problems.extend(tui.unfilled("typing", 'P', |_| true));
     problems.extend(tui.repeated("typing", 'P'));
     tui.keys(b"\x1d")?;
