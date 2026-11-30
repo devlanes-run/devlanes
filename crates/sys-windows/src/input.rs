@@ -248,6 +248,9 @@ impl Layout {
     /// `None` when no key does.
     pub fn key_for(self, character: u16) -> Option<LayoutKey> {
         let layout = self.0 as HKL;
+        // Never a numpad key, also for `/`, `-` or `.`: VkKeyScanExW ignores
+        // VK_NUMPAD0 through VK_DIVIDE and answers from the main block only
+        // (its documentation's remarks).
         // SAFETY: plain query with a layout handle Windows gave.
         let found = unsafe { VkKeyScanExW(character, layout) };
         if found == -1 {
