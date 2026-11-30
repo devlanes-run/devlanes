@@ -1017,6 +1017,40 @@ fn a_missing_devlanes_gui_fails_doctor_only_for_gui_services() {
     let text = doctor(codecs.clone(), None);
     assert!(!text.contains("OpenH264"), "{text}");
     assert!(doctor(codecs, Some(true)).contains("OpenH264"));
+
+    // A `devlanes-gui codecs` that gave nothing says why: a warning where GUI
+    // services run, a fact elsewhere, never a failure.
+    for (problem, said) in [
+        (
+            json!({"reason": "not_started", "message": "permission denied"}),
+            "devlanes-gui codecs did not start: permission denied",
+        ),
+        (
+            json!({"reason": "timeout", "timeout_s": 10}),
+            "devlanes-gui codecs did not answer within 10 seconds",
+        ),
+        (
+            json!({"reason": "exited", "exit_code": 101}),
+            "devlanes-gui codecs exited with code 101",
+        ),
+        (
+            json!({"reason": "exited", "exit_code": null}),
+            "devlanes-gui codecs was killed by a signal",
+        ),
+        (
+            json!({"reason": "unreadable", "message": "expected value at line 1 column 1"}),
+            "devlanes-gui codecs printed an answer devlanes cannot read: expected value",
+        ),
+    ] {
+        let gui = json!({"path": "/opt/devlanes/devlanes-gui", "installed": true,
+                         "version": "0.3.0", "expected": "0.3.0", "backend": "linux",
+                         "fix": "devlanes update", "codecs": null, "codecs_error": problem});
+        let warned = doctor(gui.clone(), Some(true));
+        assert!(warned.contains("--- plain (exit 0)"), "{warned}");
+        assert!(warned.contains(&format!("warn gui: {said}")), "{warned}");
+        let fact = doctor(gui, None);
+        assert!(fact.contains(said) && !fact.contains("warn gui"), "{fact}");
+    }
 }
 
 /// A GUI host that cannot encode H.264 is noted on its unit in status;

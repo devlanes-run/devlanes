@@ -132,10 +132,14 @@ pub async fn add_gui(data: &mut Value) {
         }
     }
     // The codecs only from a devlanes-gui that runs; an older one without
-    // the subcommand reports nothing.
-    let codecs = match version {
-        Some(_) => gui_codecs(&path).await,
-        None => Value::Null,
+    // the subcommand reports nothing, and any other failure says why.
+    let (codecs, codecs_error) = match version {
+        Some(_) => match gui_codecs(&path).await {
+            Ok(codecs) => (codecs, Value::Null),
+            Err(CodecsProbe::Unknown) => (Value::Null, Value::Null),
+            Err(problem) => (Value::Null, problem.data()),
+        },
+        None => (Value::Null, Value::Null),
     };
     if let Some(data) = data.as_object_mut() {
         data.insert(
@@ -151,16 +155,71 @@ pub async fn add_gui(data: &mut Value) {
                 "backend": options.backend,
                 "fix": fix,
                 "codecs": codecs,
+                "codecs_error": codecs_error,
             }),
         );
     }
 }
 
+/// Why `devlanes-gui codecs` gave no codecs.
+#[derive(Debug, PartialEq, Eq)]
+enum CodecsProbe {
+    /// A `devlanes-gui` from before the subcommand: clap refuses an unknown
+    /// subcommand with its usage error. Doctor stays silent about codecs.
+    Unknown,
+    /// It could not be started, with the OS's error.
+    NotStarted(String),
+    /// No answer within [`GUI_CODECS_TIMEOUT`].
+    Timeout,
+    /// It failed with this exit code, `None` for a signal.
+    Exited(Option<i32>),
+    /// Its answer is not the JSON it prints.
+    Unreadable(String),
+}
+
+/// The exit code clap gives a usage error, such as an unknown subcommand.
+const USAGE_ERROR: i32 = 2;
+
+impl CodecsProbe {
+    /// `codecs_error` in doctor's `gui` data: `{reason: not_started |
+    /// timeout | exited | unreadable, message?, exit_code?, timeout_s?}`.
+    fn data(&self) -> Value {
+        match self {
+            Self::Unknown => Value::Null,
+            Self::NotStarted(message) => json!({"reason": "not_started", "message": message}),
+            Self::Timeout => {
+                json!({"reason": "timeout", "timeout_s": GUI_CODECS_TIMEOUT.as_secs()})
+            }
+            Self::Exited(code) => json!({"reason": "exited", "exit_code": code}),
+            Self::Unreadable(message) => json!({"reason": "unreadable", "message": message}),
+        }
+    }
+}
+
+/// The codecs a finished `devlanes-gui codecs` reported, from its exit code
+/// (`None` for a signal) and standard output. Only clap's usage error counts
+/// as a `devlanes-gui` too old to have the subcommand: its stderr is not
+/// read, since clap's wording may change, and no other command of it exits
+/// with that code.
+fn read_codecs(success: bool, code: Option<i32>, stdout: &[u8]) -> Result<Value, CodecsProbe> {
+    if !success {
+        return Err(match code {
+            Some(USAGE_ERROR) => CodecsProbe::Unknown,
+            code => CodecsProbe::Exited(code),
+        });
+    }
+    match serde_json::from_slice::<Value>(stdout) {
+        Ok(value) if value.is_object() => Ok(value),
+        Ok(_) => Err(CodecsProbe::Unreadable("not a JSON object".into())),
+        Err(error) => Err(CodecsProbe::Unreadable(error.to_string())),
+    }
+}
+
 /// What `devlanes-gui codecs` at `path` prints (`{h264, problems}`: the
-/// H.264 library this machine has, or why there is none), or `null` when it
-/// did not answer. It loads OpenH264 or asks Media Foundation, which
-/// `devlanes` itself never does.
-async fn gui_codecs(path: &Path) -> Value {
+/// H.264 library this machine has, or why there is none), or why it gave
+/// nothing. It loads OpenH264 or asks Media Foundation, which `devlanes`
+/// itself never does.
+async fn gui_codecs(path: &Path) -> Result<Value, CodecsProbe> {
     let mut command = tokio::process::Command::new(path);
     command
         .arg("codecs")
@@ -168,10 +227,13 @@ async fn gui_codecs(path: &Path) -> Value {
         .stderr(std::process::Stdio::null())
         .kill_on_drop(true);
     match tokio::time::timeout(GUI_CODECS_TIMEOUT, command.output()).await {
-        Ok(Ok(output)) if output.status.success() => {
-            serde_json::from_slice(&output.stdout).unwrap_or(Value::Null)
-        }
-        _ => Value::Null,
+        Ok(Ok(output)) => read_codecs(
+            output.status.success(),
+            output.status.code(),
+            &output.stdout,
+        ),
+        Ok(Err(error)) => Err(CodecsProbe::NotStarted(error.to_string())),
+        Err(_) => Err(CodecsProbe::Timeout),
     }
 }
 
@@ -420,6 +482,40 @@ mod tests {
     use super::*;
     #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt;
+
+    /// A `codecs` answer is the object it prints; clap's usage error means a
+    /// `devlanes-gui` without the subcommand, which stays silent; any other
+    /// exit, a signal and an answer that is not a JSON object each say why.
+    #[test]
+    fn the_codecs_probe_says_why_it_gave_nothing() {
+        assert_eq!(
+            read_codecs(true, Some(0), br#"{"h264": {}, "problems": []}"#),
+            Ok(json!({"h264": {}, "problems": []}))
+        );
+        assert_eq!(read_codecs(false, Some(2), b""), Err(CodecsProbe::Unknown));
+        assert_eq!(CodecsProbe::Unknown.data(), Value::Null);
+        assert_eq!(
+            read_codecs(false, Some(101), b""),
+            Err(CodecsProbe::Exited(Some(101)))
+        );
+        assert_eq!(
+            read_codecs(false, None, b""),
+            Err(CodecsProbe::Exited(None))
+        );
+        assert!(matches!(
+            read_codecs(true, Some(0), b"OpenH264 2.6.0"),
+            Err(CodecsProbe::Unreadable(_))
+        ));
+        assert!(matches!(
+            read_codecs(true, Some(0), b"[]"),
+            Err(CodecsProbe::Unreadable(_))
+        ));
+        assert_eq!(CodecsProbe::Timeout.data()["reason"], "timeout");
+        assert_eq!(
+            CodecsProbe::NotStarted("denied".into()).data(),
+            json!({"reason": "not_started", "message": "denied"})
+        );
+    }
 
     /// The reserved ranges are checked against the configured pool and proxy
     /// ports; a missing config means the defaults. `netsh` itself is the

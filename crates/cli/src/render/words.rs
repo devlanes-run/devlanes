@@ -2167,6 +2167,28 @@ pub(crate) fn gui_libraries_install() -> String {
     )
 }
 
+/// Why `devlanes-gui codecs` gave doctor no codecs (`codecs_error`:
+/// `{reason, message, exit_code, timeout_s}`), as the end of
+/// `devlanes-gui codecs ...`.
+pub(crate) fn codecs_probe(problem: &Value) -> String {
+    match text(problem, "reason").as_str() {
+        "not_started" => format!("did not start: {}", clean(&text(problem, "message"))),
+        "timeout" => format!(
+            "did not answer within {} seconds",
+            field(problem, "timeout_s")
+        ),
+        "exited" => match int(problem, "exit_code") {
+            Some(code) => format!("exited with code {code}"),
+            None => "was killed by a signal".to_owned(),
+        },
+        "unreadable" => format!(
+            "printed an answer devlanes cannot read: {}",
+            clean(&text(problem, "message"))
+        ),
+        _ => "did not answer".to_owned(),
+    }
+}
+
 /// How to bring the system's libraries up to date, for a `devlanes-gui`
 /// built against newer ones than the system has.
 pub(crate) const GUI_LIBRARIES_UPGRADE: &str = "upgrade the system's packages (apt upgrade, dnf upgrade or pacman -Syu); on a release too old for that, run GUI services on a newer one";

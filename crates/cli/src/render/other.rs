@@ -1324,6 +1324,22 @@ fn gui_checks(gui: &Value, services: bool) -> Vec<Check> {
         ),
     };
     let mut checks = vec![binary, backend];
+    // The codec probe failed: never a failure, since windows still travel
+    // uncompressed, and a plain fact on a machine without GUI services.
+    if let Some(problem) = gui
+        .get("codecs_error")
+        .filter(|problem| problem.is_object())
+    {
+        let what = format!(
+            "devlanes-gui codecs {}, so doctor cannot say whether this machine has H.264",
+            words::codecs_probe(problem)
+        );
+        checks.push(Check::new(
+            "gui",
+            if services { Outcome::Skip } else { Outcome::Ok },
+            what,
+        ));
+    }
     checks.extend(
         codec_checks(&gui["codecs"])
             .into_iter()
