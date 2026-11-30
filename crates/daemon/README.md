@@ -38,6 +38,7 @@ On Windows `Options::socket` is a pipe name (`\\.\pipe\...`). The home and `run`
 - `integrations::Integrations`: everything injected. Its traits are `UnitRunner`/`ManagedUnit`, `InfraProvider`, `RouteSink`, `PortInspector`, `ProcessTable`, `LaunchCheck`, `RemoteConnector` and `RemotePrompter`; `Integrations::with_runner` fills the rest with no-op providers. `start_gate` and `pressure` take the core `StartGate` and `PressureSource`; without a gate every service spawns at once.
 - `units::UnitHost`: one running unit with its output pump, screen snapshot, log writer and state watch.
 - `process::install_panic_hook`: routes panics into `daemon.log`.
+- `shared_library::loader_failure`: the system library glibc's loader names when it cannot start a program, missing or too old; the daemon reads it from a GUI host that did not start, and `devlanes doctor` from `devlanes-gui version`.
 
 ## Config example
 

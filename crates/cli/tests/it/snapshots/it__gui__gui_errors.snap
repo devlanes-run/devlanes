@@ -4,6 +4,8 @@ expression: text
 ---
 error: acme@2:api is not a GUI service; GUI services there: desktop
 hint: devlanes gui ls --lane acme@2
+error: desktop is not a GUI service of acme@2: its lane has none, or its box has no GUI host
+hint: devlanes gui ls --lane acme@2
 error: acme@2:desktop is not running (stopped)
 hint: devlanes start acme@2:desktop
 error: acme@2:desktop on box hetzner is not running (failed)

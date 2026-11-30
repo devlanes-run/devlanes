@@ -1044,6 +1044,7 @@ fn fact_checks(data: &Value) -> Vec<Check> {
     checks.extend(gui_checks(
         &data["gui"],
         data.get("gui_services").and_then(Value::as_bool) == Some(true),
+        data.get("gui_viewers").and_then(Value::as_bool) == Some(true),
     ));
     // Docker is the daemon's to ask; without one there is nothing to say.
     if data.get("infra").is_some() {
@@ -1227,15 +1228,16 @@ fn wsl_checks(data: &Value) -> Vec<Check> {
 /// by the CLI): whether `devlanes-gui` is next to `devlanes`, runs (or which
 /// system library it lacks or finds too old) and is the same release, and
 /// which GUI backend this machine has. `fix` is the install method's own
-/// command. How much a `devlanes-gui` that is missing or does not run
-/// matters depends on `services`, whether the daemon knows a `gui: true`
-/// service: with one and a backend it fails the check; with one and no
-/// backend (macOS, Windows) it warns, since showing a box's windows still
-/// needs it; without one it is a fact with no fix, and codec problems are
-/// left out, so a machine that never runs GUI services passes. Another
-/// release is a warning: GUI hosts of another release that
+/// command. How much a problem matters depends on what this machine does
+/// with `devlanes-gui` ([`GuiUse`]): it fails the check where GUI services
+/// run on a GUI host here, warns where it only shows windows (a `gui: true`
+/// service without a backend, as on macOS and Windows, or a mirrored box that
+/// lists a GUI port), and is a fact with no fix otherwise, so a machine that
+/// never uses GUI services passes. Codec problems follow: all of them where
+/// GUI services run, the decoding side where it only shows windows, none
+/// otherwise. Another release is a warning: GUI hosts of another release that
 /// speak the same GUI protocol still work.
-fn gui_checks(gui: &Value, services: bool) -> Vec<Check> {
+fn gui_checks(gui: &Value, services: bool, viewers: bool) -> Vec<Check> {
     if !gui.is_object() {
         return Vec::new();
     }
@@ -1246,24 +1248,37 @@ fn gui_checks(gui: &Value, services: bool) -> Vec<Check> {
         fix => clean(&fix),
     };
     let host = gui.get("backend").and_then(Value::as_str).is_some();
+    let using = match (services && host, services || viewers) {
+        (true, _) => GuiUse::Runs,
+        (false, true) => GuiUse::Shows,
+        (false, false) => GuiUse::Nothing,
+    };
     // A problem: what it means here, and how it is marked.
-    let broken = |problem: String, fix: String| match (services, host) {
-        (true, true) => Check::new(
+    let broken = |problem: String, fix: String| match using {
+        GuiUse::Runs => Check::new(
             "gui",
             Outcome::Fail,
             format!("{problem}, so GUI services cannot run here"),
         )
         .fix(fix),
-        (true, false) => Check::new(
+        // Only a machine that views a box misses its windows now; one whose
+        // GUI services run without a GUI host needs it for that later.
+        GuiUse::Shows if viewers => Check::new(
             "gui",
             Outcome::Skip,
-            format!("{problem}; this machine needs it only to show a box's windows"),
+            format!("{problem}, so this machine cannot show a box's windows"),
         )
         .fix(fix),
-        (false, _) => Check::new(
+        GuiUse::Shows => Check::new(
+            "gui",
+            Outcome::Skip,
+            format!("{problem}; it is needed to show a box's windows"),
+        )
+        .fix(fix),
+        GuiUse::Nothing => Check::new(
             "gui",
             Outcome::Ok,
-            format!("{problem}; only gui: true services need it"),
+            format!("{problem}; devlanes-gui runs gui: true services and shows a box's windows"),
         ),
     };
     let binary = if gui.get("installed").and_then(Value::as_bool) != Some(true) {
@@ -1298,15 +1313,16 @@ fn gui_checks(gui: &Value, services: bool) -> Vec<Check> {
                 Outcome::Ok,
                 format!("devlanes-gui {version} at {path}"),
             ),
-            found => Check::new(
-                "gui",
-                Outcome::Skip,
-                format!(
+            found => {
+                let what = format!(
                     "devlanes-gui at {path} is {}, devlanes is {ours}",
                     found.map_or_else(|| "of an unknown version".to_owned(), clean)
-                ),
-            )
-            .fix(fix),
+                );
+                match using {
+                    GuiUse::Nothing => Check::new("gui", Outcome::Ok, what),
+                    _ => Check::new("gui", Outcome::Skip, what).fix(fix),
+                }
+            }
         }
     };
     let backend = match gui.get("backend").and_then(Value::as_str) {
@@ -1334,26 +1350,50 @@ fn gui_checks(gui: &Value, services: bool) -> Vec<Check> {
             "devlanes-gui codecs {}, so doctor cannot say whether this machine has H.264",
             words::codecs_probe(problem)
         );
-        checks.push(Check::new(
-            "gui",
-            if services { Outcome::Skip } else { Outcome::Ok },
-            what,
-        ));
+        let outcome = match using {
+            GuiUse::Nothing => Outcome::Ok,
+            _ => Outcome::Skip,
+        };
+        checks.push(Check::new("gui", outcome, what));
     }
-    checks.extend(
-        codec_checks(&gui["codecs"])
-            .into_iter()
-            .filter(|check| services || check.outcome == Outcome::Ok),
-    );
+    let side = match using {
+        GuiUse::Runs => CodecSides::Both,
+        GuiUse::Shows => CodecSides::Decode,
+        GuiUse::Nothing => CodecSides::Neither,
+    };
+    checks.extend(codec_checks(&gui["codecs"], side));
     checks
+}
+
+/// What this machine does with `devlanes-gui`, for how doctor marks its
+/// problems.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum GuiUse {
+    /// GUI services run here on a GUI host.
+    Runs,
+    /// It shows windows here: a box's, or those of a GUI service without a
+    /// GUI host.
+    Shows,
+    /// Neither is known.
+    Nothing,
+}
+
+/// The codec problems doctor reports: both sides where GUI services run,
+/// the decoding side where this machine only shows windows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CodecSides {
+    Both,
+    Decode,
+    Neither,
 }
 
 /// The video codecs `devlanes-gui codecs` reports (`codecs`: `{h264:
 /// {version, encoders, decoders}, problems: [{codec, reason, library, found,
 /// supported, detail}]}`): H.264 and its library, or why it is missing, in
-/// which case GUI windows stream as whole pictures (`raw`). Nothing when
-/// `devlanes-gui` did not answer.
-fn codec_checks(codecs: &Value) -> Vec<Check> {
+/// which case GUI windows stream as whole pictures (`raw`), for the problems
+/// of the `sides` that matter here. Nothing when `devlanes-gui` did not
+/// answer.
+fn codec_checks(codecs: &Value, sides: CodecSides) -> Vec<Check> {
     if !codecs.is_object() {
         return Vec::new();
     }
@@ -1380,13 +1420,20 @@ fn codec_checks(codecs: &Value) -> Vec<Check> {
             format!("H.264 through {}: {}", clean(version), ends.join(", ")),
         ));
     }
-    let problems = list(codecs, "problems");
+    let problems: Vec<&Value> = list(codecs, "problems")
+        .iter()
+        .filter(|problem| match sides {
+            CodecSides::Both => true,
+            CodecSides::Decode => text(problem, "side") == "decode",
+            CodecSides::Neither => false,
+        })
+        .collect();
     let facts =
         |problem: &Value| ["reason", "library", "found", "supported"].map(|key| text(problem, key));
     for (index, problem) in problems.iter().enumerate() {
         // The same reason on both sides is one row.
         let same = |other: &&Value| facts(other) == facts(problem);
-        if problems[..index].iter().any(|earlier| same(&earlier)) {
+        if problems[..index].iter().any(same) {
             continue;
         }
         let both = problems.iter().filter(|other| same(other)).count() > 1;

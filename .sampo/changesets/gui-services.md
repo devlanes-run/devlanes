@@ -6,6 +6,7 @@ cargo/devlanes-daemon: patch
 cargo/devlanes-gui: patch
 cargo/devlanes-mcp: patch
 cargo/devlanes-tui: patch
+cargo/devlanes-update: patch
 ---
 
 Added `services.<name>.gui` to see and drive a Linux service's windows from any machine.

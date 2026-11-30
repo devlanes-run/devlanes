@@ -2379,13 +2379,19 @@ fn gui_command_error(code: &str, data: &Value) -> (String, Option<Hint>) {
     match code {
         "gui_not_gui_service" => {
             let services: Vec<String> = list(data, "services").iter().map(display_value).collect();
-            let message = if services.is_empty() {
-                format!("{unit} is not a GUI service, and its lane has none")
-            } else {
-                format!(
+            let message = match (services.is_empty(), host.is_empty()) {
+                (true, true) => format!("{unit} is not a GUI service, and its lane has none"),
+                // A box without a GUI host (macOS, Windows) lists no GUI
+                // port for its `gui: true` services.
+                (true, false) => format!(
+                    "{} is not a GUI service of {}: its lane has none, or its box has no GUI host",
+                    field(data, "unit"),
+                    field(data, "lane")
+                ),
+                (false, _) => format!(
                     "{unit} is not a GUI service; GUI services there: {}",
                     services.join(", ")
-                )
+                ),
             };
             (message, Some(ls()))
         }
@@ -2629,17 +2635,17 @@ pub(crate) fn gui_cause(code: &str, data: &Value) -> (String, Option<Hint>) {
             match text(data, "library_problem").as_str() {
                 "too_old" => (
                     format!(
-                        "its GUI host cannot start: the system's {library} is too old (it needs {})",
+                        "its GUI host needs a newer {library} than the system's (one with {})",
                         field(data, "library_version")
                     ),
                     Some(Hint(GUI_LIBRARIES_UPGRADE.to_owned())),
                 ),
                 _ if library.is_empty() => (
-                    "its GUI host cannot start: a system library it needs is missing".into(),
+                    "its GUI host needs a system library that is missing".into(),
                     Some(Hint(gui_libraries_install())),
                 ),
                 _ => (
-                    format!("its GUI host cannot start: the system library {library} is missing"),
+                    format!("its GUI host needs the system library {library}, which is missing"),
                     Some(Hint(gui_libraries_install())),
                 ),
             }

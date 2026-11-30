@@ -28,7 +28,7 @@ On macOS and Windows, devlanes has no GUI host. A service with `gui: true` runs 
 
 ## An app's windows open by themselves
 
-When a GUI service runs and its windows are not already on your desktop, devlanes opens them for you. That is the case for the GUI services of every lane of every box your machine is connected to and mirrors, a box you share with others included, and for the GUI services of your own Linux machine. A window you close stays closed until you open it again:
+When a GUI service runs and its windows are not already on your desktop, devlanes opens them for you. That is the case for the GUI services of the box lanes your machine mirrors, other people's lanes on a shared box included, and for the GUI services of your own Linux machine. A window you close stays closed until you open it again:
 
 ```console
 $ devlanes gui open desktop
@@ -58,7 +58,7 @@ The viewer lives as long as the service runs. When the app closes its last windo
 
 ## The pictures travel as H.264 video
 
-The GUI host sends each window as H.264 video when both ends have it, and as uncompressed pictures otherwise, which is slow over a network. macOS and Windows have H.264 built in; on Linux it comes from OpenH264, which you install, and [Limits](../reference/limits.md#gui-apps) says which Linux releases have a version devlanes uses. `devlanes gui ls --json` lists the encoders of each GUI host, and the viewer's log names the codec of each window and whether a hardware or software decoder decodes it.
+The GUI host sends each window as H.264 video when both ends have it, and as uncompressed pictures otherwise, which is slow over a network. macOS and Windows have H.264 built in; on Linux it comes from OpenH264, which you install, and [Limits](../reference/limits.md#gui-apps) says which Linux releases have a version devlanes uses.
 
 ## Related
 

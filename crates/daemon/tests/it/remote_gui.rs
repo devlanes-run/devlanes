@@ -70,6 +70,27 @@ async fn a_viewer_reaches_a_box_gui_host_through_the_mirror_and_across_a_reconne
         .await;
         assert!(mirrored.is_some(), "the GUI port is mirrored");
 
+        // Doctor tells the box, which runs a GUI service, from the client,
+        // which has none of its own and only shows the box's windows.
+        let on_box = side
+            .h
+            .call(Method::Doctor, json!({}), cx(&main))
+            .await
+            .expect("box doctor");
+        assert_eq!(
+            (&on_box["gui_services"], &on_box["gui_viewers"]),
+            (&json!(true), &json!(false))
+        );
+        let on_client = client
+            .h
+            .call(Method::Doctor, json!({}), devlanes_proto::Context::default())
+            .await
+            .expect("client doctor");
+        assert_eq!(
+            (&on_client["gui_services"], &on_client["gui_viewers"]),
+            (&json!(false), &json!(true))
+        );
+
         let viewer = || ClientOptions::new(Role::Viewer, "test-viewer", "test");
         let address = (Ipv6Addr::LOCALHOST, port);
         let (first, mut events) = connect(address, viewer()).await.expect("welcomed");
