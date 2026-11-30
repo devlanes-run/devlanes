@@ -4,7 +4,7 @@ description: Install the system packages a box needs to run desktop apps with gu
 kind: how-to
 ---
 
-Use this on a Linux box that will run services with `gui: true`, after [Prepare a box](prepare-a-box.md). The box needs no desktop, no screen and no graphics card, and its daemon may run over SSH.
+Use this on a Linux or Windows box that will run services with `gui: true`, after [Prepare a box](prepare-a-box.md). A Linux box needs no desktop, no screen and no graphics card, and its daemon may run over SSH. A Windows box shows the apps on its own desktop.
 
 ::::tabs{sync="os"}
 :::tab[Linux]
@@ -46,6 +46,17 @@ $ sudo pacman -S openh264
 
 If GUI services already run on the box, restart them, such as with `devlanes restart desktop`.
 :::
+:::tab[Windows]
+The apps open their windows on the box's desktop, so a user has to be signed in at the box with the screen unlocked, and the daemon has to run in that user's desktop session, not as administrator. A daemon started over SSH cannot reach the desktop. Sign in at the box, or with Remote Desktop and keep the session connected, then install the daemon so it starts at each sign-in:
+
+```console title="on the box, in a terminal on its desktop"
+$ devlanes daemon install
+```
+
+For a box nobody sits at, set Windows to sign in by itself at startup and turn off the lock screen, with the tools your organization allows. Viewers share the box's pointer, keyboard and clipboard with whoever uses it ([Windows](../../reference/windows.md#gui-apps-share-the-desktop)).
+
+Windows has H.264 built in; nothing else needs installing.
+:::
 ::::
 
 ## Check the box
@@ -56,7 +67,7 @@ Once the project with `gui: true` has started on the box, run:
 $ devlanes doctor
 ```
 
-Its `gui` lines say whether `devlanes-gui` runs, and whether the box can send windows as H.264 video.
+Its `gui` lines say whether `devlanes-gui` runs, whether the box can send windows as H.264 video, and on Windows whether the daemon runs where GUI services can start.
 
 ## If X11 apps do not start
 

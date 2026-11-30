@@ -1,10 +1,10 @@
 ---
 title: GUI apps
-description: On Linux, a service with gui true runs its windows on a display of its own, which devlanes shows on any machine and agents can drive.
+description: On Linux and Windows, devlanes shows the windows of a service with gui true on any machine, and agents can drive them.
 kind: concept
 ---
 
-A desktop app, an emulator or another program that opens windows can run as a service like any other. With `gui: true` on the service, devlanes also takes care of its windows: on a Linux machine they open on a display devlanes runs for the service, and you see and use them from that machine or from another one.
+A desktop app, an emulator or another program that opens windows can run as a service like any other. With `gui: true` on the service, devlanes also takes care of its windows: on a Linux or Windows machine you see and use them from that machine or from another one.
 
 ## Each GUI service gets a display of its own
 
@@ -24,11 +24,15 @@ flowchart LR
 
 The viewer is the program that shows those windows. It opens one window on your desktop for each window of the app, shows what the app draws and sends your mouse, keyboard and clipboard text back. The windows look as the app draws them on its host, title bar included. The viewer runs on Linux, macOS and Windows.
 
-On macOS and Windows, devlanes has no GUI host. A service with `gui: true` runs there as any service does, with its windows on that machine's desktop, and they cannot be seen from another machine. A project can set the key for everyone, and the service keeps working for teammates on those systems.
+## On Windows the windows stay on the desktop
+
+On a Windows machine the GUI host has no display of its own. The app opens its windows on the desktop of the user signed in at the machine, and the GUI host shows those windows to viewers one by one, title bar included. The daemon has to run in that desktop session, as `devlanes daemon install` starts it, and not as administrator. Viewers share the machine's pointer, keyboard and clipboard with the person at it: a click from a viewer moves the real pointer and brings the app's window to the front, as [Windows](../reference/windows.md#gui-apps-share-the-desktop) describes.
+
+On macOS, devlanes has no GUI host. A service with `gui: true` runs there as any service does, with its windows on that machine's desktop, and they cannot be seen from another machine. A project can set the key for everyone, and the service keeps working for teammates on macOS.
 
 ## An app's windows open by themselves
 
-When a GUI service runs and its windows are not already on your desktop, devlanes opens them for you. That is the case for the GUI services of the box lanes your machine mirrors, other people's lanes on a shared box included, and for the GUI services of your own Linux machine. A window you close stays closed until you open it again:
+When a GUI service runs and its windows are not already on your desktop, devlanes opens them for you. That is the case for the GUI services of the box lanes your machine mirrors, other people's lanes on a shared box included, and for the GUI services of your own Linux machine. On your own Windows machine the windows are already on your desktop, so no viewer opens. A window you close stays closed until you open it again:
 
 ```console
 $ devlanes gui open desktop

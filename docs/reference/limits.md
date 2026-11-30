@@ -61,11 +61,15 @@ What devlanes does not do, with the issue that tracks each limit. An empty Issue
 
 | Limit | Issue |
 |---|---|
-| Only Linux machines run a GUI host. On macOS and Windows a `gui: true` service opens its windows on that machine's desktop, and no other machine can see them. | [#30](https://github.com/devlanes-run/devlanes/issues/30) |
+| macOS machines run no GUI host. There a `gui: true` service opens its windows on that machine's desktop, and no other machine can see them. | [#30](https://github.com/devlanes-run/devlanes/issues/30) |
+| On a Windows GUI host, a menu or dropdown that reaches past its window's edge is cut at that edge, and tooltips do not show. | [#261](https://github.com/devlanes-run/devlanes/issues/261) |
+| On a Windows GUI host, only windows of the service's own processes are shown; a window another program opens for it, such as an emulator started by a separate launcher, is not. | [#273](https://github.com/devlanes-run/devlanes/issues/273) |
+| A Windows GUI host needs the signed-in desktop, unlocked: while the screen is locked or a Remote Desktop session is disconnected, input does not reach the app. Viewers share the machine's pointer, keyboard and clipboard with the person at it, and cannot use an app that runs as administrator. | [#30](https://github.com/devlanes-run/devlanes/issues/30) |
+| A Windows GUI host shows a minimized window, or one entirely off the screen, with its last picture. A window on another virtual desktop is not shown until it is on the current one. | |
 | On Linux, H.264 video comes from OpenH264: sending windows needs version 2.2 to 2.7 and showing them needs 2.6 or 2.7. Ubuntu 22.04, Debian 12 and Ubuntu 24.04 can send but show a box's windows uncompressed; Debian 13 and Ubuntu 26.04 do both; Arch and Fedora do both while their OpenH264 is 2.6 or 2.7. OpenH264 2.8 or later is not used at all. | |
 | H.264 keeps colour at half resolution, so fine coloured detail one pixel wide, where two colours meet, stays blurred at any quality. Brightness sharpens once the picture is still. | |
 | The viewer does not scale windows: one pixel of the app is one pixel of your screen, so an app looks small on a high-resolution screen. A viewer window is at most 8192 pixels a side. | |
-| A GUI service's display is 1920x1080, so a maximized or fullscreen app gets that size whatever the size of your screen. | |
+| A Linux GUI service's display is 1920x1080, so a maximized or fullscreen app gets that size whatever the size of your screen. | |
 | A key that types a character reaches the app as text, so an app sees a held key as the character repeated, not as a key held down. No input method is used: text being composed, as for Chinese or Japanese, does not show in the app until it is committed. With a shortcut modifier held, a dead key composes nothing and reaches the app as its key. | |
 | The Linux GUI host has a US keyboard layout. Text you type follows your own layout. A shortcut goes by what its key types, so Ctrl+Z on an AZERTY or German keyboard and Ctrl+V on Dvorak reach the app as Ctrl+Z and Ctrl+V; digit keys, and keys whose character a US keyboard types only with Shift or lacks, go by their position. A character the US layout lacks reaches the app as text with an unusual key code, so an app that reads key codes instead of text, such as some games, may not see it correctly. | |
 | X11 apps need Xwayland on the GUI host's machine, and do not run under WSLg. An X11 window gets your system's frame unless the app draws its own; Wayland apps draw their own. | |

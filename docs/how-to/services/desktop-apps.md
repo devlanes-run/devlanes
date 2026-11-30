@@ -1,10 +1,10 @@
 ---
 title: Run a desktop app and open its windows
-description: Run an app that opens windows as a service on a Linux machine or box, and see and use its windows on your machine.
+description: Run an app that opens windows as a service on a Linux or Windows machine or box, and see and use its windows on your machine.
 kind: how-to
 ---
 
-Use this when a lane runs an app that opens windows, and you want to see it from your machine while it runs on a Linux machine or box. [GUI apps](../../concepts/gui-apps.md) explains what devlanes does with the windows.
+Use this when a lane runs an app that opens windows, and you want to see it from your machine while it runs on a Linux or Windows machine or box. [GUI apps](../../concepts/gui-apps.md) explains what devlanes does with the windows.
 
 ## Mark the service
 
@@ -27,7 +27,7 @@ A box needs a few system packages first, which [Prepare a box for GUI apps](../r
 $ devlanes start
 ```
 
-On a Linux machine with a desktop, the app's windows open on it once the app shows them. For a box, start the lane on the box and connect your machine to it as [Connect to a box](../remote/connect.md) shows: the windows open on your machine.
+On a Linux machine with a desktop, the app's windows open on it once the app shows them. On a Windows machine the app opens its windows on your desktop as it would without devlanes. For a box, start the lane on the box and connect your machine to it as [Connect to a box](../remote/connect.md) shows: the windows open on your machine.
 
 ## Open the windows again
 
@@ -62,9 +62,9 @@ $ devlanes gui open myapp@1:desktop
 
 When `devlanes gui open` fails too, run `devlanes doctor` on your machine.
 
-## If the app runs on macOS or Windows
+## If the app runs on macOS
 
-devlanes has no GUI host there, so the service runs with its windows on that machine's desktop, as [GUI apps](../../concepts/gui-apps.md) explains.
+devlanes has no GUI host on macOS, so the service runs with its windows on that machine's desktop, as [GUI apps](../../concepts/gui-apps.md) explains.
 
 ## Related
 

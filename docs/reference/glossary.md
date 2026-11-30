@@ -16,7 +16,7 @@ The words the devlanes docs use most, in alphabetical order, each with the page 
 | Drift | A difference between what a lane runs and what its project file now says, which `devlanes reload` applies. | [Config files and reload](../concepts/config-and-reload.md) |
 | Expression | A `${{ ... }}` value in the project file, evaluated for each lane. | [Expressions](expressions.md) |
 | Frozen, thaw | A lane nobody uses is suspended, and runs again on its next request, connection or command. | [Throttling and freezing](../concepts/freezing.md) |
-| GUI host | The display devlanes runs for each replica of a GUI service on Linux, which serves its windows on the `devlanes_gui` port. | [GUI apps](../concepts/gui-apps.md) |
+| GUI host | What devlanes runs next to each replica of a GUI service on Linux and Windows to serve its windows on the `devlanes_gui` port: a display of its own on Linux, the user's desktop on Windows. | [GUI apps](../concepts/gui-apps.md) |
 | GUI service | A service with `gui: true`, whose windows devlanes shows on any machine. | [GUI apps](../concepts/gui-apps.md) |
 | Hostname | A name the proxy serves over HTTPS, such as `api.myapp1.localhost`. | [Hostnames and HTTPS](../concepts/hostnames-and-https.md) |
 | Lane | One worktree's place to run the project, with ports, hostnames and data of its own. | [Lanes and projects](../concepts/lanes-and-projects.md) |
