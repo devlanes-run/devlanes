@@ -7,7 +7,7 @@
 
 use std::time::Duration;
 
-use devlanes_e2e::{Lab, Output, Result, bin_dir};
+use devlanes_e2e::{Error, Lab, Output, Result, bin_dir};
 use devlanes_gui_host::pattern;
 use devlanes_gui_proto::Size;
 
@@ -81,22 +81,14 @@ fn drive_the_fixture(program: &str, real_desktop: bool) -> Result<()> {
         .find(|unit| unit["name"] == "desktop")
         .cloned();
     let desktop = need(desktop, "the desktop unit")?;
-    // A Windows daemon that is elevated (a CI runner's administrator) or has
-    // no desktop session runs the service without its host: nothing to
-    // drive, which the run says instead of failing.
+    // A Windows daemon that is elevated or has no desktop session runs the
+    // service without its host. This test runs only on purpose, so that
+    // fails with the reason instead of passing without driving anything.
     if let Some(why) = desktop["gui"]["hostless"].as_str() {
-        let line = format!("skipped the Windows GUI host end to end: the daemon is {why}");
-        eprintln!("{line}");
-        if let Some(summary) = std::env::var_os("GITHUB_STEP_SUMMARY") {
-            use std::io::Write;
-            let mut file = std::fs::OpenOptions::new()
-                .append(true)
-                .create(true)
-                .open(summary)?;
-            writeln!(file, "{line}")?;
-        }
         devlanes(&lab, &["stop"])?.expect_code(0)?;
-        return Ok(());
+        return Err(Error::Unexpected(format!(
+            "the daemon runs the service without its GUI host ({why}); run this test from a terminal on the desktop that is not elevated"
+        )));
     }
     assert_eq!(desktop["gui"]["real_desktop"], real_desktop, "{desktop}");
 
