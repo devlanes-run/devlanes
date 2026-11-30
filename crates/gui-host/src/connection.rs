@@ -172,21 +172,29 @@ pub(crate) async fn run<S>(
     };
     let write = write_loop(&mut writer, &outbox);
     tokio::pin!(write);
-    let ended = tokio::select! {
+    let mut ended = tokio::select! {
         _ = &mut write => Ended::Written,
         ended = read_loop(&mut reader, buf, role, session, &inbox) => ended,
         // Past the write cap: drop the stream now, even mid-write.
-        _ = outbox.discarded() => Ended::Written,
+        _ = outbox.discarded() => Ended::Discarded,
     };
     // The host task ended (a stop for good, after it queued every window's
     // Closed): what it queued still goes out, or a viewer that happened to
     // send something meanwhile would lose its last messages. Serving gives
     // the writers a grace for this and then stops them.
     if ended == Ended::HostGone {
-        tokio::select! {
-            _ = &mut write => {}
-            _ = outbox.discarded() => {}
-        }
+        ended = tokio::select! {
+            _ = &mut write => Ended::Written,
+            _ = outbox.discarded() => Ended::Discarded,
+        };
+    }
+    // Everything is written and the write side shut down, but the peer may
+    // still send (an acknowledgement in flight). Closing a socket with
+    // unread data resets the connection, and Windows then discards what the
+    // peer had not read yet, our last messages included: read on until the
+    // peer closes too, at most `LINGER`.
+    if ended == Ended::Written {
+        let _ = tokio::time::timeout(LINGER, discard(&mut reader)).await;
     }
     outbox.close(false);
     // Fails only once the host task ended, which forgets every session.
@@ -256,11 +264,23 @@ async fn refuse<W: AsyncWrite + Unpin>(writer: &mut W, reason: RefusalReason, me
     let _ = tokio::time::timeout(REFUSAL_TIMEOUT, send).await;
 }
 
+/// How long a connection whose writer is done reads on for its peer to
+/// close, as long as serving's own grace for its connections.
+const LINGER: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// Reads and drops what the peer sends until it closes or fails.
+async fn discard<R: AsyncRead + Unpin>(reader: &mut R) {
+    let mut sink = [0u8; 4096];
+    while let Ok(1..) = reader.read(&mut sink).await {}
+}
+
 /// Why a connection's loops ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Ended {
-    /// The writer is done, or the connection went past its write cap.
+    /// The writer wrote everything and shut its side down, or failed.
     Written,
+    /// The connection went past its write cap.
+    Discarded,
     /// The peer closed, failed or broke the protocol.
     Peer,
     /// The host task is gone.
@@ -404,5 +424,85 @@ mod tests {
         }
         assert_eq!(last, Some(closed), "the queue's end was lost");
         connection.await.expect("the connection ends");
+    }
+
+    /// Over TCP, a client message that arrives after the host wrote its
+    /// last message and stopped reading must not cost the client that
+    /// message: closing a socket with unread data resets the connection, and
+    /// Windows then discards what the client had not read yet. The host
+    /// shuts its side down and reads until the client closes instead.
+    #[tokio::test]
+    async fn a_client_that_speaks_last_still_reads_the_end_over_tcp() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind");
+        let address = listener.local_addr().expect("address");
+        let mut client = tokio::net::TcpStream::connect(address)
+            .await
+            .expect("connect");
+        let (server, _) = listener.accept().await.expect("accept");
+        let settings = Arc::new(Settings {
+            token: None,
+            encoders: Vec::new(),
+            write_queue_cap: 1 << 20,
+            welcomed: Arc::new(Semaphore::new(4)),
+        });
+        let (inbox, mut host) = mpsc::channel(8);
+        let connection = tokio::spawn(run(
+            server,
+            Arc::new(Hellos::new(4)).admit(),
+            inbox,
+            settings,
+        ));
+        let hello = Hello {
+            role: Role::Tool,
+            client_id: "test".into(),
+            client_name: "test".into(),
+            decoders: Vec::new(),
+            features: Vec::new(),
+            token: None,
+        };
+        let mut out = BytesMut::new();
+        ClientMessage::Hello(hello)
+            .encode(&mut out)
+            .expect("encodes");
+        client.write_all(&out).await.expect("written");
+        let Some(Inbox::Join { outbox, reply, .. }) = host.recv().await else {
+            panic!("no join");
+        };
+        reply.send(SessionId(1)).expect("joined");
+        let closed = HostMessage::LockChanged {
+            window: WindowId(1),
+            state: LockState::Closed,
+        };
+        outbox.push(wire(&closed)).expect("queued");
+        outbox.close(true);
+        // The writer sends the queue and the connection stops reading; the
+        // client's message comes after, unread.
+        let _ = tokio::time::timeout(Duration::from_millis(300), async {
+            while !connection.is_finished() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await;
+        let mut out = BytesMut::new();
+        ClientMessage::KeepAlive.encode(&mut out).expect("encodes");
+        client.write_all(&out).await.expect("written");
+        // Long enough on loopback for a reset to arrive before the read.
+        tokio::time::sleep(Duration::from_millis(200)).await;
+
+        let mut bytes = Vec::new();
+        let read = client.read_to_end(&mut bytes).await;
+        let mut buf = BytesMut::from(&bytes[..]);
+        let mut last = None;
+        while let Ok(Some(message)) = HostMessage::decode(&mut buf) {
+            last = Some(message);
+        }
+        assert_eq!(last, Some(closed), "lost to {read:?}");
+        drop(client);
+        tokio::time::timeout(Duration::from_secs(10), connection)
+            .await
+            .expect("the connection ends once the client closed")
+            .expect("no panic");
     }
 }
