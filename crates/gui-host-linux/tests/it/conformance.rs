@@ -309,6 +309,56 @@ async fn the_x11_clipboard_goes_both_ways() {
     let _ = tokio::time::timeout(PATIENCE, owner).await;
 }
 
+/// A server that dies right after it says it is ready makes the window
+/// manager's connection fail before the host sees the server gone: the
+/// host still reports that Xwayland exited, which is what a user can act
+/// on, not a window manager failure. A stand-in `Xwayland` forces that
+/// order: it writes its display number and exits before the window manager
+/// can connect.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_server_that_dies_as_it_is_ready_is_reported_exited() {
+    use std::os::unix::fs::PermissionsExt;
+    let writable = rustix::fs::access("/tmp/.X11-unix", rustix::fs::Access::WRITE_OK).is_ok();
+    if !writable {
+        assert!(
+            std::env::var_os("DEVLANES_REQUIRE_X11").is_none_or(|v| v.is_empty()),
+            "X11 is required here, and /tmp/.X11-unix is not writable"
+        );
+        eprintln!("skipped: /tmp/.X11-unix is not writable");
+        return;
+    }
+    let dir = tempfile::tempdir().expect("a directory");
+    let server = dir.path().join("Xwayland");
+    std::fs::write(
+        &server,
+        "#!/bin/sh\n\
+         # Ready on the -displayfd pipe, then gone before the window manager connects.\n\
+         while [ $# -gt 0 ]; do\n\
+           if [ \"$1\" = -displayfd ]; then fd=$2; fi\n\
+           shift\n\
+         done\n\
+         # sh redirects only to single-digit descriptors; the pipe's is higher.\n\
+         echo 0 > /proc/self/fd/\"$fd\" || exit 2\n\
+         exit 1\n",
+    )
+    .expect("writes the stand-in");
+    std::fs::set_permissions(&server, std::fs::Permissions::from_mode(0o755))
+        .expect("makes it executable");
+    let path = std::env::join_paths(std::iter::once(dir.path().to_owned()).chain(
+        std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()),
+    ))
+    .expect("a PATH");
+    let host = Host::start_with(true, Some(path), Vec::new()).await;
+    let problem = host.x11.clone().expect("X11 apps cannot start");
+    assert_eq!(
+        problem.reason,
+        devlanes_gui_proto::X11Reason::Exited,
+        "{problem:?}"
+    );
+    assert!(x11_display(&host).is_none(), "{:?}", host.env);
+    host.stop().await;
+}
+
 /// The pid of the Xwayland this test's host runs. nextest runs each test in
 /// a process of its own, so the one Xwayland child of this process is it.
 fn xwayland_pid() -> Option<i32> {
