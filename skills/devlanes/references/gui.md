@@ -50,7 +50,7 @@ The MCP tools `gui_ls`, `gui_screenshot`, `gui_click`, `gui_type`, `gui_key`, `g
 | `gui_host_failed`, `gui_unavailable` | The display did not start. With `library` in the data, a system library on Linux is missing or too old. | The user installs the packages the hint names ([Prepare a box for GUI apps](https://devlanes.run/docs/how-to/remote/prepare-a-box-for-gui-apps.md)); otherwise `devlanes doctor`. |
 | `gui_window_locked` | The window takes no input: `frozen` (the lane did not thaw within 5 seconds), `waiting` (the app is reopening it) or `resizing`. | Run the hint: `devlanes debug thaw LANE` for a local lane, `devlanes gui ls` for a box's; otherwise take a screenshot and retry. |
 | `gui_no_host` | The service runs on macOS or Windows, without a GUI host. | Nothing to drive; its windows are on that machine's desktop. |
-| `gui_outside_window` | The point is outside the window. | Take a screenshot for the current size. |
+| `gui_outside_window` | The coordinates are outside the window. | Take a screenshot for the current size. |
 | `gui_off_in_daemon`, or a `config_error` saying the daemon is from a release without GUI services | The daemon is of a release without GUI services. | Ask the user before `devlanes daemon restart`, which restarts the services. |
 
-A Linux machine needs `libpixman-1-0 libxkbcommon0 xkb-data` (Debian and Ubuntu names), and `xwayland libegl1` for X11 apps; installing packages needs `sudo`, so the user runs it. Without OpenH264, windows travel uncompressed: slower, still correct.
+A Linux machine needs `libpixman-1-0 libxkbcommon0 xkb-data` (Debian and Ubuntu names), and `xwayland libegl1` for X11 apps; installing packages needs `sudo`, so the user runs it. Without OpenH264, windows are sent uncompressed: slower, still correct.
