@@ -11,6 +11,7 @@
 //! such characters here instead. Each message's repeat count shows whether
 //! Windows merged identical presses into one message.
 
+use std::cell::{Cell, RefCell};
 use std::io;
 
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
@@ -32,24 +33,26 @@ pub struct Char {
     pub paired: Option<char>,
 }
 
-/// What the subclass keeps for one window.
+/// What the subclass keeps for one window. The procedure only ever takes
+/// a shared reference to it; the sink's `RefCell` is also the flag that it
+/// is running, so a message the sink causes, which runs the procedure
+/// again inside it, never reaches it a second time.
 struct Watch {
     /// The high surrogate of a pair whose low one has not come yet.
-    high: Option<u16>,
-    /// Gets each message.
-    sink: Box<dyn FnMut(Char)>,
+    high: Cell<Option<u16>>,
+    /// Gets each message; borrowed while it runs.
+    sink: RefCell<Box<dyn FnMut(Char)>>,
 }
 
 /// Calls `sink` with each `WM_CHAR` message the window `hwnd` gets, until
 /// it is destroyed. The window must belong to the calling thread, which
 /// runs its messages; every message still reaches the window's own
-/// procedure. `sink` must not send the window a message (no `SendMessage`,
-/// nothing that dispatches messages), which would run the subclass again
-/// while it calls the sink.
+/// procedure. A `WM_CHAR` the sink itself causes is passed on without
+/// calling the sink again.
 pub fn on_chars(hwnd: isize, sink: impl FnMut(Char) + 'static) -> io::Result<()> {
     let watch = Box::into_raw(Box::new(Watch {
-        high: None,
-        sink: Box::new(sink),
+        high: Cell::new(None),
+        sink: RefCell::new(Box::new(sink)),
     }));
     // SAFETY: SetWindowSubclass checks the handle and refuses a window of
     // another thread; on success `watch` is owned by the subclass until
@@ -74,30 +77,38 @@ unsafe extern "system" fn subclass(
     _id: usize,
     data: usize,
 ) -> LRESULT {
-    let watch = data as *mut Watch;
+    let raw = data as *mut Watch;
+    // SAFETY: `data` is the Watch `on_chars` gave this subclass, alive until
+    // it is freed at WM_NCDESTROY below, and only this window's thread runs
+    // this procedure. Only shared references to it are made, so a call of
+    // this procedure inside the sink (a message the sink causes) makes no
+    // second `&mut`: the RefCell's borrow tells it the sink runs.
+    let watch = unsafe { &*raw };
     match message {
         WM_CHAR => {
-            // SAFETY: `data` is the Watch `on_chars` gave this
-            // subclass, alive until WM_NCDESTROY, and only this window's
-            // thread runs this procedure. The borrow is unique only while
-            // the sink sends the window no message, which would run this
-            // procedure again inside it: `on_chars` requires that, and the
-            // one sink, the GUI fixture's, only writes a line to standard
-            // output.
-            let watch = unsafe { &mut *watch };
-            let unit = wparam as u16;
-            (watch.sink)(Char {
-                unit,
-                repeat: (lparam & 0xffff) as u16,
-                paired: pair(&mut watch.high, unit),
-            });
+            if let Ok(mut sink) = watch.sink.try_borrow_mut() {
+                let unit = wparam as u16;
+                let mut high = watch.high.get();
+                let paired = pair(&mut high, unit);
+                watch.high.set(high);
+                sink(Char {
+                    unit,
+                    repeat: (lparam & 0xffff) as u16,
+                    paired,
+                });
+            }
         }
         WM_NCDESTROY => {
-            // SAFETY: the last message the window gets: the subclass goes,
-            // then its Watch, which nothing uses after this.
-            unsafe {
-                RemoveWindowSubclass(hwnd, Some(subclass), SUBCLASS_ID);
-                drop(Box::from_raw(watch));
+            // SAFETY: the subclass goes first, so the procedure never runs
+            // for this window again.
+            unsafe { RemoveWindowSubclass(hwnd, Some(subclass), SUBCLASS_ID) };
+            // Freed unless the sink is running further up this thread's
+            // stack (it destroyed the window), which still holds a reference:
+            // then it is leaked rather than freed under it.
+            if watch.sink.try_borrow_mut().is_ok() {
+                // SAFETY: nothing else references the Watch: the sink is
+                // not running, and the subclass that held it is gone.
+                drop(unsafe { Box::from_raw(raw) });
             }
         }
         _ => {}
