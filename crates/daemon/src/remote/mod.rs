@@ -1944,12 +1944,12 @@ impl Inner {
         // All at once: each close waits up to `sync::STOP_WAIT` for its syncs.
         futures_util::future::join_all(closing.iter().map(|conn| conn.close())).await;
         let mut names = BTreeSet::new();
+        // Their `stopped` events go out after the forgets below, which add
+        // what happened to a throwaway box.
+        let mut stopped = BTreeSet::new();
         for conn in closing {
-            self.bus.emit(
-                wire::STATE_EVENT,
-                json!({"host": conn.name, "state": "stopped"}),
-            );
             names.insert(conn.name.clone());
+            stopped.insert(conn.name.clone());
             self.remote.wake_others(conn.serial);
         }
         match &args.host {
@@ -1973,6 +1973,7 @@ impl Inner {
         // without coming here.
         let (mut forgotten, mut removed_synced, mut kept_synced) =
             (Vec::new(), Vec::new(), Vec::new());
+        let mut forgets = BTreeMap::new();
         for name in &names {
             let paired = match self.store.p2p_box(name.clone()).await {
                 Ok(paired) => paired,
@@ -1988,7 +1989,14 @@ impl Inner {
                 key: paired.peer_key,
                 paired_at: paired.paired_at,
             };
-            match self.forget_pairing(name, &pairing, true).await {
+            let forgot = self.forget_pairing(name, &pairing, true).await;
+            if !forgot.deleted {
+                // Still paired, so it is listed and can be disconnected again.
+                stopped.insert(name.clone());
+                forgets.insert(name.clone(), forgot);
+                continue;
+            }
+            match forgot.synced {
                 Some(peer_link::Synced::Removed) => {
                     tracing::info!(host = %name, "forgot a throwaway box on disconnect and removed the folders synced from it");
                     removed_synced.push(name.clone());
@@ -2000,8 +2008,15 @@ impl Inner {
                 _ => tracing::info!(host = %name, "forgot a throwaway box on disconnect"),
             }
             forgotten.push(name.clone());
+            // A forgotten box gets its last event also when it had no link.
+            stopped.insert(name.clone());
+            forgets.insert(name.clone(), forgot);
         }
         drop(connecting);
+        for name in &stopped {
+            let event = peer_link::stopped_event(name, forgets.get(name));
+            self.bus.emit(wire::STATE_EVENT, event);
+        }
         let names: Vec<String> = names.into_iter().collect();
         self.announce_findings();
         self.reconcile_box_ports().await;
