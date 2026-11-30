@@ -11,25 +11,25 @@
 │   │   proxy.http_port                       8080│ such as https://relay.example.invalid                          │   │
 │   │   proxy.lan                            false│                                                                │66m│
 │   │   proxy.via                             true│ remote.relays                                                  │   │
-│   │   proxy.server_timing                   true│ Relays for boxes paired by ticket. A relay helps two machines  │79m│
-│   │   hostnames.resolver               localhost│ find each other and open a direct connection; devlanes does    │   │
-│   │   hostnames.hosts_file               default│ not keep a connection going through it. Defaults to            │92m│
-│   │   hostnames.tld                      default│ `https://relay1.devlanes.run` and                              │   │
+│   │   proxy.server_timing                   true│ Relays for peer-to-peer connections. A relay helps two         │79m│
+│   │   hostnames.resolver               localhost│ machines find each other and open a direct connection.         │   │
+│   │   hostnames.hosts_file               default│ devlanes does not keep a connection going through it. Defaults │92m│
+│   │   hostnames.tld                      default│ to `https://relay1.devlanes.run` and                           │   │
 │   │   ports.range                    20000-32767│ `https://relay2.devlanes.run`. The daemon contacts only these  │105│
-│   │   tls.ca                            devlanes│ relays, and a box writes the one it uses into its tickets. A   │   │
+│   │   tls.ca                            devlanes│ relays. A box writes the one it uses into its pairing codes. A │   │
 │   │   tls.trust                             none│ box on a relay that is not in this list is reached only at the │118│
-│   │   remote.allow_connections              true│ addresses in its ticket, so to reach a box on your own relay,  │   │
-│   │   remote.start_daemon                   true│ list that relay here too. Up to 8 entries, each an `http` or   │131│
-│   │   remote.require_pairing                true│ `https` URL of at most 200 bytes with no user name, password,  │   │
-│   │ ▌ remote.relays              ample.invalid▏ │ query or fragment. An empty list turns off relays and the      │144│
-│   │   remote.port_mapping                   true│ lookup of boxes by key in n0's DNS (`dns.iroh.link`), so boxes │   │
-│   │                                             │ are reached only at their ticket's addresses, such as on the   │157│
-│   │                                             │ same network. Applies when the daemon starts.                  │   │
-│   │                                             │ Separate the relays with commas. Type none for no relay. Boxes │170│
-│   │                                             │ are then reached only at the addresses in their pairing codes. │   │
-│   │                                             │                                                                │183│
-│   │                                             │ default  https://relay1.devlanes.run, https://relay2.devlanes. │   │
-│   │                                             │ example  https://relay1.devlanes.run, https://relay2.devlanes… │196│
+│   │   remote.allow_connections              true│ addresses in its pairing code, so to reach a box on your own   │   │
+│   │   remote.start_daemon                   true│ relay, list that relay here too. Up to 8 entries, each an      │131│
+│   │   remote.require_pairing                true│ `http` or `https` URL of at most 200 bytes with no user name,  │   │
+│   │ ▌ remote.relays              ample.invalid▏ │ password, query or fragment. An empty list turns off relays    │144│
+│   │   remote.port_mapping                   true│ and the lookup of boxes by key in n0's DNS (`dns.iroh.link`).  │   │
+│   │   remote.forget_throwaway…                1h│ Boxes are then reached only at the addresses in their pairing  │157│
+│   │                                             │ code, such as on the same network. Applies when the daemon     │   │
+│   │                                             │ starts.                                                        │170│
+│   │                                             │ Separate the relays with commas. Type none for no relay. Boxes │   │
+│   │                                             │ are then reached only at the addresses in their pairing codes. │183│
+│   │                                             │                                                                │   │
+│   │                                             │ default  https://relay1.devlanes.run, https://relay2.devlanes. │196│
 │   │                                                                                                              │   │
 │   └ type a value  enter done  esc undo  del default ──────────────────────────────────────────────────────[save] ┘209│
 │   ● docs-search                              ││ ms                                                                   │
@@ -65,12 +65,12 @@
 22: 0 darkgray, 4 bold yellow, 6 bold yellow, 46-49 dim, 50 darkgray, 115 bold yellow, 119 darkgray
 23: 0 darkgray, 1-3 reversed, 4 bold yellow, 6 bold reversed yellow, 7-33 reversed, 34-49 bold yellow, 50 darkgray, 115 bold yellow, 119 darkgray
 24: 0 darkgray, 4 bold yellow, 6 bold yellow, 46-49 dim, 50 darkgray, 115 bold yellow, 119 darkgray
-25: 0 darkgray, 4 bold yellow, 50 darkgray, 115 bold yellow, 119 darkgray
+25: 0 darkgray, 4 bold yellow, 6 bold yellow, 48-49 dim, 50 darkgray, 115 bold yellow, 119 darkgray
 26: 0 darkgray, 4 bold yellow, 50 darkgray, 115 bold yellow, 119 darkgray
-27: 0 darkgray, 4 bold yellow, 50 darkgray, 52-113 dim, 115 bold yellow, 119 darkgray
+27: 0 darkgray, 4 bold yellow, 50 darkgray, 115 bold yellow, 119 darkgray
 28: 0 darkgray, 4 bold yellow, 50 darkgray, 52-113 dim, 115 bold yellow, 119 darkgray
-29: 0 darkgray, 4 bold yellow, 50 darkgray, 115 bold yellow, 119 darkgray
-30: 0 darkgray, 4 bold yellow, 50 darkgray, 52-60 dim, 115 bold yellow, 119 darkgray
+29: 0 darkgray, 4 bold yellow, 50 darkgray, 52-113 dim, 115 bold yellow, 119 darkgray
+30: 0 darkgray, 4 bold yellow, 50 darkgray, 115 bold yellow, 119 darkgray
 31: 0 darkgray, 4 bold yellow, 50 darkgray, 52-60 dim, 115 bold yellow, 119 darkgray
 32: 0 darkgray, 4 bold yellow, 115 bold yellow, 119 darkgray
 33: 0 darkgray, 4-9 bold yellow, 10-17 bold dim yellow, 18-24 bold yellow, 25-29 bold dim yellow, 30-34 bold yellow, 35-39 bold dim yellow, 40-44 bold yellow, 45-52 bold dim yellow, 53-107 bold yellow, 108-113 bold dim yellow, 114-115 bold yellow, 119 darkgray

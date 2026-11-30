@@ -21,25 +21,25 @@
 │   ◉ wrk-billing                           │   proxy.http_port                       8080│ such as https://relay.example.invalid                          │                                           │
 │   ◉ wrk-index                             │   proxy.lan                            false│                                                                │                                           │
 │   ◉ wrk-thumbs                            │   proxy.via                             true│ remote.relays                                                  │                                           │
-│   ✕ wrk-export               failed · exit│   proxy.server_timing                   true│ Relays for boxes paired by ticket. A relay helps two machines  │                                           │
-│   ◉ wrk-cron                              │   hostnames.resolver               localhost│ find each other and open a direct connection; devlanes does    │                                           │
-│   ◉ wrk-webhooks                          │   hostnames.hosts_file               default│ not keep a connection going through it. Defaults to            │                                           │
-│   ◉ wrk-ledger                            │   hostnames.tld                      default│ `https://relay1.devlanes.run` and                              │                                           │
+│   ✕ wrk-export               failed · exit│   proxy.server_timing                   true│ Relays for peer-to-peer connections. A relay helps two         │                                           │
+│   ◉ wrk-cron                              │   hostnames.resolver               localhost│ machines find each other and open a direct connection.         │                                           │
+│   ◉ wrk-webhooks                          │   hostnames.hosts_file               default│ devlanes does not keep a connection going through it. Defaults │                                           │
+│   ◉ wrk-ledger                            │   hostnames.tld                      default│ to `https://relay1.devlanes.run` and                           │                                           │
 │   ● stub-stripe                           │   ports.range                    20000-32767│ `https://relay2.devlanes.run`. The daemon contacts only these  │                                           │
-│   ● stub-s3                               │   tls.ca                            devlanes│ relays, and a box writes the one it uses into its tickets. A   │                                           │
+│   ● stub-s3                               │   tls.ca                            devlanes│ relays. A box writes the one it uses into its pairing codes. A │                                           │
 │   ◆ stub-twilio         orphaned · pid 482│   tls.trust                             none│ box on a relay that is not in this list is reached only at the │                                           │
-│   ● stub-sendgrid                         │   remote.allow_connections              true│ addresses in its ticket, so to reach a box on your own relay,  │                                           │
-│   ● stub-segment                          │   remote.start_daemon                   true│ list that relay here too. Up to 8 entries, each an `http` or   │                                           │
-│   ● stub-auth0                            │   remote.require_pairing                true│ `https` URL of at most 200 bytes with no user name, password,  │                                           │
-│   ● proxy-edge                            │ ▌ remote.relays              ample.invalid▏ │ query or fragment. An empty list turns off relays and the      │                                           │
-│   ● docs-search                           │   remote.port_mapping                   true│ lookup of boxes by key in n0's DNS (`dns.iroh.link`), so boxes │                                           │
-│   ● ml-ranker                             │                                             │ are reached only at their ticket's addresses, such as on the   │                                           │
-│   ⠋ ml-embed                        starti│                                             │ same network. Applies when the daemon starts.                  │                                           │
-│   ● cache-warm                            │                                             │ Separate the relays with commas. Type none for no relay. Boxes │                                           │
-│                                           │                                             │ are then reached only at the addresses in their pairing codes. │                                           │
-│ ▾ tasks                                   │                                             │                                                                │                                           │
-│   ✓ migrate             done · runs at sta│                                             │ default  https://relay1.devlanes.run, https://relay2.devlanes. │                                           │
-│   ✓ seed                                do│                                             │ example  https://relay1.devlanes.run, https://relay2.devlanes… │                                           │
+│   ● stub-sendgrid                         │   remote.allow_connections              true│ addresses in its pairing code, so to reach a box on your own   │                                           │
+│   ● stub-segment                          │   remote.start_daemon                   true│ relay, list that relay here too. Up to 8 entries, each an      │                                           │
+│   ● stub-auth0                            │   remote.require_pairing                true│ `http` or `https` URL of at most 200 bytes with no user name,  │                                           │
+│   ● proxy-edge                            │ ▌ remote.relays              ample.invalid▏ │ password, query or fragment. An empty list turns off relays    │                                           │
+│   ● docs-search                           │   remote.port_mapping                   true│ and the lookup of boxes by key in n0's DNS (`dns.iroh.link`).  │                                           │
+│   ● ml-ranker                             │   remote.forget_throwaway…                1h│ Boxes are then reached only at the addresses in their pairing  │                                           │
+│   ⠋ ml-embed                        starti│                                             │ code, such as on the same network. Applies when the daemon     │                                           │
+│   ● cache-warm                            │                                             │ starts.                                                        │                                           │
+│                                           │                                             │ Separate the relays with commas. Type none for no relay. Boxes │                                           │
+│ ▾ tasks                                   │                                             │ are then reached only at the addresses in their pairing codes. │                                           │
+│   ✓ migrate             done · runs at sta│                                             │                                                                │                                           │
+│   ✓ seed                                do│                                             │ default  https://relay1.devlanes.run, https://relay2.devlanes. │                                           │
 │   · lint                             not r│                                                                                                              │                                           │
 │   · typecheck                        not r└ type a value  enter done  esc undo  del default ──────────────────────────────────────────────────────[save] ┘                                           │
 │   · test-e2e                         not run ││                                                                                                                                                      │
@@ -95,12 +95,12 @@
 32: 0 darkgray, 4-5 green, 6-15 darkgray, 44 bold yellow, 46 bold yellow, 86-89 dim, 90 darkgray, 155 bold yellow, 199 darkgray
 33: 0 darkgray, 4-5 green, 6-15 cyan, 44 bold yellow, 46 bold reversed yellow, 47-73 reversed, 74-89 bold yellow, 90 darkgray, 155 bold yellow, 199 darkgray
 34: 0 darkgray, 4-5 green, 6-16 cyan, 44 bold yellow, 46 bold yellow, 86-89 dim, 90 darkgray, 155 bold yellow, 199 darkgray
-35: 0 darkgray, 4-14 green, 44 bold yellow, 90 darkgray, 155 bold yellow, 199 darkgray
+35: 0 darkgray, 4-14 green, 44 bold yellow, 46 bold yellow, 88-89 dim, 90 darkgray, 155 bold yellow, 199 darkgray
 36: 0 darkgray, 6-13 green, 44 bold yellow, 90 darkgray, 155 bold yellow, 199 darkgray
-37: 0 darkgray, 4-5 green, 6-15 dim blue, 44 bold yellow, 90 darkgray, 92-153 dim, 155 bold yellow, 199 darkgray
+37: 0 darkgray, 4-5 green, 6-15 dim blue, 44 bold yellow, 90 darkgray, 155 bold yellow, 199 darkgray
 38: 0 darkgray, 44 bold yellow, 90 darkgray, 92-153 dim, 155 bold yellow, 199 darkgray
-39: 0 darkgray, 2-3 dim, 44 bold yellow, 90 darkgray, 155 bold yellow, 199 darkgray
-40: 0 darkgray, 4-5 green, 26-43 dim, 44 bold yellow, 90 darkgray, 92-100 dim, 155 bold yellow, 199 darkgray
+39: 0 darkgray, 2-3 dim, 44 bold yellow, 90 darkgray, 92-153 dim, 155 bold yellow, 199 darkgray
+40: 0 darkgray, 4-5 green, 26-43 dim, 44 bold yellow, 90 darkgray, 155 bold yellow, 199 darkgray
 41: 0 darkgray, 4-5 green, 42-43 dim, 44 bold yellow, 90 darkgray, 92-100 dim, 155 bold yellow, 199 darkgray
 42: 0 darkgray, 4-9 dim, 39-43 dim, 44 bold yellow, 155 bold yellow, 199 darkgray
 43: 0 darkgray, 4-14 dim, 39-43 dim, 44-49 bold yellow, 50-57 bold dim yellow, 58-64 bold yellow, 65-69 bold dim yellow, 70-74 bold yellow, 75-79 bold dim yellow, 80-84 bold yellow, 85-92 bold dim yellow, 93-147 bold yellow, 148-153 bold dim yellow, 154-155 bold yellow, 199 darkgray
