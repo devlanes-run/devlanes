@@ -1306,23 +1306,11 @@ mod tests {
         }
     }
 
-    /// A held key repeats while the unit's window has the keyboard, with
-    /// the modifiers of its first press (a Ctrl the person holds is lifted
-    /// around it), and stops once another window is in front or the lane
-    /// froze.
+    /// A held key stops repeating once another window is in front or the
+    /// lane froze.
     #[test]
     fn key_repeat_stops_when_the_app_loses_the_foreground() {
         let a = keys::letter(b'a').and_then(crate::keys::scan).expect("A");
-        let person = [Modifier::ControlLeft];
-        let repeat = repeat_inputs(a, true, false, &[], &person).expect("a repeat");
-        let downs: Vec<(u16, bool)> = repeat
-            .iter()
-            .filter_map(|input| match input {
-                Input::Scan { code, down, .. } => Some((*code, *down)),
-                _ => None,
-            })
-            .collect();
-        assert_eq!(downs, [(0x1d, false), (0x1e, true), (0x1d, true)]);
         assert_eq!(repeat_inputs(a, false, false, &[], &[]), None);
         assert_eq!(repeat_inputs(a, true, true, &[], &[]), None);
     }

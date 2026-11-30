@@ -392,7 +392,8 @@ pub(crate) fn build(
                     for port in &mut listed {
                         port.address = address;
                     }
-                    // Without a GUI host (macOS) nothing listens
+                    // Without a GUI host (macOS, or a Windows daemon that is
+                    // elevated or outside the desktop session) nothing listens
                     // on the GUI port, which the lane's block still reserves:
                     // a client would mirror it and open a viewer for nothing.
                     if unit

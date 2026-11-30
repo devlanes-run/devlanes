@@ -2405,7 +2405,8 @@ fn gui_command_error(code: &str, data: &Value) -> (String, Option<Hint>) {
             let services: Vec<String> = list(data, "services").iter().map(display_value).collect();
             let message = match (services.is_empty(), host.is_empty()) {
                 (true, true) => format!("{unit} is not a GUI service, and its lane has none"),
-                // A box without a GUI host (macOS) lists no GUI
+                // A box without a GUI host (macOS, or a Windows daemon that
+                // is elevated or outside the desktop session) lists no GUI
                 // port for its `gui: true` services.
                 (true, false) => format!(
                     "{} is not a GUI service of {}: its lane has none, or its box has no GUI host",
