@@ -231,9 +231,9 @@ fn real_p2p_code(direct: &[&str]) -> String {
 
 #[tokio::test]
 /// A whole pairing code names its box in the question: `p2p:` and the
-/// first 8 hex digits of its key, and its first address when it holds one.
-/// The pairing code itself is never in it. A damaged one keeps the question
-/// that names no box.
+/// first 8 hex digits of its key, never an address, which whoever wrote the
+/// code chose. The pairing code itself is never in it. A damaged one keeps
+/// the question that names no box.
 async fn the_question_names_the_box_in_a_p2p_code() {
     tokio::time::timeout(LIMIT, async {
         let with_address = real_p2p_code(&["192.0.2.4:4242", "[2001:db8::1]:4243"]);
@@ -241,7 +241,7 @@ async fn the_question_names_the_box_in_a_p2p_code() {
         for (p2p_code, question) in [
             (
                 with_address.clone(),
-                "Pair with the box p2p:1a21282f at 192.0.2.4:4242 and mirror its lanes here?",
+                "Pair with the box p2p:1a21282f and mirror its lanes here?",
             ),
             (
                 real_p2p_code(&[]),
@@ -269,6 +269,7 @@ async fn the_question_names_the_box_in_a_p2p_code() {
                 "{questions:?}"
             );
             assert!(!questions[0].contains(&p2p_code[4..40]), "{}", questions[0]);
+            assert!(!questions[0].contains("192.0.2.4"), "{}", questions[0]);
         }
     })
     .await
