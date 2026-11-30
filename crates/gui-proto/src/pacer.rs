@@ -223,10 +223,10 @@ pub fn refine_qp(quality: u8, stream_qp: u8) -> u8 {
 /// schedule on its deadlines: a timer's lateness, the smaller of an eighth
 /// of `interval` and 2 ms. That fits a host whose timer wakes within about a
 /// millisecond: tokio's timer on Linux, and the Windows backend's
-/// high-resolution timer. On Windows' default 15.6 ms tick the schedule
-/// restarts after most late wakes and a window at 60 frames a second loses
-/// about one in five (the host core's
-/// `a_coarse_timer_costs_frames_of_a_window_at_60`).
+/// high-resolution timer. A wake later than this restarts the schedule; the
+/// host core's simulation of Windows' 15.6 ms tick
+/// (`a_coarse_timer_costs_frames_of_a_window_at_60`) shows the frames that
+/// costs.
 fn schedule_slack(interval: Duration) -> Duration {
     (interval / 8).min(Duration::from_millis(2))
 }

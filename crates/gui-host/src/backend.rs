@@ -65,11 +65,10 @@ pub trait BackendControl: Send {
     fn send(&mut self, command: Command);
 
     /// A wait until `at` for the host's own schedule (encodes, resizes,
-    /// heartbeats), for a backend whose OS wakes the async runtime's timer
-    /// too coarsely: Windows wakes it on a 15.6 ms tick, past the frame
-    /// pacer's 2 ms of slack, which costs a window redrawing at 60 a second
-    /// about one frame in five. `None`, the default, uses the runtime's
-    /// timer.
+    /// heartbeats), for a backend whose OS may wake the async runtime's
+    /// timer later than the frame pacer's 2 ms of slack, as on Windows'
+    /// default 15.6 ms tick (simulated, not measured, in the host core's
+    /// tests). `None`, the default, uses the runtime's timer.
     fn wait_until(&self, at: std::time::Instant) -> Option<Wait> {
         let _ = at;
         None

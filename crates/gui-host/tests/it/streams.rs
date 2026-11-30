@@ -79,12 +79,14 @@ async fn frames_redrawn_every(period: Duration, tick: Option<Duration>) -> usize
     frames
 }
 
-/// A new picture wakes the encode, but one that comes a little before the
-/// pacer's deadline waits for the host's timer. On Windows' 15.6 ms tick
-/// that wait ends up to a tick late, past the pacer's 2 ms slack, so the
-/// schedule restarts from the late encode: a window redrawing at 60 or 144
-/// a second loses about one frame in five. This is why the Windows backend
-/// waits on a high-resolution timer ([`BackendControl::wait_until`]).
+/// The hub waits on the backend's `wait_until`: with the test pattern's
+/// waits rounded up to a 15.6 ms tick it gets fewer frames than with exact
+/// waits, which it would not if it ignored the hook. The loss comes from
+/// pictures that arrive just before the pacer's deadline (the injected
+/// jitter supplies them): such a picture waits for the timer, which ends
+/// up to a tick late, past the pacer's 2 ms slack, and the schedule
+/// restarts from the late encode. A model of tokio's timer under a coarse
+/// system tick, not a measurement of Windows.
 #[tokio::test(start_paused = true)]
 async fn a_coarse_timer_costs_frames_of_a_window_at_60() {
     let tick = Some(Duration::from_micros(15_625));
@@ -95,8 +97,8 @@ async fn a_coarse_timer_costs_frames_of_a_window_at_60() {
         let exact = frames_redrawn_every(period, None).await;
         let coarse = frames_redrawn_every(period, tick).await;
         eprintln!("{name}, in 5 s: {exact} frames with exact waits, {coarse} on a 15.6 ms tick");
-        // 60 a second with exact waits; on the tick about one in five is
-        // lost (300 against 240 when this was written).
+        // 60 a second with exact waits; on the tick about one in five was
+        // lost when this was written (300 against 240).
         assert!(exact >= 295, "{name}: {exact}");
         assert!(coarse * 100 <= exact * 85, "{name}: {coarse} of {exact}");
     }

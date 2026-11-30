@@ -102,10 +102,10 @@ impl Backend for WindowsBackend {
         let (done_tx, done) = mpsc::channel();
         let (waker, shared, thread) = host::start(events, device, inbox, done_tx)
             .map_err(|error| BackendError::Failed(Box::new(error)))?;
-        // Windows wakes the async runtime on its 15.6 ms tick unless some
-        // program raised the timer's resolution; the host core's schedule
-        // loses about one frame in five on it (see the host core's
-        // `a_coarse_timer_costs_frames_of_a_window_at_60`).
+        // Windows may wake the async runtime only on its 15.6 ms tick; the
+        // host core's simulation of that tick loses frames
+        // (`a_coarse_timer_costs_frames_of_a_window_at_60`), not measured on
+        // a real machine.
         let timer = Timer::start()
             .inspect_err(|error| {
                 tracing::warn!(%error, "no high-resolution timer; using the runtime's");
