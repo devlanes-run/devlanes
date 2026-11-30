@@ -1595,7 +1595,7 @@
         "--output",
         "--project",
         "--quiet",
-        "--ticket",
+        "--short",
         "--timeout",
         "--verbose",
         "--yes",

@@ -2,7 +2,7 @@
 ┌ boxes ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
 │ no boxes yet                                                                                                                                                                                         │
 │                                                                                                                                                                                                      │
-│   n   connect to a box by a ticket, its SSH name or a command                                                                                                                                        │
+│   n   connect to a box with a pairing code, its SSH name or a command                                                                                                                                │
 │                                                                                                                                                                                                      │
 │ A box is another machine that runs devlanes. Its projects show up in the top bar. Their ports and hostnames work on this machine.                                                                    │
 │                                                                                                                                                                                                      │
@@ -24,14 +24,14 @@
 │                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
-│                                                                                                                                                                                                      │
-│                                                                                  ┌ pair another machine ─────────┐                                                                                   │
-│                                                                                  │ This ticket and code expired. │                                                                                   │
-│                                                                                  │                               │                                                                                   │
-│                                                                                  │ p new ticket   esc close      │                                                                                   │
-│                                                                                  └───────────────────────────────┘                                                                                   │
-│                                                                                                                                                                                                      │
-│                                                                                                                                                                                                      │
+│                                                                  ┌ pair another machine ─────────────────────────────────────────┐                                                                   │
+│                                                                  │ This pairing code expired. Press p for a new one.             │                                                                   │
+│                                                                  │                                                               │                                                                   │
+│                                                                  │ A machine that reaches this one over SSH or through a command │                                                                   │
+│                                                                  │ needs a short pairing code. Press s to get one.               │                                                                   │
+│                                                                  │                                                               │                                                                   │
+│                                                                  │ s short code   p new code   esc close                         │                                                                   │
+│                                                                  └───────────────────────────────────────────────────────────────┘                                                                   │
 │                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
@@ -55,7 +55,7 @@
 │                                                                                                                                                                                                      │
 └──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
 ┌ this machine ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
-│ No other machine connects here yet. Press p for a ticket and a code.                                                                                                                                 │
+│ No other machine connects here yet. Press p for a pairing code.                                                                                                                                      │
 └──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
  n new box   p pair   esc back                                                                                                                                                    ? all keys   q quit
 
@@ -64,7 +64,7 @@
 1: 0 darkgray, 1-7 bold, 8-199 darkgray
 2: 0 darkgray, 2-13 bold, 199 darkgray
 3: 0 darkgray, 199 darkgray
-4: 0 darkgray, 4 bold, 8-62 dim, 199 darkgray
+4: 0 darkgray, 4 bold, 8-70 dim, 199 darkgray
 5: 0 darkgray, 199 darkgray
 6: 0 darkgray, 2-130 dim, 199 darkgray
 7: 0 darkgray, 199 darkgray
@@ -86,14 +86,14 @@
 23: 0 darkgray, 199 darkgray
 24: 0 darkgray, 199 darkgray
 25: 0 darkgray, 199 darkgray
-26: 0 darkgray, 199 darkgray
-27: 0 darkgray, 83-115 bold yellow, 199 darkgray
-28: 0 darkgray, 83 bold yellow, 85-113 bold, 115 bold yellow, 199 darkgray
-29: 0 darkgray, 83 bold yellow, 115 bold yellow, 199 darkgray
-30: 0 darkgray, 83 bold yellow, 85 bold, 86-96 dim, 100-102 bold, 103-108 dim, 115 bold yellow, 199 darkgray
-31: 0 darkgray, 83-115 bold yellow, 199 darkgray
-32: 0 darkgray, 199 darkgray
-33: 0 darkgray, 199 darkgray
+26: 0 darkgray, 67-131 bold yellow, 199 darkgray
+27: 0 darkgray, 67 bold yellow, 69-117 bold, 131 bold yellow, 199 darkgray
+28: 0 darkgray, 67 bold yellow, 131 bold yellow, 199 darkgray
+29: 0 darkgray, 67 bold yellow, 69-129 dim, 131 bold yellow, 199 darkgray
+30: 0 darkgray, 67 bold yellow, 69-115 dim, 131 bold yellow, 199 darkgray
+31: 0 darkgray, 67 bold yellow, 131 bold yellow, 199 darkgray
+32: 0 darkgray, 67 bold yellow, 69 bold, 70-80 dim, 84 bold, 85-93 dim, 97-99 bold, 100-105 dim, 131 bold yellow, 199 darkgray
+33: 0 darkgray, 67-131 bold yellow, 199 darkgray
 34: 0 darkgray, 199 darkgray
 35: 0 darkgray, 199 darkgray
 36: 0 darkgray, 199 darkgray
@@ -117,6 +117,6 @@
 54: 0 darkgray, 199 darkgray
 55: 0-199 darkgray
 56: 0 darkgray, 1-14 bold, 15-199 darkgray
-57: 0 darkgray, 2-69 dim, 199 darkgray
+57: 0 darkgray, 2-64 dim, 199 darkgray
 58: 0-199 darkgray
 59: 1 bold, 2-12 dim, 13 bold, 14-21 dim, 22-24 bold, 25-32 dim, 178 bold, 179-190 dim, 191 bold, 192-199 dim

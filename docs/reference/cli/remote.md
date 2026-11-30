@@ -14,27 +14,29 @@ devlanes remote [OPTIONS] <COMMAND>
 
 Connect to a box and mirror its lanes, ports and hostnames here.
 
-With a ticket from `devlanes daemon pair` on the box, this machine pairs with the box and connects to it peer to peer, without SSH. It keeps the box under a name, printed once paired, and `devlanes remote connect NAME` connects to it again later without a ticket.
+With a pairing code from `devlanes daemon pair` on the box, this machine pairs with the box and connects to it peer to peer, encrypted end to end, without SSH. It keeps the box under a name and prints it. Later, `devlanes remote connect NAME` connects again. A box reached over SSH or through a remote.boxes command is named by its SSH destination or remote.boxes name. It pairs once with --code and a short pairing code from `devlanes daemon pair --short` on the box.
 
 ```text
-devlanes remote connect [OPTIONS] <HOST>
+devlanes remote connect [OPTIONS] <BOX>
 ```
 
-- `<HOST>`: A pairing ticket from devlanes daemon pair on the box, a box name paired by ticket or from remote.boxes in the user config, or an SSH destination.
+- `<BOX>`: A pairing code from devlanes daemon pair on the box, the name of a box this machine paired with or one from remote.boxes in the user config, or an SSH destination.
 - `--background`: Return once connected instead of staying attached for prompts.
-- `--code <CODE>`: One-time pairing code from devlanes daemon pair on the box, for a box reached over SSH or remote.boxes.
-- `--name <NAME>`: Name to keep the box under when pairing by ticket [default: the box's own host name].
+- `--code <CODE>`: Short pairing code from devlanes daemon pair --short on the box, for a box reached over SSH or through a command from remote.boxes.
+- `--name <NAME>`: Name to keep the box under when the argument is a pairing code [default: the box's own host name].
 
 ## devlanes remote disconnect
 
 Disconnect from a box and remove its mirrored ports and hostnames.
 
+A throwaway box, paired from devlanes daemon pair --ephemeral, is forgotten when you disconnect it. The folders synced from it are deleted. This also holds when no box is named and every box is disconnected.
+
 ```text
-devlanes remote disconnect [OPTIONS] [HOST]
+devlanes remote disconnect [OPTIONS] [BOX]
 ```
 
-- `[HOST]`: Box to disconnect [default: every box].
-- `--forget`: Also delete the pairing of a box paired by ticket, so connecting it again needs a new ticket. The box keeps accepting this machine until devlanes daemon revoke there, and folders synced from it stay on disk.
+- `[BOX]`: Box to disconnect [default: every box].
+- `--forget`: Also delete this machine's pairing with a box it reaches peer to peer, so connecting it again needs a new pairing code. The box keeps accepting this machine until devlanes daemon revoke there. Folders synced from a box that is not throwaway stay on disk.
 
 ## devlanes remote ls
 

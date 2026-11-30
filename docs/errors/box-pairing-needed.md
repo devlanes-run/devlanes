@@ -11,8 +11,8 @@ sidebar:
 
 ```sh
 devlanes remote ls                                # the box shows needs_pairing with its reason
-devlanes daemon pair                              # on the box: prints a code such as K7QM-3XWD
+devlanes daemon pair --short                      # on the box: prints a code such as K7QM-3XWD
 devlanes remote connect my-box --code K7QM-3XWD   # here; without --code it asks for the code
 ```
 
-A code works once, for 10 minutes. A wrong code voids every code the box handed out, so ask for a new one after a typo; after 5 wrong codes in 10 minutes the box hands out none for a while, and `remote ls` says how long. See [pairing](../how-to/remote/connect.md#pair-and-connect).
+A code works once, for 10 minutes. A wrong code voids every code the box handed out, so ask for a new one after a typo; after 5 wrong codes in 10 minutes the box hands out none for a while, and `remote ls` says how long. See [pairing](../how-to/remote/connect-over-ssh.md#pair-and-connect).

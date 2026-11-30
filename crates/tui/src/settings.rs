@@ -1688,8 +1688,8 @@ fn render_about(
     lines.extend(wrapped(&item.about, Style::new()));
     if item.kind == Kind::List(Vec::new()) {
         lines.extend(wrapped(
-            "Separate the relays with commas. Type none for no relay: boxes are then reached \
-             only at the addresses in their tickets.",
+            "Separate the relays with commas. Type none for no relay. Boxes are then reached \
+             only at the addresses in their pairing codes.",
             theme.quiet(),
         ));
     }

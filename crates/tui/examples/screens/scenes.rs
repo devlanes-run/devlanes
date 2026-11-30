@@ -52,8 +52,12 @@ struct Fake {
     boxes: serde_json::Value,
     /// What `remote.clients` answers: nobody until a scene pairs some.
     clients: serde_json::Value,
-    /// What `remote.pair` answers: a code unless a scene says otherwise.
+    /// What `remote.pair` with `p2p_code` answers: a pairing code unless a
+    /// scene says otherwise.
     pairing: Result<serde_json::Value, RpcError>,
+    /// What `remote.pair` without params answers: a short pairing code
+    /// unless a scene says otherwise.
+    short_pairing: Result<serde_json::Value, RpcError>,
     /// What an attached `connect` to a box sends: the link connecting
     /// unless a scene has it ask something or fail.
     connect: fn(u64, &str) -> Vec<Msg>,
@@ -99,6 +103,7 @@ impl Fake {
             boxes: json!({"items": []}),
             clients: data::no_clients(),
             pairing: Ok(data::pair_code()),
+            short_pairing: Ok(data::short_code()),
             connect: connecting,
         };
         for effect in fake.app.start() {
@@ -178,7 +183,7 @@ impl Fake {
     }
 
     /// `n` in the boxes view, then SSH name at "Reach by", with the name
-    /// row taking keys: the new form opens on the ticket row.
+    /// row taking keys: the new form opens on the pairing code row.
     fn new_ssh_box(&mut self) {
         self.key(KeyCode::Char('n'));
         self.send(Msg::Key(KeyEvent::new(
@@ -304,16 +309,17 @@ impl Fake {
                 result: self.pairing.clone().map_err(ApiError::Rpc),
             }],
             Effect::Connect { generation, host } => (self.connect)(generation, &host),
-            // The box in the ticket was paired before and keeps its name.
-            Effect::ConnectTicket { generation, .. } => vec![connect_event(
+            // The box the pairing code names was paired before and keeps
+            // its name.
+            Effect::ConnectP2pCode { generation, .. } => vec![connect_event(
                 generation,
                 devlanes_proto::remote::STATE_EVENT,
                 json!({"host": "studio", "state": "connecting", "attempt": 1,
                        "paired": {"name": "studio", "kept": true, "name_ignored": true}}),
             )],
-            Effect::MintTicket { generation } => vec![Msg::TicketMinted {
+            Effect::MintShortCode { generation } => vec![Msg::ShortCodeMinted {
                 generation,
-                result: Ok(data::ticket_alone()),
+                result: self.short_pairing.clone().map_err(ApiError::Rpc),
             }],
             Effect::SaveBoxCommand { generation, .. } => vec![Msg::BoxSaved {
                 generation,
@@ -812,10 +818,10 @@ fn scenes() -> Vec<Scene> {
             },
         },
         Scene {
-            name: "boxes-ticket-pairing",
-            what: "the boxes view on studio, paired by ticket, which no longer accepts this machine's pairing: the daemon's reason, what to do on the box and here, and enter pastes a ticket",
+            name: "boxes-p2p-pairing",
+            what: "the boxes view on studio, paired peer to peer, which no longer accepts this machine's pairing: the daemon's reason, what to do on the box and here, and enter pairs again",
             setup: |f| {
-                f.show_boxes(data::boxes_ticket_pairing());
+                f.show_boxes(data::boxes_p2p_pairing());
                 f.shifted('B');
                 // Past hetzner, its skipped lane, devbox and gpu.
                 for _ in 0..4 {
@@ -825,7 +831,7 @@ fn scenes() -> Vec<Scene> {
         },
         Scene {
             name: "boxes-long-name",
-            what: "the boxes view with a box paired by ticket under the longest name it can have, 63 characters",
+            what: "the boxes view with a box paired peer to peer under the longest name it can have, 63 characters",
             setup: |f| {
                 f.show_boxes(data::boxes_long_name());
                 f.shifted('B');
@@ -836,7 +842,7 @@ fn scenes() -> Vec<Scene> {
         },
         Scene {
             name: "dialog-forget",
-            what: "f on studio, paired by ticket: asks before forgetting it",
+            what: "f on studio, paired peer to peer: asks before forgetting it",
             setup: |f| {
                 f.connect_boxes();
                 f.shifted('B');
@@ -870,24 +876,24 @@ fn scenes() -> Vec<Scene> {
             },
         },
         Scene {
-            name: "dialog-connect-ticket",
-            what: "a new connection (n) with a ticket pasted, shown by its start and length only, and a name typed",
+            name: "dialog-connect-p2p",
+            what: "a new connection (n) with a pairing code pasted, shown by its start and length only, and a name typed",
             setup: |f| {
                 f.shifted('B');
                 f.key(KeyCode::Char('n'));
-                f.send(Msg::Paste(format!("{}\n", data::whole_ticket())));
+                f.send(Msg::Paste(format!("{}\n", data::whole_p2p_code())));
                 f.key(KeyCode::Tab);
                 f.type_text("studio");
             },
         },
         Scene {
             name: "dialog-connect-paired",
-            what: "enter on a pasted ticket of studio, listed already: it was paired before, so it keeps its name and the typed one is ignored; the ticket is gone from the screen",
+            what: "enter on a pasted pairing code of studio, listed already: it was paired before, so it keeps its name and the typed one is ignored; the pairing code is gone from the screen",
             setup: |f| {
                 f.connect_boxes();
                 f.shifted('B');
                 f.key(KeyCode::Char('n'));
-                f.send(Msg::Paste(data::whole_ticket()));
+                f.send(Msg::Paste(data::whole_p2p_code()));
                 f.key(KeyCode::Tab);
                 f.type_text("work");
                 f.key(KeyCode::Enter);
@@ -895,7 +901,7 @@ fn scenes() -> Vec<Scene> {
         },
         Scene {
             name: "dialog-connect-empty",
-            what: "the new connection form before anything is typed, with the keys on how the box is reached (shift+tab): the ticket and name placeholders",
+            what: "the new connection form before anything is typed, with the keys on how the box is reached (shift+tab): the pairing code and name placeholders",
             setup: |f| {
                 f.shifted('B');
                 f.key(KeyCode::Char('n'));
@@ -924,7 +930,7 @@ fn scenes() -> Vec<Scene> {
         },
         Scene {
             name: "dialog-connect-code",
-            what: "connecting to a box that asks for a pairing code: the code typed so far",
+            what: "connecting to a box that asks for a short pairing code: the code typed so far",
             setup: |f| {
                 f.connect = |generation, host| {
                     let mut msgs = connecting(generation, host);
@@ -932,7 +938,7 @@ fn scenes() -> Vec<Scene> {
                         generation,
                         devlanes_proto::remote::PROMPT_EVENT,
                         json!({"host": host, "kind": "code", "stream_id": 3,
-                               "prompt": "pairing code from `devlanes daemon pair` on the box:"}),
+                               "prompt": "short pairing code from `devlanes daemon pair --short` on the box:"}),
                     ));
                     msgs
                 };
@@ -1004,6 +1010,39 @@ fn scenes() -> Vec<Scene> {
             },
         },
         Scene {
+            name: "dialog-connect-failed",
+            what: "enter on devbox, whose one attempt failed: the error, and enter tries again; nothing retries meanwhile",
+            setup: |f| {
+                f.connect = |generation, host| {
+                    vec![connect_event(
+                        generation,
+                        devlanes_proto::remote::STATE_EVENT,
+                        json!({"host": host, "state": "failed",
+                               "error": "docker exec exited 1: Error response from daemon: container devbox is not running"}),
+                    )]
+                };
+                f.show_boxes(data::boxes_throwaway());
+                f.shifted('B');
+                // Past hetzner and its skipped lane.
+                f.key(KeyCode::Char('j'));
+                f.key(KeyCode::Char('j'));
+                f.key(KeyCode::Enter);
+            },
+        },
+        Scene {
+            name: "dialog-disconnect-throwaway",
+            what: "d on studio, paired as throwaway and not connected: asks before forgetting it and deleting the folders synced from it",
+            setup: |f| {
+                f.show_boxes(data::boxes_throwaway());
+                f.shifted('B');
+                // Past hetzner, its skipped lane, devbox and gpu.
+                for _ in 0..4 {
+                    f.key(KeyCode::Char('j'));
+                }
+                f.key(KeyCode::Char('d'));
+            },
+        },
+        Scene {
             name: "dialog-disconnect",
             what: "enter on a connected box: asks before disconnecting it",
             setup: |f| {
@@ -1014,7 +1053,7 @@ fn scenes() -> Vec<Scene> {
         },
         Scene {
             name: "dialog-pair",
-            what: "pairing another machine (p): the ticket first with its countdown and what to do there, then the code for SSH and command boxes",
+            what: "pairing another machine (p): the pairing code with its countdown and what to do there, and s for a short pairing code",
             setup: |f| {
                 f.shifted('B');
                 f.key(KeyCode::Char('p'));
@@ -1023,69 +1062,51 @@ fn scenes() -> Vec<Scene> {
         },
         Scene {
             name: "dialog-pair-long",
-            what: "pairing another machine with a 250-character ticket, as a box with more addresses gives: the code and the keys stay on the modal",
+            what: "pairing another machine with a 250-character pairing code, as a box with more addresses gives: the keys stay on the modal",
             setup: |f| {
-                f.pairing = Ok(data::pair_long_ticket());
+                f.pairing = Ok(data::pair_long_code());
                 f.shifted('B');
                 f.key(KeyCode::Char('p'));
             },
         },
         Scene {
-            name: "dialog-pair-not-ready",
-            what: "p while this machine's peer-to-peer networking is still starting, as after an idle stop: the code, and t gets the ticket alone",
+            name: "dialog-pair-short",
+            what: "s in the pairing modal: the short pairing code below the pairing code, with its own countdown and the command for a box reached over SSH or through a command",
             setup: |f| {
-                f.pairing = Ok(data::pair_ticket_not_ready());
-                f.shifted('B');
-                f.key(KeyCode::Char('p'));
-            },
-        },
-        Scene {
-            name: "dialog-pair-fetched",
-            what: "t after a ticket that was not ready: the ticket alone arrived next to the code",
-            setup: |f| {
-                f.pairing = Ok(data::pair_ticket_not_ready());
                 f.shifted('B');
                 f.key(KeyCode::Char('p'));
                 f.send(Msg::Tick);
-                f.key(KeyCode::Char('t'));
+                f.key(KeyCode::Char('s'));
             },
         },
         Scene {
-            name: "dialog-pair-codes-paused",
-            what: "p while 5 wrong codes keep codes paused: the ticket alone, and how long codes stay paused",
+            name: "dialog-pair-short-paused",
+            what: "s while 5 wrong short codes keep them paused: the pairing code stays, and how long the short ones stay paused",
             setup: |f| {
-                f.pairing = Ok(data::pair_codes_paused());
+                f.short_pairing = Err(data::pairing_paused());
                 f.shifted('B');
                 f.key(KeyCode::Char('p'));
+                f.key(KeyCode::Char('s'));
             },
         },
         Scene {
             name: "dialog-pair-old-daemon",
-            what: "p with a daemon older than tickets: the code alone, and how to start this release's daemon",
+            what: "p with a daemon older than this devlanes, which answers a short code: no pairing code, how to start this release's daemon, and s still works",
             setup: |f| {
-                f.pairing = Ok(data::pair_code_alone());
+                f.pairing = Ok(data::short_code());
                 f.shifted('B');
                 f.key(KeyCode::Char('p'));
             },
         },
         Scene {
             name: "dialog-pair-expired",
-            what: "the pairing modal once its ticket and code expired: p gets new ones",
+            what: "the pairing modal once its pairing code expired: p gets a new one",
             setup: |f| {
                 f.shifted('B');
                 f.key(KeyCode::Char('p'));
                 for _ in 0..600 {
                     f.send(Msg::Tick);
                 }
-            },
-        },
-        Scene {
-            name: "dialog-pair-paused",
-            what: "p while 5 wrong codes keep pairing paused, from a daemon older than tickets: how long it stays paused",
-            setup: |f| {
-                f.pairing = Err(data::pairing_paused());
-                f.shifted('B');
-                f.key(KeyCode::Char('p'));
             },
         },
         Scene {
@@ -1338,10 +1359,10 @@ fn scenes() -> Vec<Scene> {
             },
         },
         Scene {
-            name: "dialog-revoke-ticket",
-            what: "revoking laptop, paired by ticket: it needs a new ticket to connect again",
+            name: "dialog-revoke-p2p",
+            what: "revoking laptop, paired peer to peer: it needs a new pairing code to connect again",
             setup: |f| {
-                f.clients = data::clients_ticket();
+                f.clients = data::clients_p2p();
                 f.shifted('B');
                 f.key(KeyCode::Char('x'));
             },

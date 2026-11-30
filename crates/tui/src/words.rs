@@ -513,63 +513,85 @@ pub fn rpc(error: &RpcError) -> Worded {
                 Some("devlanes daemon logs".into()),
             )
         }
-        // A pairing by ticket that failed, before the box had a name here
-        // (`p2p:` and its key's start) or marked `pairing`: its text is
-        // about the box in the ticket and says what to do.
+        // A pairing that failed before the box had a name here (`p2p:` and
+        // its key's start) or marked `pairing`: its text is about the box
+        // the pairing code names and says what to do.
         "remote_failed"
             if data.get("pairing").and_then(Value::as_bool) == Some(true)
                 || field(data, "host").starts_with("p2p:") =>
         {
             (message.replace('`', ""), rest, None)
         }
-        // A name an earlier pairing by ticket holds: the daemon's text names
-        // the CLI's forget and `--name`, so the TUI says it with `f`. With
-        // `ticket_used` the box already spent the ticket, so a new one is
-        // needed.
+        // A name an earlier pairing holds: the daemon's text names the CLI's
+        // forget and `--name`, so the TUI says it with `f`. With
+        // `p2p_code_used` the box already spent the pairing code, so a new
+        // one is needed. Forgetting closes this form and `n` opens an empty
+        // one, so the name is said again.
         "box_name_taken" if field(data, "taken_by") == "p2p" && !field(data, "name").is_empty() => {
             let name = field(data, "name");
             let mut detail = rest;
-            detail.push(
-                if data.get("ticket_used").and_then(Value::as_bool) == Some(true) {
-                    format!(
-                        "If that was this box before its key changed, select {name} in the Boxes \
-                     view, press f to forget it, then get a new ticket (p in the box's Boxes \
-                     view) and pair again with the name {name}. Otherwise pair again with a new \
-                     ticket and another name."
-                    )
-                } else {
-                    // Forgetting closes this form and `n` opens an empty
-                    // one, so the name is said again.
-                    format!(
-                        "If that was this box before its key changed, select {name} in the Boxes \
-                     view, press f to forget it, and pair again with this ticket and the name \
-                     {name}. Otherwise pair again with another name."
-                    )
-                },
-            );
+            detail.push(format!(
+                "If that was this box before its key changed, select {name} in the Boxes view \
+                 and press f to forget it."
+            ));
+            if data.get("p2p_code_used").and_then(Value::as_bool) == Some(true) {
+                detail.push(format!(
+                    "Then press p in the box's Boxes view for a new pairing code, and pair again \
+                     with the name {name}."
+                ));
+                detail
+                    .push("Otherwise pair again with a new pairing code and another name.".into());
+            } else {
+                detail.push(format!(
+                    "Then pair again with this pairing code and the name {name}."
+                ));
+                detail.push("Otherwise pair again with another name.".into());
+            }
             (
-                format!("the box name {name} is taken by another box paired by ticket here"),
+                format!("the box name {name} is taken by another box paired peer to peer here"),
                 detail,
                 None,
             )
         }
-        // Pairing by ticket and boxes paired by ticket: each text says what
-        // to run, so none gets a hint.
-        "bad_ticket"
+        // Folders synced from an earlier box of the name: the daemon's first
+        // sentence names the folder, and its way out names `--name`, which is
+        // the Name row here. With `p2p_code_used` the box spent the pairing
+        // code, so a new one is needed first.
+        "box_name_taken" if field(data, "taken_by") == "synced_folder" && !message.is_empty() => {
+            let message = message.replace('`', "");
+            let folder = match message.split_once(". ") {
+                Some((folder, _)) => folder.to_owned(),
+                None => message.trim_end_matches('.').to_owned(),
+            };
+            let mut detail = rest;
+            if data.get("p2p_code_used").and_then(Value::as_bool) == Some(true) {
+                detail.push("The box used up the pairing code.".into());
+                detail.push("Press p in the box's Boxes view for a new pairing code.".into());
+                detail.push(
+                    "Then move the folders, or pair with another name in the Name row.".into(),
+                );
+            } else {
+                detail.push("Move the folders, or type another name in the Name row.".into());
+            }
+            (folder, detail, None)
+        }
+        // Pairing with a pairing code and boxes paired peer to peer: each
+        // text says what to run, so none gets a hint.
+        "bad_p2p_code"
         | "box_name_taken"
         | "box_name_ambiguous"
         | "box_pairing_missing"
-        | "box_not_paired_by_ticket"
+        | "box_not_p2p"
             if !message.is_empty() =>
         {
             (message.replace('`', ""), rest, None)
         }
-        // Some refusals of a ticket leave it usable, and each says so.
+        // Some refusals of a pairing code leave it usable, and each says so.
         "pairing_refused" if !message.is_empty() => (message.replace('`', ""), rest, None),
         "not_supported_yet" => (
             match field(data, "feature") {
                 feature if feature.is_empty() => "this is not supported yet".to_owned(),
-                feature => format!("{feature} is not supported yet"),
+                feature => format!("this devlanes does not support {feature} yet"),
             },
             Vec::new(),
             None,
@@ -859,7 +881,7 @@ mod tests {
         );
         let worded = rpc(&RpcError::new(
             "remote_needs_pairing",
-            json!({"host": "hetzner", "message": "the pairing code is wrong, expired or already used. Get a new one with `devlanes daemon pair` on the box"}),
+            json!({"host": "hetzner", "message": "the short pairing code is wrong, expired or already used. Get a new one with `devlanes daemon pair --short` on the box"}),
             4,
         ));
         assert!(!worded.summary.contains('`'), "{}", worded.summary);
@@ -884,19 +906,19 @@ mod tests {
         );
     }
 
-    /// Refusals of a ticket pairing keep the daemon's words, which say what
-    /// to do, with no hint and no backticks; a name the daemon refused is
-    /// named.
+    /// Refusals of a pairing with a pairing code keep the daemon's words,
+    /// which say what to do, with no hint and no backticks; a name the
+    /// daemon refused is named.
     #[test]
-    fn ticket_errors_keep_the_daemons_words() {
+    fn p2p_code_errors_keep_the_daemons_words() {
         let worded = |code: &str, data| rpc(&RpcError::new(code, data, 2));
         let bad = worded(
-            "bad_ticket",
-            json!({"message": "the pairing ticket is damaged; copy the ticket again from `devlanes daemon pair` on the box"}),
+            "bad_p2p_code",
+            json!({"message": "the pairing code is damaged; copy it again from `devlanes daemon pair` on the box"}),
         );
         assert_eq!(
             bad.summary,
-            "the pairing ticket is damaged; copy the ticket again from devlanes daemon pair on the box"
+            "the pairing code is damaged; copy it again from devlanes daemon pair on the box"
         );
         assert_eq!(bad.hint, None);
         let taken = worded(
@@ -908,40 +930,80 @@ mod tests {
             taken.summary,
             "acme is a box in remote.boxes already; pass another name"
         );
-        // Held by an earlier pairing by ticket: the TUI's way out follows.
+        // Held by an earlier pairing: the TUI's way out follows.
         let held = worded(
             "box_name_taken",
             json!({"name": "acme", "taken_by": "p2p",
-                   "message": "the box name acme is taken by another box paired by ticket here. If that was this box before its key changed, run `devlanes remote disconnect acme --forget` and pair again with this ticket; otherwise choose another name with `--name`"}),
+                   "message": "the box name acme is taken by another box paired peer to peer here. If that was this box before its key changed, run `devlanes remote disconnect acme --forget` and pair again with this pairing code. Otherwise choose another name with `--name`."}),
         );
         assert_eq!(
-            (held.summary.as_str(), held.detail.as_slice()),
-            (
-                "the box name acme is taken by another box paired by ticket here",
-                [
-                    "If that was this box before its key changed, select acme in the Boxes view, \
-                     press f to forget it, and pair again with this ticket and the name acme. \
-                     Otherwise pair again with another name."
-                        .to_owned()
-                ]
-                .as_slice()
-            )
-        );
-        // Taken after the box used the ticket: a new ticket is needed.
-        let spent = worded(
-            "box_name_taken",
-            json!({"name": "acme", "taken_by": "p2p", "ticket_used": true,
-                   "message": "the box name acme is taken by another box paired by ticket here"}),
+            held.summary,
+            "the box name acme is taken by another box paired peer to peer here"
         );
         assert_eq!(
-            spent.detail,
+            held.detail,
             [
-                "If that was this box before its key changed, select acme in the Boxes view, \
-                 press f to forget it, then get a new ticket (p in the box's Boxes view) and \
-                 pair again with the name acme. Otherwise pair again with a new ticket and \
-                 another name."
+                "If that was this box before its key changed, select acme in the Boxes view and \
+                 press f to forget it.",
+                "Then pair again with this pairing code and the name acme.",
+                "Otherwise pair again with another name.",
             ]
         );
+        // Taken after the box used the pairing code: a new one is needed.
+        let spent = worded(
+            "box_name_taken",
+            json!({"name": "acme", "taken_by": "p2p", "p2p_code_used": true,
+                   "message": "the box name acme is taken by another box paired peer to peer here"}),
+        );
+        assert_eq!(
+            spent.detail[1..],
+            [
+                "Then press p in the box's Boxes view for a new pairing code, and pair again \
+                 with the name acme.",
+                "Otherwise pair again with a new pairing code and another name.",
+            ]
+        );
+        // Folders of an earlier box hold the name: the folder stays named,
+        // and the way out is the Name row, not `--name`.
+        let folders = worded(
+            "box_name_taken",
+            json!({"name": "acme", "taken_by": "synced_folder",
+                   "message": "folders synced from an earlier box named acme are in /home/me/.devlanes/sync/acme. Move them, or choose another name with `--name`."}),
+        );
+        assert_eq!(
+            folders.summary,
+            "folders synced from an earlier box named acme are in /home/me/.devlanes/sync/acme"
+        );
+        assert_eq!(
+            folders.detail,
+            ["Move the folders, or type another name in the Name row."]
+        );
+        let spent_folders = worded(
+            "box_name_taken",
+            json!({"name": "acme", "taken_by": "synced_folder", "p2p_code_used": true,
+                   "message": "folders synced from an earlier box named acme are in /home/me/.devlanes/sync/acme. This machine kept no pairing, and the box used up the pairing code. Get a new pairing code with `devlanes daemon pair` on the box. Then move the folders, or choose another name with `--name`."}),
+        );
+        assert_eq!(
+            spent_folders.detail,
+            [
+                "The box used up the pairing code.",
+                "Press p in the box's Boxes view for a new pairing code.",
+                "Then move the folders, or pair with another name in the Name row.",
+            ]
+        );
+        for (feature, said) in [
+            (
+                "peer-to-peer pairing",
+                "this devlanes does not support peer-to-peer pairing yet",
+            ),
+            (
+                "peer-to-peer boxes",
+                "this devlanes does not support peer-to-peer boxes yet",
+            ),
+        ] {
+            let worded = worded("not_supported_yet", json!({"feature": feature}));
+            assert_eq!(worded.summary, said);
+        }
         let refused = worded(
             "bad_request",
             json!({"name": "dlp1x", "message": "a box name cannot start with dlp1"}),

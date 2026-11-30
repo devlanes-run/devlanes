@@ -6,7 +6,7 @@ expression: text
 "┌ boxes ───────────────────────────────────────────────────────────────────────┐"
 "│ no boxes yet                                                                 │"
 "│                                                                              │"
-"│   n   connect to a box by a ticket, its SSH name or a command                │"
+"│   n   connect to a box with a pairing code, its SSH name or a command        │"
 "│                                                                              │"
 "│ A box is another machine that runs devlanes. Its projects show up in the top │"
 "│ bar. Their ports and hostnames work on this machine.                         │"

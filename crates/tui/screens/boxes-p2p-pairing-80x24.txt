@@ -6,12 +6,12 @@
 │   fix       enter signs in again                                             │
 │                                                                              │
 │ ! studio                                                 needs pairing · p2p │
-│   link      waiting for a new ticket, with ports and hostnames kept          │
+│   link      waiting for a new pairing code, with ports and hostnames kept    │
 │   error     box studio no longer accepts this machine's pairing. Run         │
 │             devlanes daemon pair on the box, then devlanes remote connect    │
-│             <ticket> here.                                                   │
-│   fix       on studio, press p in its Boxes view or run devlanes daemon      │
-│             pair; then press enter here and paste the ticket                 │
+│             <pairing-code> here.                                             │
+│   fix       press p in the Boxes view on studio, then press enter here and   │
+│             paste the pairing code                                           │
 │                                                                              │
 │                                                                              │
 │                                                                              │
@@ -19,9 +19,9 @@
 │                                                                              │
 └──────────────────────────────────────────────────────────────────────────────┘
 ┌ this machine ────────────────────────────────────────────────────────────────┐
-│ No other machine connects here yet. Press p for a ticket and a code.         │
+│ No other machine connects here yet. Press p for a pairing code.              │
 └──────────────────────────────────────────────────────────────────────────────┘
- enter paste ticket   d disconnect   f forget             ? all keys   q quit
+ enter pair again   d disconnect   f forget   n new box   ? all keys   q quit
 
 --- styles (row: columns style) ---
 0: 1-2 bold color220, 3 bold color221, 4-5 bold color214, 6 bold color215, 7-8 bold color208, 11-12 dim, 13-16 red, 20-21 dim, 22-28 yellow, 32-33 dim, 34-37 green, 57 bold, 60 bold, 63 bold underlined, 64-67 bold underlined yellow, 68-78 yellow
@@ -32,12 +32,12 @@
 5: 0 bold yellow, 4-13 dim, 14-33 bold, 79 bold yellow
 6: 0 bold yellow, 79 bold yellow
 7: 0 bold yellow, 2-3 reversed, 4-9 bold reversed, 10-77 reversed, 79 bold yellow
-8: 0 bold yellow, 4-13 dim, 14-68 yellow, 79 bold yellow
+8: 0 bold yellow, 4-13 dim, 14-74 yellow, 79 bold yellow
 9: 0 bold yellow, 4-13 dim, 14-69 yellow, 79 bold yellow
 10: 0 bold yellow, 4-13 dim, 14-74 yellow, 79 bold yellow
-11: 0 bold yellow, 4-13 dim, 14-27 yellow, 79 bold yellow
-12: 0 bold yellow, 4-13 dim, 14-72 bold, 79 bold yellow
-13: 0 bold yellow, 4-13 dim, 14-61 bold, 79 bold yellow
+11: 0 bold yellow, 4-13 dim, 14-33 yellow, 79 bold yellow
+12: 0 bold yellow, 4-13 dim, 14-75 bold, 79 bold yellow
+13: 0 bold yellow, 4-13 dim, 14-35 bold, 79 bold yellow
 14: 0 bold yellow, 79 bold yellow
 15: 0 bold yellow, 79 bold yellow
 16: 0 bold yellow, 79 bold yellow
@@ -45,6 +45,6 @@
 18: 0 bold yellow, 79 bold yellow
 19: 0-79 bold yellow
 20: 0 darkgray, 1-14 bold, 15-79 darkgray
-21: 0 darkgray, 2-69 dim, 79 darkgray
+21: 0 darkgray, 2-64 dim, 79 darkgray
 22: 0-79 darkgray
-23: 1-5 bold, 6-21 dim, 22 bold, 23-36 dim, 37 bold, 38-47 dim, 58 bold, 59-70 dim, 71 bold, 72-79 dim
+23: 1-5 bold, 6-19 dim, 20 bold, 21-34 dim, 35 bold, 36-45 dim, 46 bold, 47-54 dim, 58 bold, 59-70 dim, 71 bold, 72-79 dim

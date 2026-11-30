@@ -1,19 +1,19 @@
-//! Box side of peer-to-peer connections: clients that paired by ticket
-//! (`remote.pair` with `ticket`) and the endpoint that serves them.
+//! Box side of peer-to-peer connections: clients that paired with a pairing
+//! code (`remote.pair` with `p2p_code`) and the endpoint that serves them.
 //!
 //! The endpoint's [`Admission`] decides in the handshake, before any
 //! stream: a session ([`Alpn::Tunnel`]) only from a key pinned in
 //! `p2p_clients`, a pairing connection ([`Alpn::Pair`]) from any key while
-//! a ticket is outstanding. Wrong secrets pause nothing. A pairing
+//! a pairing code is valid. Wrong secrets pause nothing. A pairing
 //! connection gets one bounded request and one answer
-//! ([`answer_pairing`]); only a key the box pinned reaches
+//! ([`answer_pairing`]). Only a key the box pinned reaches
 //! [`devlanes_transport::serve`], and there [`PeerGate`] serves it only
 //! under the client id it paired with.
 //!
-//! The box listens while it has a client paired by ticket or a ticket is
-//! outstanding, and never binds the endpoint otherwise: the rule is checked
-//! when the daemon starts, when a ticket is minted, paired or revoked, and
-//! when the last ticket expires.
+//! The box listens while it has a client paired peer to peer or a pairing
+//! code is valid, and never binds the endpoint otherwise. The rule is
+//! checked when the daemon starts, when a pairing code is minted or used,
+//! when a client is revoked, and when the last pairing code expires.
 
 use std::{
     collections::{BTreeMap, HashMap},
@@ -46,13 +46,13 @@ use super::{
 use crate::{engine::Inner, integrations::BoxServing, model::lock};
 
 /// Pairing connections answered at once. Any key may open one while a
-/// ticket is out, so more are dropped at once instead of queued.
+/// pairing code is valid, so more are dropped at once instead of queued.
 const PAIRING_SLOTS: usize = 4;
 
-/// How long a pairing may take before its ticket is used up: reading the
-/// user config, the first handshake label, which may run `loginctl`, and
-/// waiting for a change of the listening rule or a bind. Past it the
-/// client is refused and the ticket stays valid.
+/// How long a pairing may take before its pairing code is used up. It
+/// covers reading the user config, the first handshake label, which may run
+/// `loginctl`, and waiting for a change of the listening rule or a bind.
+/// Past it the client is refused and the pairing code stays valid.
 const DECIDE_WAIT: Duration = Duration::from_secs(3);
 
 /// Wrong secrets logged one line each per [`WRONG_SECRET_WINDOW`]; the rest
@@ -63,20 +63,21 @@ const WRONG_SECRET_WINDOW: Duration = Duration::from_secs(10 * 60);
 
 /// What a client is told for a wrong, expired or used secret. It does not
 /// tell them apart, so a guesser learns nothing from it.
-const WRONG_TICKET: &str = "the pairing ticket is wrong, expired or already used. Get a new one \
-                            with `devlanes daemon pair` on the box";
+const WRONG_P2P_CODE: &str = "the pairing code is wrong, expired or already used. Get a new one \
+                              with `devlanes daemon pair` on the box";
 
 /// What a client is told when its request has no usable client id.
 const NO_CLIENT_ID: &str =
     "this machine sent no valid client id; update devlanes here and try again";
 
-/// What a client is told when the box took too long before using the ticket.
-const BUSY: &str = "the box took too long to answer; try again with the same ticket";
+/// What a client is told when the box took too long before using the
+/// pairing code.
+const BUSY: &str = "the box took too long to answer; try again with the same pairing code";
 
-/// What a client is told when the box used the ticket but could not store
-/// the pairing.
-const STORE_FAILED: &str = "the box could not store the pairing; get a new ticket with `devlanes \
-                            daemon pair` on the box and try again";
+/// What a client is told when the box used the pairing code but could not
+/// store the pairing.
+const STORE_FAILED: &str = "the box could not store the pairing; get a new pairing code with \
+                            `devlanes daemon pair` on the box and try again";
 
 /// How long `devlanes doctor --p2p` takes at most. With two relays or more
 /// the bind and the first check of the network get all but
@@ -210,22 +211,22 @@ impl BusyLog {
     }
 }
 
-/// The warning when the clients paired by ticket cannot be read at start.
-pub(super) const LOAD_FAILED_LOG: &str = "cannot read the clients paired by ticket, so until the \
-     daemon restarts this machine hands out no ticket and does not listen for those clients, \
-     who see it as unreachable and keep trying, and it keeps the ports its listener used. Run \
-     `devlanes daemon restart` once the state database is readable";
+/// The warning when the clients paired peer to peer cannot be read at start.
+pub(super) const LOAD_FAILED_LOG: &str = "cannot read the clients paired peer to peer, so until \
+     the daemon restarts this machine hands out no pairing code and does not listen for those \
+     clients, who see it as unreachable and keep trying, and it keeps the ports its listener used. \
+     Run `devlanes daemon restart` once the state database is readable";
 
-/// What `remote.pair` with `ticket` answers in that state.
-pub(super) const LOAD_FAILED_TICKET: &str = "this machine cannot read the clients paired with it \
-     by ticket, so it hands out no ticket; run `devlanes daemon restart` once the state database \
-     is readable";
+/// What `remote.pair` with `p2p_code` answers in that state.
+pub(super) const LOAD_FAILED_P2P_CODE: &str = "this machine cannot read the clients paired with it \
+     peer to peer, so it hands out no pairing code; run `devlanes daemon restart` once the state \
+     database is readable";
 
 /// Marks the startup load done when dropped, however the task ends.
 struct MarkLoaded<'a>(&'a tokio::sync::watch::Sender<bool>);
 
 impl Drop for MarkLoaded<'_> {
-    /// Lets waiting tickets go on.
+    /// Lets waiting requests for a pairing code go on.
     fn drop(&mut self) {
         self.0.send_replace(true);
     }
@@ -286,7 +287,7 @@ pub(crate) struct PeerState {
     /// Whether the endpoint listens, which keeps the daemon from exiting idle.
     listening: AtomicBool,
     /// Set when reading `p2p_clients` at start failed: clients may be paired
-    /// that `pinned` does not know, so no ticket is handed out, the endpoint
+    /// that `pinned` does not know, so no pairing code is handed out, the endpoint
     /// does not listen, and its kept ports are never removed until the
     /// daemon restarts.
     load_failed: AtomicBool,
@@ -295,7 +296,7 @@ pub(crate) struct PeerState {
     /// failed listen until a pairing code, a revoke, a reset or a restart.
     listen_error: Mutex<Option<String>>,
     /// Becomes true once the startup load filled `pinned` or failed, so a
-    /// ticket minted right after a start waits for it.
+    /// pairing code minted right after a start waits for it.
     loaded: tokio::sync::watch::Sender<bool>,
     /// Held while the listening rule is applied and while the pinned keys
     /// change, so a change and the listening state it implies are applied
@@ -306,7 +307,7 @@ pub(crate) struct PeerState {
     /// Loads the pinned keys at daemon start; awaited on shutdown, since it
     /// reads the store.
     load: Mutex<Option<JoinHandle<()>>>,
-    /// When the last outstanding ticket expires, and the timer that applies
+    /// When the last valid pairing code expires, and the timer that applies
     /// the listening rule then.
     expiry: Mutex<Option<(Instant, JoinHandle<()>)>>,
     tasks: PeerTasks,
@@ -345,14 +346,14 @@ impl PeerState {
     }
 
     /// After `daemon reset-state` emptied `p2p_clients`: no client can be
-    /// paired that `pinned` misses, so a failed load no longer stops tickets
-    /// or holds the ports.
+    /// paired that `pinned` misses, so a failed load no longer stops pairing
+    /// codes or holds the ports.
     pub(super) fn forget_failed_load(&self) {
         self.load_failed.store(false, Ordering::SeqCst);
     }
 
     /// Waits until the startup load is done, then says whether it failed.
-    /// A ticket waits for it: listening before the paired keys are pinned
+    /// A pairing code waits for it: listening before the paired keys are pinned
     /// would refuse those clients in the handshake, which they take as
     /// permanent.
     pub(super) async fn load_failed(&self) -> bool {
@@ -362,11 +363,11 @@ impl PeerState {
     }
 }
 
-/// The listening rule: a box listens while a client paired by ticket may
-/// dial it (`pinned`) or a ticket is outstanding (`tickets_until`), and
-/// never otherwise, so a box nobody pairs with by ticket opens no socket.
-fn should_listen(pinned: bool, tickets_until: Option<Instant>) -> bool {
-    pinned || tickets_until.is_some()
+/// The listening rule: a box listens while a client paired peer to peer may
+/// dial it (`pinned`) or a pairing code is valid (`p2p_codes_until`), and
+/// never otherwise. A box nobody pairs with peer to peer opens no socket.
+fn should_listen(pinned: bool, p2p_codes_until: Option<Instant>) -> bool {
+    pinned || p2p_codes_until.is_some()
 }
 
 /// Who the endpoint lets in, read on its accept path. Only memory is read,
@@ -377,12 +378,12 @@ struct PeerAdmission {
 }
 
 impl Admission for PeerAdmission {
-    /// A session from a pinned key; a pairing connection from any key while
-    /// a ticket is outstanding, also while wrong codes pause codes.
+    /// A session from a pinned key. A pairing connection from any key while
+    /// a pairing code is valid, also while wrong short codes pause them.
     fn admit(&self, peer: &PeerId, alpn: Alpn) -> bool {
         match alpn {
             Alpn::Tunnel => lock(&self.pinned).contains_key(peer),
-            Alpn::Pair => lock(&self.codes).takes_tickets(Instant::now()),
+            Alpn::Pair => lock(&self.codes).takes_p2p_codes(Instant::now()),
         }
     }
 }
@@ -401,8 +402,8 @@ struct PeerGate {
 #[async_trait]
 impl PairingGate for PeerGate {
     /// Allowed for the pinned client id, which records the session; else
-    /// [`PairingReason::Invalid`], which a client paired by ticket shows as
-    /// needing a new ticket.
+    /// [`PairingReason::Invalid`], which a client paired peer to peer shows
+    /// as needing a new pairing code.
     async fn check(&self, client: &ClientInfo, _: Option<&str>) -> Result<PairingCheck, BoxError> {
         let expected = lock(&self.pinned).get(&self.peer).cloned();
         if expected.as_deref() != Some(client.id.as_str()) {
@@ -423,12 +424,12 @@ impl PairingGate for PeerGate {
         Ok(PairingCheck::Allowed)
     }
 
-    /// Refused: a client paired by ticket pairs again with a new ticket,
-    /// never with a code over its session.
+    /// Refused: a client paired peer to peer pairs again with a new pairing
+    /// code, never with a short code over its session.
     async fn claim(&self, _: &ClientInfo, _: &str) -> Result<PairingClaim, BoxError> {
         Ok(PairingClaim::Refused {
-            message: "this machine pairs with the box by ticket; get a new ticket with `devlanes \
-                      daemon pair` on the box"
+            message: "this machine pairs with the box peer to peer; get a new pairing code with \
+                      `devlanes daemon pair` on the box"
                 .into(),
             retry_after: None,
         })
@@ -497,18 +498,19 @@ impl Inner {
         Some((self.integ.peer.clone()?, self.integ.box_serving.clone()?))
     }
 
-    /// At daemon start: loads the keys of the clients paired by ticket,
+    /// At daemon start: loads the keys of the clients paired peer to peer,
     /// listens when there are any, and otherwise forgets the ports an
     /// earlier listener kept ([`Inner::forget_leftover_ports`]). In the
-    /// background, so startup does not wait; a request that mints a ticket
-    /// meanwhile applies the same rule.
+    /// background, so startup does not wait. A request that mints a pairing
+    /// code meanwhile applies the same rule.
     pub(crate) fn start_peer_listener(self: &Arc<Self>) {
         if self.peer_wiring().is_none() {
             return;
         }
         let engine = self.clone();
         let task = tokio::spawn(async move {
-            // Also on a panic or an abort, so no ticket waits forever.
+            // Also on a panic or an abort, so no request for a pairing code
+            // waits forever.
             let _loaded = MarkLoaded(&engine.remote.peer.loaded);
             {
                 // Rows and pins change together under this lock, so the
@@ -524,7 +526,7 @@ impl Inner {
                                 }
                                 Err(_) => tracing::warn!(
                                     client_id = %client.client_id,
-                                    "skipping a client paired by ticket whose stored key is damaged"
+                                    "skipping a client paired peer to peer whose stored key is damaged"
                                 ),
                             }
                         }
@@ -534,12 +536,13 @@ impl Inner {
                         tracing::warn!(%error, "{LOAD_FAILED_LOG}");
                     }
                 }
-                // Before the rule lock is released, so a ticket waiting for
-                // the load applies the rule with these pins.
+                // Before the rule lock is released, so a request for a
+                // pairing code that waits for the load applies the rule with
+                // these pins.
                 engine.remote.peer.loaded.send_replace(true);
             }
             if let Err(error) = engine.refresh_listening().await {
-                tracing::warn!(%error, "cannot listen for clients paired by ticket");
+                tracing::warn!(%error, "cannot listen for clients paired peer to peer");
             }
             engine.forget_leftover_ports().await;
         });
@@ -549,10 +552,10 @@ impl Inner {
     /// At daemon start, when the rule says not to listen: tells the
     /// endpoint so, which on an endpoint that never bound only removes the
     /// ports a listener kept (`p2p-port`). A daemon that stopped while a
-    /// ticket was out never said so, and its later binds for dials would
-    /// otherwise ask for those ports, a fixed source port only a listener
-    /// should have. Under the rule lock, so a ticket minted meanwhile
-    /// listens after it. Not after a failed load: clients may still be
+    /// pairing code was valid never said so, and its later binds for dials
+    /// would otherwise ask for those ports, a fixed source port only a
+    /// listener should have. Under the rule lock, so a pairing code minted
+    /// meanwhile listens after it. Not after a failed load: clients may still be
     /// paired, and their box must keep its ports.
     async fn forget_leftover_ports(&self) {
         let Some((endpoint, _)) = self.peer_wiring() else {
@@ -562,9 +565,9 @@ impl Inner {
         let _rule = state.rule.lock().await;
         // Decided on the rule, not on whether `listen(Some)` succeeded: a
         // box whose listen failed with clients paired keeps its ports for
-        // the next attempt, and a ticket minted just now counts too.
+        // the next attempt, and a pairing code minted just now counts too.
         let pinned = !lock(&state.pinned).is_empty();
-        let until = lock(&self.remote.codes).tickets_until(Instant::now());
+        let until = lock(&self.remote.codes).p2p_codes_until(Instant::now());
         if should_listen(pinned, until) || state.load_failed.load(Ordering::SeqCst) {
             return;
         }
@@ -574,7 +577,7 @@ impl Inner {
     }
 
     /// Applies the listening rule ([`should_listen`]) to the endpoint and
-    /// sets the timer for the last outstanding ticket's expiry. Fails when
+    /// sets the timer for the last valid pairing code's expiry. Fails when
     /// the endpoint could not start listening.
     pub(super) async fn refresh_listening(self: &Arc<Self>) -> Result<(), PeerError> {
         let Some((endpoint, _)) = self.peer_wiring() else {
@@ -584,7 +587,7 @@ impl Inner {
         let _rule = state.rule.lock().await;
         let now = Instant::now();
         let pinned = lock(&state.pinned).len();
-        let until = lock(&self.remote.codes).tickets_until(now);
+        let until = lock(&self.remote.codes).p2p_codes_until(now);
         let listening = state.is_listening();
         if should_listen(pinned > 0, until) && !listening {
             let admission = Arc::new(PeerAdmission {
@@ -599,21 +602,22 @@ impl Inner {
             self.start_accepting(endpoint);
             tracing::info!(
                 clients = pinned,
-                ticket = until.is_some(),
+                p2p_code = until.is_some(),
                 "listening for peer-to-peer connections"
             );
         } else if !should_listen(pinned > 0, until)
             && listening
             // After a failed load the pinned set may miss clients that are
-            // paired, so their box's ports are never forgotten. No ticket is
-            // minted in that state, so the endpoint does not listen either.
+            // paired, so their box's ports are never forgotten. No pairing
+            // code is minted in that state, so the endpoint does not listen
+            // either.
             && !state.load_failed.load(Ordering::SeqCst)
         {
             endpoint.listen(None).await?;
             state.listening.store(false, Ordering::SeqCst);
             tracing::info!(
-                "stopped listening for peer-to-peer connections: no client is paired by ticket \
-                 and no ticket is outstanding"
+                "stopped listening for peer-to-peer connections: no client is paired peer to peer \
+                 and no pairing code is valid"
             );
         }
         *lock(&state.listen_error) = None;
@@ -622,7 +626,7 @@ impl Inner {
     }
 
     /// Applies the listening rule again at `until`, when the last
-    /// outstanding ticket expires. Called under the rule lock. Only a later
+    /// valid pairing code expires. Called under the rule lock. Only a later
     /// deadline replaces the timer: the timer applies the rule itself, and
     /// replacing it from there would abort the running task.
     fn schedule_expiry(self: &Arc<Self>, until: Option<Instant>) {
@@ -644,7 +648,7 @@ impl Inner {
             if let Some(engine) = engine.upgrade()
                 && let Err(error) = engine.refresh_listening().await
             {
-                tracing::debug!(%error, "cannot stop listening after the last ticket expired");
+                tracing::debug!(%error, "cannot stop listening after the last pairing code expired");
             }
         });
         *slot = Some((until, timer));
@@ -816,7 +820,7 @@ impl Inner {
         };
         let (allowed, invalid) = self.connections_allowed().await;
         if !allowed {
-            tracing::info!(peer = %peer.short(), "turned a client paired by ticket away: connections are off");
+            tracing::info!(peer = %peer.short(), "turned a client paired peer to peer away: connections are off");
             let reason = connections_refusal(invalid).to_owned();
             if let Err(error) =
                 devlanes_transport::refuse(connection, reason, Timing::default()).await
@@ -847,21 +851,22 @@ impl Inner {
             ports_range: Some(self.opts.user.ports.range.clone()),
         };
         if let Err(error) = devlanes_transport::serve(connection, services, options).await {
-            tracing::debug!(%error, peer = %peer.short(), "a session with a client paired by ticket ended");
+            tracing::debug!(%error, peer = %peer.short(), "a session with a client paired peer to peer ended");
         }
     }
 
     /// Decides the pairing request `request` of key `peer` and answers with
     /// this box's name. In this order: the client id; the secret, compared
-    /// without using it up, so a peer without a valid ticket learns nothing
-    /// else, not even whether connections are off; within [`DECIDE_WAIT`],
-    /// the setting, the label and [`Inner::pairing_rule`]; then the ticket
-    /// is used up and the key stored and pinned under that lock. Nothing
-    /// after the claim may be cancelled or time out, since a ticket used up
-    /// with nothing pinned is lost to its owner. The secret is never logged.
+    /// without using it up, so a peer without a valid pairing code learns
+    /// nothing else, not even whether connections are off; within
+    /// [`DECIDE_WAIT`], the setting, the label and [`Inner::pairing_rule`];
+    /// then the pairing code is used up and the key stored and pinned under
+    /// that lock. Nothing after the claim may be cancelled or time out,
+    /// since a pairing code used up with nothing pinned is lost to its
+    /// owner. The secret is never logged.
     async fn decide_pairing(self: &Arc<Self>, peer: PeerId, request: &PairRequest) -> PairAnswer {
         let Some((_, serving)) = self.peer_wiring() else {
-            return refused("this box does not pair by ticket", None);
+            return refused("this box does not pair peer to peer", None);
         };
         let id = clean(&request.client_id);
         let name = clean(&request.client_name);
@@ -870,9 +875,9 @@ impl Inner {
         }
         let secret = request.secret();
         let secret = secret.as_ref().map(|secret| &secret.0);
-        if !lock(&self.remote.codes).holds_ticket(secret, Instant::now()) {
+        if !lock(&self.remote.codes).p2p_code_outstanding(secret, Instant::now()) {
             self.note_wrong_secret(peer, &id, &name);
-            return refused(WRONG_TICKET, None);
+            return refused(WRONG_P2P_CODE, None);
         }
         let ready = tokio::time::timeout(DECIDE_WAIT, async {
             let allowed = self.connections_allowed().await;
@@ -881,15 +886,16 @@ impl Inner {
         })
         .await;
         let Ok(((allowed, invalid), label, rule)) = ready else {
-            tracing::warn!(peer = %peer.short(), client_id = %id, "a pairing took too long; its ticket is still valid");
+            tracing::warn!(peer = %peer.short(), client_id = %id, "a pairing took too long; its pairing code is still valid");
             return refused(BUSY, None);
         };
         if !allowed {
             return refused(connections_refusal(invalid), None);
         }
-        let Some(ephemeral) = lock(&self.remote.codes).claim_ticket(secret, Instant::now()) else {
+        let Some(ephemeral) = lock(&self.remote.codes).claim_p2p_code(secret, Instant::now())
+        else {
             // Expired, or used by another connection since the check.
-            return refused(WRONG_TICKET, None);
+            return refused(WRONG_P2P_CODE, None);
         };
         let at = i64::try_from(now_ms()).unwrap_or(i64::MAX);
         let stored = self
@@ -909,8 +915,8 @@ impl Inner {
             Ok(dropped) => dropped,
             Err(error) => {
                 drop(rule);
-                tracing::warn!(%error, peer = %peer.short(), client_id = %id, "cannot store a pairing by ticket");
-                // The used ticket may have been the last reason to listen.
+                tracing::warn!(%error, peer = %peer.short(), client_id = %id, "cannot store a peer-to-peer pairing");
+                // The used pairing code may have been the last reason to listen.
                 if let Err(error) = self.refresh_listening().await {
                     tracing::debug!(%error, "cannot apply the listening rule after a failed pairing");
                 }
@@ -937,10 +943,10 @@ impl Inner {
         };
         drop(rule);
         self.close_peers(&closing);
-        tracing::info!(peer = %peer.short(), client_id = %id, %name, ephemeral, "paired a client by ticket");
+        tracing::info!(peer = %peer.short(), client_id = %id, %name, ephemeral, "paired a client peer to peer");
         self.clients_changed();
         if let Err(error) = self.refresh_listening().await {
-            tracing::warn!(%error, "cannot listen for clients paired by ticket");
+            tracing::warn!(%error, "cannot listen for clients paired peer to peer");
         }
         PairAnswer::Paired {
             name: identity::host_name(),
@@ -957,17 +963,17 @@ impl Inner {
         if quiet > 0 {
             tracing::warn!(
                 quiet,
-                "refused {quiet} more pairing tickets in the previous 10-minute window without \
+                "refused {quiet} more pairing codes in the previous 10-minute window without \
                  logging them"
             );
         }
         match each {
             Logged::Each => {
-                tracing::warn!(peer = %peer.short(), client_id = %id, %name, "refused a pairing ticket")
+                tracing::warn!(peer = %peer.short(), client_id = %id, %name, "refused a pairing code")
             }
             Logged::Last => tracing::warn!(
                 peer = %peer.short(), client_id = %id, %name,
-                "refused a pairing ticket; more until this 10-minute window ends are counted, not \
+                "refused a pairing code; more until this 10-minute window ends are counted, not \
                  logged"
             ),
             Logged::Counted => {}
@@ -1069,7 +1075,7 @@ impl Inner {
 
 #[cfg(test)]
 mod tests {
-    use devlanes_transport::{PeerAddr, Ticket, TicketSecret};
+    use devlanes_transport::{P2pCode, P2pCodeSecret, PeerAddr};
 
     use super::*;
 
@@ -1161,21 +1167,21 @@ mod tests {
         assert_eq!(shown, format!("a{}...", "é".repeat(149)));
     }
 
-    /// The smallest ticket the box mints, with no relay and no address, is
-    /// hidden from output: redaction keeps its own copy of the prefix and
-    /// its own idea of a ticket's length.
+    /// The smallest pairing code the box mints, with no relay and no
+    /// address, is hidden from output. Redaction keeps its own copy of the
+    /// prefix and its own idea of a pairing code's length.
     #[test]
-    fn output_hides_the_shortest_ticket() {
-        let ticket = Ticket {
+    fn output_hides_the_shortest_p2p_code() {
+        let p2p_code = P2pCode {
             addr: PeerAddr {
                 id: PeerId([7; 32]),
                 relay: None,
                 direct: Vec::new(),
             },
-            secret: TicketSecret([9; 16]),
+            secret: P2pCodeSecret([9; 16]),
             ephemeral: false,
         };
-        let text = format!("run devlanes remote connect {} there", ticket.encode());
+        let text = format!("run devlanes remote connect {} there", p2p_code.encode());
         let shown =
             devlanes_core::redact::Redactor::screen(std::iter::empty::<(&str, &str)>()).text(&text);
         assert_eq!(shown, "run devlanes remote connect [redacted] there");

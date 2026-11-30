@@ -59,7 +59,7 @@ devlanes-sys-windows = { path = "../sys-windows" }
 ab_glyph = "0.2"
 # A fake daemon socket records what the client sends.
 devlanes-ipc = { path = "../ipc" }
-# Whole tickets for the connect form's tests and screens.
+# Whole pairing codes for the connect form's tests and screens.
 devlanes-transport = { path = "../transport" }
 insta = { version = "1", features = ["filters"] }
 png = "0.18"

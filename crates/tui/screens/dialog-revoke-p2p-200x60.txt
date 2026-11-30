@@ -2,7 +2,7 @@
 ┌ boxes ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
 │ no boxes yet                                                                                                                                                                                         │
 │                                                                                                                                                                                                      │
-│   n   connect to a box by a ticket, its SSH name or a command                                                                                                                                        │
+│   n   connect to a box with a pairing code, its SSH name or a command                                                                                                                                │
 │                                                                                                                                                                                                      │
 │ A box is another machine that runs devlanes. Its projects show up in the top bar. Their ports and hostnames work on this machine.                                                                    │
 │                                                                                                                                                                                                      │
@@ -28,7 +28,7 @@
 │                                                                 │ Revoke laptop (dl_cid_3f2a9c1e)?                                │                                                                  │
 │                                                                 │                                                                 │                                                                  │
 │                                                                 │ It deletes the client's 2 pairings and ends its connection now. │                                                                  │
-│                                                                 │ It needs a new ticket to connect again.                         │                                                                  │
+│                                                                 │ It needs a new pairing code to connect again.                   │                                                                  │
 │                                                                 │                                                                 │                                                                  │
 │                                                                 │ y revoke   n cancel                                             │                                                                  │
 │                                                                 └─────────────────────────────────────────────────────────────────┘                                                                  │
@@ -64,7 +64,7 @@
 1: 0 darkgray, 1-7 bold, 8-199 darkgray
 2: 0 darkgray, 2-13 bold, 199 darkgray
 3: 0 darkgray, 199 darkgray
-4: 0 darkgray, 4 bold, 8-62 dim, 199 darkgray
+4: 0 darkgray, 4 bold, 8-70 dim, 199 darkgray
 5: 0 darkgray, 199 darkgray
 6: 0 darkgray, 2-130 dim, 199 darkgray
 7: 0 darkgray, 199 darkgray

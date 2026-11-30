@@ -213,8 +213,8 @@ async fn migration_adds_p2p_boxes_and_down_drops_them() {
             .expect("read by key"),
         Some(first)
     );
-    // A new ticket from the same box, under another name and ephemeral,
-    // keeps the name and stays permanent.
+    // A new pairing code from the same box, for a throwaway box and under
+    // another name, keeps the name and stays permanent.
     let again = P2pBox {
         relay_url: None,
         ephemeral: true,

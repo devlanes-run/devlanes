@@ -26,9 +26,9 @@
 │ ✕ studio                                                                                                                                                                                failed · p2p │
 │   link      failed, so nothing is mirrored                      ┌─────────────────────────────────────────────────────────────────┐                                                                  │
 │   error     box studio has not been reachable for 24 hours, so d│ Revoke laptop (dl_cid_3f2a9c1e)?                                │is back.                                                          │
-│   fix       enter connects again; if the box no longer accepts t│                                                                 │                                                                  │
+│   fix       enter connects again, or n pairs with a new pairing │                                                                 │                                                                  │
 │                                                                 │ It deletes the client's 2 pairings and ends its connection now. │                                                                  │
-│                                                                 │ It needs a new pairing code to connect again.                   │                                                                  │
+│                                                                 │ It needs a new short pairing code to connect again.             │                                                                  │
 │                                                                 │                                                                 │                                                                  │
 │                                                                 │ y revoke   n cancel                                             │                                                                  │
 │                                                                 └─────────────────────────────────────────────────────────────────┘                                                                  │

@@ -238,6 +238,10 @@ impl Fake {
                 generation,
                 result: Ok(scene::pair_code()),
             }],
+            Effect::MintShortCode { generation } => vec![Msg::ShortCodeMinted {
+                generation,
+                result: Ok(scene::short_code()),
+            }],
             // The file starts as the scene's config; a save writes its
             // changes over it.
             Effect::Settings(request) => {

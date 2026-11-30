@@ -34,7 +34,7 @@ Host my-vps
 
 ## Sign in, then connect
 
-cloudflared signs you in through the browser, which your daemon cannot show you, so sign in from a terminal first. Then pair and connect as [Connect to a box](connect.md) describes. When the Access session expires, a reconnect fails until you run both commands again.
+cloudflared signs you in through the browser, which your daemon cannot show you, so sign in from a terminal first. Then pair and connect as [Connect to a box over SSH](connect-over-ssh.md) describes. When the Access session expires, a reconnect fails until you run both commands again.
 
 ```console title="on your machine"
 $ ssh my-vps true
@@ -51,6 +51,7 @@ The box is then reachable at a private address through the client, and the SSH e
 
 ## Related
 
+- [Connect to a box over SSH](connect-over-ssh.md)
 - [Connect to a box](connect.md)
 - [Prepare a box](prepare-a-box.md)
 - [Security](../../concepts/security.md)

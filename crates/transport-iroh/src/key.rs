@@ -24,7 +24,7 @@ const ATTEMPTS: u32 = 20;
 const PAUSE: Duration = Duration::from_millis(50);
 
 /// What to do about a key file that cannot be used as it is.
-const MOVE_AWAY: &str = "move it away to create a new key; then boxes this machine connects to, and clients paired with this machine by ticket, must pair again";
+const MOVE_AWAY: &str = "move it away to create a new key; then every box and client paired with this machine peer to peer must pair again";
 
 /// The key in `path`, created first when the file is missing.
 ///
@@ -36,9 +36,9 @@ const MOVE_AWAY: &str = "move it away to create a new key; then boxes this machi
 /// new key is read back through the same checks as an existing one, so a key
 /// in a directory that is not private fails now instead of on the next start.
 ///
-/// A file that is not a key is an error rather than replaced: a new key is a
-/// new identity, which every paired box, and every client paired with this
-/// machine by ticket, would refuse without saying why.
+/// A file that is not a key is an error rather than replaced. A new key is a
+/// new identity, which every box and client paired peer to peer would refuse
+/// without saying why.
 pub(crate) fn load_or_create(path: &Path) -> Result<SecretKey, PeerError> {
     let failed = |source| PeerError::Key {
         path: path.to_owned(),

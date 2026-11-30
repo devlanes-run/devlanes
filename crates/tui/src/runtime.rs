@@ -410,7 +410,7 @@ fn backend_error<E: std::error::Error + Send + Sync + 'static>(error: E) -> Erro
     Error::Io(io::Error::other(error))
 }
 
-/// Most terminal events read in one go: a ticket of the longest kind pasted
+/// Most terminal events read in one go: the longest pairing code pasted
 /// as key presses, with room to spare.
 const MAX_EVENT_BATCH: usize = 4_096;
 
@@ -854,14 +854,14 @@ impl Executor {
                 let task = tokio::spawn(pump_connect(api, sender, generation, opening, answers_rx));
                 self.connect = Some((task, answers));
             }
-            Effect::ConnectTicket {
+            Effect::ConnectP2pCode {
                 generation,
-                ticket,
+                p2p_code,
                 name,
             } => {
                 self.detach_connect();
                 let (answers, answers_rx) = mpsc::channel(ATTACH_INPUT_QUEUE);
-                let opening = Opening::Ticket(ticket, name);
+                let opening = Opening::P2pCode(p2p_code, name);
                 let task = tokio::spawn(pump_connect(api, sender, generation, opening, answers_rx));
                 self.connect = Some((task, answers));
             }
@@ -934,10 +934,10 @@ impl Executor {
                     deliver(&sender, Msg::Paired { generation, result }).await;
                 });
             }
-            Effect::MintTicket { generation } => {
+            Effect::MintShortCode { generation } => {
                 tokio::spawn(async move {
-                    let result = api.mint_ticket().await;
-                    deliver(&sender, Msg::TicketMinted { generation, result }).await;
+                    let result = api.mint_short_code().await;
+                    deliver(&sender, Msg::ShortCodeMinted { generation, result }).await;
                 });
             }
             Effect::UseLane { lane, host } => {
@@ -1218,8 +1218,8 @@ async fn pump_attach(
 enum Opening {
     /// A box by its name.
     Host(String),
-    /// A pairing ticket and the name to keep the box under.
-    Ticket(crate::connect::TicketText, Option<String>),
+    /// A pairing code and the name to keep the box under.
+    P2pCode(crate::connect::P2pCodeText, Option<String>),
 }
 
 /// Opens `connect` for `opening`, then forwards its events to the app and
@@ -1233,7 +1233,7 @@ async fn pump_connect(
 ) {
     let opened = match opening {
         Opening::Host(host) => api.connect(host).await,
-        Opening::Ticket(ticket, name) => api.pair_ticket(ticket, name).await,
+        Opening::P2pCode(p2p_code, name) => api.pair_p2p(p2p_code, name).await,
     };
     let mut session = match opened {
         Ok(session) => session,

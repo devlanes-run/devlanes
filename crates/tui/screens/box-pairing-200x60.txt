@@ -1,8 +1,8 @@
  devlanes  1 acme   2 billing   3 shop                                                                                          starting feat/checkout: 4 of 8 ready  Monitor  Daemon  Boxes · 4 issues
  lanes  1 @0 main  2 @0 hetzner ○  3 @1 feat/checkout 4/8  4 @2 fix/cache  5 @3 spike/old-search  6 @4 hetzner                                                                  1-9 or [ ] switch lanes
 ┌ @4 hetzner · 6/7 up ─────────────────────────┐┌ web-app  ready · https://app.acme4.localhost:8443 ─────────────────────────────────────────────────────────────────────────────────────── on hetzner ┐
-│ ▾ services                                 6 ││ ! hetzner needs a new pairing code, so this is its last known state.                                                                                 │
-│   ● api-gateway                              ││   Run devlanes daemon pair on hetzner. Then press B and enter on hetzner.                                                                            │
+│ ▾ services                                 6 ││ ! hetzner needs a new short pairing code, so this is its last known state.                                                                           │
+│   ● api-gateway                              ││   Run devlanes daemon pair --short on hetzner. Then press B and enter on hetzner.                                                                    │
 │   ● web-app                                  ││                                                                                                                                                      │
 │   ◉ wrk-email                                ││ state     ready on the box                                                                                                                           │
 │   ● api-admin                                ││ ports     default 24101  in use here by node (pid 9131), but its hostnames still open it                                                             │

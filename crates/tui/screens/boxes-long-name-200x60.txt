@@ -27,7 +27,7 @@
 │   link      failed, so nothing is mirrored                                                                                                                                                           │
 │   error     box acme-gpu-builder-eu-west-1-a-very-long-box-name-for-the-screens has not been reachable for 24 hours, so devlanes stopped trying. Run devlanes remote connect                         │
 │             acme-gpu-builder-eu-west-1-a-very-long-box-name-for-the-screens once it is back.                                                                                                         │
-│   fix       enter connects again; if the box no longer accepts this machine, n pairs it with a new ticket                                                                                            │
+│   fix       enter connects again, or n pairs with a new pairing code                                                                                                                                 │
 │                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
@@ -55,7 +55,7 @@
 │                                                                                                                                                                                                      │
 └──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
 ┌ this machine ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
-│ No other machine connects here yet. Press p for a ticket and a code.                                                                                                                                 │
+│ No other machine connects here yet. Press p for a pairing code.                                                                                                                                      │
 └──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
  enter connect   d disconnect   f forget   n new box   p pair   j k select   esc back                                                                                             ? all keys   q quit
 
@@ -89,7 +89,7 @@
 26: 0 bold yellow, 4-13 dim, 14-43 red, 199 bold yellow
 27: 0 bold yellow, 4-13 dim, 14-173 red, 199 bold yellow
 28: 0 bold yellow, 4-13 dim, 14-93 red, 199 bold yellow
-29: 0 bold yellow, 4-13 dim, 14-106 bold, 199 bold yellow
+29: 0 bold yellow, 4-13 dim, 14-69 bold, 199 bold yellow
 30: 0 bold yellow, 199 bold yellow
 31: 0 bold yellow, 199 bold yellow
 32: 0 bold yellow, 199 bold yellow
@@ -117,6 +117,6 @@
 54: 0 bold yellow, 199 bold yellow
 55: 0-199 bold yellow
 56: 0 darkgray, 1-14 bold, 15-199 darkgray
-57: 0 darkgray, 2-69 dim, 199 darkgray
+57: 0 darkgray, 2-64 dim, 199 darkgray
 58: 0-199 darkgray
 59: 1-5 bold, 6-16 dim, 17 bold, 18-31 dim, 32 bold, 33-42 dim, 43 bold, 44-54 dim, 55 bold, 56-63 dim, 64-66 bold, 67-76 dim, 77-79 bold, 80-87 dim, 178 bold, 179-190 dim, 191 bold, 192-199 dim

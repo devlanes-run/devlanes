@@ -1816,6 +1816,7 @@ dependencies = [
  "devlanes-proto",
  "devlanes-sys",
  "devlanes-sys-windows",
+ "devlanes-transport",
  "devlanes-version",
  "insta",
  "is-ai-agent",

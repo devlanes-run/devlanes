@@ -1440,20 +1440,23 @@ fn hints(app: &App) -> Vec<Hint> {
                 let enter = match host.state.as_str() {
                     "connected" => "disconnect",
                     "needs_auth" => "sign in",
-                    "needs_pairing" if host.by_ticket() => "paste ticket",
-                    "needs_pairing" => "type code",
+                    "needs_pairing" if host.is_p2p() => "pair again",
+                    "needs_pairing" => "type short code",
                     "reconnecting" => "retry",
                     "connecting" => "show",
                     _ => "connect",
                 };
                 hints.push(("enter", enter, KeyCode::Enter));
-                if !matches!(
+                // `d` forgets a throwaway box, in any state.
+                if host.ephemeral {
+                    hints.push(("d", "forget", ch('d')));
+                } else if !matches!(
                     host.state.as_str(),
                     "connected" | "disconnected" | "stopped"
                 ) {
                     hints.push(("d", "disconnect", ch('d')));
                 }
-                if host.by_ticket() {
+                if host.is_p2p() && !host.ephemeral {
                     hints.push(("f", "forget", ch('f')));
                 }
             }

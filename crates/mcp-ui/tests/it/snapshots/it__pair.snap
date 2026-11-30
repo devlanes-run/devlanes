@@ -13,7 +13,7 @@ expression: preview.structured()
   "exit_code": 0,
   "view": "pair",
   "data": {
-    "code": "K7QM-3XWD",
+    "p2p_code": "dlp1examplecodeexamplecodeexamplecodeexamplecodeexamplecodeexamplecodeexamplecodeexamplecodeexamplecode",
     "expires_at_ms": 1794000600000,
     "valid_ms": 600000
   },

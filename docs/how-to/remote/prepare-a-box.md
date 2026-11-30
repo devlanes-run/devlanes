@@ -12,7 +12,7 @@ This assumes devlanes runs on your own machine, as [Install devlanes](../../inst
 
 ## Install devlanes on the box
 
-In a shell on the box, install into `~/.devlanes/bin`, where your machine looks for devlanes when it connects, and put that folder on your shell's path.
+In a shell on the box, install into `~/.devlanes/bin`, where a machine connecting over SSH looks for devlanes, and put that folder on your shell's path.
 
 ```console title="on the box"
 $ curl -fsSL https://devlanes.run/install.sh | sh -s -- --dir ~/.devlanes/bin
@@ -46,7 +46,7 @@ See [`ports.range`](/docs/reference/config/user/ports/#ports-range) for the sett
 
 ## Keep the daemon running after you log out
 
-On a Linux box, turn on linger so the daemon outlives your SSH session, and install it as a service so it comes back after a reboot. A box paired by ticket is reachable only while its daemon runs, so install the service on macOS and Windows boxes too.
+A box is reachable only while its daemon runs. Install the daemon as a login service. On Linux, turn on linger first, so the daemon keeps running after you log out and starts after a reboot.
 
 ::::tabs{sync="os"}
 :::tab[macOS]
@@ -77,15 +77,15 @@ $ cd ~/dev/myapp
 $ devlanes start --no-ui
 ```
 
-The box is ready; [Connect to a box with a ticket](connect-by-ticket.md) or, over SSH, [Connect to a box](connect.md) opens its lanes on your machine.
+The box is ready; [Connect to a box](connect.md) opens its lanes on your machine.
 
 ## If the box runs Windows
 
-Install devlanes with the PowerShell installer from [Install devlanes](../../install.md). For a box you reach over SSH, install the OpenSSH Server that ships with Windows first, and install devlanes as the account you log in with over SSH.
+Install devlanes with the PowerShell installer from [Install devlanes](../../install.md). To connect over SSH, install the OpenSSH Server that ships with Windows first, and install devlanes as the account you log in with.
 
 ## If the box daemon cannot find Docker or a tool
 
-A daemon started by a connection gets the short path of a non-interactive SSH session. Restart it from an interactive shell on the box so it takes that shell's path.
+A daemon started by an SSH connection or another non-interactive command gets a short path. Restart it from an interactive shell on the box so it takes that shell's path.
 
 ```console title="on the box"
 $ devlanes daemon restart
@@ -94,7 +94,7 @@ $ devlanes daemon restart
 ## Related
 
 - [Connect to a box](connect.md)
-- [Connect to a box with a ticket](connect-by-ticket.md)
+- [Connect to a box over SSH](connect-over-ssh.md)
 - [Connect to a box through a command](connect-by-command.md)
 - [Lanes on another machine](../../learn/remote.md)
 - [Remote mirroring](../../concepts/remote-mirroring.md)

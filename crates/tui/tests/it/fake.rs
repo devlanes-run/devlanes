@@ -56,8 +56,15 @@ pub struct FakeApi {
     /// The version the install's entry runs, which a reload opens; unset,
     /// unknown.
     pub installed: Option<String>,
-    /// What `remote.pair` answers; unset, a code valid for ten minutes.
+    /// What `remote.pair` with `p2p_code` answers; unset, a pairing code
+    /// valid for ten minutes.
     pub pairing: Mutex<Option<Result<Value, RpcError>>>,
+    /// What `remote.pair` without params answers; unset, a short pairing
+    /// code valid for ten minutes.
+    pub short_pairing: Mutex<Option<Result<Value, RpcError>>>,
+    /// When set, the one attempt of an attached `connect` fails with this
+    /// error after its prompts: a `failed` state, then `remote_failed`.
+    pub connect_fails: Mutex<Option<String>>,
     /// Shared, so a `connect` session records its answers after the call.
     pub calls: Arc<Mutex<Vec<String>>>,
     pub events: Mutex<Option<mpsc::Sender<Result<Event, ApiError>>>>,
@@ -333,10 +340,12 @@ impl DaemonApi for FakeApi {
     }
 
     /// Plays [`FakeApi::prompts`]: asks each one and waits for its answer,
-    /// then reports the link connected and ends the request.
+    /// then reports the link connected, or failed with
+    /// [`FakeApi::connect_fails`], and ends the request.
     async fn connect(&self, host: String) -> Result<ConnectSession, ApiError> {
         self.record(format!("connect {host}"));
         let prompts = self.prompts.lock().map(|p| p.clone()).unwrap_or_default();
+        let fails = self.connect_fails.lock().ok().and_then(|f| f.clone());
         let (events_tx, events) = mpsc::channel(16);
         let (answers, mut answers_rx) = mpsc::channel::<(u64, Bytes)>(16);
         let calls = Arc::clone(&self.calls);
@@ -376,6 +385,19 @@ impl DaemonApi for FakeApi {
                     ));
                 }
             }
+            if let Some(error) = fails {
+                let failed = event(
+                    devlanes_proto::remote::STATE_EVENT,
+                    json!({"host": host, "state": "failed", "error": error}),
+                );
+                let _ = events_tx.send(failed).await;
+                let refused =
+                    RpcError::new("remote_failed", json!({"host": host, "message": error}), 1);
+                let _ = events_tx
+                    .send(ConnectEvent::Done(Err(ApiError::Rpc(refused))))
+                    .await;
+                return;
+            }
             let _ = events_tx.send(state("connected")).await;
             let done = json!({"host": host, "state": "connected"});
             let _ = events_tx.send(ConnectEvent::Done(Ok(done))).await;
@@ -383,16 +405,16 @@ impl DaemonApi for FakeApi {
         Ok(ConnectSession { events, answers })
     }
 
-    /// Records `pair <ticket> <name>` (`-` without a name), then pairs the
-    /// box as `acme`, or under the name given, and connects it.
-    async fn pair_ticket(
+    /// Records `pair <pairing code> <name>` (`-` without a name), then pairs
+    /// the box as `acme`, or under the name given, and connects it.
+    async fn pair_p2p(
         &self,
-        ticket: devlanes_tui::connect::TicketText,
+        p2p_code: devlanes_tui::connect::P2pCodeText,
         name: Option<String>,
     ) -> Result<ConnectSession, ApiError> {
         self.record(format!(
             "pair {} {}",
-            ticket.expose(),
+            p2p_code.expose(),
             name.as_deref().unwrap_or("-")
         ));
         let host = name.unwrap_or_else(|| "acme".into());
@@ -447,7 +469,15 @@ impl DaemonApi for FakeApi {
         self.record("remote.pair".into());
         match self.pairing.lock().ok().and_then(|p| p.clone()) {
             Some(answer) => answer.map_err(ApiError::Rpc),
-            None => Ok(crate::connect::pair_reply("K7QM-3XWD")),
+            None => Ok(crate::connect::pair_reply(&crate::connect::test_p2p_code())),
+        }
+    }
+
+    async fn mint_short_code(&self) -> Result<Value, ApiError> {
+        self.record("remote.pair --short".into());
+        match self.short_pairing.lock().ok().and_then(|p| p.clone()) {
+            Some(answer) => answer.map_err(ApiError::Rpc),
+            None => Ok(crate::connect::short_reply("K7QM-3XWD")),
         }
     }
 

@@ -10,7 +10,7 @@
 │   er│ Revoke laptop (dl_cid_3f2a9c1e)?                                │      │
 │     │                                                                 │is    │
 │     │ It deletes the client's 2 pairings and ends its connection now. │      │
-│   fi│ It needs a new pairing code to connect again.                   │hine, │
+│   fi│ It needs a new short pairing code to connect again.             │      │
 │     │                                                                 │      │
 │     │ y revoke   n cancel                                             │      │
 │     └─────────────────────────────────────────────────────────────────┘      │
@@ -36,8 +36,8 @@
 9: 0 darkgray, 4-5 dim, 6 bold yellow, 8-39 bold, 72 bold yellow, 79 darkgray
 10: 0 darkgray, 4-5 dim, 6 bold yellow, 72 bold yellow, 73-74 red, 79 darkgray
 11: 0 darkgray, 4-5 dim, 6 bold yellow, 72 bold yellow, 79 darkgray
-12: 0 darkgray, 4-5 dim, 6 bold yellow, 72 bold yellow, 73-77 bold, 79 darkgray
-13: 0 darkgray, 4-5 dim, 6 bold yellow, 72 bold yellow, 79 darkgray
+12: 0 darkgray, 4-5 dim, 6 bold yellow, 72 bold yellow, 79 darkgray
+13: 0 darkgray, 6 bold yellow, 72 bold yellow, 79 darkgray
 14: 0 darkgray, 6 bold yellow, 8 bold, 9-15 dim, 19 bold, 20-26 dim, 72 bold yellow, 79 darkgray
 15: 0 darkgray, 6-72 bold yellow, 79 darkgray
 16: 0 darkgray, 79 darkgray

@@ -46,8 +46,8 @@
 │   ✓ codegen                             done │                                                                                                        │                                              │
 │   · clean-cache                      not run │ boxes (B)                                                                                              │                                              │
 │                                              │   enter             connect, sign in, pair again or disconnect                                         │                                              │
-│ ▾ infra                                      │   d  f              disconnect the selected box, forget one paired by ticket                           │                                              │
-│   ▾ containers                          2 up │   n  p              connect a new box, show a ticket and a code                                        │                                              │
+│ ▾ infra                                      │   d  f              disconnect the selected box, forget one paired peer to peer                        │                                              │
+│   ▾ containers                          2 up │   n  p              connect a new box, show a pairing code                                             │                                              │
 │     ● localstack                             │   x                 revoke the selected client                                                         │                                              │
 │     ● rabbitmq                               │                                                                                                        │                                              │
 │   ▾ shared                              3 up │ everywhere                                                                                             │                                              │

@@ -2,7 +2,7 @@
 ┌ boxes ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
 │ no boxes yet                                                                                                                                                                                         │
 │                                                                                                                                                                                                      │
-│   n   connect to a box by a ticket, its SSH name or a command                                                                                                                                        │
+│   n   connect to a box with a pairing code, its SSH name or a command                                                                                                                                │
 │                                                                                                                                                                                                      │
 │ A box is another machine that runs devlanes. Its projects show up in the top bar. Their ports and hostnames work on this machine.                                                                    │
 │                                                                                                                                                                                                      │
@@ -23,14 +23,13 @@
 │                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
 │                                                                 ┌ connect a box ───────────────────────────────────────────────────┐                                                                 │
-│                                                                 │ ▌ Reach by   (•) ticket    ( ) SSH name    ( ) command           │                                                                 │
-│                                                                 │   Ticket     paste it here                                       │                                                                 │
+│                                                                 │ ▌ Reach by   (•) pairing code    ( ) SSH name    ( ) command     │                                                                 │
+│                                                                 │   Code       paste it here                                       │                                                                 │
 │                                                                 │   Name       optional, the box's own name if empty               │                                                                 │
 │                                                                 │                                                                  │                                                                 │
-│                                                                 │ Get a ticket on the box: press p in its Boxes view, or run       │                                                                 │
+│                                                                 │ Press p in the box's Boxes view to get a pairing code, or run    │                                                                 │
 │                                                                 │ devlanes daemon pair there.                                      │                                                                 │
-│                                                                 │ devlanes pairs with the box and reaches it peer to peer, without │                                                                 │
-│                                                                 │ SSH.                                                             │                                                                 │
+│                                                                 │ devlanes pairs with the box and connects to it without SSH.      │                                                                 │
 │                                                                 │                                                                  │                                                                 │
 │                                                                 │ tab next field   space switch   enter pair   esc cancel          │                                                                 │
 │                                                                 └──────────────────────────────────────────────────────────────────┘                                                                 │
@@ -53,9 +52,10 @@
 │                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
+│                                                                                                                                                                                                      │
 └──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
 ┌ this machine ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
-│ No other machine connects here yet. Press p for a ticket and a code.                                                                                                                                 │
+│ No other machine connects here yet. Press p for a pairing code.                                                                                                                                      │
 └──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
  n new box   p pair   esc back                                                                                                                                                    ? all keys   q quit
 
@@ -64,7 +64,7 @@
 1: 0 darkgray, 1-7 bold, 8-199 darkgray
 2: 0 darkgray, 2-13 bold, 199 darkgray
 3: 0 darkgray, 199 darkgray
-4: 0 darkgray, 4 bold, 8-62 dim, 199 darkgray
+4: 0 darkgray, 4 bold, 8-70 dim, 199 darkgray
 5: 0 darkgray, 199 darkgray
 6: 0 darkgray, 2-130 dim, 199 darkgray
 7: 0 darkgray, 199 darkgray
@@ -85,17 +85,17 @@
 22: 0 darkgray, 199 darkgray
 23: 0 darkgray, 199 darkgray
 24: 0 darkgray, 66-133 bold yellow, 199 darkgray
-25: 0 darkgray, 66 bold yellow, 68 bold reversed yellow, 69-79 reversed, 80-91 bold yellow, 92-131 reversed, 133 bold yellow, 199 darkgray
+25: 0 darkgray, 66 bold yellow, 68 bold reversed yellow, 69-79 reversed, 80-97 bold yellow, 98-131 reversed, 133 bold yellow, 199 darkgray
 26: 0 darkgray, 66 bold yellow, 68 bold yellow, 81-93 dim italic, 133 bold yellow, 199 darkgray
 27: 0 darkgray, 66 bold yellow, 68 bold yellow, 81-117 dim italic, 133 bold yellow, 199 darkgray
 28: 0 darkgray, 66 bold yellow, 133 bold yellow, 199 darkgray
-29: 0 darkgray, 66 bold yellow, 68-125 dim, 133 bold yellow, 199 darkgray
+29: 0 darkgray, 66 bold yellow, 68-128 dim, 133 bold yellow, 199 darkgray
 30: 0 darkgray, 66 bold yellow, 68-94 dim, 133 bold yellow, 199 darkgray
-31: 0 darkgray, 66 bold yellow, 68-131 dim, 133 bold yellow, 199 darkgray
-32: 0 darkgray, 66 bold yellow, 68-71 dim, 133 bold yellow, 199 darkgray
-33: 0 darkgray, 66 bold yellow, 133 bold yellow, 199 darkgray
-34: 0 darkgray, 66 bold yellow, 68-70 bold, 71-81 dim, 85-89 bold, 90-96 dim, 100-104 bold, 105-109 dim, 113-115 bold, 116-122 dim, 133 bold yellow, 199 darkgray
-35: 0 darkgray, 66-133 bold yellow, 199 darkgray
+31: 0 darkgray, 66 bold yellow, 68-126 dim, 133 bold yellow, 199 darkgray
+32: 0 darkgray, 66 bold yellow, 133 bold yellow, 199 darkgray
+33: 0 darkgray, 66 bold yellow, 68-70 bold, 71-81 dim, 85-89 bold, 90-96 dim, 100-104 bold, 105-109 dim, 113-115 bold, 116-122 dim, 133 bold yellow, 199 darkgray
+34: 0 darkgray, 66-133 bold yellow, 199 darkgray
+35: 0 darkgray, 199 darkgray
 36: 0 darkgray, 199 darkgray
 37: 0 darkgray, 199 darkgray
 38: 0 darkgray, 199 darkgray
@@ -117,6 +117,6 @@
 54: 0 darkgray, 199 darkgray
 55: 0-199 darkgray
 56: 0 darkgray, 1-14 bold, 15-199 darkgray
-57: 0 darkgray, 2-69 dim, 199 darkgray
+57: 0 darkgray, 2-64 dim, 199 darkgray
 58: 0-199 darkgray
 59: 1 bold, 2-12 dim, 13 bold, 14-21 dim, 22-24 bold, 25-32 dim, 178 bold, 179-190 dim, 191 bold, 192-199 dim

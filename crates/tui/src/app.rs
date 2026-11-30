@@ -576,7 +576,8 @@ pub enum Dialog {
     /// `n` or Enter in the boxes view: a new connection, then the attached
     /// `connect` with its prompts.
     Connect(Box<crate::connect::ConnectDialog>),
-    /// `p` in the boxes view: a pairing ticket and code for another machine.
+    /// `p` in the boxes view: a pairing code for another machine, and the
+    /// short one on `s`.
     Pair(crate::connect::PairDialog),
 }
 
@@ -723,7 +724,7 @@ pub enum Msg {
     Key(KeyEvent),
     /// A key that came as part of a paste, as on Windows, where a paste is
     /// key presses ([`crate::keys::in_paste`]): text for the field that
-    /// takes typing, and nothing else, so a pasted ticket never runs key
+    /// takes typing, and nothing else, so a pasted pairing code never runs key
     /// bindings or confirms a dialog.
     PastedKey(KeyEvent),
     Mouse(MouseEvent),
@@ -898,8 +899,8 @@ pub enum Msg {
         generation: u64,
         result: Result<Value, ApiError>,
     },
-    /// [`Effect::MintTicket`] is done.
-    TicketMinted {
+    /// [`Effect::MintShortCode`] is done.
+    ShortCodeMinted {
         generation: u64,
         result: Result<Value, ApiError>,
     },
@@ -999,18 +1000,18 @@ pub enum Effect {
         id: String,
         name: String,
     },
-    /// `connect` for `host` on its own connection, attached until
-    /// [`Effect::ConnectDetach`] or another `Connect`; its events come back
-    /// as [`Msg::ConnectEvent`], its end as [`Msg::ConnectDone`].
+    /// `connect` for `host` with `once` on its own connection, attached
+    /// until [`Effect::ConnectDetach`] or another `Connect`; its events come
+    /// back as [`Msg::ConnectEvent`], its end as [`Msg::ConnectDone`].
     Connect {
         generation: u64,
         host: String,
     },
-    /// `connect` with `ticket` and `name`, attached and answered as
-    /// [`Effect::Connect`] is; the box's name comes with its first state.
-    ConnectTicket {
+    /// `connect` with `p2p_code`, `name` and `once`, attached and answered
+    /// as [`Effect::Connect`] is; the box's name comes with its first state.
+    ConnectP2pCode {
         generation: u64,
-        ticket: crate::connect::TicketText,
+        p2p_code: crate::connect::P2pCodeText,
         name: Option<String>,
     },
     /// The answer to the prompt on `stream_id` of the attached `connect`.
@@ -1040,14 +1041,14 @@ pub enum Effect {
     Forget {
         host: String,
     },
-    /// `remote.pair` for a ticket and a code for the pairing modal
-    /// `generation`, answered with [`Msg::Paired`].
+    /// `remote.pair` for a pairing code for the pairing modal `generation`,
+    /// answered with [`Msg::Paired`].
     Pair {
         generation: u64,
     },
-    /// `remote.pair` for the ticket alone for the pairing modal
-    /// `generation`, answered with [`Msg::TicketMinted`].
-    MintTicket {
+    /// `remote.pair` for a short pairing code for the pairing modal
+    /// `generation`, answered with [`Msg::ShortCodeMinted`].
+    MintShortCode {
         generation: u64,
     },
     /// `remote.use` for lane `lane` (`acme@0`) of box `host`, or of this
@@ -2449,7 +2450,7 @@ impl App {
             Msg::Disconnected { host, result } => {
                 let host = text::clean(&host);
                 match result {
-                    Ok(_) => self.set_notice(format!("disconnected {host}")),
+                    Ok(answer) => self.set_notice(disconnected_notice(&host, &answer)),
                     Err(error) => {
                         self.api_error(&format!("disconnect {host}"), None, error, &mut effects);
                     }
@@ -2459,8 +2460,16 @@ impl App {
             Msg::Forgotten { host, result } => {
                 let host = text::clean(&host);
                 match result {
+                    // A throwaway box's answer says what happened to its
+                    // synced folders, as `disconnect`'s does.
+                    Ok(answer)
+                        if answer.get("removed_synced").is_some()
+                            || answer.get("kept_synced").is_some() =>
+                    {
+                        self.set_notice(disconnected_notice(&host, &answer));
+                    }
                     Ok(_) => self.set_notice(format!(
-                        "forgot {host}; connecting to it again needs a new ticket"
+                        "forgot {host}. Connecting to it again needs a new pairing code."
                     )),
                     Err(error) => {
                         self.api_error(&format!("forget {host}"), None, error, &mut effects);
@@ -2469,7 +2478,7 @@ impl App {
                 self.fetch_boxes(&mut effects);
             }
             // An answer for a modal that closed or was replaced is dropped:
-            // only the open one's ticket and code are still shown as valid.
+            // only the open one's codes are still shown as valid.
             Msg::Paired { generation, result } => {
                 let now = self.now();
                 if let Some(Dialog::Pair(dialog)) = self.dialog.as_mut()
@@ -2479,12 +2488,12 @@ impl App {
                     dialog.answered_at = Some(now);
                 }
             }
-            Msg::TicketMinted { generation, result } => {
+            Msg::ShortCodeMinted { generation, result } => {
                 let now = self.now();
                 if let Some(Dialog::Pair(dialog)) = self.dialog.as_mut()
                     && dialog.generation == generation
                 {
-                    dialog.ticket_answered(result);
+                    dialog.short_answered(result);
                     dialog.answered_at = Some(now);
                 }
             }
@@ -3017,6 +3026,20 @@ impl App {
                 effects.push(Effect::Refresh);
             }
             events::START_ENDED => self.start_ended(&event.data, effects),
+            // A forgotten box's last state: a throwaway box the daemon gave
+            // up on leaves the list, and the notice says so.
+            devlanes_proto::remote::STATE_EVENT
+                if event.data.get("forgotten").and_then(Value::as_bool) == Some(true) =>
+            {
+                let field = |key: &str| event.data.get(key).and_then(Value::as_str);
+                let host = text::clean(field("host").unwrap_or_default());
+                let removed = event.data.get("removed_synced").and_then(Value::as_bool);
+                self.set_notice(forgotten_notice(
+                    &host,
+                    removed == Some(true),
+                    field("kept_synced"),
+                ));
+            }
             // A local lane that starts takes its hostnames back from the box
             // chosen for it, which deletes that choice.
             devlanes_proto::remote::WARNING_EVENT
@@ -4418,9 +4441,9 @@ impl App {
     /// Keys on the boxes view: `j k` and the like move one selection through
     /// the boxes, then this machine's clients; Enter connects, signs in,
     /// pairs or disconnects the selected box by its state, `d` disconnects
-    /// it, `f` forgets a box paired by ticket, `x` revokes the selected
-    /// client, `n` connects a new box and `p` shows a pairing ticket and
-    /// code for another machine.
+    /// it, `f` forgets a box paired peer to peer, `x` revokes the selected
+    /// client, `n` connects a new box and `p` shows a pairing code for
+    /// another machine.
     fn boxes_key(&mut self, key: KeyEvent, effects: &mut Vec<Effect>) {
         let plain = !key
             .modifiers
@@ -4528,10 +4551,10 @@ impl App {
     }
 
     /// Enter on the boxes view: a connected box asks before disconnecting; a
-    /// box paired by ticket that needs pairing again opens the form for its
-    /// new ticket; any other one opens the connect modal, which resumes a
-    /// box waiting for a sign-in, a pairing code or its next try and asks
-    /// its questions.
+    /// box paired peer to peer that needs pairing again opens the form for
+    /// its new pairing code; any other one opens the connect modal, which
+    /// makes one attempt, or resumes a box waiting for a sign-in, a short
+    /// pairing code or its next try, and asks its questions.
     fn box_enter(&mut self, effects: &mut Vec<Effect>) {
         let Some(host) = self.boxes.selected_host() else {
             if self.boxes.part == BoxPart::Clients && self.boxes.clients.current().is_some() {
@@ -4543,9 +4566,9 @@ impl App {
             self.disconnect_prompt();
             return;
         }
-        // A box paired by ticket pairs again only with a new ticket, which
-        // the form takes; the box keeps its name here.
-        if host.by_ticket() && host.state == "needs_pairing" {
+        // A box paired peer to peer pairs again only with a new pairing
+        // code, which the form takes; the box keeps its name here.
+        if host.is_p2p() && host.state == "needs_pairing" {
             self.new_box(effects);
             return;
         }
@@ -4556,7 +4579,7 @@ impl App {
         );
     }
 
-    /// Opens the new connection form on its ticket row, knowing the boxes
+    /// Opens the new connection form on its pairing code row, knowing the boxes
     /// with a link and, once read, the commands config.yaml has.
     fn new_box(&mut self, effects: &mut Vec<Effect>) {
         let mut dialog = Box::<crate::connect::ConnectDialog>::default();
@@ -4589,13 +4612,31 @@ impl App {
     }
 
     /// The confirm dialog for disconnecting the selected box, or why there is
-    /// nothing to disconnect.
+    /// nothing to disconnect. A throwaway box is forgotten with the folders
+    /// synced from it, also when it shows disconnected, so it would stay
+    /// listed for good otherwise.
     fn disconnect_prompt(&mut self) {
         let Some(host) = self.boxes.selected_host() else {
             self.set_notice("select a box to disconnect it".into());
             return;
         };
         let name = text::clean(&host.host);
+        if host.ephemeral {
+            self.dialog = Some(Dialog::Confirm {
+                prompt: format!("Disconnect and forget {name}?"),
+                detail: vec![
+                    "This box was paired as throwaway, so disconnecting forgets it.".into(),
+                    "Folders synced from it are deleted here.".into(),
+                    "To connect again, you need a new pairing code from the box.".into(),
+                ],
+                action: "forget",
+                strict: true,
+                effect: Box::new(Effect::Disconnect {
+                    host: host.host.clone(),
+                }),
+            });
+            return;
+        }
         if matches!(host.state.as_str(), "disconnected" | "stopped") {
             self.set_notice(format!("{name} is not connected"));
             return;
@@ -4614,24 +4655,38 @@ impl App {
         });
     }
 
-    /// The confirm dialog for forgetting the selected box paired by ticket,
-    /// or why it cannot be forgotten. A box that is not connected can be
-    /// forgotten too: that is the usual state of a pairing nobody wants.
+    /// The confirm dialog for forgetting the selected box paired peer to
+    /// peer, or why it cannot be forgotten. A box that is not connected can
+    /// be forgotten too: that is the usual state of a pairing nobody wants.
     fn forget_prompt(&mut self) {
         let Some(host) = self.boxes.selected_host() else {
-            self.set_notice("select a box paired by ticket to forget it".into());
+            self.set_notice("select a box to forget it".into());
             return;
         };
         let name = text::clean(&host.host);
-        if !host.by_ticket() {
-            self.set_notice(format!("{name} is not paired by ticket; d disconnects it"));
+        if !host.is_p2p() {
+            let via = if host.transport.as_deref() == Some("command") {
+                "through a command"
+            } else {
+                "over SSH"
+            };
+            self.set_notice(format!(
+                "f forgets a box paired peer to peer. {name} is reached {via}. Press d to \
+                 disconnect it."
+            ));
             return;
         }
+        let synced = if host.ephemeral {
+            "Folders synced from it are deleted here."
+        } else {
+            "Folders synced from it stay here."
+        };
         self.dialog = Some(Dialog::Confirm {
             prompt: format!("Forget {name}?"),
             detail: vec![
-                "To connect to it again, you need a new ticket from the box.".into(),
-                "Its lanes keep running on the box, and folders synced from it stay here.".into(),
+                "To connect to it again, you need a new pairing code from the box.".into(),
+                "Its lanes keep running on the box.".into(),
+                synced.into(),
             ],
             action: "forget",
             strict: true,
@@ -4641,7 +4696,7 @@ impl App {
         });
     }
 
-    /// Opens the pairing modal and asks for a ticket and a code.
+    /// Opens the pairing modal and asks for a pairing code.
     fn pair(&mut self, effects: &mut Vec<Effect>) {
         self.boxes.pairs += 1;
         let generation = self.boxes.pairs;
@@ -4652,7 +4707,8 @@ impl App {
     }
 
     /// Takes an event of the attached `connect`: a link state, which closes
-    /// the modal once connected, or a prompt, which becomes its question.
+    /// the modal once connected and ends it with the error once failed, or
+    /// a prompt, which becomes its question.
     fn connect_event(&mut self, generation: u64, event: &Event, effects: &mut Vec<Effect>) {
         let Some(Dialog::Connect(dialog)) = self.dialog.as_mut() else {
             return;
@@ -4677,6 +4733,20 @@ impl App {
                     self.dialog = None;
                     effects.push(Effect::ConnectDetach);
                     self.set_notice(notice);
+                    self.fetch_boxes(effects);
+                } else if dialog.link.state == "failed" {
+                    // The one attempt failed and nothing retries; the error
+                    // is worded as the `connect` answer would word it.
+                    let failed = devlanes_proto::RpcError::new(
+                        "remote_failed",
+                        serde_json::json!({
+                            "host": dialog.host,
+                            "message": dialog.link.error.clone().unwrap_or_default(),
+                        }),
+                        1,
+                    );
+                    dialog.step = crate::connect::Step::Failed(words::rpc(&failed));
+                    effects.push(Effect::ConnectDetach);
                     self.fetch_boxes(effects);
                 }
             }
@@ -4714,11 +4784,11 @@ impl App {
             Err(error) => {
                 let mut worded = words::api(&error);
                 // The connection broke before the answer: the box may have
-                // paired and used up the ticket, so the list says first.
+                // paired and used up the pairing code, so the list says first.
                 if dialog.pastes_again() && !matches!(error, ApiError::Rpc(_)) {
                     worded.detail.push(
                         "The pairing may have gone through. Look for the box in the Boxes list \
-                         before you paste the ticket again."
+                         before you paste the pairing code again."
                             .into(),
                     );
                 }
@@ -5000,12 +5070,12 @@ impl App {
             .as_ref()
             .and_then(|list| list.require_pairing)
             != Some(false);
-        // A machine paired by ticket comes back only with a new ticket,
-        // whatever remote.require_pairing says.
+        // A machine paired peer to peer comes back only with a new pairing
+        // code, whatever remote.require_pairing says.
         let again = if client.transport.as_deref() == Some("p2p") {
-            "It needs a new ticket to connect again."
-        } else if required {
             "It needs a new pairing code to connect again."
+        } else if required {
+            "It needs a new short pairing code to connect again."
         } else {
             "remote.require_pairing is false here, so it can reconnect without a code."
         };
@@ -6366,9 +6436,10 @@ impl App {
         if opened_by_paste && matches!(self.dialog, Some(Dialog::Confirm { .. })) {
             self.dialog = None;
         }
-        // `n` opens the form with the ticket row only in the Boxes view.
+        // `n` opens the form with the pairing code row only in the Boxes view.
         let notice = if self.view == View::Boxes {
-            "Pasted text goes only into a text field. To pair with a ticket, press n, then paste it."
+            "Pasted text goes only into a text field. To pair with a pairing code, press n, then \
+             paste it."
         } else {
             "Pasted text goes only into a text field."
         };
@@ -6465,10 +6536,10 @@ impl App {
                     // Before the box is named, the daemon may still be
                     // pairing; it goes on without this modal.
                     self.set_notice(if dialog.host.is_empty() {
-                        "the daemon keeps pairing with the box in the ticket".to_owned()
+                        "the daemon finishes pairing with the box".to_owned()
                     } else {
                         format!(
-                            "{} keeps connecting in the daemon",
+                            "the daemon finishes the attempt to connect {}",
                             text::clean(&dialog.host)
                         )
                     });
@@ -6476,14 +6547,14 @@ impl App {
                 }
             }
             Action::Connect => self.connect_box(dialog, effects),
-            Action::Pair { ticket, name } => {
+            Action::Pair { p2p_code, name } => {
                 self.boxes.connects += 1;
                 dialog.generation = self.boxes.connects;
                 dialog.link = crate::connect::Link::default();
                 dialog.step = Step::Waiting;
-                effects.push(Effect::ConnectTicket {
+                effects.push(Effect::ConnectP2pCode {
                     generation: dialog.generation,
-                    ticket,
+                    p2p_code,
                     name,
                 });
                 self.dialog = Some(Dialog::Connect(dialog));
@@ -6507,10 +6578,10 @@ impl App {
         }
     }
 
-    /// Keys in the pairing modal: `p` gets a new ticket and code, `t` the
-    /// ticket alone when it was not ready, `y` copies the ticket, or the
-    /// code when there is no ticket, `c` the code next to a ticket, `o`
-    /// opens the options while connections are off, the rest closes it.
+    /// Keys in the pairing modal: `p` gets a new pairing code, `s` a short
+    /// pairing code, `y` copies the pairing code, or the short one when
+    /// there is no pairing code, `c` the short one next to a pairing code,
+    /// `o` opens the options while connections are off, the rest closes it.
     /// Each key sends at most one request; drawing and ticks send none.
     fn pair_key(
         &mut self,
@@ -6519,15 +6590,16 @@ impl App {
         effects: &mut Vec<Effect>,
     ) {
         let copied = match key.code {
-            KeyCode::Char('y') => dialog.ticket().or_else(|| dialog.code()),
-            KeyCode::Char('c') if dialog.ticket().is_some() => dialog.code(),
+            KeyCode::Char('y') => dialog.p2p_code().or_else(|| dialog.short_code()),
+            KeyCode::Char('c') if dialog.p2p_code().is_some() => dialog.short_code(),
             _ => None,
         };
-        // Each request mints a ticket and a code and starts this machine's
-        // networking, so a held key or a press while one is out asks nothing.
+        // Each request mints a code, and a pairing code starts this
+        // machine's networking, so a held key or a press while one is out
+        // asks nothing.
         let repeat = key.kind == crate::keys::KeyEventKind::Repeat;
         match key.code {
-            KeyCode::Char('p' | 't') if repeat || dialog.asking() => {
+            KeyCode::Char('p' | 's') if repeat || dialog.asking() => {
                 self.dialog = Some(Dialog::Pair(dialog));
             }
             KeyCode::Char('p') if dialog.too_soon(self.now()) => {
@@ -6541,9 +6613,9 @@ impl App {
                 }
                 self.dialog = Some(Dialog::Pair(dialog));
             }
-            KeyCode::Char('t') => {
-                if dialog.fetch_ticket() {
-                    effects.push(Effect::MintTicket {
+            KeyCode::Char('s') => {
+                if dialog.ask_short() {
+                    effects.push(Effect::MintShortCode {
                         generation: dialog.generation,
                     });
                 }
@@ -8644,19 +8716,68 @@ impl PasteGuard {
 }
 
 /// The notice once the connect modal's box connected: `connected to acme`,
-/// or for a pairing by ticket the name the box is kept under, since the box
-/// chose it and it may differ from what was typed.
+/// or after pairing the name the box is kept under, since the box chose it
+/// and it may differ from what was typed.
 fn connected_notice(dialog: &crate::connect::ConnectDialog) -> String {
     let name = text::clean(&dialog.host);
     match &dialog.paired {
         Some(paired) if paired.name_ignored => format!(
-            "connected to {name}, its name from an earlier pairing; the name you typed was ignored"
+            "connected to {name}, its name from an earlier pairing. The name you typed was ignored."
         ),
         Some(paired) if paired.kept => {
             format!("connected to {name}, its name from an earlier pairing")
         }
         Some(_) => format!("paired and connected to {name}"),
         None => format!("connected to {name}"),
+    }
+}
+
+/// The notice once `disconnect` for `host` answered: a throwaway box was
+/// forgotten, and its synced folders were deleted or kept, with why.
+fn disconnected_notice(host: &str, answer: &Value) -> String {
+    let names = |key: &str| {
+        answer
+            .get(key)
+            .and_then(Value::as_array)
+            .is_some_and(|list| list.iter().any(|name| name.as_str() == Some(host)))
+    };
+    if !names("forgotten") {
+        return format!("disconnected {host}");
+    }
+    let kept = answer
+        .get("kept_synced")
+        .and_then(Value::as_array)
+        .and_then(|list| {
+            list.iter()
+                .find(|kept| kept.get("host").and_then(Value::as_str) == Some(host))
+        })
+        .map(|kept| {
+            kept.get("reason")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+        });
+    forgotten_notice(host, names("removed_synced"), kept)
+}
+
+/// The notice once box `host` is forgotten: its synced folders were
+/// deleted (`removed`), kept for `kept`'s reason, or there were none.
+fn forgotten_notice(host: &str, removed: bool, kept: Option<&str>) -> String {
+    if removed {
+        return format!("forgot {host} and deleted the folders synced from it");
+    }
+    match kept {
+        Some("name_held") => {
+            format!("forgot {host}. Its synced folders stay: another box has that name.")
+        }
+        Some("removal_failed") => format!(
+            "forgot {host}. Its synced folders could not be deleted. devlanes daemon logs has \
+             the reason."
+        ),
+        Some(reason) => format!(
+            "forgot {host}. Its synced folders stay ({}).",
+            text::clean(reason)
+        ),
+        None => format!("forgot {host}"),
     }
 }
 

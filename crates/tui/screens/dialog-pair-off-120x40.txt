@@ -2,7 +2,7 @@
 ┌ boxes ───────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
 │ no boxes yet                                                                                                         │
 │                                                                                                                      │
-│   n   connect to a box by a ticket, its SSH name or a command                                                        │
+│   n   connect to a box with a pairing code, its SSH name or a command                                                │
 │                                                                                                                      │
 │ A box is another machine that runs devlanes. Its projects show up in the top bar. Their ports and hostnames work on  │
 │ this machine.                                                                                                        │
@@ -44,7 +44,7 @@
 1: 0 darkgray, 1-7 bold, 8-119 darkgray
 2: 0 darkgray, 2-13 bold, 119 darkgray
 3: 0 darkgray, 119 darkgray
-4: 0 darkgray, 4 bold, 8-62 dim, 119 darkgray
+4: 0 darkgray, 4 bold, 8-70 dim, 119 darkgray
 5: 0 darkgray, 119 darkgray
 6: 0 darkgray, 2-116 dim, 119 darkgray
 7: 0 darkgray, 2-14 dim, 119 darkgray

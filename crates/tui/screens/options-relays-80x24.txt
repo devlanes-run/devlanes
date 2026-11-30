@@ -9,10 +9,10 @@
 │ │   proxy.via                        true│ https://relay.example.invalid   │a│
 │ │   proxy.server_timing              true│                                 │ │
 │ │   hostnames.resolver          localhost│ remote.relays                   │a│
-│ │   hostnames.hosts_fi…           default│ Relays for boxes paired by      │ │
-│ │   hostnames.tld                 default│ ticket. A relay helps two       │a│
+│ │   hostnames.hosts_fi…           default│ Relays for peer-to-peer         │ │
+│ │   hostnames.tld                 default│ connections. A relay helps two  │a│
 │ │   ports.range               20000-32767│ machines find each other and    │ │
-│ │   tls.ca                       devlanes│ open a direct connection;       │a│
+│ │   tls.ca                       devlanes│ open a direct connection.       │a│
 │ │   tls.trust                        none│ devlanes does not keep a        │ │
 │ │   remote.allow_conne…              true│ connection going through it.    │a│
 │ │   remote.start_daemon              true│ Defaults to                     │ │

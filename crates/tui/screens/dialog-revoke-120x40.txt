@@ -18,7 +18,7 @@
 │   proxy     this machine│ Revoke laptop (dl_cid_3f2a9c1e)?                                │                          │
 │   mirror    1 lane · no │                                                                 │                          │
 │                         │ It deletes the client's 2 pairings and ends its connection now. │                          │
-│ ! gpu                   │ It needs a new pairing code to connect again.                   │    needs a sign-in · ssh │
+│ ! gpu                   │ It needs a new short pairing code to connect again.             │    needs a sign-in · ssh │
 │   link      waiting for │                                                                 │                          │
 │   error     ssh to gpu f│ y revoke   n cancel                                             │                          │
 │   fix       enter signs └─────────────────────────────────────────────────────────────────┘                          │
@@ -27,7 +27,7 @@
 │   link      failed, so nothing is mirrored                                                                           │
 │   error     box studio has not been reachable for 24 hours, so devlanes stopped trying. Run devlanes remote connect  │
 │             studio once it is back.                                                                                  │
-│   fix       enter connects again; if the box no longer accepts this machine, n pairs it with a new ticket            │
+│   fix       enter connects again, or n pairs with a new pairing code                                                 │
 │                                                                                                                      │
 │                                                                                                                      │
 │                                                                                                                      │
@@ -69,7 +69,7 @@
 26: 0 darkgray, 4-13 dim, 14-43 red, 119 darkgray
 27: 0 darkgray, 4-13 dim, 14-116 red, 119 darkgray
 28: 0 darkgray, 4-13 dim, 14-36 red, 119 darkgray
-29: 0 darkgray, 4-13 dim, 14-106 bold, 119 darkgray
+29: 0 darkgray, 4-13 dim, 14-69 bold, 119 darkgray
 30: 0 darkgray, 119 darkgray
 31: 0 darkgray, 119 darkgray
 32: 0 darkgray, 119 darkgray

@@ -2,24 +2,24 @@
 ┌ boxes ───────────────────────────────────────────────────────────────────────┐
 │ no boxes yet                                                                 │
 │                                                                              │
-│   n   connect to a box by a ticket, its SSH name or a command                │
+│   n   connect to a box with a pairing code, its SSH name or a command        │
 │                                                                              │
 │ A bo┌ connect a box ───────────────────────────────────────────────────┐ top │
-│ bar.│ ▌ Reach by   (•) ticket    ( ) SSH name    ( ) command           │     │
-│     │   Ticket     paste it here                                       │     │
+│ bar.│ ▌ Reach by   (•) pairing code    ( ) SSH name    ( ) command     │     │
+│     │   Code       paste it here                                       │     │
 │     │   Name       optional, the box's own name if empty               │     │
 │     │                                                                  │     │
-│     │ Get a ticket on the box: press p in its Boxes view, or run       │     │
+│     │ Press p in the box's Boxes view to get a pairing code, or run    │     │
 │     │ devlanes daemon pair there.                                      │     │
-│     │ devlanes pairs with the box and reaches it peer to peer, without │     │
-│     │ SSH.                                                             │     │
+│     │ devlanes pairs with the box and connects to it without SSH.      │     │
 │     │                                                                  │     │
 │     │ tab next field   space switch   enter pair   esc cancel          │     │
 │     └──────────────────────────────────────────────────────────────────┘     │
 │                                                                              │
+│                                                                              │
 └──────────────────────────────────────────────────────────────────────────────┘
 ┌ this machine ────────────────────────────────────────────────────────────────┐
-│ No other machine connects here yet. Press p for a ticket and a code.         │
+│ No other machine connects here yet. Press p for a pairing code.              │
 └──────────────────────────────────────────────────────────────────────────────┘
  n new box   p pair   esc back                            ? all keys   q quit
 
@@ -28,23 +28,23 @@
 1: 0 darkgray, 1-7 bold, 8-79 darkgray
 2: 0 darkgray, 2-13 bold, 79 darkgray
 3: 0 darkgray, 79 darkgray
-4: 0 darkgray, 4 bold, 8-62 dim, 79 darkgray
+4: 0 darkgray, 4 bold, 8-70 dim, 79 darkgray
 5: 0 darkgray, 79 darkgray
 6: 0 darkgray, 2-5 dim, 6-73 bold yellow, 74-77 dim, 79 darkgray
-7: 0 darkgray, 2-5 dim, 6 bold yellow, 8 bold reversed yellow, 9-19 reversed, 20-31 bold yellow, 32-71 reversed, 73 bold yellow, 79 darkgray
+7: 0 darkgray, 2-5 dim, 6 bold yellow, 8 bold reversed yellow, 9-19 reversed, 20-37 bold yellow, 38-71 reversed, 73 bold yellow, 79 darkgray
 8: 0 darkgray, 6 bold yellow, 8 bold yellow, 21-33 dim italic, 73 bold yellow, 79 darkgray
 9: 0 darkgray, 6 bold yellow, 8 bold yellow, 21-57 dim italic, 73 bold yellow, 79 darkgray
 10: 0 darkgray, 6 bold yellow, 73 bold yellow, 79 darkgray
-11: 0 darkgray, 6 bold yellow, 8-65 dim, 73 bold yellow, 79 darkgray
+11: 0 darkgray, 6 bold yellow, 8-68 dim, 73 bold yellow, 79 darkgray
 12: 0 darkgray, 6 bold yellow, 8-34 dim, 73 bold yellow, 79 darkgray
-13: 0 darkgray, 6 bold yellow, 8-71 dim, 73 bold yellow, 79 darkgray
-14: 0 darkgray, 6 bold yellow, 8-11 dim, 73 bold yellow, 79 darkgray
-15: 0 darkgray, 6 bold yellow, 73 bold yellow, 79 darkgray
-16: 0 darkgray, 6 bold yellow, 8-10 bold, 11-21 dim, 25-29 bold, 30-36 dim, 40-44 bold, 45-49 dim, 53-55 bold, 56-62 dim, 73 bold yellow, 79 darkgray
-17: 0 darkgray, 6-73 bold yellow, 79 darkgray
+13: 0 darkgray, 6 bold yellow, 8-66 dim, 73 bold yellow, 79 darkgray
+14: 0 darkgray, 6 bold yellow, 73 bold yellow, 79 darkgray
+15: 0 darkgray, 6 bold yellow, 8-10 bold, 11-21 dim, 25-29 bold, 30-36 dim, 40-44 bold, 45-49 dim, 53-55 bold, 56-62 dim, 73 bold yellow, 79 darkgray
+16: 0 darkgray, 6-73 bold yellow, 79 darkgray
+17: 0 darkgray, 79 darkgray
 18: 0 darkgray, 79 darkgray
 19: 0-79 darkgray
 20: 0 darkgray, 1-14 bold, 15-79 darkgray
-21: 0 darkgray, 2-69 dim, 79 darkgray
+21: 0 darkgray, 2-64 dim, 79 darkgray
 22: 0-79 darkgray
 23: 1 bold, 2-12 dim, 13 bold, 14-21 dim, 22-24 bold, 25-32 dim, 58 bold, 59-70 dim, 71 bold, 72-79 dim

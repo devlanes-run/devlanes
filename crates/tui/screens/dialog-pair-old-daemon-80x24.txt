@@ -2,24 +2,24 @@
 ┌ boxes ───────────────────────────────────────────────────────────────────────┐
 │ no boxes yet                                                                 │
 │                                                                              │
-│   n ┌ pairing code ───────────────────────────────────────────────────┐      │
-│     │ No ticket: the devlanes daemon running here is older than this  │      │
-│ A bo│ devlanes and makes no tickets. Close this, then press D, then R │e top │
-│ bar.│ to restart it.                                                  │      │
-│     │                                                                 │      │
-│     │                            K7QM-3XWD                            │      │
-│     │                It works once and expires in 10m.                │      │
-│     │                                                                 │      │
-│     │ On the other machine, run                                       │      │
-│     │   devlanes remote connect <box> --code K7QM-3XWD                │      │
-│     │ <box> is this machine's SSH name there.                         │      │
-│     │ Or press n in its Boxes view and type the code.                 │      │
-│     │                                                                 │      │
-│     │ y copy code   p new code   esc close                            │      │
-│     └─────────────────────────────────────────────────────────────────┘      │
+│   n   connect to a box with a pairing code, its SSH name or a command        │
+│                                                                              │
+│ A box is another machine that runs devlanes. Its projects show up in the top │
+│ bar. ┌ pair another machine ─────────────────────────────────────────┐       │
+│      │ No pairing code: the daemon running here is older than this   │       │
+│      │ devlanes.                                                     │       │
+│      │ Close this, then press D, then R to restart it.               │       │
+│      │                                                               │       │
+│      │ A machine that reaches this one over SSH or through a command │       │
+│      │ needs a short pairing code. Press s to get one.               │       │
+│      │                                                               │       │
+│      │ s short code   p new code   esc close                         │       │
+│      └───────────────────────────────────────────────────────────────┘       │
+│                                                                              │
+│                                                                              │
 └──────────────────────────────────────────────────────────────────────────────┘
 ┌ this machine ────────────────────────────────────────────────────────────────┐
-│ No other machine connects here yet. Press p for a ticket and a code.         │
+│ No other machine connects here yet. Press p for a pairing code.              │
 └──────────────────────────────────────────────────────────────────────────────┘
  n new box   p pair   esc back                            ? all keys   q quit
 
@@ -28,23 +28,23 @@
 1: 0 darkgray, 1-7 bold, 8-79 darkgray
 2: 0 darkgray, 2-13 bold, 79 darkgray
 3: 0 darkgray, 79 darkgray
-4: 0 darkgray, 4 bold, 6-72 bold yellow, 79 darkgray
-5: 0 darkgray, 6 bold yellow, 8-69 yellow, 72 bold yellow, 79 darkgray
-6: 0 darkgray, 2-5 dim, 6 bold yellow, 8-70 yellow, 72 bold yellow, 73-77 dim, 79 darkgray
-7: 0 darkgray, 2-5 dim, 6 bold yellow, 8-21 yellow, 72 bold yellow, 79 darkgray
-8: 0 darkgray, 6 bold yellow, 72 bold yellow, 79 darkgray
-9: 0 darkgray, 6 bold yellow, 35-43 bold yellow, 72 bold yellow, 79 darkgray
-10: 0 darkgray, 6 bold yellow, 23-55 dim, 72 bold yellow, 79 darkgray
-11: 0 darkgray, 6 bold yellow, 72 bold yellow, 79 darkgray
-12: 0 darkgray, 6 bold yellow, 72 bold yellow, 79 darkgray
-13: 0 darkgray, 6 bold yellow, 8-55 bold, 72 bold yellow, 79 darkgray
-14: 0 darkgray, 6 bold yellow, 8-46 dim, 72 bold yellow, 79 darkgray
-15: 0 darkgray, 6 bold yellow, 8-54 dim, 72 bold yellow, 79 darkgray
-16: 0 darkgray, 6 bold yellow, 72 bold yellow, 79 darkgray
-17: 0 darkgray, 6 bold yellow, 8 bold, 9-18 dim, 22 bold, 23-31 dim, 35-37 bold, 38-43 dim, 72 bold yellow, 79 darkgray
-18: 0 darkgray, 6-72 bold yellow, 79 darkgray
+4: 0 darkgray, 4 bold, 8-70 dim, 79 darkgray
+5: 0 darkgray, 79 darkgray
+6: 0 darkgray, 2-77 dim, 79 darkgray
+7: 0 darkgray, 2-6 dim, 7-71 bold yellow, 79 darkgray
+8: 0 darkgray, 7 bold yellow, 9-67 yellow, 71 bold yellow, 79 darkgray
+9: 0 darkgray, 7 bold yellow, 9-17 yellow, 71 bold yellow, 79 darkgray
+10: 0 darkgray, 7 bold yellow, 9-55 dim, 71 bold yellow, 79 darkgray
+11: 0 darkgray, 7 bold yellow, 71 bold yellow, 79 darkgray
+12: 0 darkgray, 7 bold yellow, 9-69 dim, 71 bold yellow, 79 darkgray
+13: 0 darkgray, 7 bold yellow, 9-55 dim, 71 bold yellow, 79 darkgray
+14: 0 darkgray, 7 bold yellow, 71 bold yellow, 79 darkgray
+15: 0 darkgray, 7 bold yellow, 9 bold, 10-20 dim, 24 bold, 25-33 dim, 37-39 bold, 40-45 dim, 71 bold yellow, 79 darkgray
+16: 0 darkgray, 7-71 bold yellow, 79 darkgray
+17: 0 darkgray, 79 darkgray
+18: 0 darkgray, 79 darkgray
 19: 0-79 darkgray
 20: 0 darkgray, 1-14 bold, 15-79 darkgray
-21: 0 darkgray, 2-69 dim, 79 darkgray
+21: 0 darkgray, 2-64 dim, 79 darkgray
 22: 0-79 darkgray
 23: 1 bold, 2-12 dim, 13 bold, 14-21 dim, 22-24 bold, 25-32 dim, 58 bold, 59-70 dim, 71 bold, 72-79 dim

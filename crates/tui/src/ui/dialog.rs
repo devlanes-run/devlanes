@@ -106,9 +106,9 @@ const KEYS: &[(&str, &[(&str, &str)])] = &[
             ("enter", "connect, sign in, pair again or disconnect"),
             (
                 "d  f",
-                "disconnect the selected box, forget one paired by ticket",
+                "disconnect the selected box, forget one paired peer to peer",
             ),
-            ("n  p", "connect a new box, show a ticket and a code"),
+            ("n  p", "connect a new box, show a pairing code"),
             ("x", "revoke the selected client"),
         ],
     ),

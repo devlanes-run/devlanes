@@ -685,17 +685,17 @@ fn listed(lab: &Lab, name: &str) -> Result<Option<serde_json::Value>> {
 }
 
 /// On Windows a paste reaches the TUI as key presses, which ConPTY makes
-/// from the bytes written here. A ticket pasted into the Boxes view, with a
-/// connected box paired by ticket selected, and pasted again into the
-/// question its `d` opens, and `dy` written at once, must leave the box
+/// from the bytes written here. A pairing code pasted into the Boxes view,
+/// with a connected box paired peer to peer selected, and pasted again into
+/// the question its `d` opens, and `dy` written at once, must leave the box
 /// connected and paired on both sides and must not make the client's daemon
-/// issue a ticket, as a pasted `p` would. What runs depends on how ConPTY
-/// and the TUI split the paste into reads, so this runs by hand, before a
-/// release or after a change to how the TUI reads keys.
+/// issue a pairing code, as a pasted `p` would. What runs depends on how
+/// ConPTY and the TUI split the paste into reads, so this runs by hand,
+/// before a release or after a change to how the TUI reads keys.
 #[cfg(windows)]
 #[test]
 #[ignore = "needs a Windows console; timing-dependent; see CONTRIBUTING.md, End-to-end tests"]
-fn a_pasted_ticket_answers_no_question() -> Result<()> {
+fn a_pasted_p2p_code_answers_no_question() -> Result<()> {
     const NO_RELAYS: &str = "remote:\n  relays: []\n  port_mapping: false\n";
     let with_no_relays = |lab: &Lab| -> Result<()> {
         let config = lab.home().join("config.yaml");
@@ -708,14 +708,14 @@ fn a_pasted_ticket_answers_no_question() -> Result<()> {
     with_no_relays(&boxed)?;
     let client = Lab::new("two-services", BUDGET)?;
     with_no_relays(&client)?;
-    let ticket = |lab: &Lab| -> Result<String> {
-        let pair = lab.json(lab.repo(), &["daemon", "pair", "--ticket"])?;
-        pair["ticket"]
+    let p2p_code = |lab: &Lab| -> Result<String> {
+        let pair = lab.json(lab.repo(), &["daemon", "pair"])?;
+        pair["p2p_code"]
             .as_str()
             .map(str::to_owned)
-            .ok_or_else(|| Error::Unexpected(format!("no ticket: {pair}")))
+            .ok_or_else(|| Error::Unexpected(format!("no pairing code: {pair}")))
     };
-    let first = ticket(&boxed)?;
+    let first = p2p_code(&boxed)?;
     let connected = client.json(
         client.repo(),
         &["remote", "connect", &first, "--background"],
@@ -735,18 +735,19 @@ fn a_pasted_ticket_answers_no_question() -> Result<()> {
     tui.wait_for_text("api")?;
     tui.keys(b"B")?;
     tui.wait_for_text(&name)?;
-    // What a user pastes: a fresh ticket, which the box keeps open meanwhile,
-    // as `y` copies it, with no line break.
-    let pasted = ticket(&boxed)?;
-    // A pasted `p` asks the client's daemon for a ticket, and a later letter
-    // may close the modal again, so the daemon's log tells, not the screen.
+    // What a user pastes: a fresh pairing code, which the box keeps valid
+    // meanwhile, as `y` copies it, with no line break.
+    let pasted = p2p_code(&boxed)?;
+    // A pasted `p` asks the client's daemon for a pairing code, and a later
+    // letter may close the modal again, so the daemon's log tells, not the
+    // screen.
     let daemon_log = client.home().join("logs").join("daemon.log");
-    let asked_for_a_ticket = || {
+    let asked_for_a_p2p_code = || {
         std::fs::read_to_string(&daemon_log)
             .unwrap_or_default()
-            .contains("issued a pairing")
+            .contains("issued a pairing code")
     };
-    // Six pastes of a ticket, every other one into an open question, then
+    // Six pastes of a pairing code, every other one into an open question, then
     // `dy` in one write: the question `d` opens and the `y` that answers it,
     // which confirms it whenever the guards are off.
     for round in 1..=7 {
@@ -776,9 +777,9 @@ fn a_pasted_ticket_answers_no_question() -> Result<()> {
                 "round {round}: the box has no paired client: {clients}\n{screen}"
             )));
         }
-        if asked_for_a_ticket() {
+        if asked_for_a_p2p_code() {
             return Err(Error::Unexpected(format!(
-                "round {round}: the paste asked the daemon for a ticket\n{screen}"
+                "round {round}: the paste asked the daemon for a pairing code\n{screen}"
             )));
         }
         // A question still open is declined with a typed `n`, after a pause;

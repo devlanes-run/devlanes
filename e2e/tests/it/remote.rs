@@ -1,8 +1,8 @@
-//! `devlanes remote connect` to a box reached by a command or paired by
-//! ticket, and sessions the test opens itself. The box is a second lab on
+//! `devlanes remote connect` to a box reached peer to peer or through a
+//! command, and sessions the test opens itself. The box is a second lab on
 //! this machine. A command box runs a real `devlanes tunnel --stdio` with
 //! that lab's home, on Windows through PowerShell or cmd.exe, as sshd runs
-//! it on a Windows box; a box paired by ticket is reached peer to peer.
+//! it on a Windows box.
 
 use std::ffi::OsString;
 use std::sync::Arc;
@@ -72,10 +72,10 @@ fn ps_quote(value: &str) -> String {
     format!("'{}'", value.replace('\'', "''"))
 }
 
-/// A one-time code from `daemon pair` on `boxed`, as its plain output prints
-/// it for scripts: the code alone.
+/// A short pairing code from `daemon pair --short` on `boxed`, as its plain
+/// output prints it for scripts: the code alone.
 fn pairing_code(boxed: &Lab) -> Result<String> {
-    let mut pair = boxed.command(boxed.repo(), &["daemon", "pair"])?;
+    let mut pair = boxed.command(boxed.repo(), &["daemon", "pair", "--short"])?;
     pair.env("DEVLANES_OUTPUT", "plain");
     let output = boxed.run(pair, Duration::from_secs(60))?;
     output.expect_code(0)?;
@@ -87,7 +87,7 @@ fn pairing_code(boxed: &Lab) -> Result<String> {
 }
 
 /// A box in `remote.boxes` connects through its command once paired with a
-/// code from `daemon pair`: the client mirrors the box lane's ports, `remote
+/// short code from `daemon pair --short`: the client mirrors the box lane's ports, `remote
 /// ls` shows the command transport, and the box lists the client as paired
 /// and connected. `daemon revoke` on the box ends the tunnel and leaves the
 /// client waiting in `needs_pairing`; a new code connects it again, and
@@ -199,14 +199,14 @@ fn add_config(lab: &Lab, yaml: &str) -> Result<()> {
     Ok(())
 }
 
-/// Two daemons pair by ticket peer to peer, with no relay, no address
-/// lookup and no port mapping, so nothing outside this machine is
-/// contacted, the router included: the client reaches the box at the
-/// ticket's addresses, keeps it under the box's name and mirrors its api
-/// port, and a request through the client's proxy reaches the box's api
-/// process. Forgetting the box deletes its pairing.
+/// Two daemons pair peer to peer with no relay, no address lookup and no
+/// port mapping, so nothing outside this machine is contacted, the router
+/// included. The client reaches the box at the addresses in the pairing
+/// code, keeps it under the box's name and mirrors its api port. A request
+/// through the client's proxy reaches the box's api process. Forgetting the
+/// box deletes its pairing.
 #[test]
-fn two_daemons_pair_by_ticket() -> Result<()> {
+fn two_daemons_pair_peer_to_peer() -> Result<()> {
     const NO_RELAYS: &str = "remote:\n  relays: []\n  port_mapping: false\n";
     let boxed = Lab::new("two-services", BUDGET)?;
     add_config(&boxed, NO_RELAYS)?;
@@ -224,28 +224,27 @@ fn two_daemons_pair_by_ticket() -> Result<()> {
     let client = Lab::without_config(BUDGET)?;
     add_config(&client, NO_RELAYS)?;
 
-    // The ticket alone: with a code too, the daemon waits only a second for
-    // it, which the first bind on a slow runner can take.
-    let pair = boxed.json(boxed.repo(), &["daemon", "pair", "--ticket"])?;
-    let Some(ticket) = pair["ticket"].as_str().map(str::to_owned) else {
+    let pair = boxed.json(boxed.repo(), &["daemon", "pair"])?;
+    let Some(p2p_code) = pair["p2p_code"].as_str().map(str::to_owned) else {
         return Err(Error::Unexpected(format!(
-            "daemon pair --ticket printed no ticket: {pair}"
+            "daemon pair printed no pairing code: {pair}"
         )));
     };
     // Without a relay the addresses are the only way to the box, and a dial
     // with none fails as unreachable, which would point at the box instead.
-    let parsed = devlanes_transport::Ticket::parse(&ticket)
-        .map_err(|error| Error::Unexpected(format!("daemon pair printed a bad ticket: {error}")))?;
+    let parsed = devlanes_transport::P2pCode::parse(&p2p_code).map_err(|error| {
+        Error::Unexpected(format!("daemon pair printed a bad pairing code: {error}"))
+    })?;
     if parsed.addr.direct.is_empty() {
         return Err(Error::Unexpected(
-            "the ticket has no direct address on this runner: iroh found no usable network \
-             interface"
+            "the pairing code has no direct address on this runner: iroh found no usable \
+             network interface"
                 .into(),
         ));
     }
     let connected = client.json(
         client.repo(),
-        &["remote", "connect", &ticket, "--background"],
+        &["remote", "connect", &p2p_code, "--background"],
     )?;
     assert_eq!(connected["state"], "connected", "{connected}");
     assert_eq!(connected["paired"]["kept"], false, "{connected}");

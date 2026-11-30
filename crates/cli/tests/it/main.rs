@@ -281,39 +281,40 @@ fn entire_command_inventory_builds_actions() {
     }
 }
 
-/// `daemon pair` asks for a ticket, which opens a listener on the box, except
-/// in plain output, which scripts read as the code alone; `--ticket` and
-/// `--ephemeral` ask for the ticket alone in every mode.
+/// `daemon pair` asks for a pairing code in every output mode, plain output
+/// included. `--short` asks for the short pairing code, which opens no
+/// listener on the box. `--ephemeral` marks the pairing code and cannot go
+/// with `--short`.
 #[test]
-fn daemon_pair_asks_for_a_ticket_except_in_plain_output() {
+fn daemon_pair_asks_for_a_p2p_code_unless_short() {
     let params = |args: &[&str], mode: OutputMode| {
         let cli = Cli::try_parse_from(args).expect("parses");
         request(action(&cli, &runtime(&cli, mode))).params
     };
-    let pair = ["devlanes", "daemon", "pair"];
-    assert_eq!(params(&pair, OutputMode::Plain), json!({}));
-    for mode in [OutputMode::Human, OutputMode::Agent, OutputMode::Json] {
+    let modes = [
+        OutputMode::Plain,
+        OutputMode::Human,
+        OutputMode::Agent,
+        OutputMode::Json,
+    ];
+    for mode in modes {
         assert_eq!(
-            params(&pair, mode),
-            json!({"ticket": true, "ephemeral": false, "code": true}),
+            params(&["devlanes", "daemon", "pair"], mode),
+            json!({"p2p_code": true, "ephemeral": false}),
             "{mode:?}"
         );
-    }
-    let alone = json!({"ticket": true, "ephemeral": false, "code": false});
-    for mode in [OutputMode::Plain, OutputMode::Human] {
         assert_eq!(
-            params(&["devlanes", "daemon", "pair", "--ticket"], mode),
-            alone
+            params(&["devlanes", "daemon", "pair", "--short"], mode),
+            json!({}),
+            "{mode:?}"
         );
-    }
-    // A throwaway box gets a ticket alone: a code means nothing for it.
-    for mode in [OutputMode::Plain, OutputMode::Human, OutputMode::Agent] {
         assert_eq!(
             params(&["devlanes", "daemon", "pair", "--ephemeral"], mode),
-            json!({"ticket": true, "ephemeral": true, "code": false}),
+            json!({"p2p_code": true, "ephemeral": true}),
             "{mode:?}"
         );
     }
+    assert!(Cli::try_parse_from(["devlanes", "daemon", "pair", "--short", "--ephemeral"]).is_err());
 }
 
 /// Only `doctor --p2p` asks the daemon to check the network, which contacts
@@ -331,13 +332,14 @@ fn only_doctor_p2p_asks_for_the_network_check() {
     assert_eq!(params(&["devlanes", "doctor"]), json!({}));
 }
 
-/// `remote connect` sends a ticket as `ticket`, never as an SSH destination,
-/// also with quotes, backticks or whitespace around it, and anything else
-/// as `host`; a code with a ticket, a name without one, or a ticket cut
-/// short is a usage error, and a usage error never quotes ticket text.
+/// `remote connect` sends a pairing code as `p2p_code`, never as an SSH
+/// destination, also with quotes, backticks or whitespace around it, and
+/// anything else as `host`. A short code with a pairing code, a pairing code
+/// given to `--code`, a name without a pairing code, or a pairing code cut
+/// short is a usage error. A usage error never quotes pairing code text.
 #[test]
-fn remote_connect_tells_a_ticket_from_a_box_name() {
-    let ticket = format!("DLP1{}", "example".repeat(10));
+fn remote_connect_tells_a_p2p_code_from_a_box_name() {
+    let p2p_code = format!("DLP1{}", "example".repeat(10));
     let sent = |args: &[&str]| {
         let mut line = vec!["devlanes", "remote", "connect"];
         line.extend(args);
@@ -349,36 +351,49 @@ fn remote_connect_tells_a_ticket_from_a_box_name() {
         )
     };
     let params = |args: &[&str]| request(sent(args).expect("action")).params;
-    let paired = params(&[&ticket, "--name", "acme"]);
+    let paired = params(&[&p2p_code, "--name", "acme"]);
     assert_eq!(
-        (&paired["ticket"], &paired["name"]),
-        (&json!(ticket), &json!("acme"))
+        (&paired["p2p_code"], &paired["name"]),
+        (&json!(p2p_code), &json!("acme"))
     );
     assert!(paired.get("host").is_none(), "{paired}");
     // Copied from Markdown or a terminal, with what came along.
     for wrapped in [
-        format!("`{ticket}`"),
-        format!("\"{ticket}\" "),
-        format!(" '{ticket}'\n"),
+        format!("`{p2p_code}`"),
+        format!("\"{p2p_code}\" "),
+        format!(" '{p2p_code}'\n"),
     ] {
-        assert_eq!(params(&[&wrapped])["ticket"], ticket.as_str(), "{wrapped}");
+        assert_eq!(
+            params(&[&wrapped])["p2p_code"],
+            p2p_code.as_str(),
+            "{wrapped}"
+        );
     }
-    // As long as a ticket, but not one; and the prefix alone.
+    // As long as a pairing code, but not one; and the prefix alone.
     let host = format!("user@{}.example.invalid", "a".repeat(70));
     for name in ["acme", "dlp1abc", host.as_str()] {
         let params = params(&[name]);
         assert_eq!(params["host"], name);
-        assert!(params.get("ticket").is_none(), "{params}");
+        assert!(params.get("p2p_code").is_none(), "{params}");
     }
-    assert!(sent(&[&ticket, "--code", "K7QM-3XWD"]).is_err());
+    assert!(sent(&[&p2p_code, "--code", "K7QM-3XWD"]).is_err());
     assert!(sent(&["acme", "--name", "other"]).is_err());
-    // A ticket cut short never becomes an SSH host.
+    // A pairing code given where the short one goes never reaches the box,
+    // where it would count as a wrong short code.
+    let Err(misplaced) = sent(&["acme", "--code", &p2p_code]) else {
+        panic!("a pairing code as --code is refused");
+    };
+    assert!(
+        misplaced.to_string().contains("this is a pairing code"),
+        "{misplaced}"
+    );
+    // A pairing code cut short never becomes an SSH host.
     let cut = format!("dlp1{}", "a2b3".repeat(10));
     assert!(sent(&[&cut]).is_err(), "{cut}");
     // An SSH alias or remote.boxes key that starts like one is a name.
     assert_eq!(params(&["dlp1productionbox"])["host"], "dlp1productionbox");
-    // A ticket split by a paste: clap quotes the second half, shown as
-    // `<ticket>` in the error.
+    // A pairing code split by a paste: clap quotes the second half, shown as
+    // `<pairing-code>` in the error.
     let half = "example".repeat(10);
     let args: Vec<String> = ["remote", "connect", "dlp1abc", half.as_str()]
         .map(str::to_owned)
@@ -388,7 +403,7 @@ fn remote_connect_tells_a_ticket_from_a_box_name() {
         &args,
     );
     assert!(
-        !usage.contains(&half) && usage.contains("<ticket>"),
+        !usage.contains(&half) && usage.contains("<pairing-code>"),
         "{usage}"
     );
     // Any other command's error names its arguments as they are.

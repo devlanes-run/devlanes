@@ -36,22 +36,32 @@ async fn boxes_app(width: u16, height: u16, hosts: Value) -> App {
     app
 }
 
-/// `remote.pair`'s reply for `code`, built as the daemon's `pair_method`
+/// `remote.pair`'s reply under `key`, built as the daemon's `pair_method`
 /// builds it.
-pub fn pair_reply(code: &str) -> Value {
+fn reply(key: &str, code: &str) -> Value {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |elapsed| {
             u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX)
         });
     json!({
-        "code": code,
+        key: code,
         "expires_at_ms": now.saturating_add(PAIRING_CODE_TTL_MS),
         "valid_ms": PAIRING_CODE_TTL_MS,
     })
 }
 
-/// The keys from a new form, which opens on the ticket row, to the name row
+/// `remote.pair`'s reply to a request with `p2p_code`.
+pub fn pair_reply(p2p_code: &str) -> Value {
+    reply("p2p_code", p2p_code)
+}
+
+/// `remote.pair`'s reply to a request without params.
+pub fn short_reply(code: &str) -> Value {
+    reply("code", code)
+}
+
+/// The keys from a new form, which opens on the pairing code row, to the name row
 /// of SSH name.
 fn ssh_keys() -> Vec<Msg> {
     vec![
@@ -167,40 +177,40 @@ async fn the_header_always_shows_boxes() -> TestResult {
     Ok(())
 }
 
-/// A ticket-shaped test string, `dlp1` and 98 base32 letters and digits.
-fn test_ticket() -> String {
-    devlanes_transport::Ticket {
+/// A real pairing code, `dlp1` and 98 base32 letters and digits.
+pub fn test_p2p_code() -> String {
+    devlanes_transport::P2pCode {
         addr: devlanes_transport::PeerAddr {
             id: devlanes_transport::PeerId([7; 32]),
             relay: Some("https://relay.example.invalid".into()),
             direct: vec![std::net::SocketAddr::from(([192, 0, 2, 4], 4242))],
         },
-        secret: devlanes_transport::TicketSecret([9; 16]),
+        secret: devlanes_transport::P2pCodeSecret([9; 16]),
         ephemeral: false,
     }
     .encode()
 }
 
-/// The ticket the connect form sends, with the name: `None` when nothing
+/// The pairing code the connect form sends, with the name: `None` when nothing
 /// was sent.
-fn sent_ticket(effects: &[Effect]) -> Option<(String, Option<String>)> {
+fn sent_p2p_code(effects: &[Effect]) -> Option<(String, Option<String>)> {
     effects.iter().find_map(|effect| match effect {
-        Effect::ConnectTicket { ticket, name, .. } => {
-            Some((ticket.expose().to_owned(), name.clone()))
+        Effect::ConnectP2pCode { p2p_code, name, .. } => {
+            Some((p2p_code.expose().to_owned(), name.clone()))
         }
         _ => None,
     })
 }
 
-/// The form opens on the ticket row. A ticket copied from a wrapped
-/// terminal or from Markdown is sent whole, without the line breaks,
-/// spaces, quotes and backticks around and inside it, with the name when
-/// one was typed; once sent it is no longer on screen. One cut short or
-/// that is not a ticket is refused without being repeated.
+/// The form opens on the pairing code row. A pairing code copied from a
+/// wrapped terminal or from Markdown is sent whole, without the line
+/// breaks, spaces, quotes and backticks around and inside it, with the name
+/// when one was typed; once sent it is no longer on screen. One cut short or
+/// that is not a pairing code is refused without being repeated.
 #[tokio::test]
-async fn the_form_sends_a_pasted_ticket() -> TestResult {
-    let ticket = test_ticket();
-    let (head, tail) = ticket.split_at(50);
+async fn the_form_sends_a_pasted_p2p_code() -> TestResult {
+    let p2p_code = test_p2p_code();
+    let (head, tail) = p2p_code.split_at(50);
     let pasted = format!(" `{head}\n  {tail}`\n");
     for (name, sent_name) in [("", None), ("acme", Some("acme"))] {
         let mut app = boxes_app(100, 30, json!([])).await;
@@ -208,39 +218,39 @@ async fn the_form_sends_a_pasted_ticket() -> TestResult {
         app.update(Msg::Paste(pasted.clone()));
         let text = screen(&render(&app)?);
         assert!(text.contains("dlp1… "), "{text}");
-        assert!(!text.contains(&ticket[..20]), "{text}");
+        assert!(!text.contains(&p2p_code[..20]), "{text}");
         app.update(key(KeyCode::Tab));
         type_text(&mut app, name);
         let effects = app.update(key(KeyCode::Enter));
         assert_eq!(
-            sent_ticket(&effects),
-            Some((ticket.clone(), sent_name.map(str::to_owned))),
+            sent_p2p_code(&effects),
+            Some((p2p_code.clone(), sent_name.map(str::to_owned))),
             "{effects:?}"
         );
         assert!(opened(&effects).is_none(), "{effects:?}");
         let text = screen(&render(&app)?);
-        assert!(
-            text.contains("pairing with the box in the ticket"),
-            "{text}"
-        );
+        assert!(text.contains("pairing with the box…"), "{text}");
         assert!(!text.contains("dlp1"), "{text}");
     }
-    let cut = &ticket[..50];
-    let other = if ticket.ends_with('a') { 'b' } else { 'a' };
-    let changed = format!("{}{other}", &ticket[..ticket.len() - 1]);
+    let cut = &p2p_code[..50];
+    let other = if p2p_code.ends_with('a') { 'b' } else { 'a' };
+    let changed = format!("{}{other}", &p2p_code[..p2p_code.len() - 1]);
     for (typed, refusal) in [
-        (cut, "This ticket is incomplete or damaged."),
-        (changed.as_str(), "This ticket is incomplete or damaged."),
+        (cut, "This pairing code is incomplete or damaged."),
+        (
+            changed.as_str(),
+            "This pairing code is incomplete or damaged.",
+        ),
         (
             "dlp1box",
-            "This starts like a pairing ticket but is too short for one.",
+            "This starts like a pairing code but is too short.",
         ),
     ] {
         let mut app = boxes_app(100, 30, json!([])).await;
         app.update(key(KeyCode::Char('n')));
         type_text(&mut app, typed);
         let effects = app.update(key(KeyCode::Enter));
-        assert_eq!(sent_ticket(&effects), None, "{effects:?}");
+        assert_eq!(sent_p2p_code(&effects), None, "{effects:?}");
         let text = screen(&render(&app)?);
         assert!(text.contains(refusal), "{text}");
         assert!(
@@ -255,7 +265,8 @@ async fn the_form_sends_a_pasted_ticket() -> TestResult {
     let effects = app.update(key(KeyCode::Enter));
     assert!(effects.is_empty(), "{effects:?}");
     assert!(
-        screen(&render(&app)?).contains("That is not a ticket, so it is now the SSH name."),
+        screen(&render(&app)?)
+            .contains("That is not a pairing code. It moved to the SSH name row."),
         "{}",
         screen(&render(&app)?)
     );
@@ -264,34 +275,35 @@ async fn the_form_sends_a_pasted_ticket() -> TestResult {
         opened(&effects).map(|(_, host)| host).as_deref(),
         Some("hetzner")
     );
-    // A name the daemon would refuse is refused here, before the ticket goes.
+    // A name the daemon would refuse is refused here, before the pairing
+    // code goes.
     let mut app = boxes_app(100, 30, json!([])).await;
     app.update(key(KeyCode::Char('n')));
-    app.update(Msg::Paste(ticket.clone()));
+    app.update(Msg::Paste(p2p_code.clone()));
     app.update(key(KeyCode::Tab));
     type_text(&mut app, "my box");
     let effects = app.update(key(KeyCode::Enter));
-    assert_eq!(sent_ticket(&effects), None, "{effects:?}");
+    assert_eq!(sent_p2p_code(&effects), None, "{effects:?}");
     assert!(screen(&render(&app)?).contains("A box name is 1 to 63 letters"));
     Ok(())
 }
 
-/// The keys of a ticket as Windows delivers a paste: the first as a key, the
-/// rest as keys of the paste. Copied with `y` it is the ticket alone, which
-/// starts with `d`; copied with the mouse from the pair dialog it is three
-/// bordered lines, each line break an Enter.
-fn pasted_keys(ticket: &str, bordered: bool) -> Vec<Msg> {
-    let third = ticket.len() / 3;
+/// The keys of a pairing code as Windows delivers a paste: the first as a
+/// key, the rest as keys of the paste. Copied with `y` it is the pairing
+/// code alone, which starts with `d`; copied with the mouse from the pair
+/// dialog it is three bordered lines, each line break an Enter.
+fn pasted_keys(p2p_code: &str, bordered: bool) -> Vec<Msg> {
+    let third = p2p_code.len() / 3;
     let text = if bordered {
         [
-            &ticket[..third],
-            &ticket[third..2 * third],
-            &ticket[2 * third..],
+            &p2p_code[..third],
+            &p2p_code[third..2 * third],
+            &p2p_code[2 * third..],
         ]
         .map(|line| format!("│ {line} │"))
         .join("\r")
     } else {
-        format!("{ticket}\r")
+        format!("{p2p_code}\r")
     };
     text.chars()
         .enumerate()
@@ -323,16 +335,16 @@ fn acts(effects: &[Effect]) -> Vec<&Effect> {
                     | Effect::Forget { .. }
                     | Effect::RevokeClient { .. }
                     | Effect::Pair { .. }
-                    | Effect::MintTicket { .. }
+                    | Effect::MintShortCode { .. }
                     | Effect::Connect { .. }
-                    | Effect::ConnectTicket { .. }
+                    | Effect::ConnectP2pCode { .. }
             )
         })
         .collect()
 }
 
-/// A ticket pasted as key presses into the bare Boxes view, with a connected
-/// box selected and a box paired by ticket listed, opens at most what its
+/// A pairing code pasted as key presses into the bare Boxes view, with a
+/// connected box selected and a box paired peer to peer listed, opens at most what its
 /// first letter opens, the disconnect question for `d`, and its other
 /// letters (`y`, `n`, `p`, `f`, `x` and digits among them) answer nothing
 /// and run no binding. The same paste into an open question confirms
@@ -343,10 +355,10 @@ async fn a_paste_as_key_presses_runs_no_bindings() -> TestResult {
         {"host": "hetzner", "state": "connected", "transport": "ssh"},
         {"host": "studio", "state": "failed", "transport": "p2p"},
     ]);
-    let ticket = test_ticket();
+    let p2p_code = test_p2p_code();
     let mut app = boxes_app(100, 30, hosts.clone()).await;
     let mut effects = Vec::new();
-    for msg in pasted_keys(&ticket, false) {
+    for msg in pasted_keys(&p2p_code, false) {
         effects.extend(app.update(msg));
     }
     assert!(acts(&effects).is_empty(), "{effects:?}");
@@ -354,7 +366,8 @@ async fn a_paste_as_key_presses_runs_no_bindings() -> TestResult {
     assert!(app.dialog.is_none(), "{:?}", app.dialog);
     assert_eq!(
         notice(&app),
-        "Pasted text goes only into a text field. To pair with a ticket, press n, then paste it."
+        "Pasted text goes only into a text field. To pair with a pairing code, press n, then \
+         paste it."
     );
     assert_eq!(app.view, View::Boxes);
     // A key typed afterwards works as before.
@@ -370,7 +383,7 @@ async fn a_paste_as_key_presses_runs_no_bindings() -> TestResult {
     app.update(key(KeyCode::Char('j')));
     app.update(key(KeyCode::Char('f')));
     let mut effects = Vec::new();
-    for msg in pasted_keys(&ticket, false) {
+    for msg in pasted_keys(&p2p_code, false) {
         effects.extend(app.update(msg));
     }
     assert!(acts(&effects).is_empty(), "{effects:?}");
@@ -482,50 +495,50 @@ async fn a_question_waits_before_it_takes_an_answer() -> TestResult {
     Ok(())
 }
 
-/// The same paste into the ticket row is one text: its line breaks are
-/// dropped instead of submitting, the row is masked and says the ticket is
-/// whole, and only an Enter pressed afterwards sends it, once.
+/// The same paste into the pairing code row is one text: its line breaks
+/// are dropped instead of submitting, the row is masked and says the code
+/// is whole, and only an Enter pressed afterwards sends it, once.
 #[tokio::test]
-async fn a_ticket_pasted_as_key_presses_waits_for_enter() -> TestResult {
-    let ticket = test_ticket();
+async fn a_p2p_code_pasted_as_key_presses_waits_for_enter() -> TestResult {
+    let p2p_code = test_p2p_code();
     let mut app = boxes_app(100, 30, json!([])).await;
     app.update(key(KeyCode::Char('n')));
     let mut effects = Vec::new();
-    for msg in pasted_keys(&ticket, true) {
+    for msg in pasted_keys(&p2p_code, true) {
         effects.extend(app.update(msg));
     }
     assert!(acts(&effects).is_empty(), "{effects:?}");
     assert!(matches!(step(&app), Some(Step::Form)));
     let text = screen(&render(&app)?);
     assert!(text.contains("Press enter to pair."), "{text}");
-    assert!(!text.contains(&ticket[..20]), "{text}");
+    assert!(!text.contains(&p2p_code[..20]), "{text}");
     let effects = app.update(key(KeyCode::Enter));
-    assert_eq!(sent_ticket(&effects), Some((ticket.clone(), None)));
+    assert_eq!(sent_p2p_code(&effects), Some((p2p_code.clone(), None)));
 
     // Half of one, as a person may press Enter on, says it is not whole.
     let mut app = boxes_app(100, 30, json!([])).await;
     app.update(key(KeyCode::Char('n')));
-    type_text(&mut app, &ticket[..ticket.len() / 2]);
-    assert!(screen(&render(&app)?).contains("This ticket is incomplete or damaged."));
+    type_text(&mut app, &p2p_code[..p2p_code.len() / 2]);
+    assert!(screen(&render(&app)?).contains("This pairing code is incomplete or damaged."));
     let effects = app.update(key(KeyCode::Enter));
-    assert_eq!(sent_ticket(&effects), None, "{effects:?}");
+    assert_eq!(sent_p2p_code(&effects), None, "{effects:?}");
 
-    let lines = [&ticket[..40], &ticket[40..80], &ticket[80..]];
+    let lines = [&p2p_code[..40], &p2p_code[40..80], &p2p_code[80..]];
     let mut app = boxes_app(100, 30, json!([])).await;
     app.update(key(KeyCode::Char('n')));
     let bordered: Vec<String> = lines.iter().map(|line| format!("│ {line} │")).collect();
     app.update(Msg::Paste(bordered.join("\n")));
     let effects = app.update(key(KeyCode::Enter));
-    assert_eq!(sent_ticket(&effects), Some((ticket.clone(), None)));
+    assert_eq!(sent_p2p_code(&effects), Some((p2p_code.clone(), None)));
     Ok(())
 }
 
-/// A ticket typed into the SSH name or the command row is masked there,
-/// never in the title, and Enter moves it to the ticket row instead of
+/// A pairing code typed into the SSH name or the command row is masked
+/// there, never in the title, and Enter moves it to its row instead of
 /// sending it as a host.
 #[tokio::test]
-async fn a_ticket_in_another_row_moves_to_the_ticket_row() -> TestResult {
-    let ticket = test_ticket();
+async fn a_p2p_code_in_another_row_moves_to_its_row() -> TestResult {
+    let p2p_code = test_p2p_code();
     for command in [false, true] {
         let mut app = boxes_app(100, 30, json!([])).await;
         new_ssh_box(&mut app);
@@ -539,9 +552,9 @@ async fn a_ticket_in_another_row_moves_to_the_ticket_row() -> TestResult {
             app.update(key(KeyCode::Tab));
             app.update(key(KeyCode::Tab));
         }
-        type_text(&mut app, &ticket);
+        type_text(&mut app, &p2p_code);
         let text = screen(&render(&app)?);
-        assert!(!text.contains(&ticket[..20]), "{text}");
+        assert!(!text.contains(&p2p_code[..20]), "{text}");
         let effects = app.update(key(KeyCode::Enter));
         assert!(opened(&effects).is_none(), "{effects:?}");
         assert!(
@@ -551,23 +564,23 @@ async fn a_ticket_in_another_row_moves_to_the_ticket_row() -> TestResult {
             "{effects:?}"
         );
         let text = screen(&render(&app)?);
-        assert!(text.contains("it is now in the Ticket row"), "{text}");
-        assert!(!text.contains(&ticket[..20]), "{text}");
+        assert!(text.contains("It moved to the Code row."), "{text}");
+        assert!(!text.contains(&p2p_code[..20]), "{text}");
         let effects = app.update(key(KeyCode::Enter));
         let name = command.then(|| "acme".to_owned());
-        assert_eq!(sent_ticket(&effects), Some((ticket.clone(), name)));
+        assert_eq!(sent_p2p_code(&effects), Some((p2p_code.clone(), name)));
     }
     Ok(())
 }
 
-/// A ticket pasted on the SSH name row goes to the ticket row, so it is
+/// A pairing code pasted on the SSH name row goes to its row, so it is
 /// never shown or sent as a host; the first state names the box, and the
 /// notice says which name this machine keeps it under.
 #[tokio::test]
 async fn a_pairing_names_the_box_from_its_first_state() -> TestResult {
     let mut app = boxes_app(100, 30, json!([])).await;
     new_ssh_box(&mut app);
-    app.update(Msg::Paste(test_ticket()));
+    app.update(Msg::Paste(test_p2p_code()));
     match &app.dialog {
         Some(Dialog::Connect(dialog)) => assert!(dialog.form.name.is_empty()),
         other => return Err(format!("no form: {other:?}").into()),
@@ -576,7 +589,7 @@ async fn a_pairing_names_the_box_from_its_first_state() -> TestResult {
     let generation = effects
         .iter()
         .find_map(|e| match e {
-            Effect::ConnectTicket { generation, .. } => Some(*generation),
+            Effect::ConnectP2pCode { generation, .. } => Some(*generation),
             _ => None,
         })
         .ok_or("no pairing")?;
@@ -603,14 +616,14 @@ async fn a_pairing_names_the_box_from_its_first_state() -> TestResult {
         "connected to acme, its name from an earlier pairing"
     );
 
-    // A pairing that fails goes back to the form for the ticket again.
+    // A pairing that fails goes back to the form for the pairing code again.
     app.update(key(KeyCode::Char('n')));
-    app.update(Msg::Paste(test_ticket()));
+    app.update(Msg::Paste(test_p2p_code()));
     let effects = app.update(key(KeyCode::Enter));
     let generation = effects
         .iter()
         .find_map(|e| match e {
-            Effect::ConnectTicket { generation, .. } => Some(*generation),
+            Effect::ConnectP2pCode { generation, .. } => Some(*generation),
             _ => None,
         })
         .ok_or("no pairing")?;
@@ -619,13 +632,13 @@ async fn a_pairing_names_the_box_from_its_first_state() -> TestResult {
         result: Err(ApiError::Rpc(RpcError::new(
             "remote_failed",
             json!({"host": "p2p:1a2b3c4d", "pairing": true,
-                   "message": "the box in the ticket did not answer. Check that its devlanes daemon is running"}),
+                   "message": "the box in the pairing code did not answer. Check that its devlanes daemon is running"}),
             4,
         ))),
     });
     let text = screen(&render(&app)?);
     assert!(
-        text.contains("the box in the ticket did not answer."),
+        text.contains("the box in the pairing code did not answer."),
         "{text}"
     );
     assert!(text.contains("paste again"), "{text}");
@@ -690,7 +703,7 @@ async fn a_new_ssh_box_connects_by_its_name() -> TestResult {
     Ok(())
 }
 
-/// The attached `connect` asks for a pairing code, then ssh asks for a
+/// The attached `connect` asks for a short pairing code, then ssh asks for a
 /// passphrase, shown masked; each answer goes back on its stream, and once
 /// the link connects the modal closes and lets the `connect` go.
 #[tokio::test]
@@ -703,16 +716,19 @@ async fn prompts_are_answered_in_the_modal() -> TestResult {
         generation,
         PROMPT_EVENT,
         json!({"host": "hetzner", "kind": "code", "stream_id": 3,
-               "prompt": "pairing code from `devlanes daemon pair` on the box:"}),
+               "prompt": "short pairing code from `devlanes daemon pair --short` on the box:"}),
     ));
     let text = screen(&render(&app)?);
-    assert!(text.contains("hetzner needs a pairing code."), "{text}");
     assert!(
-        text.contains("On hetzner, press p in its Boxes view."),
+        text.contains("hetzner needs a short pairing code."),
         "{text}"
     );
     assert!(
-        text.contains("Or run devlanes daemon pair there."),
+        text.contains("On hetzner, press p, then s, in its Boxes view."),
+        "{text}"
+    );
+    assert!(
+        text.contains("Or run devlanes daemon pair --short there."),
         "{text}"
     );
     assert!(!text.contains('`'), "{text}");
@@ -773,10 +789,11 @@ async fn prompts_are_answered_in_the_modal() -> TestResult {
     Ok(())
 }
 
-/// Esc detaches: the connection stays in the daemon, the modal says so, and
-/// what the old `connect` sends later changes nothing.
+/// Esc detaches: the attempt stays in the daemon, the notice says so, and
+/// what the old `connect` sends later changes nothing. A box a CLI connect
+/// turned back to retrying still shows its next try.
 #[tokio::test]
-async fn esc_detaches_and_leaves_the_connection_to_the_daemon() -> TestResult {
+async fn esc_detaches_and_leaves_the_attempt_to_the_daemon() -> TestResult {
     let mut app = boxes_app(100, 30, json!([])).await;
     new_ssh_box(&mut app);
     type_text(&mut app, "hetzner");
@@ -796,7 +813,10 @@ async fn esc_detaches_and_leaves_the_connection_to_the_daemon() -> TestResult {
         effects.iter().any(|e| matches!(e, Effect::ConnectDetach)),
         "{effects:?}"
     );
-    assert_eq!(notice(&app), "hetzner keeps connecting in the daemon");
+    assert_eq!(
+        notice(&app),
+        "the daemon finishes the attempt to connect hetzner"
+    );
     app.update(connect_event(
         generation,
         PROMPT_EVENT,
@@ -811,11 +831,11 @@ async fn esc_detaches_and_leaves_the_connection_to_the_daemon() -> TestResult {
     Ok(())
 }
 
-/// A box paired by ticket that needs pairing again opens the form for a new
-/// ticket instead of dialing; `f` forgets only a box paired by ticket, and
-/// only after asking.
+/// A box paired peer to peer that needs pairing again opens the form for a
+/// new pairing code instead of dialing; `f` forgets only a box paired peer
+/// to peer, and only after asking.
 #[tokio::test]
-async fn a_box_paired_by_ticket_pairs_again_and_is_forgotten_by_ticket() -> TestResult {
+async fn a_p2p_box_pairs_again_and_is_forgotten() -> TestResult {
     let hosts = json!([
         {"host": "acme", "state": "needs_pairing", "transport": "p2p"},
         {"host": "hetzner", "state": "disconnected", "transport": "ssh"},
@@ -842,8 +862,151 @@ async fn a_box_paired_by_ticket_pairs_again_and_is_forgotten_by_ticket() -> Test
     assert!(effects.is_empty(), "{effects:?}");
     assert_eq!(
         notice(&app),
-        "hetzner is not paired by ticket; d disconnects it"
+        "f forgets a box paired peer to peer. hetzner is reached over SSH. Press d to disconnect \
+         it."
     );
+    Ok(())
+}
+
+/// Enter on a box makes one attempt: when it fails, the modal ends with the
+/// attempt's error and stops following it, and Enter tries again.
+#[tokio::test]
+async fn a_failed_attempt_ends_the_modal_with_its_error() -> TestResult {
+    let hosts = json!([{"host": "devbox", "state": "disconnected", "transport": "command"}]);
+    let mut app = boxes_app(100, 30, hosts).await;
+    let (generation, host) = opened(&app.update(key(KeyCode::Enter))).ok_or("no connect")?;
+    assert_eq!(host, "devbox");
+    let effects = app.update(connect_event(
+        generation,
+        STATE_EVENT,
+        json!({"host": "devbox", "state": "failed",
+               "error": "docker exec exited 1: container devbox is not running"}),
+    ));
+    assert!(
+        effects.iter().any(|e| matches!(e, Effect::ConnectDetach)),
+        "{effects:?}"
+    );
+    assert!(matches!(step(&app), Some(Step::Failed(_))));
+    let text = screen(&render(&app)?);
+    assert!(text.contains("container devbox is not running"), "{text}");
+    assert!(text.contains("try again"), "{text}");
+    let (again, _) = opened(&app.update(key(KeyCode::Enter))).ok_or("no second connect")?;
+    assert!(again > generation);
+    Ok(())
+}
+
+/// A throwaway box the daemon forgot on its own announces its last state,
+/// and the notice says what happened to the folders synced from it. `f`'s
+/// answer for a throwaway box says the same.
+#[tokio::test]
+async fn a_forgotten_box_says_what_happened_to_its_folders() -> TestResult {
+    let hosts = json!([{"host": "ci-7f3a", "state": "reconnecting", "transport": "p2p",
+                        "ephemeral": true}]);
+    let mut app = boxes_app(100, 30, hosts).await;
+    for (data, said) in [
+        (
+            json!({"host": "ci-7f3a", "state": "stopped", "forgotten": true,
+                   "removed_synced": true}),
+            "forgot ci-7f3a and deleted the folders synced from it",
+        ),
+        (
+            json!({"host": "ci-7f3a", "state": "stopped", "forgotten": true,
+                   "removed_synced": false, "kept_synced": "name_held"}),
+            "forgot ci-7f3a. Its synced folders stay: another box has that name.",
+        ),
+        (
+            json!({"host": "ci-7f3a", "state": "stopped", "forgotten": true,
+                   "removed_synced": false}),
+            "forgot ci-7f3a",
+        ),
+    ] {
+        app.update(Msg::Event(Event {
+            seq: 1,
+            event: STATE_EVENT.into(),
+            data,
+        }));
+        assert_eq!(notice(&app), said);
+    }
+    app.update(Msg::Forgotten {
+        host: "ci-7f3a".into(),
+        result: Ok(
+            json!({"disconnected": ["ci-7f3a"], "forgotten": ["ci-7f3a"],
+                          "removed_synced": ["ci-7f3a"]}),
+        ),
+    });
+    assert_eq!(
+        notice(&app),
+        "forgot ci-7f3a and deleted the folders synced from it"
+    );
+    app.update(Msg::Forgotten {
+        host: "studio".into(),
+        result: Ok(json!({"disconnected": ["studio"], "forgotten": ["studio"]})),
+    });
+    assert_eq!(
+        notice(&app),
+        "forgot studio. Connecting to it again needs a new pairing code."
+    );
+    Ok(())
+}
+
+/// `d` on a throwaway box asks first, also when it shows disconnected, and
+/// says it is forgotten with its synced folders; the notice says what the
+/// daemon did with them.
+#[tokio::test]
+async fn d_forgets_a_throwaway_box_after_asking() -> TestResult {
+    let hosts = json!([{"host": "ci-7f3a", "state": "disconnected", "transport": "p2p",
+                        "ephemeral": true}]);
+    let mut app = boxes_app(100, 30, hosts).await;
+    app.update(key(KeyCode::Char('d')));
+    match &app.dialog {
+        Some(Dialog::Confirm { prompt, detail, .. }) => {
+            assert_eq!(prompt, "Disconnect and forget ci-7f3a?");
+            assert_eq!(
+                detail,
+                &[
+                    "This box was paired as throwaway, so disconnecting forgets it.".to_owned(),
+                    "Folders synced from it are deleted here.".to_owned(),
+                    "To connect again, you need a new pairing code from the box.".to_owned(),
+                ]
+            );
+        }
+        other => return Err(format!("no confirm dialog: {other:?}").into()),
+    }
+    let effects = app.update(key(KeyCode::Char('y')));
+    assert!(
+        effects
+            .iter()
+            .any(|e| matches!(e, Effect::Disconnect { host } if host == "ci-7f3a")),
+        "{effects:?}"
+    );
+    for (answer, said) in [
+        (
+            json!({"disconnected": ["ci-7f3a"], "forgotten": ["ci-7f3a"],
+                   "removed_synced": ["ci-7f3a"]}),
+            "forgot ci-7f3a and deleted the folders synced from it",
+        ),
+        (
+            json!({"disconnected": ["ci-7f3a"], "forgotten": ["ci-7f3a"],
+                   "kept_synced": [{"host": "ci-7f3a", "reason": "name_held"}]}),
+            "forgot ci-7f3a. Its synced folders stay: another box has that name.",
+        ),
+        (
+            json!({"disconnected": ["ci-7f3a"], "forgotten": ["ci-7f3a"],
+                   "kept_synced": [{"host": "ci-7f3a", "reason": "removal_failed"}]}),
+            "forgot ci-7f3a. Its synced folders could not be deleted. devlanes daemon logs has \
+             the reason.",
+        ),
+        (
+            json!({"disconnected": ["ci-7f3a"], "forgotten": ["ci-7f3a"]}),
+            "forgot ci-7f3a",
+        ),
+    ] {
+        app.update(Msg::Disconnected {
+            host: "ci-7f3a".into(),
+            result: Ok(answer),
+        });
+        assert_eq!(notice(&app), said);
+    }
     Ok(())
 }
 
@@ -947,58 +1110,37 @@ async fn a_refusal_shows_in_the_modal() -> TestResult {
     Ok(())
 }
 
-/// `p` asks for a code and shows it with its countdown and the command for
-/// the other machine; a pause and connections being off have words of their
-/// own.
+/// The answer to the open pairing modal's request for a short pairing code.
+fn short_minted(app: &App, result: Result<Value, ApiError>) -> Msg {
+    Msg::ShortCodeMinted {
+        generation: pair_generation(app),
+        result,
+    }
+}
+
+/// `p` asks for a pairing code and shows it with its countdown, `y` copies
+/// it whole. `s` asks for a short pairing code, which shows below it with
+/// its own countdown and the command for the other machine, in bold and
+/// the attention color; `c` copies it. A pause of short codes and
+/// connections being off have words of their own.
 #[tokio::test]
 async fn the_pairing_code_modal() -> TestResult {
-    let mut app = boxes_app(100, 30, json!([])).await;
+    let p2p_code = test_p2p_code();
+    let mut app = boxes_app(100, 40, json!([])).await;
     let effects = app.update(key(KeyCode::Char('p')));
     assert!(
         effects.iter().any(|e| matches!(e, Effect::Pair { .. })),
         "{effects:?}"
     );
-    app.update(paired(&app, Ok(pair_reply("K7QM-3XWD"))));
+    app.update(paired(&app, Ok(pair_reply(&p2p_code))));
     let buffer = render(&app)?;
     assert_clean(&buffer, "the pairing code");
-    // The code stands alone on its row, centered in the dialog, bold and in
-    // the attention color; without color it is bold only.
-    let code_style =
-        |app: &App| -> Result<(u16, ratatui::style::Style), Box<dyn std::error::Error>> {
-            let buffer = render(app)?;
-            let area = app.dialog_area.borrow().ok_or("no dialog")?;
-            let y = (area.y..area.bottom())
-                .find(|y| {
-                    row(&buffer, *y).contains("K7QM-3XWD") && !row(&buffer, *y).contains("--code")
-                })
-                .ok_or("no code row")?;
-            let line = row(&buffer, y);
-            let at = line.find("K7QM-3XWD").ok_or("no code")?;
-            let x = u16::try_from(line[..at].chars().count())?;
-            let left = x - area.x - 1;
-            let right = area.right() - 1 - (x + 9);
-            assert!(
-                left.abs_diff(right) <= 1,
-                "not centered: {left} and {right}\n{line}"
-            );
-            Ok((x, buffer[(x, y)].style()))
-        };
-    let (_, style) = code_style(&app)?;
-    assert_eq!(style.fg, Some(ratatui::style::Color::Yellow), "{style:?}");
-    assert!(style.add_modifier.contains(Modifier::BOLD), "{style:?}");
-    app.theme.tier = devlanes_tui::theme::Tier::Plain;
-    let (_, plain) = code_style(&app)?;
-    assert!(
-        matches!(plain.fg, None | Some(ratatui::style::Color::Reset)),
-        "{plain:?}"
-    );
-    assert!(plain.add_modifier.contains(Modifier::BOLD), "{plain:?}");
-    app.theme.tier = devlanes_tui::theme::Tier::Ansi;
     let text = screen(&buffer);
     for expected in [
-        "K7QM-3XWD",
+        &p2p_code[..40],
+        "Press y to copy this pairing code.",
         "It works once and expires in 10m.",
-        "devlanes remote connect <box> --code K7QM-3XWD",
+        "Press s to get one.",
     ] {
         assert!(text.contains(expected), "missing {expected:?}:\n{text}");
     }
@@ -1009,46 +1151,118 @@ async fn the_pairing_code_modal() -> TestResult {
     assert!(
         effects
             .iter()
+            .any(|e| matches!(e, Effect::Copy(text) if *text == p2p_code)),
+        "{effects:?}"
+    );
+
+    let effects = app.update(key(KeyCode::Char('s')));
+    assert!(
+        effects
+            .iter()
+            .any(|e| matches!(e, Effect::MintShortCode { .. })),
+        "{effects:?}"
+    );
+    assert!(screen(&render(&app)?).contains("getting a short pairing code…"));
+    app.update(short_minted(&app, Ok(short_reply("K7QM-3XWD"))));
+    let buffer = render(&app)?;
+    let text = screen(&buffer);
+    for expected in [
+        "Short pairing code: K7QM-3XWD",
+        "devlanes remote connect <box> --code K7QM-3XWD",
+        "c copy short code",
+    ] {
+        assert!(text.contains(expected), "missing {expected:?}:\n{text}");
+    }
+    // The short code is bold and in the attention color; without color it
+    // is bold only.
+    let code_style = |app: &App| -> Result<ratatui::style::Style, Box<dyn std::error::Error>> {
+        let buffer = render(app)?;
+        let y = (0..buffer.area.height)
+            .find(|y| row(&buffer, *y).contains("Short pairing code: K7QM"))
+            .ok_or("no code row")?;
+        let line = row(&buffer, y);
+        let at = line.find("K7QM-3XWD").ok_or("no code")?;
+        let x = u16::try_from(line[..at].chars().count())?;
+        Ok(buffer[(x, y)].style())
+    };
+    let style = code_style(&app)?;
+    assert_eq!(style.fg, Some(ratatui::style::Color::Yellow), "{style:?}");
+    assert!(style.add_modifier.contains(Modifier::BOLD), "{style:?}");
+    app.theme.tier = devlanes_tui::theme::Tier::Plain;
+    let plain = code_style(&app)?;
+    assert!(
+        matches!(plain.fg, None | Some(ratatui::style::Color::Reset)),
+        "{plain:?}"
+    );
+    assert!(plain.add_modifier.contains(Modifier::BOLD), "{plain:?}");
+    app.theme.tier = devlanes_tui::theme::Tier::Ansi;
+    let effects = app.update(key(KeyCode::Char('c')));
+    assert!(
+        effects
+            .iter()
             .any(|e| matches!(e, Effect::Copy(text) if text == "K7QM-3XWD")),
         "{effects:?}"
     );
-    // At 10 minutes the code is gone and `y` copies nothing.
+    // At 10 minutes the pairing code is gone; the short one came two
+    // seconds later and `y` copies it for those seconds.
     for _ in 0..598 {
         app.update(Msg::Tick);
     }
     let text = screen(&render(&app)?);
-    assert!(text.contains("This code expired."), "{text}");
-    assert!(!text.contains("K7QM-3XWD"), "{text}");
+    assert!(
+        text.contains("This pairing code expired. Press p for a new one."),
+        "{text}"
+    );
+    assert!(!text.contains(&p2p_code[..40]), "{text}");
+    let effects = app.update(key(KeyCode::Char('y')));
+    assert!(
+        effects
+            .iter()
+            .any(|e| matches!(e, Effect::Copy(text) if text == "K7QM-3XWD")),
+        "{effects:?}"
+    );
+    app.update(Msg::Tick);
+    app.update(Msg::Tick);
+    let text = screen(&render(&app)?);
+    assert!(
+        text.contains("This short pairing code expired. Press s for a new one."),
+        "{text}"
+    );
     let effects = app.update(key(KeyCode::Char('y')));
     assert!(
         !effects.iter().any(|e| matches!(e, Effect::Copy(_))),
         "{effects:?}"
     );
-    // A reply without `valid_ms` still counts down from 10 minutes.
-    after_a_while(&mut app);
-    app.update(key(KeyCode::Char('p')));
-    app.update(paired(&app, Ok(json!({"code": "K7QM-3XWD"}))));
-    app.update(Msg::Tick);
-    assert!(screen(&render(&app)?).contains("expires in 9m 59s"));
 
+    // Wrong short codes pause them, and the pause counts down.
+    app.update(key(KeyCode::Char('s')));
     let paused = RpcError::new(
         "pairing_paused",
         json!({"message": "the box paused pairing", "retry_after_ms": 252_000}),
         4,
     );
-    after_a_while(&mut app);
-    app.update(key(KeyCode::Char('p')));
-    app.update(paired(&app, Err(ApiError::Rpc(paused))));
-    assert!(matches!(
-        &app.dialog,
-        Some(Dialog::Pair(dialog)) if matches!(dialog.state, PairState::Paused { .. })
-    ));
+    app.update(short_minted(&app, Err(ApiError::Rpc(paused))));
     let text = screen(&render(&app)?);
     assert!(
-        text.contains("Pairing is paused after 5 wrong codes."),
+        text.contains("Short pairing codes are paused after 5 wrong codes."),
         "{text}"
     );
-    assert!(text.contains("again in 4m 12s"), "{text}");
+    assert!(text.contains("Press s again in 4m 12s."), "{text}");
+
+    // A daemon older than this devlanes answers a short code, not shown.
+    after_a_while(&mut app);
+    app.update(key(KeyCode::Char('p')));
+    app.update(paired(&app, Ok(short_reply("K7QM-3XWD"))));
+    let text = screen(&render(&app)?);
+    assert!(
+        text.contains("No pairing code: the daemon running here is older than this"),
+        "{text}"
+    );
+    assert!(
+        text.contains("Close this, then press D, then R to restart it."),
+        "{text}"
+    );
+    assert!(!text.contains("K7QM-3XWD"), "{text}");
 
     let off = RpcError::new("connections_off", json!({"invalid": false}), 4);
     after_a_while(&mut app);
@@ -1069,17 +1283,17 @@ async fn the_pairing_code_modal() -> TestResult {
     Ok(())
 }
 
-/// The pairing modal shows the ticket before the code. A ticket that was
-/// not ready leaves the code on screen, and only `t` asks for the ticket
-/// alone, once; neither drawing nor ticks nor polls ask the daemon for a
-/// ticket, which would start this machine's peer-to-peer networking.
+/// The pairing modal asks the daemon only when a key tells it to: `p` for a
+/// pairing code, which starts this machine's peer-to-peer networking, and
+/// `s` for a short pairing code, one request at a time. Neither drawing nor
+/// ticks nor polls ask, and a late answer for a replaced modal is dropped.
 #[tokio::test]
-async fn the_pairing_modal_asks_for_a_ticket_only_when_told() -> TestResult {
+async fn the_pairing_modal_asks_for_the_short_code_only_when_told() -> TestResult {
     let mut app = boxes_app(100, 40, json!([])).await;
     let asks = |effects: &[Effect]| {
         effects
             .iter()
-            .filter(|e| matches!(e, Effect::Pair { .. } | Effect::MintTicket { .. }))
+            .filter(|e| matches!(e, Effect::Pair { .. } | Effect::MintShortCode { .. }))
             .count()
     };
     assert_eq!(asks(&app.update(key(KeyCode::Char('p')))), 1);
@@ -1091,21 +1305,13 @@ async fn the_pairing_modal_asks_for_a_ticket_only_when_told() -> TestResult {
     assert_eq!(asks(&app.update(held)), 0);
     assert_eq!(asks(&app.update(key(KeyCode::Char('p')))), 0);
     let first = pair_generation(&app);
-    let mut reply = pair_reply("K7QM-3XWD");
-    reply["ticket"] = json!(test_ticket());
-    app.update(paired(&app, Ok(reply)));
-    let text = screen(&render(&app)?);
-    let ticket_at = text.find(&test_ticket()[..40]).ok_or("no ticket")?;
-    let code_at = text.find("--code K7QM-3XWD").ok_or("no code")?;
-    assert!(ticket_at < code_at, "{text}");
-    assert!(text.contains("or after devlanes remote connect"), "{text}");
-    let effects = app.update(key(KeyCode::Char('y')));
-    assert!(
-        effects
-            .iter()
-            .any(|e| matches!(e, Effect::Copy(text) if *text == test_ticket())),
-        "{effects:?}"
-    );
+    app.update(paired(&app, Ok(pair_reply(&test_p2p_code()))));
+    for _ in 0..3 {
+        assert_eq!(asks(&app.update(Msg::Tick)), 0);
+        render(&app)?;
+        assert_eq!(asks(&app.update(Msg::Boxes(Ok(json!({"items": []}))))), 0);
+    }
+    assert!(!screen(&render(&app)?).contains("--code"));
 
     // Within a second of the answer, p asks nothing: a held p on Windows
     // comes as presses, not repeats.
@@ -1113,42 +1319,25 @@ async fn the_pairing_modal_asks_for_a_ticket_only_when_told() -> TestResult {
     after_a_while(&mut app);
     assert_eq!(asks(&app.update(key(KeyCode::Char('p')))), 1);
     // A late answer to the replaced modal's request is not shown.
-    let mut stale = pair_reply("STAL-E000");
-    stale["ticket"] = json!(test_ticket());
     app.update(Msg::Paired {
         generation: first,
-        result: Ok(stale),
+        result: Ok(pair_reply("dlp1stale")),
     });
     assert!(matches!(
         &app.dialog,
         Some(Dialog::Pair(dialog)) if dialog.state == PairState::Loading
     ));
-    let mut reply = pair_reply("K7QM-3XWD");
-    reply["ticket_error"] = json!({"code": "ticket_not_ready",
-        "message": "this machine was still reaching its relay; run devlanes daemon pair again"});
-    app.update(paired(&app, Ok(reply)));
-    for _ in 0..3 {
-        assert_eq!(asks(&app.update(Msg::Tick)), 0);
-        render(&app)?;
-        assert_eq!(asks(&app.update(Msg::Boxes(Ok(json!({"items": []}))))), 0);
-    }
-    let text = screen(&render(&app)?);
-    assert!(text.contains("No ticket yet"), "{text}");
-    assert!(text.contains("K7QM-3XWD"), "{text}");
-    assert!(!text.contains("daemon pair again"), "{text}");
-    assert_eq!(asks(&app.update(key(KeyCode::Char('t')))), 1);
+    assert_eq!(asks(&app.update(key(KeyCode::Char('s')))), 0, "nothing yet");
+    app.update(paired(&app, Ok(pair_reply(&test_p2p_code()))));
+    assert_eq!(asks(&app.update(key(KeyCode::Char('s')))), 1);
     assert_eq!(
-        asks(&app.update(key(KeyCode::Char('t')))),
+        asks(&app.update(key(KeyCode::Char('s')))),
         0,
         "one at a time"
     );
-    assert!(screen(&render(&app)?).contains("K7QM-3XWD"));
-    app.update(Msg::TicketMinted {
-        generation: pair_generation(&app),
-        result: Ok(json!({"ticket": test_ticket(), "valid_ms": 600_000})),
-    });
+    app.update(short_minted(&app, Ok(short_reply("K7QM-3XWD"))));
     let text = screen(&render(&app)?);
-    assert!(text.contains(&test_ticket()[..40]), "{text}");
+    assert!(text.contains(&test_p2p_code()[..40]), "{text}");
     assert!(text.contains("--code K7QM-3XWD"), "{text}");
     Ok(())
 }
@@ -1393,7 +1582,7 @@ async fn drive_saves_a_command_box_to_the_user_config() -> TestResult {
     Ok(())
 }
 
-/// The whole loop with the real executor: `connect` is sent, and the
+/// The whole loop with the real executor: `connect` is sent, and the short
 /// pairing code and the passphrase typed in the modal reach the daemon on
 /// their streams.
 #[tokio::test]
@@ -1402,7 +1591,7 @@ async fn drive_answers_the_code_and_the_passphrase() -> TestResult {
     *fake.prompts.lock().map_err(|e| e.to_string())? = vec![
         (
             "code".into(),
-            "pairing code from `devlanes daemon pair` on the box:".into(),
+            "short pairing code from `devlanes daemon pair --short` on the box:".into(),
         ),
         ("secret".into(), "Enter passphrase for key:".into()),
     ];
@@ -1412,7 +1601,7 @@ async fn drive_answers_the_code_and_the_passphrase() -> TestResult {
     steps.extend(presses(ssh_keys()));
     steps.extend(presses(typed("hetzner")));
     steps.extend(presses(vec![key(KeyCode::Enter)]));
-    steps.push(Script::Screen("needs a pairing code"));
+    steps.push(Script::Screen("needs a short pairing code"));
     steps.extend(presses(typed("K7QM-3XWD")));
     steps.extend(presses(vec![key(KeyCode::Enter)]));
     steps.push(Script::Screen("Enter passphrase for key:"));

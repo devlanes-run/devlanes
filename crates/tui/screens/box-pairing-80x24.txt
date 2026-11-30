@@ -1,10 +1,10 @@
  devlanes  1 acme   2 billing   3 shop   starting feat/che…  M  D  B · 4 issues
  lanes  ‹ 3 @1 4/8  4 @2  5 @3  6 @4 hetzner            1-9 or [ ] switch lanes
 ┌ @4 hetzner · 6/7 up ─────────┐┌ web-app  ready ────────────────── on hetzner ┐
-│ ▾ services                 6 ││ ! hetzner needs a new pairing code, so this  │
-│   ● api-gateway              ││   is its last known state.                   │
-│   ● web-app                  ││   Run devlanes daemon pair on hetzner. Then  │
-│   ◉ wrk-email                ││   press B and enter on hetzner.              │
+│ ▾ services                 6 ││ ! hetzner needs a new short pairing code, so │
+│   ● api-gateway              ││   this is its last known state.              │
+│   ● web-app                  ││   Run devlanes daemon pair --short on        │
+│   ◉ wrk-email                ││   hetzner. Then press B and enter on hetzner.│
 │   ● api-admin                ││                                              │
 │   · web-docs                 ││ state     ready on the box                   │
 │   ● ext-build                ││ ports     default 24101  in use here by node │
