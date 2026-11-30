@@ -43,7 +43,9 @@ struct Watch {
 /// Calls `sink` with each `WM_CHAR` message the window `hwnd` gets, until
 /// it is destroyed. The window must belong to the calling thread, which
 /// runs its messages; every message still reaches the window's own
-/// procedure.
+/// procedure. `sink` must not send the window a message (no `SendMessage`,
+/// nothing that dispatches messages), which would run the subclass again
+/// while it calls the sink.
 pub fn on_chars(hwnd: isize, sink: impl FnMut(Char) + 'static) -> io::Result<()> {
     let watch = Box::into_raw(Box::new(Watch {
         high: None,
@@ -77,7 +79,11 @@ unsafe extern "system" fn subclass(
         WM_CHAR => {
             // SAFETY: `data` is the Watch `on_chars` gave this
             // subclass, alive until WM_NCDESTROY, and only this window's
-            // thread runs this procedure, so nothing else borrows it.
+            // thread runs this procedure. The borrow is unique only while
+            // the sink sends the window no message, which would run this
+            // procedure again inside it: `on_chars` requires that, and the
+            // one sink, the GUI fixture's, only writes a line to standard
+            // output.
             let watch = unsafe { &mut *watch };
             let unit = wparam as u16;
             (watch.sink)(Char {

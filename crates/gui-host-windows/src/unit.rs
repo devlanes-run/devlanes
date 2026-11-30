@@ -6,6 +6,7 @@
 
 use std::collections::HashSet;
 use std::fmt::Display;
+use std::time::{Duration, Instant};
 
 use devlanes_sys::{DescendantTracker, ProcessIdentity};
 use devlanes_sys_windows::job::SharedJob;
@@ -29,31 +30,44 @@ enum Source {
     Tree(DescendantTracker),
 }
 
-/// The members last read, kept while a read fails.
+/// How long the members last read are kept while reads fail: past it, an
+/// exited member's process id may belong to an unrelated program by now.
+const KEEP_STALE: Duration = Duration::from_secs(10);
+
+/// The members last read, kept while a read fails, for [`KEEP_STALE`].
 #[derive(Debug, Default)]
 struct Known {
     members: HashSet<u32>,
-    /// The last read failed, so the next failure is not logged again.
-    failing: bool,
+    /// Since when reads fail; the first failure is logged, and so is the
+    /// end of the members kept.
+    failing_since: Option<Instant>,
 }
 
 impl Known {
-    /// The members after a `read`: what it found, or, when it failed, the
-    /// ones last known, since an empty set would take every window's input
-    /// away until the next read. A failure is logged once until a read
-    /// works again.
-    fn settle<E: Display>(&mut self, read: Result<HashSet<u32>, E>) -> HashSet<u32> {
+    /// The members after a `read` at `now`: what it found, or, when it
+    /// failed, the ones last known, since an empty set would take every
+    /// window's input away until the next read; after [`KEEP_STALE`] of
+    /// failed reads none, until a read works again.
+    fn settle<E: Display>(&mut self, read: Result<HashSet<u32>, E>, now: Instant) -> HashSet<u32> {
         match read {
             Ok(members) => {
-                if std::mem::take(&mut self.failing) {
+                if self.failing_since.take().is_some() {
                     tracing::info!("the unit's processes can be read again");
                 }
                 self.members.clone_from(&members);
                 members
             }
             Err(error) => {
-                if !std::mem::replace(&mut self.failing, true) {
+                let since = *self.failing_since.get_or_insert_with(|| {
                     tracing::warn!(%error, "cannot read the unit's processes; keeping the last ones known");
+                    now
+                });
+                if now >= since + KEEP_STALE && !self.members.is_empty() {
+                    tracing::warn!(
+                        %error,
+                        "the unit's processes could not be read for 10 seconds; it has no windows until they can"
+                    );
+                    self.members.clear();
                 }
                 self.members.clone()
             }
@@ -124,7 +138,7 @@ impl Unit {
                 })
                 .map_err(|error| error.to_string()),
         };
-        self.known.settle(read)
+        self.known.settle(read, Instant::now())
     }
 }
 
@@ -132,18 +146,28 @@ impl Unit {
 mod tests {
     use super::*;
 
-    /// A failed read keeps the members last known, and only the first of a
-    /// row of failures is logged; a read that works again counts.
+    /// A failed read keeps the members last known, for up to
+    /// [`KEEP_STALE`] of failed reads, after which the unit has none; a read
+    /// that works again counts at once.
     #[test]
-    fn a_failed_read_keeps_the_last_members() {
+    fn a_failed_read_keeps_the_last_members_for_a_while() {
+        let now = Instant::now();
         let mut known = Known::default();
         let set = |pids: &[u32]| pids.iter().copied().collect::<HashSet<u32>>();
-        assert_eq!(known.settle(Ok::<_, String>(set(&[1, 2]))), set(&[1, 2]));
-        assert_eq!(known.settle(Err("access denied")), set(&[1, 2]));
-        assert!(known.failing);
-        assert_eq!(known.settle(Err("access denied")), set(&[1, 2]));
-        assert_eq!(known.settle(Ok::<_, String>(set(&[3]))), set(&[3]));
-        assert!(!known.failing);
-        assert_eq!(known.settle(Err("gone")), set(&[3]));
+        let ok = |pids: &[u32]| Ok::<_, String>(set(pids));
+        assert_eq!(known.settle(ok(&[1, 2]), now), set(&[1, 2]));
+        assert_eq!(known.settle(Err("access denied"), now), set(&[1, 2]));
+        assert_eq!(known.failing_since, Some(now));
+        let almost = now + KEEP_STALE - Duration::from_millis(1);
+        assert_eq!(known.settle(Err("access denied"), almost), set(&[1, 2]));
+        assert!(
+            known
+                .settle(Err("access denied"), now + KEEP_STALE)
+                .is_empty()
+        );
+        let later = now + KEEP_STALE * 2;
+        assert_eq!(known.settle(ok(&[3]), later), set(&[3]));
+        assert_eq!(known.failing_since, None);
+        assert_eq!(known.settle(Err("gone"), later), set(&[3]));
     }
 }
