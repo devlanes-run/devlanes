@@ -132,15 +132,28 @@ async fn drive(
         let mut error = base.clone();
         error["window"] = json!({"id": window.id.0, "title": window.title});
         error["lock"] = json!(lock_word(lock));
-        if lock == LockState::Frozen {
-            error["waited_ms"] = json!(devlanes_gui_tool::THAW_TIMEOUT.as_millis());
+        // Only the steps' own waits end in these two.
+        match lock {
+            LockState::Frozen => {
+                error["waited_ms"] = json!(devlanes_gui_tool::THAW_TIMEOUT.as_millis());
+            }
+            LockState::Resizing => {
+                error["waited_ms"] = json!(devlanes_gui_proto::RESIZE_TIMEOUT.as_millis());
+            }
+            _ => {}
         }
         RpcError::new("gui_window_locked", error, exit::FAILED)
     };
     // The host drops input to a locked window, so it would not reach the app.
-    // A frozen one is woken by the session's step, as a viewer's click does.
+    // A frozen one is woken by the session's step, as a viewer's click does,
+    // and one still resizing is waited for; the app is reopening a Waiting
+    // window, which may come back under another id, and the other states
+    // do not end by waiting.
     if !matches!(command, GuiCommand::Screenshot { .. })
-        && !matches!(window.lock, LockState::Unlocked | LockState::Frozen)
+        && !matches!(
+            window.lock,
+            LockState::Unlocked | LockState::Frozen | LockState::Resizing
+        )
     {
         return Err(locked(window.lock));
     }
@@ -219,6 +232,7 @@ async fn drive(
     let (output, frame) = match done.await {
         Ok(done) => done,
         Err(ToolError::StillFrozen) => return Err(locked(LockState::Frozen)),
+        Err(ToolError::StillResizing) => return Err(locked(LockState::Resizing)),
         Err(error) => return Err(tool_error(base, error)),
     };
     Ok((output, data, frame))

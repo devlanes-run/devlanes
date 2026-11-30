@@ -129,6 +129,56 @@ async fn a_resize_of_a_static_window_that_keeps_its_size_unlocks_on_the_timeout(
     host.stop().await;
 }
 
+/// A size the app chooses itself locks the window only while a viewer
+/// streams it, whose clicks could land on the old layout: with nobody
+/// streaming, a tool's click right after the change reaches the app; with a
+/// viewer, a click before its first frame at the new size is dropped, and
+/// one after it arrives. The app sends no frame of its own, as a backend
+/// that captures only watched windows does.
+#[tokio::test(start_paused = true)]
+async fn a_size_the_app_chose_locks_the_window_only_for_its_viewers() {
+    let pressed = |host: &Host| {
+        host.pattern
+            .echoes()
+            .into_iter()
+            .filter(|echo| matches!(echo, Echo::Pressed { .. }))
+            .count()
+    };
+    let at = Point::new(30, 30);
+    let size = Size::new(400, 260);
+
+    // Nobody streams the window.
+    let host = Host::default().await;
+    let window = host.pattern.first_window();
+    let (tool, mut events) = host.tool("agent").await;
+    host.pattern.resize_by_app(window, size);
+    until(&mut events, |e| {
+        matches!(e, Event::WindowChanged(info) if info.size == size).then_some(())
+    })
+    .await;
+    // Every task ran: the host handled the change too.
+    tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    tool.click(window, at, Buttons::LEFT).expect("sends");
+    tool.sync().await.expect("synced");
+    assert_eq!(pressed(&host), 1, "the click was dropped");
+    host.stop().await;
+
+    // A viewer streams it.
+    let host = Host::default().await;
+    let window = host.pattern.first_window();
+    let (ada, mut events) = host.viewer("ada").await;
+    next_frame(&mut events).await;
+    host.pattern.resize_by_app(window, size);
+    locked(&mut events, window, LockState::Resizing).await;
+    ada.click(window, at, Buttons::LEFT).expect("sends");
+    host.pattern.redraw(window);
+    locked(&mut events, window, LockState::Unlocked).await;
+    ada.click(window, at, Buttons::LEFT).expect("sends");
+    ada.sync().await.expect("synced");
+    assert_eq!(pressed(&host), 1, "only the click after the frame arrives");
+    host.stop().await;
+}
+
 #[tokio::test(start_paused = true)]
 async fn the_lane_and_the_app_lock_the_window_end_to_end() {
     let host = Host::default().await;

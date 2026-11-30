@@ -170,11 +170,23 @@ pub(crate) async fn run<S>(
     let Ok(session) = reply_rx.await else {
         return;
     };
-    tokio::select! {
-        _ = write_loop(&mut writer, &outbox) => {}
-        _ = read_loop(&mut reader, buf, role, session, &inbox) => {}
+    let write = write_loop(&mut writer, &outbox);
+    tokio::pin!(write);
+    let ended = tokio::select! {
+        _ = &mut write => Ended::Written,
+        ended = read_loop(&mut reader, buf, role, session, &inbox) => ended,
         // Past the write cap: drop the stream now, even mid-write.
-        _ = outbox.discarded() => {}
+        _ = outbox.discarded() => Ended::Written,
+    };
+    // The host task ended (a stop for good, after it queued every window's
+    // Closed): what it queued still goes out, or a viewer that happened to
+    // send something meanwhile would lose its last messages. Serving gives
+    // the writers a grace for this and then stops them.
+    if ended == Ended::HostGone {
+        tokio::select! {
+            _ = &mut write => {}
+            _ = outbox.discarded() => {}
+        }
     }
     outbox.close(false);
     // Fails only once the host task ended, which forgets every session.
@@ -244,16 +256,27 @@ async fn refuse<W: AsyncWrite + Unpin>(writer: &mut W, reason: RefusalReason, me
     let _ = tokio::time::timeout(REFUSAL_TIMEOUT, send).await;
 }
 
+/// Why a connection's loops ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Ended {
+    /// The writer is done, or the connection went past its write cap.
+    Written,
+    /// The peer closed, failed or broke the protocol.
+    Peer,
+    /// The host task is gone.
+    HostGone,
+}
+
 /// Forwards each message the role may send; returns on the first one it may
-/// not, on a decode error, at the end of the stream, or when the host task
-/// is gone.
+/// not, on a decode error, at the end of the stream ([`Ended::Peer`]), or
+/// when the host task is gone ([`Ended::HostGone`]).
 async fn read_loop<R: AsyncRead + Unpin>(
     reader: &mut R,
     mut buf: BytesMut,
     role: Role,
     session: SessionId,
     inbox: &mpsc::Sender<Inbox>,
-) {
+) -> Ended {
     loop {
         loop {
             match ClientMessage::decode(&mut buf) {
@@ -263,7 +286,7 @@ async fn read_loop<R: AsyncRead + Unpin>(
                         .await
                         .is_err()
                     {
-                        return;
+                        return Ended::HostGone;
                     }
                 }
                 // The message itself is not logged: it may carry clipboard text.
@@ -272,17 +295,17 @@ async fn read_loop<R: AsyncRead + Unpin>(
                         ?role,
                         "closing a GUI connection that sent a message its role may not"
                     );
-                    return;
+                    return Ended::Peer;
                 }
                 Ok(None) => break,
                 Err(error) => {
                     tracing::debug!(%error, "closing a GUI connection that sent an invalid message");
-                    return;
+                    return Ended::Peer;
                 }
             }
         }
         match reader.read_buf(&mut buf).await {
-            Ok(0) | Err(_) => return,
+            Ok(0) | Err(_) => return Ended::Peer,
             Ok(_) => {}
         }
     }
@@ -296,4 +319,90 @@ async fn write_loop<W: AsyncWrite + Unpin>(writer: &mut W, outbox: &Outbox) {
         }
     }
     let _ = writer.shutdown().await;
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use bytes::Bytes;
+    use devlanes_gui_proto::{LockState, WindowId};
+    use tokio::io::{AsyncReadExt, DuplexStream};
+
+    use super::*;
+
+    /// `message` as bytes on the wire.
+    fn wire(message: &HostMessage) -> Bytes {
+        let mut out = BytesMut::new();
+        message.encode(&mut out).expect("encodes");
+        out.freeze()
+    }
+
+    /// Writes `message` from the client's end.
+    async fn send(client: &mut DuplexStream, message: ClientMessage) {
+        let mut out = BytesMut::new();
+        message.encode(&mut out).expect("encodes");
+        client.write_all(&out).await.expect("written");
+    }
+
+    /// A host task that ends with a stop for good queues every window's
+    /// Closed and closes the queue, then goes. A client that sends something
+    /// then (an acknowledgement, a keep-alive) while the writer still waits
+    /// for it to read makes the reader see the host gone: the connection
+    /// still writes everything queued, Closed last, before it ends.
+    #[tokio::test(start_paused = true)]
+    async fn what_the_host_queued_goes_out_after_it_ended() {
+        // Smaller than what is queued, so the writer waits for the client.
+        let (mut client, server) = tokio::io::duplex(64);
+        let settings = Arc::new(Settings {
+            token: None,
+            encoders: Vec::new(),
+            write_queue_cap: 1 << 20,
+            welcomed: Arc::new(Semaphore::new(4)),
+        });
+        let (inbox, mut host) = mpsc::channel(8);
+        let connection = tokio::spawn(run(
+            server,
+            Arc::new(Hellos::new(4)).admit(),
+            inbox,
+            settings,
+        ));
+        let hello = Hello {
+            role: Role::Tool,
+            client_id: "test".into(),
+            client_name: "test".into(),
+            decoders: Vec::new(),
+            features: Vec::new(),
+            token: None,
+        };
+        send(&mut client, ClientMessage::Hello(hello)).await;
+        let Some(Inbox::Join { outbox, reply, .. }) = host.recv().await else {
+            panic!("no join");
+        };
+        reply.send(SessionId(1)).expect("joined");
+        for _ in 0..1000 {
+            outbox.push(wire(&HostMessage::Heartbeat)).expect("queued");
+        }
+        let closed = HostMessage::LockChanged {
+            window: WindowId(1),
+            state: LockState::Closed,
+        };
+        outbox.push(wire(&closed)).expect("queued");
+        outbox.close(true);
+        drop(host);
+        send(&mut client, ClientMessage::KeepAlive).await;
+        // On the paused clock every task runs before the sleep ends: the
+        // reader has seen the host gone.
+        tokio::time::sleep(Duration::from_secs(1)).await;
+
+        let mut bytes = Vec::new();
+        client.read_to_end(&mut bytes).await.expect("read");
+        let mut buf = BytesMut::from(&bytes[..]);
+        let mut last = None;
+        while let Some(message) = HostMessage::decode(&mut buf).expect("decodes") {
+            last = Some(message);
+        }
+        assert_eq!(last, Some(closed), "the queue's end was lost");
+        connection.await.expect("the connection ends");
+    }
 }
