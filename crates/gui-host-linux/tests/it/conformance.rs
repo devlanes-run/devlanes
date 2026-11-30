@@ -627,6 +627,45 @@ async fn a_grabbing_popup_keeps_the_keys_sent_to_its_window() {
     host.stop().await;
 }
 
+/// Text sent right after a click waits until the app drew after it read the
+/// press, not merely its next commit: a commit already on its way when the
+/// press went out is a picture of the app before it, and a toolkit that
+/// moves focus on its next frame would drop keys sent behind it. The client
+/// stops reading, the click and the text go out, and it commits once more
+/// without having read the press.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn text_after_a_click_waits_for_a_picture_after_the_press() {
+    use devlanes_gui_proto::{Buttons, Point};
+    let host = Host::start(false, Vec::new()).await;
+    let client = tokio::task::block_in_place(|| RawClient::open(&host.socket, "acme click", 0));
+    let main = titled(&host, "acme click").await;
+    let (tool, _events) = host.connect(Role::Tool).await;
+    tokio::task::block_in_place(|| {
+        client.wait("the keyboard", |seen| seen.keyboard_serial.is_some());
+        // Everything sent so far is read, so what comes next is the press.
+        client.round_trip();
+        client.pause(true);
+    });
+    tool.click(main.id, Point::new(50, 40), Buttons::LEFT)
+        .expect("clicks");
+    tool.text(main.id, "acme").expect("types");
+    tokio::task::block_in_place(|| {
+        client.wait_unread();
+        // A picture of before the press: it was on its way when the press
+        // went out.
+        client.frame();
+        client.pause(false);
+        client.wait("four keys", |seen| seen.keys.len() >= 4);
+    });
+    let after_draw = client.seen().keys_after_draw.clone();
+    assert!(
+        after_draw.iter().all(|drawn| *drawn),
+        "keys reached the client before it drew after the press: {after_draw:?}"
+    );
+    drop(client);
+    host.stop().await;
+}
+
 /// A frozen client gets nothing the host would otherwise send it: a
 /// viewer's clipboard text and a frame callback wait until the thaw, when
 /// they arrive.

@@ -81,15 +81,9 @@ impl State {
         );
         let pressed = pointer.buttons.pressed_since(self.buttons);
         let released = self.buttons.pressed_since(pointer.buttons);
-        if !pressed.is_empty()
-            && let Some(index) = index
-        {
+        let press_in = index.filter(|_| !pressed.is_empty());
+        if let Some(index) = press_in {
             self.pressed(index);
-            let client = under
-                .as_ref()
-                .and_then(|(surface, _)| surface.client())
-                .map(|client| client.id());
-            self.settle = Some((client, Instant::now() + PRESS_SETTLE));
         }
         for (button, code) in keys::BUTTONS {
             let state = if pressed.contains(button) {
@@ -111,6 +105,25 @@ impl State {
         }
         self.buttons = pointer.buttons;
         handle.frame(self);
+        if let Some(index) = press_in {
+            let client = under
+                .as_ref()
+                .and_then(|(surface, _)| surface.client())
+                .map(|client| client.id());
+            // After the press's events, so the app acknowledges it only once
+            // it read the press: see `Settle`.
+            let after = match &self.windows[index].shell {
+                Shell::Toplevel(window) => window
+                    .toplevel()
+                    .map(|toplevel| (toplevel.wl_surface().clone(), toplevel.send_configure())),
+                _ => None,
+            };
+            self.settle = Some(crate::state::Settle {
+                client,
+                until: Instant::now() + PRESS_SETTLE,
+                after,
+            });
+        }
     }
 
     /// A press in window `index`: popups that are neither it nor one of its
