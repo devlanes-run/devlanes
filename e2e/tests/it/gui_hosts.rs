@@ -1,8 +1,9 @@
-//! A GUI service on the Linux host as a release runs it: the fixture app
+//! A GUI service on this OS's host as a release runs it: the fixture app
 //! under the real `devlanes` and `devlanes-gui`, with no switch set, so the
-//! daemon picks the backend a Linux machine has, the headless compositor.
-//! Driven by the `devlanes gui` commands. The fixture prints what it
-//! receives, which ends up in the unit's logs.
+//! daemon picks the backend the machine has: the headless compositor on
+//! Linux, the user's desktop on Windows. Driven by the `devlanes gui`
+//! commands. The fixture prints what it receives, which ends up in the
+//! unit's logs.
 
 use std::time::Duration;
 
@@ -41,19 +42,46 @@ fn typed(lines: &[String]) -> String {
         .collect()
 }
 
+/// On the Linux host: see [`drive_the_fixture`].
+#[cfg(target_os = "linux")]
+#[test]
+fn gui_commands_drive_an_app_on_the_linux_host() -> Result<()> {
+    drive_the_fixture("devlanes-gui-fixture", false)
+}
+
+/// On the Windows host, the fixture's window on this desktop: see
+/// [`drive_the_fixture`]. Its status says the display is the real desktop.
+#[cfg(windows)]
+#[test]
+#[ignore = "needs a desktop session; moves the real pointer and types"]
+fn gui_commands_drive_an_app_on_the_windows_host() -> Result<()> {
+    drive_the_fixture("devlanes-gui-fixture.exe", true)
+}
+
 /// `gui ls` finds the fixture's window with its title and size, a
 /// screenshot shows its grid, a click lands where it was aimed, typed text
 /// and a chord arrive as sent, and a resize applies.
-#[test]
-fn gui_commands_drive_an_app_on_the_linux_host() -> Result<()> {
-    let fixture = bin_dir()?.join("devlanes-gui-fixture");
+fn drive_the_fixture(program: &str, real_desktop: bool) -> Result<()> {
+    let fixture = bin_dir()?.join(program);
     let config = format!(
-        "project: fixture-gui-linux\nservices:\n  desktop:\n    run: [{}, --size, 320x200]\n    gui: true\n",
+        "project: fixture-gui-host\nservices:\n  desktop:\n    run: [{}, --size, 320x200]\n    gui: true\n",
         serde_json::Value::String(fixture.to_string_lossy().into_owned())
     );
     let lab = Lab::with_config(&config, BUDGET)?;
     let started = devlanes(&lab, &["start"])?.expect_code(0)?.json()?;
     assert_eq!(started["ready"], true, "{started}");
+    let status = devlanes(&lab, &["status", "--json"])?
+        .expect_code(0)?
+        .json()?;
+    let desktop = status["items"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .flat_map(|lane| lane["units"].as_array().into_iter().flatten())
+        .find(|unit| unit["name"] == "desktop")
+        .cloned();
+    let desktop = need(desktop, "the desktop unit")?;
+    assert_eq!(desktop["gui"]["real_desktop"], real_desktop, "{desktop}");
 
     let window = lab.eventually("the fixture's window", Duration::from_secs(30), || {
         let listed = devlanes(&lab, &["gui", "ls", "--json"])?

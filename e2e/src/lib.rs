@@ -132,9 +132,9 @@ fn locate_bins() -> Result<PathBuf> {
         .map_or_else(|| root.join("target"), |dir| root.join(dir));
     let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
     // devlanes-gui in a cargo invocation of its own, as releases build it, so its
-    // features never reach devlanes. On Linux the GUI test runs the fixture app
-    // under the real compositor.
-    let fixture: &[&[&str]] = if cfg!(target_os = "linux") {
+    // features never reach devlanes. On Linux and Windows the GUI host test
+    // runs the fixture app under the real host.
+    let fixture: &[&[&str]] = if cfg!(any(target_os = "linux", windows)) {
         &[&["devlanes-gui-fixture"]]
     } else {
         &[]
