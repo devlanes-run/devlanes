@@ -608,13 +608,13 @@ pub fn sample_p2p_code(len: usize) -> String {
 /// fixed key and secret, the relay and an address on documentation
 /// networks.
 pub fn whole_p2p_code() -> String {
-    devlanes_transport::Ticket {
+    devlanes_transport::P2pCode {
         addr: devlanes_transport::PeerAddr {
             id: devlanes_transport::PeerId([7; 32]),
             relay: Some("https://relay.example.invalid".into()),
             direct: vec![std::net::SocketAddr::from(([192, 0, 2, 4], 4242))],
         },
-        secret: devlanes_transport::TicketSecret([9; 16]),
+        secret: devlanes_transport::P2pCodeSecret([9; 16]),
         ephemeral: false,
     }
     .encode()

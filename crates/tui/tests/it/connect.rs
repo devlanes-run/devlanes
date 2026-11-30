@@ -179,13 +179,13 @@ async fn the_header_always_shows_boxes() -> TestResult {
 
 /// A real pairing code, `dlp1` and 98 base32 letters and digits.
 pub fn test_p2p_code() -> String {
-    devlanes_transport::Ticket {
+    devlanes_transport::P2pCode {
         addr: devlanes_transport::PeerAddr {
             id: devlanes_transport::PeerId([7; 32]),
             relay: Some("https://relay.example.invalid".into()),
             direct: vec![std::net::SocketAddr::from(([192, 0, 2, 4], 4242))],
         },
-        secret: devlanes_transport::TicketSecret([9; 16]),
+        secret: devlanes_transport::P2pCodeSecret([9; 16]),
         ephemeral: false,
     }
     .encode()
@@ -892,6 +892,60 @@ async fn a_failed_attempt_ends_the_modal_with_its_error() -> TestResult {
     assert!(text.contains("try again"), "{text}");
     let (again, _) = opened(&app.update(key(KeyCode::Enter))).ok_or("no second connect")?;
     assert!(again > generation);
+    Ok(())
+}
+
+/// A throwaway box the daemon forgot on its own announces its last state,
+/// and the notice says what happened to the folders synced from it. `f`'s
+/// answer for a throwaway box says the same.
+#[tokio::test]
+async fn a_forgotten_box_says_what_happened_to_its_folders() -> TestResult {
+    let hosts = json!([{"host": "ci-7f3a", "state": "reconnecting", "transport": "p2p",
+                        "ephemeral": true}]);
+    let mut app = boxes_app(100, 30, hosts).await;
+    for (data, said) in [
+        (
+            json!({"host": "ci-7f3a", "state": "stopped", "forgotten": true,
+                   "removed_synced": true}),
+            "forgot ci-7f3a and deleted the folders synced from it",
+        ),
+        (
+            json!({"host": "ci-7f3a", "state": "stopped", "forgotten": true,
+                   "removed_synced": false, "kept_synced": "name_held"}),
+            "forgot ci-7f3a. Its synced folders stay: another box has that name.",
+        ),
+        (
+            json!({"host": "ci-7f3a", "state": "stopped", "forgotten": true,
+                   "removed_synced": false}),
+            "forgot ci-7f3a",
+        ),
+    ] {
+        app.update(Msg::Event(Event {
+            seq: 1,
+            event: STATE_EVENT.into(),
+            data,
+        }));
+        assert_eq!(notice(&app), said);
+    }
+    app.update(Msg::Forgotten {
+        host: "ci-7f3a".into(),
+        result: Ok(
+            json!({"disconnected": ["ci-7f3a"], "forgotten": ["ci-7f3a"],
+                          "removed_synced": ["ci-7f3a"]}),
+        ),
+    });
+    assert_eq!(
+        notice(&app),
+        "forgot ci-7f3a and deleted the folders synced from it"
+    );
+    app.update(Msg::Forgotten {
+        host: "studio".into(),
+        result: Ok(json!({"disconnected": ["studio"], "forgotten": ["studio"]})),
+    });
+    assert_eq!(
+        notice(&app),
+        "forgot studio. Connecting to it again needs a new pairing code."
+    );
     Ok(())
 }
 

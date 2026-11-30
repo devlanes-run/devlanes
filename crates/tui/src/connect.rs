@@ -12,13 +12,9 @@ use crate::keys::{KeyCode, KeyEvent, KeyModifiers};
 use crate::text;
 use crate::words::Worded;
 
-// The branches below this one rename these. Until they merge, the old names
-// are spelled here only.
-pub(crate) use devlanes_cli::{cut_ticket as is_cut_p2p_code, is_ticket as is_p2p_code};
-pub(crate) use devlanes_proto::remote::{
-    TICKET_PREFIX as P2P_CODE_PREFIX, TICKET_TEXT_MAX as P2P_CODE_TEXT_MAX,
-    holds_ticket as holds_p2p_code, is_ticket_text as is_p2p_code_text,
-    is_whole_ticket as is_whole_p2p_code,
+use devlanes_cli::{is_cut_p2p_code, is_p2p_code};
+use devlanes_proto::remote::{
+    P2P_CODE_PREFIX, P2P_CODE_TEXT_MAX, holds_p2p_code, is_p2p_code_text, is_whole_p2p_code,
 };
 
 /// How a new box is reached.
@@ -1673,7 +1669,7 @@ mod tests {
             (
                 Some(NoP2pCode::Failed {
                     code: "not_supported_yet".into(),
-                    message: "peer-to-peer pairing is not supported yet".into(),
+                    message: "this devlanes does not support peer-to-peer pairing yet".into(),
                 }),
                 true
             )
