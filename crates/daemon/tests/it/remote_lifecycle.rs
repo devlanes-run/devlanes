@@ -460,7 +460,9 @@ async fn next_event(frames: &mut tokio::sync::mpsc::Receiver<Frame>) -> devlanes
 #[tokio::test(flavor = "multi_thread")]
 /// A second `connect` without `once`, made while a link's one attempt
 /// waits on its prompt, turns retrying back on. The attempt then fails, and
-/// the link retries instead of ending `failed`.
+/// the link retries instead of ending `failed`. The second connect's own
+/// event stream shows the retry, which it subscribed to before its first
+/// event went out.
 async fn a_plain_connect_turns_retrying_back_on() {
     tokio::time::timeout(LIMIT, async {
         let tmp = temp();
@@ -492,6 +494,10 @@ async fn a_plain_connect_turns_retrying_back_on() {
         let first_state = next_event(&mut second_frames).await;
         assert_eq!(first_state.event, STATE_EVENT, "{first_state:?}");
 
+        // The daemon's own bus says how the attempt ended. The second
+        // connect's stream must say the same: the first event above means
+        // its subscription was already there.
+        let mut bus = client.h.engine.subscribe();
         let stream = prompt.data["stream_id"].as_u64().expect("stream id");
         client
             .h
@@ -499,14 +505,36 @@ async fn a_plain_connect_turns_retrying_back_on() {
             .input(stream, Bytes::from_static(PASSWORD.as_bytes()), first)
             .await
             .expect("answer");
+        let ended = |event: &devlanes_proto::Event| {
+            let state = event.data["state"].as_str().unwrap_or_default();
+            (event.event == STATE_EVENT && matches!(state, "reconnecting" | "failed"))
+                .then(|| state.to_owned())
+        };
         let state = loop {
-            let event = next_event(&mut second_frames).await;
-            let state = event.data["state"].as_str().unwrap_or_default().to_owned();
-            if event.event == STATE_EVENT && matches!(state.as_str(), "reconnecting" | "failed") {
-                break state;
+            match bus.recv().await {
+                Ok(event) => {
+                    if let Some(state) = ended(&event) {
+                        break state;
+                    }
+                }
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
+                Err(error) => panic!("the bus closed: {error}"),
             }
         };
-        assert_eq!(state, "reconnecting");
+        assert_eq!(state, "reconnecting", "the attempt ended the link");
+        let forwarded = tokio::time::timeout(SOON, async {
+            loop {
+                if let Some(state) = ended(&next_event(&mut second_frames).await) {
+                    return state;
+                }
+            }
+        })
+        .await;
+        assert_eq!(
+            forwarded.as_deref(),
+            Ok("reconnecting"),
+            "the attached connect forwards how the attempt ended"
+        );
         first_task.abort();
         second_task.abort();
         client.stop().await;
