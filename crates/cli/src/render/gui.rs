@@ -130,6 +130,9 @@ fn open(data: &Value) -> Vec<String> {
             }
             let none = int(item, "open_windows") == Some(0);
             match (text(item, "viewer").as_str(), none) {
+                ("on_this_desktop", _) => {
+                    format!("the windows of {target} are on this machine's desktop already")
+                }
                 ("already_open", false) => {
                     format!("{target} is open already; its windows come to the front")
                 }

@@ -150,6 +150,13 @@ fn fixtures() -> Vec<(&'static str, GuiOutput, Value)> {
             ]}),
         ),
         (
+            "open_on_this_desktop",
+            GuiOutput::Open,
+            json!({"lane": "acme@2", "box": null, "items": [
+                {"unit": "desktop", "address": "127.0.0.1:26012", "viewer": "on_this_desktop", "open_windows": 1},
+            ]}),
+        ),
+        (
             "screenshot",
             GuiOutput::Screenshot,
             json!({"lane": "acme@2", "unit": "desktop", "box": null,

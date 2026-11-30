@@ -24,6 +24,10 @@ const CLIENT_NAME: &str = "devlanes gui open";
 /// a missing display or a host that refuses it fails at once.
 const STARTUP: Duration = Duration::from_secs(1);
 
+/// `viewer` of a service whose windows are on this machine's own desktop
+/// already, where no viewer opens.
+const ON_THIS_DESKTOP: &str = "on_this_desktop";
+
 /// Exit code of `devlanes-gui view` on a machine without a display.
 const NO_DISPLAY_EXIT: i32 = 3;
 
@@ -90,6 +94,18 @@ pub(crate) async fn open(
             .filter(|window| window.lock != devlanes_gui_proto::LockState::Closed)
             .count();
         session.close();
+        // A local service whose host shows this machine's own desktop (a
+        // Windows host): its windows are already here, and a viewer would
+        // show the desktop to itself.
+        if found.host_box.is_none() && service.real_desktop == Some(true) {
+            items.push(json!({
+                "unit": service.unit,
+                "address": address.to_string(),
+                "viewer": ON_THIS_DESKTOP,
+                "open_windows": windows,
+            }));
+            continue;
+        }
         let label = format!("{}:{}", found.lane, service.unit);
         let launch = Launch {
             program: program.clone(),
