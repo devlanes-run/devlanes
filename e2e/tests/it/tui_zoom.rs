@@ -608,6 +608,7 @@ fn tui_scrollback_joins_the_screen_and_the_log() -> Result<()> {
     let mut tui = Tui::open(&lab)?;
     tui.wait_for_text("ttyloop")?;
     select(&mut tui, "ttyloop", 'P')?;
+    let split = tui.wait_for_pane()?;
     let mut problems = Vec::new();
     // Typing takes the unit's size where its stream is; Ctrl+] goes back.
     tui.keys(b"\r")?;
@@ -616,11 +617,20 @@ fn tui_scrollback_joins_the_screen_and_the_log() -> Result<()> {
     problems.extend(tui.unfilled("typing", 'P', |_| true));
     problems.extend(tui.repeated("typing", 'P'));
     tui.keys(b"\x1d")?;
+    tui.wait_for_gone("TYPING into ttyloop")?;
+    // Each check waits for the width the key gives, so it never samples the
+    // pane from before the TUI handled the key.
     for round in 1..=2 {
-        for stage in ["zoom", "unzoom"] {
+        for (stage, zoomed) in [("zoom", true), ("unzoom", false)] {
             tui.keys(b"z")?;
             let stage = format!("{stage} {round}");
-            problems.extend(tui.unfilled(&stage, 'P', |_| true));
+            problems.extend(tui.unfilled(&stage, 'P', |width| {
+                if zoomed {
+                    width == ZOOMED
+                } else {
+                    width == split
+                }
+            }));
             problems.extend(tui.repeated(&stage, 'P'));
         }
     }
@@ -766,6 +776,8 @@ fn a_pasted_p2p_code_answers_no_question() -> Result<()> {
     let mut tui = Tui::run(&client, &["ui"], (COLUMNS, ROWS))?;
     tui.wait_for_text("api")?;
     tui.keys(b"B")?;
+    // Only the Boxes view has this panel; the box's name may show before.
+    tui.wait_for_text("┌ this machine")?;
     tui.wait_for_text(&name)?;
     // What a user pastes: a fresh pairing code, which the box keeps valid
     // meanwhile, as `y` copies it, with no line break.
