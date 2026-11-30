@@ -246,12 +246,17 @@ jobs:
           runner.os == 'Windows' && !cancelled() && (needs.changes.outputs.tests == ''
           || contains(needs.changes.outputs.tests, 'package(=devlanes-gui-host-windows)'))
         continue-on-error: true
-        timeout-minutes: 10
+        timeout-minutes: 25
         shell: bash
         run: |
           cargo build -p devlanes-gui-fixture --all-features --locked
           export DEVLANES_GUI_FIXTURE="$GITHUB_WORKSPACE/target/debug/devlanes-gui-fixture.exe"
-          cargo run -p devlanes-gui-host-windows --all-features --locked --example frame_rate -- --timer-only
+          cargo build --release -p devlanes-gui-fixture --locked
+          cargo build --release -p devlanes-gui-host-windows --all-features --locked --example frame_rate
+          target/release/examples/frame_rate.exe --runtime-timer
+          target/release/examples/frame_rate.exe
+          target/release/examples/frame_rate.exe --runtime-timer
+          target/release/examples/frame_rate.exe
           cargo nextest run -p devlanes-gui-host-windows --all-features --locked --no-fail-fast --failure-output immediate-final --run-ignored only --no-capture
       # Which H.264 this runner has, or why it has none: nextest shows no
       # output of a passing test.

@@ -6,13 +6,14 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use devlanes_gui_host::{
-    Backend, BackendControl, BackendError, Command, EventSink, Started, Unavailable,
+    Backend, BackendControl, BackendError, Command, EventSink, Started, Unavailable, Wait,
 };
 use devlanes_sys_windows::capture::{self, CaptureDevice};
 use devlanes_sys_windows::desktop::Waker;
 use devlanes_sys_windows::{cert, token};
 
 use crate::host;
+use crate::timer::Timer;
 
 /// How long dropping the control waits for the desktop thread, which lets
 /// go of held keys and buttons on its way out.
@@ -24,6 +25,9 @@ pub struct WindowsBackend {
     /// Starts also when this process is elevated, for tests on machines
     /// whose only account is an administrator (CI runners).
     allow_elevated: bool,
+    /// The host core's schedule waits on the async runtime's timer instead
+    /// of a high-resolution one, for measuring the difference.
+    runtime_timer: bool,
 }
 
 impl WindowsBackend {
@@ -40,6 +44,18 @@ impl WindowsBackend {
     pub fn allowing_elevated() -> Self {
         Self {
             allow_elevated: true,
+            ..Self::default()
+        }
+    }
+
+    /// This backend with the host core's schedule on the async runtime's
+    /// timer, as without a backend's own, for the frame rate example. Only
+    /// the `testing` feature has it.
+    #[cfg(feature = "testing")]
+    pub fn with_runtime_timer(self) -> Self {
+        Self {
+            runtime_timer: true,
+            ..self
         }
     }
 }
@@ -100,12 +116,22 @@ impl Backend for WindowsBackend {
         let (done_tx, done) = mpsc::channel();
         let (waker, shared, thread) = host::start(events, device, inbox, done_tx)
             .map_err(|error| BackendError::Failed(Box::new(error)))?;
-        tracing::info!("desktop backend up");
+        let timer = if self.runtime_timer {
+            None
+        } else {
+            Timer::start()
+                .inspect_err(|error| {
+                    tracing::warn!(%error, "no high-resolution timer; using the runtime's");
+                })
+                .ok()
+        };
+        tracing::info!(fine_timer = timer.is_some(), "desktop backend up");
         Ok(Started {
             control: Box::new(Control {
                 commands: Some(commands),
                 waker,
                 shared,
+                timer,
                 done,
                 thread: Some(thread),
             }),
@@ -122,6 +148,8 @@ struct Control {
     waker: Waker,
     /// What the desktop thread shares, whose frozen flag a freeze sets here.
     shared: Arc<host::Shared>,
+    /// The host core's waits, finer than the runtime's 15.6 ms tick.
+    timer: Option<Timer>,
     /// Says the thread ended.
     done: mpsc::Receiver<()>,
     thread: Option<JoinHandle<()>>,
@@ -139,6 +167,11 @@ impl BackendControl for Control {
         {
             self.waker.wake();
         }
+    }
+
+    /// On the high-resolution timer, while it works.
+    fn wait_until(&self, at: std::time::Instant) -> Option<Wait> {
+        self.timer.as_ref()?.wait_until(at)
     }
 }
 

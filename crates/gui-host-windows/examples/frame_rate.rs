@@ -4,12 +4,14 @@
 //! second ramp. It opens a window on this desktop without taking the focus
 //! and sends no input. First it prints how long a 1 ms sleep of the async
 //! runtime takes and whether this process is elevated and has a desktop
-//! session, which is all `--timer-only` does (no window). Run it in
-//! release from the workspace root:
+//! session, which is all `--timer-only` does (no window).
+//! `--runtime-timer` runs the host core's schedule on the async runtime's
+//! timer instead of the backend's high-resolution one. Run it in release
+//! from the workspace root:
 //!
 //! ```sh
 //! cargo build --release -p devlanes-gui-fixture
-//! cargo run --release -p devlanes-gui-host-windows --example frame_rate
+//! cargo run --release -p devlanes-gui-host-windows --features testing --example frame_rate
 //! ```
 
 #[cfg(windows)]
@@ -48,7 +50,23 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     if std::env::args().any(|arg| arg == "--timer-only") {
         return Ok(());
     }
-    let running = start_backend(WindowsBackend::new()).await?;
+    // Elevated too: a CI runner's user is an administrator, and this sends
+    // no input. `--runtime-timer` puts the host core's schedule on the async
+    // runtime's timer instead of the backend's high-resolution one.
+    let runtime_timer = std::env::args().any(|arg| arg == "--runtime-timer");
+    let mut backend = WindowsBackend::allowing_elevated();
+    if runtime_timer {
+        backend = backend.with_runtime_timer();
+    }
+    println!(
+        "the host's schedule on {}",
+        if runtime_timer {
+            "the runtime's timer"
+        } else {
+            "a high-resolution timer"
+        }
+    );
+    let running = start_backend(backend).await?;
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let address = listener.local_addr()?;
     let mut options = ServeOptions::new("acme:desktop");
