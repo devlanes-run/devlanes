@@ -31,15 +31,14 @@ use windows_sys::Win32::UI::HiDpi::{
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CURSOR_SHOWING, CURSORINFO, DispatchMessageW, GA_ROOT, GW_OWNER, GWL_EXSTYLE, GWL_STYLE,
     GetAncestor, GetClassNameW, GetCursorInfo, GetForegroundWindow, GetWindow, GetWindowLongPtrW,
-    GetWindowRect, GetWindowThreadProcessId, HWND_TOP, IDC_APPSTARTING, IDC_ARROW, IDC_CROSS,
-    IDC_HAND, IDC_HELP, IDC_IBEAM, IDC_NO, IDC_SIZEALL, IDC_SIZENESW, IDC_SIZENS, IDC_SIZENWSE,
-    IDC_SIZEWE, IDC_UPARROW, IDC_WAIT, InternalGetWindowText, IsHungAppWindow, IsIconic, IsWindow,
+    GetWindowRect, GetWindowThreadProcessId, IDC_APPSTARTING, IDC_ARROW, IDC_CROSS, IDC_HAND,
+    IDC_HELP, IDC_IBEAM, IDC_NO, IDC_SIZEALL, IDC_SIZENESW, IDC_SIZENS, IDC_SIZENWSE, IDC_SIZEWE,
+    IDC_UPARROW, IDC_WAIT, InternalGetWindowText, IsHungAppWindow, IsIconic, IsWindow,
     IsWindowVisible, IsZoomed, LoadCursorW, MSG, MWMO_INPUTAVAILABLE, MsgWaitForMultipleObjectsEx,
     PM_NOREMOVE, PM_REMOVE, PeekMessageW, PostMessageW, PostThreadMessageW, QS_ALLINPUT,
-    SW_RESTORE, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE,
-    SWP_NOZORDER, SetForegroundWindow, SetWindowPos, ShowWindowAsync, TranslateMessage,
-    WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_APP, WM_CLOSE, WS_EX_LAYERED,
-    WS_EX_TRANSPARENT,
+    SW_RESTORE, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOZORDER,
+    SetForegroundWindow, SetWindowPos, ShowWindowAsync, TranslateMessage, WINEVENT_OUTOFCONTEXT,
+    WINEVENT_SKIPOWNPROCESS, WM_APP, WM_CLOSE, WS_EX_LAYERED, WS_EX_TRANSPARENT,
 };
 
 use crate::util::hresult_error;
@@ -329,16 +328,6 @@ pub fn resize(window: Window, width: u32, height: u32) -> io::Result<()> {
         return Err(io::Error::last_os_error());
     }
     Ok(())
-}
-
-/// Asks Windows to put `window` on top of the other windows without
-/// activating it, which Windows allows where it refuses the foreground: a
-/// press on it then activates it as a real click does. Returns at once: the
-/// change is posted to the window's thread.
-pub fn raise(window: Window) -> bool {
-    let flags = SWP_ASYNCWINDOWPOS | SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
-    // SAFETY: plain call; asynchronous, so no message is waited for.
-    unsafe { SetWindowPos(window.hwnd(), HWND_TOP, 0, 0, 0, 0, flags) != 0 }
 }
 
 /// Asks Windows to restore a minimized or maximized `window` to its normal

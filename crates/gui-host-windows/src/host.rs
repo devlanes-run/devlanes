@@ -65,8 +65,6 @@ trait Forward {
     /// Whether input now reaches the window: it is on top at the point for
     /// a press, or the foreground window for keys.
     fn reaches(&mut self) -> bool;
-    /// Puts the window on top without activating it.
-    fn raise(&mut self) -> bool;
     /// Asks for the foreground; the answer is not to be trusted either way.
     fn set_foreground(&mut self) -> bool;
     /// Sends a release of Alt.
@@ -80,9 +78,6 @@ trait Forward {
 enum Forwarded {
     /// Input reached it already.
     Already,
-    /// Raised above the others without activating it, for a press, which
-    /// then activates it as a real click does.
-    Raised,
     /// It became the foreground window at this attempt, after a release of
     /// Alt from the second attempt on.
     Foreground(u32),
@@ -90,11 +85,12 @@ enum Forwarded {
     Refused,
 }
 
-/// Brings the window forward for a press (`press`) or for keys.
-///
-/// A press only needs the window on top at its point, which Windows allows
-/// without the foreground: it is raised without activation first. Keys need
-/// the foreground. `SetForegroundWindow` is refused unless this process may
+/// Brings the window forward, for a press or for keys: both through the
+/// foreground. Raising a window above the others without activating it
+/// (`SetWindowPos` with `HWND_TOP` and `SWP_NOACTIVATE`) did not uncover the
+/// point within 30 ms in any of six presses on the CI runner, where Windows
+/// Terminal was in front, so a press takes the foreground as keys do.
+/// `SetForegroundWindow` is refused unless this process may
 /// take it (Microsoft's documented conditions: it received the last input
 /// event, the foreground process did not call `LockSetForegroundWindow`,
 /// no menu is open, the foreground lock timeout passed). As AutoHotkey's
@@ -105,25 +101,22 @@ enum Forwarded {
 /// (`LockSetForegroundWindow`'s documentation); AutoHotkey found the
 /// release alone as effective with fewer side effects. `AttachThreadInput`,
 /// AutoHotkey's other means, is not used: it can block on a hung program.
-fn forward(desk: &mut impl Forward, press: bool) -> Forwarded {
+/// On the CI runner the first attempt was refused and the second, after the
+/// release of Alt, granted, in each of nine cases.
+fn forward(desk: &mut impl Forward) -> Forwarded {
     if desk.reaches() {
         return Forwarded::Already;
-    }
-    let settled = |desk: &mut dyn Forward| {
-        (0..FORWARD_CHECKS).any(|_| {
-            desk.pause(FORWARD_STEP);
-            desk.reaches()
-        })
-    };
-    if press && desk.raise() && settled(desk) {
-        return Forwarded::Raised;
     }
     for attempt in 1..=FOREGROUND_TRIES {
         if attempt > 1 {
             desk.alt_up();
         }
         desk.set_foreground();
-        if settled(desk) {
+        let settled = (0..FORWARD_CHECKS).any(|_| {
+            desk.pause(FORWARD_STEP);
+            desk.reaches()
+        });
+        if settled {
             return Forwarded::Foreground(attempt);
         }
     }
@@ -146,12 +139,6 @@ impl Forward for Desk<'_> {
             Some((x, y)) => desktop::window_at(x, y).is_some_and(|w| self.host.belongs(w)),
             None => desktop::foreground().is_some_and(|w| self.host.belongs(w)),
         }
-    }
-
-    fn raise(&mut self) -> bool {
-        let raised = desktop::raise(self.window);
-        self.asked.push(("raise", raised));
-        raised
     }
 
     fn set_foreground(&mut self) -> bool {
@@ -1036,7 +1023,7 @@ impl Host {
             point,
             asked: Vec::new(),
         };
-        let outcome = forward(&mut desk, point.is_some());
+        let outcome = forward(&mut desk);
         let asked = desk.asked;
         if outcome == Forwarded::Already {
             return true;
@@ -1635,9 +1622,6 @@ mod tests {
             self.checks += 1;
             self.checks > self.reach_after
         }
-        fn raise(&mut self) -> bool {
-            self.step("raise")
-        }
         fn set_foreground(&mut self) -> bool {
             self.step("set_foreground")
         }
@@ -1647,37 +1631,28 @@ mod tests {
         fn pause(&mut self, _: Duration) {}
     }
 
-    /// A press is first raised without activation; keys ask for the
-    /// foreground, again after a release of Alt; a switch that shows a
-    /// moment late still counts; a desktop that never lets the window
-    /// forward is refused after the last attempt.
+    /// A window already in front needs nothing; otherwise the foreground is
+    /// asked for, again after a release of Alt; a switch that shows a moment
+    /// late still counts; a desktop that never lets the window forward is
+    /// refused after the last attempt.
     #[test]
     fn a_window_comes_forward_by_the_least_it_needs() {
         let mut already = FakeDesk::new("already", 0);
-        assert_eq!(forward(&mut already, true), Forwarded::Already);
+        assert_eq!(forward(&mut already), Forwarded::Already);
         assert!(already.steps.is_empty());
 
-        let mut raised = FakeDesk::new("raise", 0);
-        assert_eq!(forward(&mut raised, true), Forwarded::Raised);
-        assert_eq!(raised.steps, ["raise"]);
+        // The foreground shows on the second read.
+        let mut late = FakeDesk::new("set_foreground", 1);
+        assert_eq!(forward(&mut late), Forwarded::Foreground(1));
+        assert_eq!(late.steps, ["set_foreground"]);
 
-        // Keys never just raise; the foreground shows on the second read.
-        let mut keys = FakeDesk::new("set_foreground", 1);
-        assert_eq!(forward(&mut keys, false), Forwarded::Foreground(1));
-        assert_eq!(keys.steps, ["set_foreground"]);
-
-        // Windows keeps the foreground until Alt was released.
+        // Windows keeps the foreground until Alt was released, as on the CI runner.
         let mut alt = FakeDesk::new("alt_up", 0);
-        assert_eq!(forward(&mut alt, false), Forwarded::Foreground(2));
+        assert_eq!(forward(&mut alt), Forwarded::Foreground(2));
         assert_eq!(alt.steps, ["set_foreground", "alt_up", "set_foreground"]);
 
-        // A press that raising does not bring on top falls back to the foreground.
-        let mut covered = FakeDesk::new("set_foreground", 0);
-        assert_eq!(forward(&mut covered, true), Forwarded::Foreground(1));
-        assert_eq!(covered.steps, ["raise", "set_foreground"]);
-
         let mut never = FakeDesk::new("nothing", 0);
-        assert_eq!(forward(&mut never, false), Forwarded::Refused);
+        assert_eq!(forward(&mut never), Forwarded::Refused);
         assert_eq!(
             never
                 .steps

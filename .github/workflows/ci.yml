@@ -234,31 +234,23 @@ jobs:
         run: cargo nextest run --workspace --all-features --locked --no-fail-fast --failure-output immediate-final ${TESTS:+--no-tests=pass -E "$TESTS"}
       # The Windows GUI host's tests need the signed-in user's desktop, where
       # Windows.Graphics.Capture pictures windows and SendInput reaches them.
-      # The runner has one, and capture and input work there; the step still
-      # reports without failing the job because input to a window that has
-      # just opened is not reliable yet. It becomes blocking once that is
-      # fixed; it is not kept as a tolerated failure. The timer probe
-      # shows how finely the async runtime sleeps on this runner, which the
-      # host core's pacing rests on. Skipped when the affected tests leave
-      # the Windows host out (TESTS empty runs all).
-      - name: Windows desktop tests (reported, not required)
+      # The runner has one: its user is signed in at a desktop where capture
+      # and input work, so these tests run here and fail the job. Its user
+      # is an administrator, which the tests allow (`allowing_elevated`).
+      # The timer probe shows how finely the async runtime sleeps on this
+      # runner. Skipped when the affected tests leave the Windows host out
+      # (TESTS empty runs all).
+      - name: Windows desktop tests
         if: >-
           runner.os == 'Windows' && !cancelled() && (needs.changes.outputs.tests == ''
           || contains(needs.changes.outputs.tests, 'package(=devlanes-gui-host-windows)'))
-        continue-on-error: true
         timeout-minutes: 10
         shell: bash
         run: |
           cargo build -p devlanes-gui-fixture --all-features --locked
           export DEVLANES_GUI_FIXTURE="$GITHUB_WORKSPACE/target/debug/devlanes-gui-fixture.exe"
           cargo run -p devlanes-gui-host-windows --all-features --locked --example frame_rate -- --timer-only
-          # Three times while bringing a window forward is being proven.
-          failed=0
-          for run in 1 2 3; do
-            echo "desktop tests, run $run"
-            cargo nextest run -p devlanes-gui-host-windows --all-features --locked --no-fail-fast --failure-output immediate-final --run-ignored only --no-capture || failed=1
-          done
-          exit $failed
+          cargo nextest run -p devlanes-gui-host-windows --all-features --locked --no-fail-fast --failure-output immediate-final --run-ignored only --no-capture
       # Which H.264 this runner has, or why it has none: nextest shows no
       # output of a passing test.
       - name: H.264 on this runner
