@@ -1209,37 +1209,36 @@ impl Inner {
             key: row.peer_key,
             paired_at: row.paired_at,
         };
-        let (synced, stored) = self.forget_pairing(name, &pairing, row.ephemeral).await;
+        let forgot = self.forget_pairing(name, &pairing, row.ephemeral).await;
         drop(connecting);
         // The link is gone either way, so `stopped` is announced. It says
         // `forgotten` only when the store deleted the pairing: otherwise the
-        // request fails and the pairing may still be listed.
-        let mut event = json!({"host": name, "state": "stopped"});
-        if stored.is_ok() {
-            event["forgotten"] = Value::Bool(true);
-        }
-        let mut answer = json!({"disconnected": [name], "forgotten": [name]});
-        if let Some(synced) = synced {
-            if stored.is_ok()
-                && let (Some(event), Value::Object(fields)) =
-                    (event.as_object_mut(), synced.fields())
-            {
-                event.extend(fields);
-            }
-            match synced {
-                Synced::Removed => answer["removed_synced"] = json!([name]),
-                Synced::Kept(reason) => {
-                    answer["kept_synced"] = json!([{"host": name, "reason": reason}]);
-                }
-                Synced::Absent => {}
-            }
-        }
-        self.bus.emit(devlanes_proto::remote::STATE_EVENT, event);
+        // pairing is still listed, its folders stay, and the request fails.
+        self.bus.emit(
+            devlanes_proto::remote::STATE_EVENT,
+            stopped_event(name, Some(&forgot)),
+        );
         self.announce_findings();
         self.reconcile_box_ports().await;
         self.reassign();
         self.publish_routes();
-        stored?;
+        if !forgot.deleted {
+            return Err(crate::registry::internal(
+                "state_error",
+                format!(
+                    "deleting the pairing of {name} failed. It stays paired, so `devlanes remote \
+                     disconnect {name} --forget` can try again."
+                ),
+            ));
+        }
+        let mut answer = json!({"disconnected": [name], "forgotten": [name]});
+        match forgot.synced {
+            Some(Synced::Removed) => answer["removed_synced"] = json!([name]),
+            Some(Synced::Kept(reason)) => {
+                answer["kept_synced"] = json!([{"host": name, "reason": reason}]);
+            }
+            Some(Synced::Absent) | None => {}
+        }
         tracing::info!(host = %name, "forgot a box paired peer to peer, as asked");
         Ok(answer)
     }
@@ -2358,9 +2357,9 @@ mod tests {
         assert_eq!(last.get("\"plain\""), Some(&plain));
     }
 
-    /// `disconnect --forget` whose store delete fails answers the error and
-    /// announces a plain `stopped`, never `forgotten`, since the pairing may
-    /// still be listed.
+    /// `disconnect --forget` whose store delete fails answers the error,
+    /// keeps the throwaway box's folders and announces a plain `stopped`,
+    /// never `forgotten`, since the pairing is still listed.
     #[tokio::test]
     async fn a_failed_forget_is_not_announced_as_forgotten() {
         use diesel::{Connection, RunQueryDsl};
@@ -2382,7 +2381,10 @@ mod tests {
             .disconnect_method(json!({"host": "acme", "forget": true}))
             .await
             .expect_err("the delete fails");
-        assert_ne!(failed.code, "box_not_p2p", "{failed:?}");
+        assert_eq!(failed.code, "state_error", "{failed:?}");
+        // Still paired, with the folders synced from it.
+        let [paired, _, _, folder] = kept(&inner, "acme").await;
+        assert!(paired && folder);
         let mut states = Vec::new();
         loop {
             match bus.try_recv() {

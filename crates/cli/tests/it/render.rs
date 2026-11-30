@@ -3633,6 +3633,13 @@ fn remote_disconnect_says_what_forgetting_did() {
         event(OutputMode::Plain, gone).contains("forgotten=true"),
         "plain keeps the fields"
     );
+    // A box whose forget failed, or that is not throwaway, ends with a plain
+    // `stopped`, which says nothing of forgetting.
+    let stopped = event(
+        OutputMode::Human,
+        json!({"host": "preview", "state": "stopped"}),
+    );
+    assert!(!stopped.contains("forgot"), "{stopped}");
     let held = event(
         OutputMode::Agent,
         json!({"host": "preview", "state": "stopped", "forgotten": true,
