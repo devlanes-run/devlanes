@@ -246,10 +246,12 @@ async fn the_x11_clipboard_goes_both_ways() {
     let ours = "acme from a viewer é";
     let reader = display.clone();
     let (go, sent_at) = std::sync::mpsc::channel::<Instant>();
+    let (connected, reader_connected) = tokio::sync::oneshot::channel::<()>();
     let read = tokio::task::spawn_blocking(move || {
         // Connected before the viewer sends, so the first read comes right
         // after it, as an app that pastes at once reads.
         let client = X11Client::connect(&reader);
+        let _ = connected.send(());
         let sent = sent_at.recv().expect("the viewer sent");
         let end = Instant::now() + PATIENCE;
         let mut attempts = 0;
@@ -276,8 +278,10 @@ async fn the_x11_clipboard_goes_both_ways() {
             std::thread::sleep(Duration::from_millis(20));
         }
     });
-    // Give the reader time to connect.
-    tokio::time::sleep(Duration::from_millis(500)).await;
+    tokio::time::timeout(PATIENCE, reader_connected)
+        .await
+        .expect("the reader connects in time")
+        .expect("the reader connected");
     viewer.clipboard(ours).expect("sends");
     go.send(Instant::now()).expect("the reader waits");
     let read = read.await.expect("the reader ran");
