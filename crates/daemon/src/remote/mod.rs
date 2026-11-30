@@ -1614,14 +1614,15 @@ impl Inner {
         }
         // Later `connected` events come from `watch_link` after the record.
         conn.record_written().await;
-        let first = Event {
-            seq: 0,
-            event: wire::STATE_EVENT.into(),
-            data: conn.state_json(),
+        // Read once the subscription below exists, so a change right after
+        // it reaches this CLI too.
+        let first = |seq| {
+            vec![Event {
+                seq,
+                event: wire::STATE_EVENT.into(),
+                data: conn.state_json(),
+            }]
         };
-        if session.event(first).await.is_err() {
-            return Ok(answer(conn.status_json(&self.remote.all())));
-        }
         let host = conn.name.clone();
         let mine = move |event: &Event| {
             (event.event == wire::STATE_EVENT || event.event == wire::WARNING_EVENT)
@@ -1633,8 +1634,11 @@ impl Inner {
             }
             conn.finished().await
         };
+        // Forwarding first, so the first state event goes out before an
+        // answer that ends the request.
         tokio::select! {
-            () = self.bus.forward(session, mine) => Ok(answer(conn.status_json(&self.remote.all()))),
+            biased;
+            () = self.bus.forward_from(session, true, first, mine) => Ok(answer(conn.status_json(&self.remote.all()))),
             finished = finished => finished.map(|()| answer(conn.status_json(&self.remote.all()))),
         }
     }
