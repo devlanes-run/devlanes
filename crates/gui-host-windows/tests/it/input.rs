@@ -103,7 +103,13 @@ async fn doubled_characters_arrive() {
     let mut app = FixtureApp::start(fixture(), &[], &[])
         .await
         .expect("the fixture starts");
-    let (tool, _events) = host.connect(Role::Tool).await;
+    let (tool, mut events) = host.connect(Role::Tool).await;
+    // As the suite starts: the basic checks click into the window first.
+    // Typed into a window that was only just opened, the text arrived
+    // nowhere on the CI runner (no WM_CHAR at all).
+    conformance::run(&tool, &mut events, &mut app)
+        .await
+        .expect("the basic checks pass");
     let main = host.titled(&app.first_title()).await;
     conformance::check_typed(
         &tool,
