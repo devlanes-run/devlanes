@@ -259,6 +259,20 @@ struct Hold {
     until: Instant,
 }
 
+/// The refresh period taken when a monitor's rate cannot be read: that of
+/// a 20 Hz display, longer than any monitor's, so a picture still has to
+/// come well after the press; the cost is a hold that more often lasts the
+/// whole [`PRESS_SETTLE`].
+const FALLBACK_REFRESH: Duration = Duration::from_millis(50);
+
+/// The refresh period of a monitor of `rate` hertz, or [`FALLBACK_REFRESH`].
+fn refresh_period(rate: Option<u32>) -> Duration {
+    rate.filter(|rate| *rate > 1)
+        .map_or(FALLBACK_REFRESH, |rate| {
+            Duration::from_secs_f64(1.0 / f64::from(rate))
+        })
+}
+
 impl Hold {
     /// A hold for a press on `window` at `now`, sent at `pressed` on the
     /// capture's clock, with `refresh` the display's refresh period.
@@ -531,9 +545,6 @@ struct Host {
     members_read: Instant,
     /// This process's integrity level.
     integrity: u32,
-    /// The display's refresh period, which a picture must be composed after
-    /// a press by to end its [`Hold`].
-    refresh: Duration,
     /// Problems already logged, so each is logged once per window.
     warned: HashSet<(isize, &'static str)>,
     /// The wait of input after a press.
@@ -573,9 +584,6 @@ impl Host {
             integrity: token::current_facts()
                 .map(|facts| facts.integrity)
                 .unwrap_or(token::MEDIUM_INTEGRITY),
-            refresh: Duration::from_secs_f64(
-                1.0 / f64::from(desktop::refresh_rate().unwrap_or(60).max(1)),
-            ),
             warned: HashSet::new(),
             deferral: Deferral::default(),
         }
@@ -1257,7 +1265,10 @@ impl Host {
             }
             if !accepted.is_empty() {
                 let window = self.windows[index].window;
-                let hold = Hold::new(window, capture::clock_now(), self.refresh, Instant::now());
+                // The pressed window's own monitor, read now: monitors
+                // differ, and a display mode can change while the host runs.
+                let refresh = refresh_period(desktop::refresh_rate_of(window));
+                let hold = Hold::new(window, capture::clock_now(), refresh, Instant::now());
                 self.deferral.hold(hold);
                 self.shared.holding.store(true, Ordering::SeqCst);
             }
@@ -2013,6 +2024,19 @@ mod tests {
         assert!(!hold.over(now + PRESS_SETTLE / 2, None));
         assert!(hold.over(now + PRESS_SETTLE, None));
         assert!(hold.over(now + PRESS_SETTLE, Some(pressed_at)));
+
+        // The same picture, 20 ms after the press: a refresh later on a
+        // 60 Hz monitor, within the first refresh on a 30 Hz one, where the
+        // window is.
+        let composed = Some(pressed_at + Duration::from_millis(20));
+        let window = Window::from_raw(1);
+        let at_60 = Hold::new(window, pressed_at, refresh_period(Some(60)), now);
+        let at_30 = Hold::new(window, pressed_at, refresh_period(Some(30)), now);
+        assert!(at_60.over(now, composed));
+        assert!(!at_30.over(now, composed));
+        // A rate Windows cannot tell takes the longest period.
+        assert_eq!(refresh_period(None), FALLBACK_REFRESH);
+        assert_eq!(refresh_period(Some(1)), FALLBACK_REFRESH);
     }
 
     /// A held key stops repeating once another window is in front or the

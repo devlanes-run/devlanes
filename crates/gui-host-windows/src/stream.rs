@@ -183,7 +183,9 @@ impl Stream {
         if self.gone {
             return Picture::Dropped;
         }
-        // A picture that arrives late keeps the newest time.
+        // Before the size checks on purpose: a picture dropped below for its
+        // size is still a sign the app drew, which ends a press's hold. A
+        // picture that arrives late keeps the newest time.
         self.composed = self.composed.max(Some(frame.timestamp()));
         let mut taken = Picture::Taken;
         if size == bounds {

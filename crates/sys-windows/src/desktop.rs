@@ -288,15 +288,48 @@ pub fn window_at(x: i32, y: i32) -> Option<Window> {
 /// The refresh rate of the primary display in hertz, as Windows reports it;
 /// `None` when it cannot be read or is the hardware default (0 or 1).
 pub fn refresh_rate() -> Option<u32> {
+    display_frequency(std::ptr::null())
+}
+
+/// The refresh rate in hertz of the monitor `window` is on (the nearest
+/// one when it is on none), read now; `None` when Windows cannot tell.
+pub fn refresh_rate_of(window: Window) -> Option<u32> {
+    use windows_sys::Win32::Graphics::Gdi::{
+        GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MONITORINFOEXW, MonitorFromWindow,
+    };
+    // SAFETY: plain query; a window that is gone gives a null monitor.
+    let monitor = unsafe { MonitorFromWindow(window.hwnd(), MONITOR_DEFAULTTONEAREST) };
+    if monitor.is_null() {
+        return None;
+    }
+    let mut info = MONITORINFOEXW::default();
+    info.monitorInfo.cbSize = size_of::<MONITORINFOEXW>() as u32;
+    // SAFETY: `info` is a MONITORINFOEXW whose size is in `cbSize`, which
+    // tells Windows to fill the device name after the MONITORINFO it starts
+    // with.
+    let ok = unsafe { GetMonitorInfoW(monitor, (&raw mut info).cast::<MONITORINFO>()) };
+    if ok == 0 {
+        return None;
+    }
+    // Windows ends the name with a NUL inside the array; one more makes
+    // sure even a full array is terminated.
+    let mut device = info.szDevice.to_vec();
+    device.push(0);
+    display_frequency(device.as_ptr())
+}
+
+/// The current refresh rate of the display named `device` (a
+/// NUL-terminated name such as `\\.\DISPLAY2`, or null for the primary).
+fn display_frequency(device: *const u16) -> Option<u32> {
     use windows_sys::Win32::Graphics::Gdi::{
         DEVMODEW, ENUM_CURRENT_SETTINGS, EnumDisplaySettingsW,
     };
     // SAFETY: DEVMODEW is plain data, all zero is a valid value.
     let mut mode: DEVMODEW = unsafe { std::mem::zeroed() };
     mode.dmSize = std::mem::size_of::<DEVMODEW>() as u16;
-    // SAFETY: no device name (the primary display) and a sized DEVMODEW to fill.
-    let ok =
-        unsafe { EnumDisplaySettingsW(std::ptr::null(), ENUM_CURRENT_SETTINGS, &raw mut mode) };
+    // SAFETY: `device` is null or a NUL-terminated name the caller keeps
+    // alive for the call, and `mode` is a DEVMODEW with its size set.
+    let ok = unsafe { EnumDisplaySettingsW(device, ENUM_CURRENT_SETTINGS, &raw mut mode) };
     (ok != 0 && mode.dmDisplayFrequency > 1).then_some(mode.dmDisplayFrequency)
 }
 
