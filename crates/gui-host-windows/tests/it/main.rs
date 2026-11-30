@@ -52,7 +52,9 @@ impl Host {
             ))
             .with_test_writer()
             .try_init();
-        let running = start_backend(WindowsBackend::new())
+        // A CI runner's user is an administrator; these tests drive only
+        // the fixture, which runs as the same user.
+        let running = start_backend(WindowsBackend::allowing_elevated())
             .await
             .expect("the backend starts in a desktop session");
         assert!(running.real_desktop());

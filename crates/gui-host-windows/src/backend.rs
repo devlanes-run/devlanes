@@ -20,12 +20,27 @@ const STOP_WAIT: Duration = Duration::from_secs(2);
 
 /// The unit's windows on this machine's desktop, before the backend starts.
 #[derive(Debug, Default)]
-pub struct WindowsBackend(());
+pub struct WindowsBackend {
+    /// Starts also when this process is elevated, for tests on machines
+    /// whose only account is an administrator (CI runners).
+    allow_elevated: bool,
+}
 
 impl WindowsBackend {
     /// The backend of this machine's desktop.
     pub fn new() -> Self {
-        Self(())
+        Self::default()
+    }
+
+    /// The backend of this machine's desktop that also starts in an elevated
+    /// process, for the tests of this crate on CI runners, whose user is an
+    /// administrator. Only the `testing` feature has it, and `devlanes-gui`
+    /// never asks for it.
+    #[cfg(feature = "testing")]
+    pub fn allowing_elevated() -> Self {
+        Self {
+            allow_elevated: true,
+        }
     }
 }
 
@@ -34,6 +49,11 @@ impl WindowsBackend {
 /// an elevated host would drive the user's programs with administrator
 /// rights and Windows keeps elevated processes' input apart.
 pub fn check() -> Result<(), BackendError> {
+    checked(false)
+}
+
+/// [`check`], leaving out the elevation when `allow_elevated`.
+fn checked(allow_elevated: bool) -> Result<(), BackendError> {
     let unavailable = |reason, message: &str| BackendError::Unavailable {
         reason,
         message: message.to_owned(),
@@ -54,7 +74,7 @@ pub fn check() -> Result<(), BackendError> {
         }
     }
     // An answer that cannot be read counts as elevated.
-    if token::elevated().unwrap_or(true) {
+    if !allow_elevated && token::elevated().unwrap_or(true) {
         return Err(unavailable(
             Unavailable::Elevated,
             "this process runs as administrator",
@@ -73,7 +93,7 @@ impl Backend for WindowsBackend {
     /// Checks the session, then starts the desktop thread, which starts
     /// the clipboard thread, and waits until both run.
     fn start(self: Box<Self>, events: EventSink) -> Result<Started, BackendError> {
-        check()?;
+        checked(self.allow_elevated)?;
         let device =
             Arc::new(CaptureDevice::new().map_err(|error| BackendError::Failed(Box::new(error)))?);
         let (commands, inbox) = mpsc::channel();

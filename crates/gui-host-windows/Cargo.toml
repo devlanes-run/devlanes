@@ -14,6 +14,11 @@ inputs = ["crates/gui-fixture/"]
 [lints]
 workspace = true
 
+[features]
+# `WindowsBackend::allowing_elevated`, for this crate's desktop tests on CI
+# runners whose user is an administrator. devlanes-gui never enables it.
+testing = []
+
 # Everything is Windows only; on other OSes the crate is empty, so the
 # workspace still builds there with --all-features.
 [target.'cfg(windows)'.dependencies]
@@ -27,6 +32,7 @@ thiserror.workspace = true
 tracing.workspace = true
 
 [target.'cfg(windows)'.dev-dependencies]
+devlanes-gui-host-windows = { path = ".", features = ["testing"] }
 devlanes-gui-client = { path = "../gui-client" }
 devlanes-gui-codec = { path = "../gui-codec", features = ["h264"] }
 devlanes-gui-host = { path = "../gui-host", features = ["test-support"] }
