@@ -4,7 +4,6 @@ cargo/devlanes-cli: patch
 cargo/devlanes-config: patch
 cargo/devlanes-daemon: patch
 cargo/devlanes-gui: patch
-cargo/devlanes-gui-host-windows: patch
 cargo/devlanes-mcp: patch
 cargo/devlanes-tui: patch
 cargo/devlanes-update: patch
