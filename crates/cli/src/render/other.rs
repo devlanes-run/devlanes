@@ -1425,7 +1425,7 @@ fn codec_checks(codecs: &Value, sides: CodecSides) -> Vec<Check> {
     for (index, problem) in problems.iter().enumerate() {
         // The same reason on both sides is one row.
         let same = |other: &&Value| facts(other) == facts(problem);
-        if problems[..index].iter().any(|earlier| same(&earlier)) {
+        if problems[..index].iter().any(same) {
             continue;
         }
         let both = problems.iter().filter(|other| same(other)).count() > 1;
