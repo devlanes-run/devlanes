@@ -49,18 +49,43 @@ fn desktop_check(backend: Option<&str>) -> Option<fn() -> Option<&'static str>> 
     None
 }
 
-/// Why this daemon cannot run the Windows GUI host now: it runs as
-/// administrator (also an administrator account without UAC, and when the
-/// answer cannot be read), or outside the signed-in user's desktop session.
+/// Why this daemon cannot run the Windows GUI host now ([`desktop_problem`]).
 #[cfg(windows)]
 fn windows_desktop_problem() -> Option<&'static str> {
-    if devlanes_sys_windows::token::elevated().unwrap_or(true) {
-        return Some(devlanes_proto::GUI_HOSTLESS_ELEVATED);
+    desktop_problem(
+        devlanes_sys_windows::token::elevated(),
+        devlanes_sys_windows::cert::interactive_desktop(),
+    )
+}
+
+/// Why a daemon that is `elevated` and has a `desktop` session or not, as
+/// it read them, cannot run the Windows GUI host: it runs as administrator
+/// (also an administrator account without UAC), or outside the signed-in
+/// user's desktop session. It fails closed: when either cannot be read the
+/// answer is [`devlanes_proto::GUI_HOSTLESS_UNKNOWN`], so the service runs
+/// without its host, and the error goes to the daemon's log, since telling
+/// the user to restart elsewhere would be advice for a state nobody saw.
+#[cfg(any(windows, test))]
+fn desktop_problem(
+    elevated: std::io::Result<bool>,
+    desktop: std::io::Result<bool>,
+) -> Option<&'static str> {
+    match elevated {
+        Ok(true) => return Some(devlanes_proto::GUI_HOSTLESS_ELEVATED),
+        Ok(false) => {}
+        Err(error) => {
+            tracing::warn!(%error, "cannot tell whether the daemon runs as administrator; GUI services run without their GUI host");
+            return Some(devlanes_proto::GUI_HOSTLESS_UNKNOWN);
+        }
     }
-    if !devlanes_sys_windows::cert::interactive_desktop().unwrap_or(false) {
-        return Some(devlanes_proto::GUI_HOSTLESS_NO_DESKTOP);
+    match desktop {
+        Ok(true) => None,
+        Ok(false) => Some(devlanes_proto::GUI_HOSTLESS_NO_DESKTOP),
+        Err(error) => {
+            tracing::warn!(%error, "cannot tell whether the daemon runs in the desktop session; GUI services run without their GUI host");
+            Some(devlanes_proto::GUI_HOSTLESS_UNKNOWN)
+        }
     }
-    None
 }
 
 /// The backend GUI hosts run on this machine, or `None` when this OS has
@@ -89,4 +114,34 @@ fn chosen(requested: String) -> Option<String> {
 pub(crate) fn program() -> PathBuf {
     let exe = devlanes_update::running_exe().unwrap_or_else(|_| PathBuf::from("devlanes"));
     exe.with_file_name(devlanes_update::install::GUI_BINARY)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Each answer gives its reason, and a check that cannot be read gives
+    /// the one that says so, never another state: the service still runs
+    /// without its host.
+    #[test]
+    fn a_check_that_cannot_be_read_is_its_own_reason() {
+        let failed = || Err(std::io::Error::other("access denied"));
+        assert_eq!(desktop_problem(Ok(false), Ok(true)), None);
+        assert_eq!(
+            desktop_problem(Ok(true), Ok(true)),
+            Some(devlanes_proto::GUI_HOSTLESS_ELEVATED)
+        );
+        assert_eq!(
+            desktop_problem(Ok(false), Ok(false)),
+            Some(devlanes_proto::GUI_HOSTLESS_NO_DESKTOP)
+        );
+        assert_eq!(
+            desktop_problem(failed(), Ok(true)),
+            Some(devlanes_proto::GUI_HOSTLESS_UNKNOWN)
+        );
+        assert_eq!(
+            desktop_problem(Ok(false), failed()),
+            Some(devlanes_proto::GUI_HOSTLESS_UNKNOWN)
+        );
+    }
 }

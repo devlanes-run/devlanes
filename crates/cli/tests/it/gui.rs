@@ -251,6 +251,11 @@ fn gui_errors_are_worded() {
             1,
         ),
         RpcError::new(
+            "gui_no_host",
+            json!({"lane": "acme@2", "unit": "desktop", "box": null, "state": "ready", "hostless": "cannot_tell"}),
+            1,
+        ),
+        RpcError::new(
             "gui_host_down",
             json!({"lane": "acme@2", "unit": "desktop", "box": null, "state": "ready"}),
             1,

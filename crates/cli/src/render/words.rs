@@ -2092,6 +2092,9 @@ fn hostless_cause(why: &str) -> &'static str {
         devlanes_proto::GUI_HOSTLESS_NO_DESKTOP => {
             "the daemon runs outside the signed-in desktop session (as a service or over SSH)"
         }
+        devlanes_proto::GUI_HOSTLESS_UNKNOWN => {
+            "the daemon could not tell whether it runs as administrator or in the desktop session (its log has the error)"
+        }
         _ => "the daemon cannot run its GUI host",
     }
 }

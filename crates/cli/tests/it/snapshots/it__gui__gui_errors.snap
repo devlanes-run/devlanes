@@ -15,6 +15,8 @@ error: acme@2:desktop runs without its GUI host because the daemon runs as admin
 hint: devlanes doctor
 error: acme@2:desktop runs without its GUI host because the daemon runs outside the signed-in desktop session (as a service or over SSH), so the gui commands cannot reach it
 hint: devlanes doctor
+error: acme@2:desktop runs without its GUI host because the daemon could not tell whether it runs as administrator or in the desktop session (its log has the error), so the gui commands cannot reach it
+hint: devlanes doctor
 error: the GUI host of acme@2:desktop exited, so its windows cannot be reached until it restarts
 hint: devlanes restart acme@2:desktop
 error: the GUI port of acme@2:desktop on box hetzner is not mirrored to this machine: port 26012 is not mirrored because node (pid 7) uses it here

@@ -1140,6 +1140,26 @@ fn a_daemon_that_cannot_start_gui_hosts_is_reported() {
     assert!(!fine.contains("without their GUI host"), "{fine}");
     let no_backend = doctor(false, false, true, Value::Null);
     assert!(!no_backend.contains("desktop session"), "{no_backend}");
+    // A check the daemon could not read is said as that, with its error,
+    // not as one of the states it could not see.
+    let unread = render_text(
+        Method::Doctor,
+        &json!({
+            "running": false, "version": "0.3.0", "home": "C:/Users/u/.devlanes",
+            "socket": "devlanes", "db_path": "C:/Users/u/.devlanes/state.db",
+            "home_check": {"path": "C:/Users/u/.devlanes", "exists": true, "problem": null},
+            "sandbox": {"codex_sandbox": false, "app_sandbox": false},
+            "desktop_session": null, "elevated": false, "gui_services": true,
+            "desktop_check_error": "Access is denied. (os error 5)",
+            "gui": {"path": "C:/devlanes/devlanes-gui.exe", "installed": true, "version": "0.3.0",
+                    "expected": "0.3.0", "backend": "windows", "fix": "devlanes update"},
+        }),
+    );
+    assert!(
+        unread.contains("warn gui: the daemon could not tell whether it runs as administrator or in the desktop session (Access is denied. (os error 5))"),
+        "{unread}"
+    );
+    assert!(!unread.contains("runs outside"), "{unread}");
 }
 
 /// A GUI host that cannot encode H.264 is noted on its unit in status;

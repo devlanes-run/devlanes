@@ -1370,7 +1370,8 @@ fn gui_checks(gui: &Value, services: bool, viewers: bool) -> Vec<Check> {
 /// Why the daemon's GUI hosts cannot start, where its OS needs a desktop
 /// session for them (Windows): the daemon runs outside the signed-in user's
 /// desktop session (`desktop_session: false`), or as administrator
-/// (`elevated`). GUI services then run without their GUI host, so their
+/// (`elevated`), or it could not read either (`desktop_check_error`, which
+/// it fails closed on). GUI services then run without their GUI host, so their
 /// windows cannot be viewed from another machine: a warning where the
 /// daemon knows a `gui: true` service; nothing on a machine that runs none,
 /// or has no GUI backend, so a machine that never uses GUI services sees no
@@ -1401,6 +1402,19 @@ fn gui_host_checks(data: &Value) -> Vec<Check> {
                 format!("the daemon runs as administrator, {consequence}"),
             )
             .fix("devlanes daemon restart from a terminal that is not elevated"),
+        );
+    }
+    if let Some(error) = data.get("desktop_check_error").and_then(Value::as_str) {
+        checks.push(
+            Check::new(
+                "gui",
+                Outcome::Skip,
+                format!(
+                    "the daemon could not tell whether it runs as administrator or in the desktop session ({}), {consequence}",
+                    super::clean(error)
+                ),
+            )
+            .fix("devlanes daemon restart from a terminal on the machine's desktop that is not elevated"),
         );
     }
     checks
