@@ -23,15 +23,15 @@
 │ · studio                                                                                                                                                                         not connected · p2p │
 │   link      not connected since 2026-09-30 17:46                                                                                                                                                     │
 │   throwaway d forgets it and deletes the folders synced from it                                                                                                                                      │
-│   fix       enter connects again                                 ┌────────────────────────────────────────────────────────────────┐                                                                  │
-│                                                                  │ Disconnect and forget studio?                                  │                                                                  │
-│                                                                  │                                                                │                                                                  │
-│                                                                  │ This box was paired as throwaway, so disconnecting forgets it. │                                                                  │
-│                                                                  │ Folders synced from it are deleted here.                       │                                                                  │
-│                                                                  │ To connect again, you need a new pairing code from the box.    │                                                                  │
-│                                                                  │                                                                │                                                                  │
-│                                                                  │ y forget   n cancel                                            │                                                                  │
-│                                                                  └────────────────────────────────────────────────────────────────┘                                                                  │
+│   fix       enter connects again                                  ┌─────────────────────────────────────────────────────────────┐                                                                    │
+│                                                                   │ Disconnect and forget studio?                               │                                                                    │
+│                                                                   │                                                             │                                                                    │
+│                                                                   │ This is a throwaway box. Disconnecting forgets it.          │                                                                    │
+│                                                                   │ Folders synced from it are deleted here.                    │                                                                    │
+│                                                                   │ To connect again, you need a new pairing code from the box. │                                                                    │
+│                                                                   │                                                             │                                                                    │
+│                                                                   │ y forget   n cancel                                         │                                                                    │
+│                                                                   └─────────────────────────────────────────────────────────────┘                                                                    │
 │                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
@@ -85,15 +85,15 @@
 22: 0 bold yellow, 2-3 reversed, 4-9 bold reversed, 10-197 reversed, 199 bold yellow
 23: 0 bold yellow, 4-49 dim, 199 bold yellow
 24: 0 bold yellow, 4-64 dim, 199 bold yellow
-25: 0 bold yellow, 4-13 dim, 14-33 bold, 67-132 bold yellow, 199 bold yellow
-26: 0 bold yellow, 67 bold yellow, 69-97 bold, 132 bold yellow, 199 bold yellow
-27: 0 bold yellow, 67 bold yellow, 132 bold yellow, 199 bold yellow
-28: 0 bold yellow, 67 bold yellow, 132 bold yellow, 199 bold yellow
-29: 0 bold yellow, 67 bold yellow, 132 bold yellow, 199 bold yellow
-30: 0 bold yellow, 67 bold yellow, 132 bold yellow, 199 bold yellow
-31: 0 bold yellow, 67 bold yellow, 132 bold yellow, 199 bold yellow
-32: 0 bold yellow, 67 bold yellow, 69 bold, 70-76 dim, 80 bold, 81-87 dim, 132 bold yellow, 199 bold yellow
-33: 0 bold yellow, 67-132 bold yellow, 199 bold yellow
+25: 0 bold yellow, 4-13 dim, 14-33 bold, 68-130 bold yellow, 199 bold yellow
+26: 0 bold yellow, 68 bold yellow, 70-98 bold, 130 bold yellow, 199 bold yellow
+27: 0 bold yellow, 68 bold yellow, 130 bold yellow, 199 bold yellow
+28: 0 bold yellow, 68 bold yellow, 130 bold yellow, 199 bold yellow
+29: 0 bold yellow, 68 bold yellow, 130 bold yellow, 199 bold yellow
+30: 0 bold yellow, 68 bold yellow, 130 bold yellow, 199 bold yellow
+31: 0 bold yellow, 68 bold yellow, 130 bold yellow, 199 bold yellow
+32: 0 bold yellow, 68 bold yellow, 70 bold, 71-77 dim, 81 bold, 82-88 dim, 130 bold yellow, 199 bold yellow
+33: 0 bold yellow, 68-130 bold yellow, 199 bold yellow
 34: 0 bold yellow, 199 bold yellow
 35: 0 bold yellow, 199 bold yellow
 36: 0 bold yellow, 199 bold yellow

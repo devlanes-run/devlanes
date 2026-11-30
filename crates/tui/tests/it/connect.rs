@@ -71,7 +71,7 @@ fn ssh_keys() -> Vec<Msg> {
     ]
 }
 
-/// `n`, then SSH name at "Reach by", with the name row taking keys.
+/// `n`, then over SSH at "Reach", with the name row taking keys.
 fn new_ssh_box(app: &mut App) -> Vec<Effect> {
     let effects = app.update(key(KeyCode::Char('n')));
     for msg in ssh_keys() {
@@ -266,7 +266,7 @@ async fn the_form_sends_a_pasted_p2p_code() -> TestResult {
     assert!(effects.is_empty(), "{effects:?}");
     assert!(
         screen(&render(&app)?)
-            .contains("That is not a pairing code. It moved to the SSH name row."),
+            .contains("That is not a pairing code. It moved to the Name row as an SSH"),
         "{}",
         screen(&render(&app)?)
     );
@@ -366,8 +366,7 @@ async fn a_paste_as_key_presses_runs_no_bindings() -> TestResult {
     assert!(app.dialog.is_none(), "{:?}", app.dialog);
     assert_eq!(
         notice(&app),
-        "Pasted text goes only into a text field. To pair with a pairing code, press n, then \
-         paste it."
+        "Pasted text goes only into a text field. To pair, press n, then paste the code."
     );
     assert_eq!(app.view, View::Boxes);
     // A key typed afterwards works as before.
@@ -510,7 +509,8 @@ async fn a_p2p_code_pasted_as_key_presses_waits_for_enter() -> TestResult {
     assert!(acts(&effects).is_empty(), "{effects:?}");
     assert!(matches!(step(&app), Some(Step::Form)));
     let text = screen(&render(&app)?);
-    assert!(text.contains("Press enter to pair."), "{text}");
+    // The key row says Enter pairs, so the note does not repeat it.
+    assert!(!text.contains("Press enter to pair."), "{text}");
     assert!(!text.contains(&p2p_code[..20]), "{text}");
     let effects = app.update(key(KeyCode::Enter));
     assert_eq!(sent_p2p_code(&effects), Some((p2p_code.clone(), None)));
@@ -518,10 +518,14 @@ async fn a_p2p_code_pasted_as_key_presses_waits_for_enter() -> TestResult {
     // Half of one, as a person may press Enter on, says it is not whole.
     let mut app = boxes_app(100, 30, json!([])).await;
     app.update(key(KeyCode::Char('n')));
-    type_text(&mut app, &p2p_code[..p2p_code.len() / 2]);
+    let half = p2p_code.len() / 2;
+    type_text(&mut app, &p2p_code[..half]);
     assert!(screen(&render(&app)?).contains("This pairing code is incomplete or damaged."));
     let effects = app.update(key(KeyCode::Enter));
     assert_eq!(sent_p2p_code(&effects), None, "{effects:?}");
+    // After Enter refused it, the whole code says Enter now pairs.
+    type_text(&mut app, &p2p_code[half..]);
+    assert!(screen(&render(&app)?).contains("Press enter to pair."));
 
     let lines = [&p2p_code[..40], &p2p_code[40..80], &p2p_code[80..]];
     let mut app = boxes_app(100, 30, json!([])).await;
@@ -573,7 +577,7 @@ async fn a_p2p_code_in_another_row_moves_to_its_row() -> TestResult {
     Ok(())
 }
 
-/// A pairing code pasted on the SSH name row goes to its row, so it is
+/// A pairing code pasted on the Name row of a box reached over SSH goes to its row, so it is
 /// never shown or sent as a host; the first state names the box, and the
 /// notice says which name this machine keeps it under.
 #[tokio::test]
@@ -924,7 +928,10 @@ async fn a_paired_box_whose_attempt_failed_connects_again() -> TestResult {
                "error": "the box is not reachable (timed out)"}),
     ));
     let text = screen(&render(&app)?);
-    assert!(text.contains("acme is not reachable (timed out)."), "{text}");
+    assert!(
+        text.contains("acme is not reachable (timed out)."),
+        "{text}"
+    );
     assert!(
         text.contains("Paired. This machine keeps the box as acme."),
         "{text}"
@@ -1004,7 +1011,7 @@ async fn d_forgets_a_throwaway_box_after_asking() -> TestResult {
             assert_eq!(
                 detail,
                 &[
-                    "This box was paired as throwaway, so disconnecting forgets it.".to_owned(),
+                    "This is a throwaway box. Disconnecting forgets it.".to_owned(),
                     "Folders synced from it are deleted here.".to_owned(),
                     "To connect again, you need a new pairing code from the box.".to_owned(),
                 ]
@@ -1033,8 +1040,13 @@ async fn d_forgets_a_throwaway_box_after_asking() -> TestResult {
         (
             json!({"disconnected": ["ci-7f3a"], "forgotten": ["ci-7f3a"],
                    "kept_synced": [{"host": "ci-7f3a", "reason": "removal_failed"}]}),
-            "forgot ci-7f3a. Its synced folders could not be deleted. devlanes daemon logs has \
-             the reason.",
+            "forgot ci-7f3a. Its synced folders could not be deleted. Press D to read why in \
+             the daemon log.",
+        ),
+        (
+            json!({"disconnected": ["ci-7f3a"], "forgotten": ["ci-7f3a"],
+                   "kept_synced": [{"host": "ci-7f3a", "reason": "a_later_reason"}]}),
+            "forgot ci-7f3a. Its synced folders stay.",
         ),
         (
             json!({"disconnected": ["ci-7f3a"], "forgotten": ["ci-7f3a"]}),
@@ -1210,7 +1222,7 @@ async fn the_pairing_code_modal() -> TestResult {
     for expected in [
         "Short pairing code: K7QM-3XWD",
         "devlanes remote connect <box> --code K7QM-3XWD",
-        "c copy short code",
+        "c copy short   s new short",
     ] {
         assert!(text.contains(expected), "missing {expected:?}:\n{text}");
     }

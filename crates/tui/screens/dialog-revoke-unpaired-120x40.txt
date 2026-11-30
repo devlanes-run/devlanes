@@ -13,15 +13,15 @@
 │                                                                                                                      │
 │                                                                                                                      │
 │                                                                                                                      │
-│                         ┌─────────────────────────────────────────────────────────────────┐                          │
-│                         │ Revoke laptop (dl_cid_3f2a9c1e)?                                │                          │
-│                         │                                                                 │                          │
-│                         │ It deletes the client's 2 pairings and ends its connection now. │                          │
-│                         │ remote.require_pairing is false here, so it can reconnect       │                          │
-│                         │ without a code.                                                 │                          │
-│                         │                                                                 │                          │
-│                         │ y revoke   n cancel                                             │                          │
-│                         └─────────────────────────────────────────────────────────────────┘                          │
+│                         ┌──────────────────────────────────────────────────────────────────┐                         │
+│                         │ Revoke laptop (dl_cid_3f2a9c1e)?                                 │                         │
+│                         │                                                                  │                         │
+│                         │ It deletes the machine's 2 pairings and ends its connection now. │                         │
+│                         │ remote.require_pairing is false here, so it can reconnect        │                         │
+│                         │ without a code.                                                  │                         │
+│                         │                                                                  │                         │
+│                         │ y revoke   n cancel                                              │                         │
+│                         └──────────────────────────────────────────────────────────────────┘                         │
 │                                                                                                                      │
 │                                                                                                                      │
 │                                                                                                                      │
@@ -55,15 +55,15 @@
 12: 0 darkgray, 119 darkgray
 13: 0 darkgray, 119 darkgray
 14: 0 darkgray, 119 darkgray
-15: 0 darkgray, 26-92 bold yellow, 119 darkgray
-16: 0 darkgray, 26 bold yellow, 28-59 bold, 92 bold yellow, 119 darkgray
-17: 0 darkgray, 26 bold yellow, 92 bold yellow, 119 darkgray
-18: 0 darkgray, 26 bold yellow, 92 bold yellow, 119 darkgray
-19: 0 darkgray, 26 bold yellow, 92 bold yellow, 119 darkgray
-20: 0 darkgray, 26 bold yellow, 92 bold yellow, 119 darkgray
-21: 0 darkgray, 26 bold yellow, 92 bold yellow, 119 darkgray
-22: 0 darkgray, 26 bold yellow, 28 bold, 29-35 dim, 39 bold, 40-46 dim, 92 bold yellow, 119 darkgray
-23: 0 darkgray, 26-92 bold yellow, 119 darkgray
+15: 0 darkgray, 26-93 bold yellow, 119 darkgray
+16: 0 darkgray, 26 bold yellow, 28-59 bold, 93 bold yellow, 119 darkgray
+17: 0 darkgray, 26 bold yellow, 93 bold yellow, 119 darkgray
+18: 0 darkgray, 26 bold yellow, 93 bold yellow, 119 darkgray
+19: 0 darkgray, 26 bold yellow, 93 bold yellow, 119 darkgray
+20: 0 darkgray, 26 bold yellow, 93 bold yellow, 119 darkgray
+21: 0 darkgray, 26 bold yellow, 93 bold yellow, 119 darkgray
+22: 0 darkgray, 26 bold yellow, 28 bold, 29-35 dim, 39 bold, 40-46 dim, 93 bold yellow, 119 darkgray
+23: 0 darkgray, 26-93 bold yellow, 119 darkgray
 24: 0 darkgray, 119 darkgray
 25: 0 darkgray, 119 darkgray
 26: 0 darkgray, 119 darkgray

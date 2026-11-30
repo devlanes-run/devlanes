@@ -344,8 +344,10 @@ impl Call {
                         Some(label) => {
                             format!("Pair with the box {label} and mirror its lanes here?")
                         }
-                        None => "Pair with the box in this pairing code and mirror its lanes here?"
-                            .into(),
+                        None => {
+                            "Pair with the box this pairing code names and mirror its lanes here?"
+                                .into()
+                        }
                     }
                 }
                 RemoteCommand::Connect { host, .. } => {

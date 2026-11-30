@@ -19,8 +19,7 @@
 │                         │ xamplew6yr5jtnexamplepq7xkexamplem2vz4h3dexamplew6yr5jtnex       │                         │
 │                         │                                                                  │                         │
 │                         │ It works once and expires in 10m.                                │                         │
-│                         │ The other machine reaches this one only while the daemon here    │                         │
-│                         │ runs.                                                            │                         │
+│                         │ The other machine reaches this one only while this daemon runs.  │                         │
 │                         │ If y does not copy, run devlanes daemon pair in a shell here.    │                         │
 │                         │                                                                  │                         │
 │                         │ A machine that reaches this one over SSH or through a command    │                         │
@@ -28,6 +27,7 @@
 │                         │                                                                  │                         │
 │                         │ y copy   s short code   p new code   esc close                   │                         │
 │                         └──────────────────────────────────────────────────────────────────┘                         │
+│                                                                                                                      │
 │                                                                                                                      │
 │                                                                                                                      │
 │                                                                                                                      │
@@ -61,15 +61,15 @@
 18: 0 darkgray, 26 bold yellow, 28-85 bold yellow, 93 bold yellow, 119 darkgray
 19: 0 darkgray, 26 bold yellow, 93 bold yellow, 119 darkgray
 20: 0 darkgray, 26 bold yellow, 28-60 dim, 93 bold yellow, 119 darkgray
-21: 0 darkgray, 26 bold yellow, 28-88 dim, 93 bold yellow, 119 darkgray
-22: 0 darkgray, 26 bold yellow, 28-32 dim, 93 bold yellow, 119 darkgray
-23: 0 darkgray, 26 bold yellow, 28-88 dim, 93 bold yellow, 119 darkgray
-24: 0 darkgray, 26 bold yellow, 93 bold yellow, 119 darkgray
-25: 0 darkgray, 26 bold yellow, 28-88 dim, 93 bold yellow, 119 darkgray
-26: 0 darkgray, 26 bold yellow, 28-74 dim, 93 bold yellow, 119 darkgray
-27: 0 darkgray, 26 bold yellow, 93 bold yellow, 119 darkgray
-28: 0 darkgray, 26 bold yellow, 28 bold, 29-33 dim, 37 bold, 38-48 dim, 52 bold, 53-61 dim, 65-67 bold, 68-73 dim, 93 bold yellow, 119 darkgray
-29: 0 darkgray, 26-93 bold yellow, 119 darkgray
+21: 0 darkgray, 26 bold yellow, 28-90 dim, 93 bold yellow, 119 darkgray
+22: 0 darkgray, 26 bold yellow, 28-88 dim, 93 bold yellow, 119 darkgray
+23: 0 darkgray, 26 bold yellow, 93 bold yellow, 119 darkgray
+24: 0 darkgray, 26 bold yellow, 28-88 dim, 93 bold yellow, 119 darkgray
+25: 0 darkgray, 26 bold yellow, 28-74 dim, 93 bold yellow, 119 darkgray
+26: 0 darkgray, 26 bold yellow, 93 bold yellow, 119 darkgray
+27: 0 darkgray, 26 bold yellow, 28 bold, 29-33 dim, 37 bold, 38-48 dim, 52 bold, 53-61 dim, 65-67 bold, 68-73 dim, 93 bold yellow, 119 darkgray
+28: 0 darkgray, 26-93 bold yellow, 119 darkgray
+29: 0 darkgray, 119 darkgray
 30: 0 darkgray, 119 darkgray
 31: 0 darkgray, 119 darkgray
 32: 0 darkgray, 119 darkgray

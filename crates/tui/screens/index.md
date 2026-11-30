@@ -348,7 +348,7 @@ the boxes view before any box connected or any client paired: n connects a box, 
 
 ## dialog-connect
 
-a new connection (n, then SSH name at Reach by): a box reached by its SSH name
+a new connection (n, then over SSH at Reach): a box reached by its SSH name
 
 - 200x60: [txt](dialog-connect-200x60.txt) · [png](dialog-connect-200x60.png) · [ansi](dialog-connect-200x60.ansi)
 - 120x40: [txt](dialog-connect-120x40.txt) · [png](dialog-connect-120x40.png) · [ansi](dialog-connect-120x40.ansi)

@@ -13,7 +13,7 @@
 │                                                                                                                      │
 │                                                                                                                      │
 │                         ┌ connect a box ───────────────────────────────────────────────────┐                         │
-│                         │ ▌ Reach by   (•) pairing code    ( ) SSH name    ( ) command     │                         │
+│                         │ ▌ Reach  (•) peer to peer  ( ) over SSH  ( ) through a command   │                         │
 │                         │   Code       paste it here                                       │                         │
 │                         │   Name       optional, the box's own name if empty               │                         │
 │                         │                                                                  │                         │
@@ -55,7 +55,7 @@
 12: 0 darkgray, 119 darkgray
 13: 0 darkgray, 119 darkgray
 14: 0 darkgray, 26-93 bold yellow, 119 darkgray
-15: 0 darkgray, 26 bold yellow, 28 bold reversed yellow, 29-39 reversed, 40-57 bold yellow, 58-91 reversed, 93 bold yellow, 119 darkgray
+15: 0 darkgray, 26 bold yellow, 28 bold reversed yellow, 29-36 reversed, 37-52 bold yellow, 53-91 reversed, 93 bold yellow, 119 darkgray
 16: 0 darkgray, 26 bold yellow, 28 bold yellow, 41-53 dim italic, 93 bold yellow, 119 darkgray
 17: 0 darkgray, 26 bold yellow, 28 bold yellow, 41-77 dim italic, 93 bold yellow, 119 darkgray
 18: 0 darkgray, 26 bold yellow, 93 bold yellow, 119 darkgray

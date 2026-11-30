@@ -24,7 +24,7 @@
 │                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
 │                                                                 ┌ connect a box ───────────────────────────────────────────────────┐                                                                 │
-│                                                                 │   Reach by   ( ) pairing code    ( ) SSH name    (•) command     │                                                                 │
+│                                                                 │   Reach  ( ) peer to peer  ( ) over SSH  (•) through a command   │                                                                 │
 │                                                                 │   Name       acme                                                │                                                                 │
 │                                                                 │ ▌ Command    docker exec -i acme devlanes tunnel --stdio▏        │                                                                 │
 │                                                                 │                                                                  │                                                                 │
@@ -86,7 +86,7 @@
 23: 0 darkgray, 199 darkgray
 24: 0 darkgray, 199 darkgray
 25: 0 darkgray, 66-133 bold yellow, 199 darkgray
-26: 0 darkgray, 66 bold yellow, 68 bold yellow, 80-115 dim, 116-128 bold, 133 bold yellow, 199 darkgray
+26: 0 darkgray, 66 bold yellow, 68 bold yellow, 75-108 dim, 109-129 bold, 133 bold yellow, 199 darkgray
 27: 0 darkgray, 66 bold yellow, 68 bold yellow, 133 bold yellow, 199 darkgray
 28: 0 darkgray, 66 bold yellow, 68 bold reversed yellow, 69-79 reversed, 80-131 bold yellow, 133 bold yellow, 199 darkgray
 29: 0 darkgray, 66 bold yellow, 133 bold yellow, 199 darkgray

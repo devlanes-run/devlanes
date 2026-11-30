@@ -182,7 +182,7 @@ impl Fake {
         }));
     }
 
-    /// `n` in the boxes view, then SSH name at "Reach by", with the name
+    /// `n` in the boxes view, then over SSH at "Reach", with the name
     /// row taking keys: the new form opens on the pairing code row.
     fn new_ssh_box(&mut self) {
         self.key(KeyCode::Char('n'));
@@ -868,7 +868,7 @@ fn scenes() -> Vec<Scene> {
         },
         Scene {
             name: "dialog-connect",
-            what: "a new connection (n, then SSH name at Reach by): a box reached by its SSH name",
+            what: "a new connection (n, then over SSH at Reach): a box reached by its SSH name",
             setup: |f| {
                 f.shifted('B');
                 f.new_ssh_box();

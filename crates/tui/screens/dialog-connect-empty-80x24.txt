@@ -5,7 +5,7 @@
 │   n   connect to a box with a pairing code, its SSH name or a command        │
 │                                                                              │
 │ A bo┌ connect a box ───────────────────────────────────────────────────┐ top │
-│ bar.│ ▌ Reach by   (•) pairing code    ( ) SSH name    ( ) command     │     │
+│ bar.│ ▌ Reach  (•) peer to peer  ( ) over SSH  ( ) through a command   │     │
 │     │   Code       paste it here                                       │     │
 │     │   Name       optional, the box's own name if empty               │     │
 │     │                                                                  │     │
@@ -31,7 +31,7 @@
 4: 0 darkgray, 4 bold, 8-70 dim, 79 darkgray
 5: 0 darkgray, 79 darkgray
 6: 0 darkgray, 2-5 dim, 6-73 bold yellow, 74-77 dim, 79 darkgray
-7: 0 darkgray, 2-5 dim, 6 bold yellow, 8 bold reversed yellow, 9-19 reversed, 20-37 bold yellow, 38-71 reversed, 73 bold yellow, 79 darkgray
+7: 0 darkgray, 2-5 dim, 6 bold yellow, 8 bold reversed yellow, 9-16 reversed, 17-32 bold yellow, 33-71 reversed, 73 bold yellow, 79 darkgray
 8: 0 darkgray, 6 bold yellow, 8 bold yellow, 21-33 dim italic, 73 bold yellow, 79 darkgray
 9: 0 darkgray, 6 bold yellow, 8 bold yellow, 21-57 dim italic, 73 bold yellow, 79 darkgray
 10: 0 darkgray, 6 bold yellow, 73 bold yellow, 79 darkgray

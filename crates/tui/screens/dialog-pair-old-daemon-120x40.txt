@@ -23,7 +23,7 @@
 │                           │   devlanes remote connect <box> --code K7QM-3XWD            │                            │
 │                           │ <box> is this machine's SSH name there.                     │                            │
 │                           │                                                             │                            │
-│                           │ y copy short code   s short code   p new code   esc close   │                            │
+│                           │ y copy short   s new short   p new code   esc close         │                            │
 │                           └─────────────────────────────────────────────────────────────┘                            │
 │                                                                                                                      │
 │                                                                                                                      │
@@ -65,7 +65,7 @@
 22: 0 darkgray, 28 bold yellow, 30-77 bold, 90 bold yellow, 119 darkgray
 23: 0 darkgray, 28 bold yellow, 30-68 dim, 90 bold yellow, 119 darkgray
 24: 0 darkgray, 28 bold yellow, 90 bold yellow, 119 darkgray
-25: 0 darkgray, 28 bold yellow, 30 bold, 31-46 dim, 50 bold, 51-61 dim, 65 bold, 66-74 dim, 78-80 bold, 81-86 dim, 90 bold yellow, 119 darkgray
+25: 0 darkgray, 28 bold yellow, 30 bold, 31-41 dim, 45 bold, 46-55 dim, 59 bold, 60-68 dim, 72-74 bold, 75-80 dim, 90 bold yellow, 119 darkgray
 26: 0 darkgray, 28-90 bold yellow, 119 darkgray
 27: 0 darkgray, 119 darkgray
 28: 0 darkgray, 119 darkgray

@@ -209,6 +209,9 @@ pub struct Form {
     pub live: Vec<String>,
     /// The box whose configured command Enter replaces, once asked.
     replace: Option<String>,
+    /// Enter refused what the form held, so a whole pairing code after it
+    /// says Enter now pairs; before that the key row says so.
+    refused: bool,
 }
 
 /// What the form asks for once it is sent.
@@ -260,6 +263,7 @@ impl Form {
         (self.reach == Reach::P2p && self.error.is_none())
             .then(|| p2p_code_note(&self.p2p_code.0))
             .flatten()
+            .filter(|note| *note != READY_TO_PAIR || self.refused)
     }
 
     /// The configured command of the SSH name typed, which `connect` uses
@@ -291,8 +295,8 @@ impl Form {
             self.reach = Reach::Ssh;
             self.field = Field::Name;
             return Err(
-                "That is not a pairing code. It moved to the SSH name row. Press enter \
-                        to connect over SSH."
+                "That is not a pairing code. It moved to the Name row as an SSH name. Press \
+                        enter to connect over SSH."
                     .into(),
             );
         }
@@ -311,8 +315,8 @@ impl Form {
         if !is_whole_p2p_code(&p2p_code) {
             return Err(
                 "This starts like a pairing code but is too short. Copy it again on \
-                        the box (y in its pair dialog). For a box with this SSH name, choose SSH \
-                        name in the Reach by row."
+                        the box (y in its pair dialog). For a box with this SSH name, choose over \
+                        SSH in the Reach row."
                     .into(),
             );
         }
@@ -782,7 +786,10 @@ impl ConnectDialog {
                         }
                     };
                 }
-                Err(error) => form.error = Some(error),
+                Err(error) => {
+                    form.error = Some(error);
+                    form.refused = true;
+                }
             },
             KeyCode::Backspace => {
                 if let Some(text) = form.text() {

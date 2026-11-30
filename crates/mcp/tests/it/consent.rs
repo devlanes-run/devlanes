@@ -249,7 +249,7 @@ async fn the_question_names_the_box_in_a_p2p_code() {
             ),
             (
                 damaged,
-                "Pair with the box in this pairing code and mirror its lanes here?",
+                "Pair with the box this pairing code names and mirror its lanes here?",
             ),
         ] {
             let harness = connect(
@@ -300,7 +300,7 @@ async fn a_p2p_code_is_never_shown_in_the_question() {
         let questions = harness.handler.questions();
         assert_eq!(questions.len(), 1);
         assert!(
-            questions[0].contains("Pair with the box in this pairing code")
+            questions[0].contains("Pair with the box this pairing code names")
                 && questions[0].contains("devlanes remote connect <pairing-code>"),
             "{}",
             questions[0]

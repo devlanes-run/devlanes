@@ -14,7 +14,7 @@
 │                                                                                                                      │
 │                                                                                                                      │
 │                         ┌ connect a box ───────────────────────────────────────────────────┐                         │
-│                         │   Reach by   ( ) pairing code    ( ) SSH name    (•) command     │                         │
+│                         │   Reach  ( ) peer to peer  ( ) over SSH  (•) through a command   │                         │
 │                         │   Name       acme                                                │                         │
 │                         │ ▌ Command    docker exec -i acme devlanes tunnel --stdio▏        │                         │
 │                         │                                                                  │                         │
@@ -56,7 +56,7 @@
 13: 0 darkgray, 119 darkgray
 14: 0 darkgray, 119 darkgray
 15: 0 darkgray, 26-93 bold yellow, 119 darkgray
-16: 0 darkgray, 26 bold yellow, 28 bold yellow, 40-75 dim, 76-88 bold, 93 bold yellow, 119 darkgray
+16: 0 darkgray, 26 bold yellow, 28 bold yellow, 35-68 dim, 69-89 bold, 93 bold yellow, 119 darkgray
 17: 0 darkgray, 26 bold yellow, 28 bold yellow, 93 bold yellow, 119 darkgray
 18: 0 darkgray, 26 bold yellow, 28 bold reversed yellow, 29-39 reversed, 40-91 bold yellow, 93 bold yellow, 119 darkgray
 19: 0 darkgray, 26 bold yellow, 93 bold yellow, 119 darkgray
