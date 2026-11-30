@@ -47,7 +47,7 @@ $ sudo pacman -S openh264
 If GUI services already run on the box, restart them, such as with `devlanes restart desktop`.
 :::
 :::tab[Windows]
-Viewers drive the box's own pointer and keyboard: a viewer's click moves your pointer and brings the app to the front, so keys you are typing go to the app, and a viewer's copied text replaces your clipboard ([Windows](../../reference/windows.md#gui-apps-share-the-desktop)).
+Viewers drive the box's own pointer and keyboard: a viewer's click, key or text brings the app to the front and takes the focus from the window you are using, so keys you are typing go to the app, and a viewer's copied text replaces your clipboard ([Windows](../../reference/windows.md#gui-apps-share-the-desktop)).
 
 The apps open their windows on the box's desktop, so the daemon has to run in the desktop session of a user signed in at the box, not as administrator. A daemon started over SSH cannot reach the desktop. Sign in at the box, then install the daemon from a terminal there, so it starts at each sign-in:
 
