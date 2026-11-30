@@ -166,7 +166,12 @@ impl SharedJob {
         members_of(raw(&job.0))?;
         // SAFETY: `source` names a job handle that was put into this process
         // for this call to own (the contract above); the copy keeps the job
-        // open, and nothing else in this process uses the original.
+        // open, and nothing else in this process uses the original. This
+        // holds only while each value is sent and opened once: the daemon
+        // shares the job once per host spawn (`GuiUnit::tell_identity`,
+        // called once per run in the daemon's `lifecycle.rs`), so a value
+        // closed here is never sent again and then reused for another
+        // handle.
         unsafe { windows_sys::Win32::Foundation::CloseHandle(source as HANDLE) };
         Ok(job)
     }
