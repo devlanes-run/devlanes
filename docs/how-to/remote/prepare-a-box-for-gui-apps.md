@@ -8,18 +8,18 @@ Use this on a Linux box that will run services with `gui: true`, after [Prepare 
 
 ::::tabs{sync="os"}
 :::tab[Linux]
-Install the libraries that `devlanes-gui` needs, and Xwayland for apps that only speak X11, such as Java Swing apps:
+Install the libraries that `devlanes-gui` needs, and Xwayland for apps that only speak X11, such as Java Swing apps. Xwayland also needs the EGL library, the last package of each line, even on a box without a graphics card:
 
 ```console title="on the box: Debian and Ubuntu"
-$ sudo apt install libpixman-1-0 libxkbcommon0 xkb-data xwayland
+$ sudo apt install libpixman-1-0 libxkbcommon0 xkb-data xwayland libegl1
 ```
 
 ```console title="on the box: Fedora"
-$ sudo dnf install pixman libxkbcommon xkeyboard-config xorg-x11-server-Xwayland
+$ sudo dnf install pixman libxkbcommon xkeyboard-config xorg-x11-server-Xwayland libglvnd-egl
 ```
 
 ```console title="on the box: Arch"
-$ sudo pacman -S pixman libxkbcommon xkeyboard-config xorg-xwayland
+$ sudo pacman -S pixman libxkbcommon xkeyboard-config xorg-xwayland libglvnd
 ```
 
 Then install OpenH264, which sends the windows as video:
@@ -57,6 +57,17 @@ $ devlanes doctor
 ```
 
 Its `gui` lines say whether `devlanes-gui` runs, and whether the box can send windows as H.264 video.
+
+## If X11 apps do not start
+
+`devlanes status` on the box says why on the service when Xwayland cannot start. When it is not installed, or the EGL library is missing, install the packages above and restart the service. When `/tmp/.X11-unix` is missing, create it, then restart the service:
+
+```console title="on the box"
+$ sudo install -d -m 1777 /tmp/.X11-unix
+$ devlanes restart desktop
+```
+
+Under WSLg that folder is read-only, and X11 apps cannot run there.
 
 ## If your own machine runs Linux
 

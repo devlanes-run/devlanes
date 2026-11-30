@@ -52,11 +52,13 @@ $ devlanes gui type desktop 'hello world'
 
 Several viewers, and the agent commands, can watch the same windows at once. The app has one pointer and one keyboard, as on a real screen. Whoever holds a button or is typing has the input, and what the others send meanwhile is dropped.
 
-A window shows its last picture with a line of text while it cannot take input: during a resize, while the app reopens it, while the connection to the box is down, and while the lane is frozen. A click in a frozen lane's window, or an agent's input, thaws the lane, as [Throttling and freezing](freezing.md) describes.
+A window shows its last picture with a line of text while it cannot take input: during a resize, while the app reopens it, while the connection to the box is down, and while the lane is frozen. A click in a frozen lane's window, or an agent's input, thaws the lane, as [Throttling and freezing](freezing.md) describes. Minimizing a viewer window leaves the app's window as it is.
+
+The viewer lives as long as the service runs. When the app closes its last window, the viewer stays and shows the app's next window, and a restart of the service brings the new windows up in the same viewer. Viewers also stay open across `devlanes daemon restart` and updates, and reconnect once the service is back; `devlanes daemon stop` shows them closed.
 
 ## The pictures travel as H.264 video
 
-The GUI host sends each window as H.264 video when both ends have it, and as uncompressed pictures otherwise, which is slow over a network. macOS and Windows have H.264 built in; on Linux it comes from OpenH264, which you install, and [Limits](../reference/limits.md#gui-apps) says which Linux releases have a version devlanes uses.
+The GUI host sends each window as H.264 video when both ends have it, and as uncompressed pictures otherwise, which is slow over a network. macOS and Windows have H.264 built in; on Linux it comes from OpenH264, which you install, and [Limits](../reference/limits.md#gui-apps) says which Linux releases have a version devlanes uses. `devlanes gui ls --json` lists the encoders of each GUI host, and the viewer's log names the codec of each window and whether a hardware or software decoder decodes it.
 
 ## Related
 

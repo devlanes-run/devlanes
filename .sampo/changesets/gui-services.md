@@ -8,7 +8,7 @@ cargo/devlanes-mcp: patch
 cargo/devlanes-tui: patch
 ---
 
-Added `services.<name>.gui` to show a Linux service's windows on any machine and drive them with `devlanes gui`.
+Added `services.<name>.gui` to see and drive a Linux service's windows from any machine.
 
 A box's windows open on your machine once it is connected, and `devlanes gui open` reopens them. On macOS and Windows the service runs with its windows on that machine's desktop. Everyone who works on a project with `gui: true` needs this release, because older releases refuse the key. [Run a desktop app and open its windows](https://devlanes.run/docs/how-to/services/desktop-apps/) has the steps.
 

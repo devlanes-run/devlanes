@@ -34,7 +34,7 @@ Coordinates are window pixels from the top-left corner, the pixels of a screensh
 | Another window | `--window ID` or `--window TITLE`, from `gui ls` |
 | A box lane's service, from the user's machine | `devlanes gui screenshot acme@1:desktop` |
 
-The input commands thaw a frozen lane first, as a click in the window does.
+The input commands (`click`, `type`, `key`, `scroll`, `resize`) wake a frozen lane, as a click in the window does, and wait up to 5 seconds for it to thaw before acting.
 
 After a code change, check the app this way: `devlanes restart desktop` unless the app reloads itself, then `devlanes wait desktop`, then `devlanes gui screenshot desktop`.
 
@@ -48,7 +48,8 @@ The MCP tools `gui_ls`, `gui_screenshot`, `gui_click`, `gui_type`, `gui_key`, `g
 |---|---|---|
 | `gui_host_missing` | No `devlanes-gui` next to `devlanes`. | Run the command in the hint; `devlanes update` for a script install. |
 | `gui_host_failed`, `gui_unavailable` | The display did not start. With `library` in the data, a system library on Linux is missing or too old. | The user installs the packages the hint names ([Prepare a box for GUI apps](https://devlanes.run/docs/how-to/remote/prepare-a-box-for-gui-apps.md)); otherwise `devlanes doctor`. |
-| `gui_window_locked` | The window stayed locked for a few seconds: resizing, reopening, or its lane still frozen. | Take a screenshot, then retry; `devlanes debug thaw LANE` for a frozen lane. |
+| `gui_window_locked` | The window takes no input: `frozen` (the lane did not thaw within 5 seconds), `waiting` (the app is reopening it) or `resizing`. | Run the hint: `devlanes debug thaw LANE` for a local lane, `devlanes gui ls` for a box's; otherwise take a screenshot and retry. |
+| `gui_no_host` | The service runs on macOS or Windows, without a GUI host. | Nothing to drive; its windows are on that machine's desktop. |
 | `gui_outside_window` | The point is outside the window. | Take a screenshot for the current size. |
 | `gui_off_in_daemon`, or a `config_error` saying the daemon is from a release without GUI services | The daemon is of a release without GUI services. | Ask the user before `devlanes daemon restart`, which restarts the services. |
 
