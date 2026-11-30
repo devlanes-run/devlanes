@@ -123,6 +123,46 @@ fn forward(desk: &mut impl Forward) -> Forwarded {
     Forwarded::Refused
 }
 
+/// How long input for a window is dropped without asking again after
+/// Windows refused to bring it forward: asking again for every press, key
+/// and text would send the window in front a release of Alt each time and
+/// hold the desktop thread.
+const REFUSAL_PAUSE: Duration = Duration::from_secs(1);
+
+/// A window's refusals: when it may be asked for again, and whether the run
+/// of refusals was logged.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+struct Refusal {
+    until: Option<Instant>,
+    warned: bool,
+}
+
+/// [`forward`], unless Windows refused it less than [`REFUSAL_PAUSE`] ago
+/// and the window is not in front by now. Also returns whether to log the
+/// refusal: once per run of refusals.
+fn forward_unless_refused(
+    refusal: &mut Refusal,
+    desk: &mut impl Forward,
+    now: Instant,
+) -> (Forwarded, bool) {
+    if refusal.until.is_some_and(|until| now < until) {
+        if desk.reaches() {
+            *refusal = Refusal::default();
+            return (Forwarded::Already, false);
+        }
+        return (Forwarded::Refused, false);
+    }
+    let outcome = forward(desk);
+    if outcome == Forwarded::Refused {
+        refusal.until = Some(now + REFUSAL_PAUSE);
+        let warn = !refusal.warned;
+        refusal.warned = true;
+        return (outcome, warn);
+    }
+    *refusal = Refusal::default();
+    (outcome, false)
+}
+
 /// The desktop as [`forward`] sees it, for window `window` of the unit and
 /// a press at `point`, if any. Keeps what was asked and what Windows
 /// answered, for the log.
@@ -292,6 +332,8 @@ struct Tracked {
     /// Whether its process runs at a higher integrity level, read on the
     /// first input.
     elevated: Option<bool>,
+    /// When Windows last refused to bring it forward.
+    refusal: Refusal,
 }
 
 /// Starts the desktop thread and returns its waker once its hooks are in,
@@ -671,6 +713,7 @@ impl Host {
             capture: None,
             watched: false,
             elevated: None,
+            refusal: Refusal::default(),
         });
     }
 
@@ -1007,7 +1050,9 @@ impl Host {
 
     /// Makes window `index` the one input reaches: on top at `point` for
     /// the pointer, or the foreground window for keys ([`forward`]).
-    /// Returns whether it is; when Windows refuses, the input is dropped.
+    /// Returns whether it is; when Windows refuses, the input is dropped,
+    /// and for [`REFUSAL_PAUSE`] input for the window is dropped without
+    /// asking again.
     fn bring_forward(&mut self, index: usize, point: Option<(i32, i32)>) -> bool {
         if !self.current(index) {
             return false;
@@ -1017,16 +1062,22 @@ impl Host {
             point.and_then(|(x, y)| desktop::window_at(x, y)),
             desktop::foreground(),
         );
+        let mut refusal = self.windows[index].refusal;
         let mut desk = Desk {
             host: self,
             window,
             point,
             asked: Vec::new(),
         };
-        let outcome = forward(&mut desk);
+        let (outcome, warn) = forward_unless_refused(&mut refusal, &mut desk, Instant::now());
         let asked = desk.asked;
+        self.windows[index].refusal = refusal;
         if outcome == Forwarded::Already {
             return true;
+        }
+        if asked.is_empty() {
+            // Dropped within the pause after a refusal, which was logged.
+            return false;
         }
         let after = (
             point.and_then(|(x, y)| desktop::window_at(x, y)),
@@ -1045,13 +1096,15 @@ impl Host {
         if outcome != Forwarded::Refused {
             return true;
         }
-        tracing::warn!(
-            window = window.raw(),
-            ?asked,
-            in_front = %describe(after.1),
-            on_top = %describe(after.0),
-            "Windows keeps another window in front of the unit's; the input was dropped"
-        );
+        if warn {
+            tracing::warn!(
+                window = window.raw(),
+                ?asked,
+                in_front = %describe(after.1),
+                on_top = %describe(after.0),
+                "Windows keeps another window in front of the unit's; input for it is dropped until it comes forward"
+            );
+        }
         false
     }
 
@@ -1661,6 +1714,42 @@ mod tests {
                 .count(),
             FOREGROUND_TRIES as usize
         );
+    }
+
+    /// After a refusal the window is not asked for again for a second, so
+    /// the window in front gets no more releases of Alt meanwhile; one
+    /// warning covers the run of refusals; a window that came forward by
+    /// itself within the pause takes input again at once.
+    #[test]
+    fn a_refused_window_is_not_asked_for_again_at_once() {
+        let now = Instant::now();
+        let mut refusal = Refusal::default();
+        let mut never = FakeDesk::new("nothing", 0);
+        assert_eq!(
+            forward_unless_refused(&mut refusal, &mut never, now),
+            (Forwarded::Refused, true)
+        );
+        let asked = never.steps.len();
+        let soon = now + REFUSAL_PAUSE / 2;
+        assert_eq!(
+            forward_unless_refused(&mut refusal, &mut never, soon),
+            (Forwarded::Refused, false)
+        );
+        assert_eq!(never.steps.len(), asked, "nothing asked during the pause");
+        // Asked again after the pause; the run was logged already.
+        let later = now + REFUSAL_PAUSE;
+        assert_eq!(
+            forward_unless_refused(&mut refusal, &mut never, later),
+            (Forwarded::Refused, false)
+        );
+        assert_eq!(never.steps.len(), 2 * asked);
+
+        let mut back = FakeDesk::new("already", 0);
+        assert_eq!(
+            forward_unless_refused(&mut refusal, &mut back, later + REFUSAL_PAUSE / 2),
+            (Forwarded::Already, false)
+        );
+        assert_eq!(refusal, Refusal::default());
     }
 
     /// Input after a press goes once the pressed window's capture delivers
