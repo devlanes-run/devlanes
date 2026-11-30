@@ -326,7 +326,9 @@ pub enum Method {
     ///   name asked for is taken, compared without case. `taken_by` is one
     ///   of `p2p`, `ssh_or_command`, `user_config` and `synced_folder`.
     ///   `p2p_code_used: true` means the box used the pairing code up, so
-    ///   pairing again needs a new one.
+    ///   pairing again needs a new one. With `synced_folder`, `folder` is
+    ///   the path of the folders an earlier box left, as the message prints
+    ///   it.
     /// - `pairing_refused` (`{message, retry_after_ms}`): the box refused,
     ///   with its own reason. The wait is at most a day.
     /// - `remote_failed` (`{host, message}`): the box cannot be reached.
@@ -1632,6 +1634,18 @@ pub mod remote {
     }
 
     /// `{host, state, ...}` whenever a connection changes state.
+    ///
+    /// The last event of a throwaway box that was forgotten, after its link
+    /// gave up or on `disconnect`, is `stopped` with more fields:
+    /// - `forgotten: true`.
+    /// - `removed_synced: bool`: its synced folders were deleted.
+    /// - `kept_synced: "<reason>"`, only when the folders stayed: `name_held`
+    ///   (another box holds the name, so the folders may be its own) or
+    ///   `removal_failed` (the deletion failed, and the log has why).
+    ///
+    /// The `disconnect` answer carries lists under the same names:
+    /// `forgotten: [host]`, `removed_synced: [host]` and `kept_synced:
+    /// [{host, reason}]`.
     pub const STATE_EVENT: &str = "remote.state";
     /// `{host, code, ...}` for mirroring problems such as a skipped lane or a
     /// busy port. `lane_skipped` carries `lane`, `hosts`, `box`, `local_lanes`
