@@ -35,7 +35,7 @@ The clipboard is the machine's too. Text from a viewer replaces what the person 
 
 ## Requires
 
-The signed-in user's interactive session (not a service, not an SSH session) and a process that is not elevated; otherwise the backend does not start and says which. While a viewer watches, the host holds a 1 ms timer resolution for its own process so frames keep their pace.
+The signed-in user's interactive session (not a service, not an SSH session) and a process that is not elevated; otherwise the backend does not start and says which.
 
 ## Measuring
 

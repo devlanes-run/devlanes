@@ -25,7 +25,7 @@ use devlanes_gui_proto::{
 };
 use devlanes_sys_windows::capture::{CaptureDevice, WindowCapture};
 use devlanes_sys_windows::desktop::{
-    self, Pump, Rect, SystemCursor, TimerResolution, Waker, Window, WindowEvent, WindowEventKind,
+    self, Pump, Rect, SystemCursor, Waker, Window, WindowEvent, WindowEventKind,
     WindowEvents, WindowFacts,
 };
 use devlanes_sys_windows::input::{self, Input, MouseButton};
@@ -187,8 +187,6 @@ struct Host {
     /// The keys this host holds down for viewers, modifiers included.
     keys: Vec<KeyCode>,
     repeater: Repeater,
-    /// Held while anyone watches, so the host core's encode schedule keeps time.
-    timer: Option<TimerResolution>,
     cursor: Option<Cursor>,
     next_scan: Instant,
     next_cursor: Instant,
@@ -222,7 +220,6 @@ impl Host {
             buttons: Buttons::NONE,
             keys: Vec::new(),
             repeater: Repeater::new(delay, interval),
-            timer: None,
             cursor: None,
             next_scan: now,
             next_cursor: now,
@@ -477,8 +474,6 @@ impl Host {
         for event in out {
             let _ = self.sink.send(event);
         }
-        drop(stream);
-        self.watching_changed();
     }
 
     /// Handles what the window event hook reported.
@@ -582,17 +577,6 @@ impl Host {
             self.capture(index);
         } else if !lock(&self.windows[index].stream).wants_picture() {
             self.windows[index].capture = None;
-        }
-        self.watching_changed();
-    }
-
-    /// Holds the 1 ms timer resolution while anyone watches a window.
-    fn watching_changed(&mut self) {
-        let watching = self.windows.iter().any(|w| w.watched);
-        if watching && self.timer.is_none() {
-            self.timer = TimerResolution::one_millisecond();
-        } else if !watching {
-            self.timer = None;
         }
     }
 
@@ -965,7 +949,6 @@ impl Host {
         for tracked in &mut self.windows {
             tracked.capture = None;
         }
-        self.timer = None;
     }
 }
 

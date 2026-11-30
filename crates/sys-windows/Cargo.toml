@@ -34,10 +34,9 @@ gui-host = [
     "windows/Win32_System_WinRT",
     "windows/Win32_System_WinRT_Direct3D11",
     "windows/Win32_System_WinRT_Graphics_Capture",
-    # Frame bounds, timeBeginPeriod, the clipboard and CF_UNICODETEXT, the
-    # window event hook, per-monitor DPI, SendInput.
+    # Frame bounds, the clipboard and CF_UNICODETEXT, the window event hook,
+    # per-monitor DPI, SendInput.
     "windows-sys/Win32_Graphics_Dwm",
-    "windows-sys/Win32_Media",
     "windows-sys/Win32_System_DataExchange",
     "windows-sys/Win32_System_Ole",
     "windows-sys/Win32_UI_Accessibility",

@@ -2,7 +2,9 @@
 //! display's pace (the fixture with `--animate`), through the Windows
 //! backend and the host core over loopback, for 10 seconds after a 2
 //! second ramp. It opens a window on this desktop without taking the focus
-//! and sends no input. Run it in release from the workspace root:
+//! and sends no input. First it prints how long a 1 ms sleep of the async
+//! runtime takes, which is all `--timer-only` does (no window). Run it in
+//! release from the workspace root:
 //!
 //! ```sh
 //! cargo build --release -p devlanes-gui-fixture
@@ -37,11 +39,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         );
     };
     sleeps("before the backend").await;
-    {
-        let _held = devlanes_sys_windows::desktop::TimerResolution::one_millisecond();
-        sleeps("with a 1 ms timer resolution").await;
-    }
-    sleeps("after giving it back").await;
     if std::env::args().any(|arg| arg == "--timer-only") {
         return Ok(());
     }

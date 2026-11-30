@@ -23,7 +23,6 @@ use windows_sys::Win32::Foundation::{HWND, POINT, RECT};
 use windows_sys::Win32::Graphics::Dwm::{
     DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute,
 };
-use windows_sys::Win32::Media::{TIMERR_NOERROR, timeBeginPeriod, timeEndPeriod};
 use windows_sys::Win32::System::Threading::GetCurrentThreadId;
 use windows_sys::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
 use windows_sys::Win32::UI::HiDpi::{
@@ -447,28 +446,6 @@ fn system_cursors() -> &'static [(isize, SystemCursor)] {
         .filter(|(handle, _)| *handle != 0)
         .collect()
     })
-}
-
-/// While held, Windows' timers on this machine wake within about a
-/// millisecond instead of on the 15.6 ms tick. Each Windows 11 process has
-/// its own request, so this costs power only while it is held.
-#[derive(Debug)]
-pub struct TimerResolution(());
-
-impl TimerResolution {
-    /// Asks for a 1 ms timer resolution; `None` when Windows refuses.
-    pub fn one_millisecond() -> Option<Self> {
-        // SAFETY: plain call; balanced by the drop.
-        (unsafe { timeBeginPeriod(1) } == TIMERR_NOERROR).then_some(Self(()))
-    }
-}
-
-impl Drop for TimerResolution {
-    /// Gives the request back.
-    fn drop(&mut self) {
-        // SAFETY: balances the timeBeginPeriod of the constructor.
-        unsafe { timeEndPeriod(1) };
-    }
 }
 
 /// What happened to a window, as the window event hook reports it.
