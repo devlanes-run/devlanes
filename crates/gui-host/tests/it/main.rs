@@ -6,6 +6,7 @@ mod connections;
 mod input;
 mod locks;
 mod streams;
+mod suite;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
