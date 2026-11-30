@@ -10,6 +10,8 @@ Accepted exception: the daemon depends on `git`, `resolver-dns`, `resolver-hosts
 
 The daemon owns managed resources and SQLite. Clients own rendering and actor detection. Never persist client environments. Reap managed processes by PID, never `waitpid(-1)`. Do not add auto-restart: a failed unit stays failed with its error so the developer sees what broke. Do not cap a running process's CPU or memory. Bringing back a lane's saved services when a client asks (a plain `start`, `lane resume`, `daemon restart`) is not auto-restart, and neither is throttling or freezing an idle lane and thawing it on activity: its processes keep their state, ports and PIDs.
 
+`crates/browser-host` has its other side in devlanes-run/browser, whose `packages/protocol` holds the same contract. A change to the host's protocol, its messages or fixtures, the allowed extension ids or the host manifest needs a matching pull request there. The two pull requests link each other.
+
 ## Worktrees and delivery
 
 - Before changing files for a new pull request, fetch `origin/main` and create a fresh feature branch and Git worktree from the latest `origin/main`.

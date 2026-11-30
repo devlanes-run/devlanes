@@ -1,5 +1,11 @@
 # devlanes-daemon
 
+## 0.17.1 — 2026-11-30
+
+### Patch changes
+
+- [14281261](https://github.com/devlanes-run/devlanes/commit/14281261ead3fab5c7e09b9047362a9392c36231) Fixed `remote connect --code` sometimes saying the box needs a code when the box refused the code given.
+
 ## 0.17.0 — 2026-11-28
 
 ### Patch changes

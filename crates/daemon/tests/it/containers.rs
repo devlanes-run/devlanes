@@ -1458,6 +1458,30 @@ async fn the_last_clean_orders_its_down_before_a_new_start() {
             ["remove 0", "down", "down done", "up 1"],
             "{started}"
         );
+        // Once on macOS CI `api` ended up with no record at all. A spawn that
+        // failed is in `failures`, with `sleep` journaled twice when it got as
+        // far as the runner; one that never happened (a cancelled pacing
+        // token, a joined unit gone) leaves no failure and `sleep` once, and
+        // the services phase events say whether it was skipped.
+        let mut phases = Vec::new();
+        loop {
+            match events.try_recv() {
+                Ok(event) => {
+                    if event.event == devlanes_proto::events::PHASE
+                        && event.data["lane"] == "demo@1"
+                    {
+                        phases.push(event.data);
+                    }
+                }
+                Err(tokio::sync::broadcast::error::TryRecvError::Lagged(_)) => {}
+                Err(_) => break,
+            }
+        }
+        let journal = h.runner.journal.entries();
+        let phases = Value::Array(phases);
+        let why =
+            format!("start: {started}\nrunner: {journal:?}\nphases: {phases}\nclean: {cleaned}");
+        assert_eq!(started["started"], json!(["demo@1:api"]), "{why}");
         let page: Page<LaneSummary> = serde_json::from_value(
             h.call(Method::Status, json!({}), cx(&wt))
                 .await
@@ -1469,7 +1493,7 @@ async fn the_last_clean_orders_its_down_before_a_new_start() {
             .iter()
             .find(|lane| lane.reference == "demo@1")
             .expect("the worktree's lane");
-        assert_eq!(lane.state, "running", "{lane:?}");
+        assert_eq!(lane.state, "running", "{lane:?}\n{why}");
         h.call(Method::Stop, json!({}), cx(&wt))
             .await
             .expect("stop");
