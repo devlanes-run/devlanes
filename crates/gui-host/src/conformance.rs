@@ -222,11 +222,13 @@ pub async fn check_text_as_given(
         }
         step("the text to apply", client.sync()).await??;
         let mut typed = String::new();
+        let mut down = HeldKeys::default();
         collect(probe, |event| {
+            down.see(&event);
             if let AppEvent::Text(got) = event {
                 typed.push_str(&got);
             }
-            typed.chars().count() >= text.chars().count()
+            typed.chars().count() >= text.chars().count() && down.none()
         })
         .await;
         if typed != text {
@@ -260,11 +262,13 @@ pub async fn check_text_right_after_click(
     client.text(window.id, TYPED)?;
     step("the text to apply", client.sync()).await??;
     let mut typed = String::new();
+    let mut down = HeldKeys::default();
     collect(probe, |event| {
+        down.see(&event);
         if let AppEvent::Text(got) = event {
             typed.push_str(&got);
         }
-        typed.contains(TYPED)
+        typed.contains(TYPED) && down.none()
     })
     .await;
     if !typed.contains(TYPED) {
@@ -637,12 +641,13 @@ pub async fn run(
     client.text(window.id, TYPED)?;
     step("the text to apply", client.sync()).await??;
     let mut typed = String::new();
-    collect(probe, |event| match event {
-        AppEvent::Text(text) => {
+    let mut down = HeldKeys::default();
+    collect(probe, |event| {
+        down.see(&event);
+        if let AppEvent::Text(text) = event {
             typed.push_str(&text);
-            typed.contains(TYPED)
         }
-        _ => false,
+        typed.contains(TYPED) && down.none()
     })
     .await;
     if !typed.contains(TYPED) {
@@ -679,7 +684,44 @@ pub async fn run(
     if got != wanted {
         return Err(ConformanceError::ResizeNotApplied { wanted, got });
     }
+    // The app's own report of the new size, so the next check does not
+    // read it.
+    let mut reported = false;
+    collect(probe, |event| {
+        reported |= matches!(event, AppEvent::Resized(_));
+        reported
+    })
+    .await;
+    if !reported {
+        return Err(ConformanceError::Unexpected(format!(
+            "the window took {got:?}, and the app never reported a new size"
+        )));
+    }
     Ok(())
+}
+
+/// The keys an app reported down and not up yet. A check that sent keys
+/// reads until every one it saw go down came up, so the releases its input
+/// caused are not left for the next check to read.
+#[derive(Debug, Default)]
+struct HeldKeys(Vec<KeyCode>);
+
+impl HeldKeys {
+    /// Takes `event` into account.
+    fn see(&mut self, event: &AppEvent) {
+        if let AppEvent::Key { code, down } = event {
+            if *down {
+                self.0.push(*code);
+            } else if let Some(at) = self.0.iter().position(|held| held == code) {
+                self.0.remove(at);
+            }
+        }
+    }
+
+    /// Whether no key is down.
+    fn none(&self) -> bool {
+        self.0.is_empty()
+    }
 }
 
 /// Runs `future` for at most [`STEP_TIMEOUT`].
