@@ -425,6 +425,22 @@ pub fn throwaway_note(list: &serde_json::Value, host: Option<&str>) -> Option<St
     }
 }
 
+/// What the consent question for `remote disconnect` adds when the list of
+/// boxes cannot be read, so the question never leaves out that folders may
+/// be deleted. `host` is the box named, `None` for every box.
+pub fn throwaway_unknown(host: Option<&str>) -> &'static str {
+    match host {
+        Some(_) => {
+            "If it is a throwaway box, this machine forgets it and deletes the folders synced \
+             from it."
+        }
+        None => {
+            "If any of them is a throwaway box, this machine forgets it and deletes the folders \
+             synced from it."
+        }
+    }
+}
+
 /// The subcommand path of `args`, such as `lane clean`; `status` for none.
 fn path_of(args: &[String]) -> String {
     let path = devlanes_cli::command_path(args);

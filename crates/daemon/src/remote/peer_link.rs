@@ -1190,11 +1190,19 @@ impl Inner {
         };
         let (synced, stored) = self.forget_pairing(name, &pairing, row.ephemeral).await;
         drop(connecting);
-        // Announced even when a delete failed: the link is gone either way.
-        let mut event = json!({"host": name, "state": "stopped", "forgotten": true});
+        // The link is gone either way, so `stopped` is announced. It says
+        // `forgotten` only when the store deleted the pairing: otherwise the
+        // request fails and the pairing may still be listed.
+        let mut event = json!({"host": name, "state": "stopped"});
+        if stored.is_ok() {
+            event["forgotten"] = Value::Bool(true);
+        }
         let mut answer = json!({"disconnected": [name], "forgotten": [name]});
         if let Some(synced) = synced {
-            if let (Some(event), Value::Object(fields)) = (event.as_object_mut(), synced.fields()) {
+            if stored.is_ok()
+                && let (Some(event), Value::Object(fields)) =
+                    (event.as_object_mut(), synced.fields())
+            {
                 event.extend(fields);
             }
             match synced {
@@ -2313,6 +2321,44 @@ mod tests {
             .expect("disconnect all");
         assert_eq!(answer["forgotten"], json!(["every"]), "{answer}");
         assert_eq!(kept(&inner, "every").await, [false; 4]);
+    }
+
+    /// `disconnect --forget` whose store delete fails answers the error and
+    /// announces a plain `stopped`, never `forgotten`, since the pairing may
+    /// still be listed.
+    #[tokio::test]
+    async fn a_failed_forget_is_not_announced_as_forgotten() {
+        use diesel::{Connection, RunQueryDsl};
+        let home = tempfile::tempdir().expect("home");
+        let engine = engine(home.path(), NO_GIVE_UP).await;
+        let inner = engine.inner.clone();
+        pair(&inner, "acme", 'e', true).await;
+        let db = home.path().join("state.db");
+        let mut c = diesel::SqliteConnection::establish(db.to_str().expect("path")).expect("db");
+        diesel::sql_query(
+            "CREATE TRIGGER keep_p2p_boxes BEFORE DELETE ON p2p_boxes \
+             BEGIN SELECT RAISE(ABORT, 'kept for the test'); END",
+        )
+        .execute(&mut c)
+        .expect("trigger");
+        drop(c);
+        let mut bus = engine.subscribe();
+        let failed = inner
+            .disconnect_method(json!({"host": "acme", "forget": true}))
+            .await
+            .expect_err("the delete fails");
+        assert_ne!(failed.code, "box_not_p2p", "{failed:?}");
+        let mut states = Vec::new();
+        loop {
+            match bus.try_recv() {
+                Ok(event) if event.event == devlanes_proto::remote::STATE_EVENT => {
+                    states.push(event.data);
+                }
+                Ok(_) | Err(tokio::sync::broadcast::error::TryRecvError::Lagged(_)) => {}
+                Err(_) => break,
+            }
+        }
+        assert_eq!(states, [json!({"host": "acme", "state": "stopped"})]);
     }
 
     /// `connect` with `once` to a throwaway box paired peer to peer that is
