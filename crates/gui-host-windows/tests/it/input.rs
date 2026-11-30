@@ -90,3 +90,29 @@ async fn the_fixture_passes_the_suite() {
     app.stop().await;
     host.stop().await;
 }
+
+/// The same character typed several times in a row arrives that many
+/// times. Windows can merge identical `VK_PACKET` presses into one message
+/// with a repeat count, which winit types once (rust-windowing/winit#4827);
+/// the fixture's `wm_char` lines show what Windows delivered next to the
+/// text winit reported.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs a desktop session; moves the real pointer and types"]
+async fn doubled_characters_arrive() {
+    let host = Host::start().await;
+    let mut app = FixtureApp::start(fixture(), &[], &[])
+        .await
+        .expect("the fixture starts");
+    let (tool, _events) = host.connect(Role::Tool).await;
+    let main = host.titled(&app.first_title()).await;
+    conformance::check_typed(
+        &tool,
+        &main,
+        &mut app,
+        &[(&[], "aa 11 éé"), (&[], "zzzzzzzz")],
+    )
+    .await
+    .expect("doubled characters arrive");
+    app.stop().await;
+    host.stop().await;
+}

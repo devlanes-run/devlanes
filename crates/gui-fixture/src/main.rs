@@ -541,7 +541,9 @@ mod platform {
     /// Remote Desktop, it comes as two keys with half a surrogate pair each,
     /// which winit 0.30 turns into keys without text (see
     /// `devlanes_sys_windows::typed`). `--focus-delay` does not drop these;
-    /// no check types one right after a click.
+    /// no check types one right after a click. Also prints a `wm_char` line
+    /// for each `WM_CHAR` message as Windows delivered it, with its UTF-16
+    /// unit and repeat count, to compare with the text winit reports.
     #[cfg(windows)]
     pub(crate) fn paired_text(window: &winit::window::Window, number: usize) {
         use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -551,8 +553,14 @@ mod platform {
         let RawWindowHandle::Win32(handle) = handle.as_raw() else {
             return;
         };
-        let watched = devlanes_sys_windows::typed::on_paired_chars(handle.hwnd.get(), move |c| {
-            super::say(&format!("text {number} {}", super::json(&c.to_string())));
+        let watched = devlanes_sys_windows::typed::on_chars(handle.hwnd.get(), move |message| {
+            super::say(&format!(
+                "wm_char {number} {:04x} {}",
+                message.unit, message.repeat
+            ));
+            if let Some(c) = message.paired {
+                super::say(&format!("text {number} {}", super::json(&c.to_string())));
+            }
         });
         if let Err(error) = watched {
             super::say(&format!("error cannot read emoji: {error}"));

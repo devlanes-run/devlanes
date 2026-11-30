@@ -212,7 +212,18 @@ pub async fn check_text_as_given(
     window: &WindowInfo,
     probe: &mut impl Probe,
 ) -> Result<(), ConformanceError> {
-    for (held, text) in TYPED_AS_GIVEN {
+    check_typed(client, window, probe, &TYPED_AS_GIVEN).await
+}
+
+/// Each of `cases`, its text typed while its keys are held, arrives exactly
+/// as given: [`check_text_as_given`] with a backend's own texts.
+pub async fn check_typed(
+    client: &Client,
+    window: &WindowInfo,
+    probe: &mut impl Probe,
+    cases: &[(&[KeyCode], &str)],
+) -> Result<(), ConformanceError> {
+    for &(held, text) in cases {
         for code in held {
             client.key(window.id, *code, true)?;
         }

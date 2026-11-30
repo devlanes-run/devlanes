@@ -1,6 +1,6 @@
-//! Characters outside the Basic Multilingual Plane that a window of this
-//! thread is typed, joined from the two `WM_CHAR` messages of their
-//! surrogate pair, for the GUI test fixture.
+//! The `WM_CHAR` messages a window of this thread gets, as Windows delivers
+//! them, with characters outside the Basic Multilingual Plane joined from
+//! the two messages of their surrogate pair, for the GUI test fixture.
 //!
 //! Text typed with `SendInput` and `KEYEVENTF_UNICODE` reaches a window as
 //! one `VK_PACKET` key and one `WM_CHAR` per UTF-16 unit, so an emoji is two
@@ -8,7 +8,9 @@
 //! key event at each `WM_KEYDOWN` and turns the half it collected into no
 //! text (`KeyEventBuilder::process_message` and `finalize` in its
 //! `platform_impl/windows/keyboard.rs`), so the fixture, a winit app, reads
-//! such characters here instead.
+//! such characters here instead. Each message's repeat count shows whether
+//! Windows merged identical presses into one message, which winit types once
+//! (rust-windowing/winit#4827).
 
 use std::io;
 
@@ -19,21 +21,31 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{WM_CHAR, WM_NCDESTROY};
 /// The subclass id this module uses on a window.
 const SUBCLASS_ID: usize = 0x6465_766c;
 
+/// One `WM_CHAR` message.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Char {
+    /// The UTF-16 unit it carries.
+    pub unit: u16,
+    /// Its repeat count: how many presses Windows merged into it.
+    pub repeat: u16,
+    /// The character outside the Basic Multilingual Plane that this low
+    /// surrogate completes after the high one before it.
+    pub paired: Option<char>,
+}
+
 /// What the subclass keeps for one window.
 struct Watch {
     /// The high surrogate of a pair whose low one has not come yet.
     high: Option<u16>,
-    /// Gets each joined character.
-    sink: Box<dyn FnMut(char)>,
+    /// Gets each message.
+    sink: Box<dyn FnMut(Char)>,
 }
 
-/// Calls `sink` with each character outside the Basic Multilingual Plane
-/// that the window `hwnd` gets as a high and then a low surrogate in two
-/// `WM_CHAR` messages, until the window is destroyed. The window must belong
-/// to the calling thread, which runs its messages; other `WM_CHAR` messages
-/// pass on untouched and every message still reaches the window's own
+/// Calls `sink` with each `WM_CHAR` message the window `hwnd` gets, until
+/// it is destroyed. The window must belong to the calling thread, which
+/// runs its messages; every message still reaches the window's own
 /// procedure.
-pub fn on_paired_chars(hwnd: isize, sink: impl FnMut(char) + 'static) -> io::Result<()> {
+pub fn on_chars(hwnd: isize, sink: impl FnMut(Char) + 'static) -> io::Result<()> {
     let watch = Box::into_raw(Box::new(Watch {
         high: None,
         sink: Box::new(sink),
@@ -64,13 +76,16 @@ unsafe extern "system" fn subclass(
     let watch = data as *mut Watch;
     match message {
         WM_CHAR => {
-            // SAFETY: `data` is the Watch `on_paired_chars` gave this
+            // SAFETY: `data` is the Watch `on_chars` gave this
             // subclass, alive until WM_NCDESTROY, and only this window's
             // thread runs this procedure, so nothing else borrows it.
             let watch = unsafe { &mut *watch };
-            if let Some(character) = pair(&mut watch.high, wparam as u16) {
-                (watch.sink)(character);
-            }
+            let unit = wparam as u16;
+            (watch.sink)(Char {
+                unit,
+                repeat: (lparam & 0xffff) as u16,
+                paired: pair(&mut watch.high, unit),
+            });
         }
         WM_NCDESTROY => {
             // SAFETY: the last message the window gets: the subclass goes,
