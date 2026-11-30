@@ -750,7 +750,22 @@ impl HostConn {
     /// again, now that a CLI can answer its prompts, gave a code or asked to
     /// connect. Does nothing otherwise; true when it resumed the link.
     async fn resume(&self) -> bool {
-        let resumed = self.link.lock().await.as_ref().is_some_and(Link::resume);
+        self.resume_unless_sent(None).await
+    }
+
+    /// [`Self::resume`] for a `connect` that gave `code`. Once an attempt
+    /// took that code, the link's state is the box's answer to it, such as a
+    /// refusal, and resuming would replace that answer with a new attempt
+    /// that has no code. The check runs under the code's lock, so no attempt
+    /// takes the code between the check and the resume.
+    async fn resume_unless_sent(&self, code: Option<&str>) -> bool {
+        let link = self.link.lock().await;
+        let resumed = {
+            let slot = lock(&self.code);
+            let sent =
+                code.is_some_and(|code| !slot.as_ref().is_some_and(|(held, _)| held == code));
+            !sent && link.as_ref().is_some_and(Link::resume)
+        };
         if resumed {
             tracing::info!(host = %self.name, "retrying a box now, as a client asked");
         }
@@ -1587,7 +1602,7 @@ impl Inner {
                 args.once,
             )
             .await?;
-        let _forget = code.map(|code| ForgetCode {
+        let forget = code.map(|code| ForgetCode {
             slot: conn.code.clone(),
             code,
         });
@@ -1595,9 +1610,12 @@ impl Inner {
         self.reconcile_box_ports().await;
         // This CLI can answer prompts now, so a link waiting for one or for
         // its next attempt goes on, and one still trying may have asked
-        // nobody before the CLI attached.
-        let in_flight =
-            !conn.resume().await && matches!(*conn.state.borrow(), LinkState::Connecting { .. });
+        // nobody before the CLI attached. A link that already sent this
+        // request's code keeps its answer: on a fast box the attempt of a
+        // new link can be refused before this line.
+        let given = forget.as_ref().map(|forget| forget.code.as_str());
+        let in_flight = !conn.resume_unless_sent(given).await
+            && matches!(*conn.state.borrow(), LinkState::Connecting { .. });
         if conn.session().is_some() {
             lock(&conn.code).take();
         }
@@ -3286,6 +3304,119 @@ mod tests {
                 "{kind}"
             );
         }
+    }
+
+    /// A box that asks every client for a code and refuses every code.
+    struct RefusesCodes;
+
+    #[async_trait]
+    impl devlanes_transport::PairingGate for RefusesCodes {
+        /// Asks every client for a code.
+        async fn check(
+            &self,
+            _: &devlanes_transport::ClientInfo,
+            _: Option<&str>,
+        ) -> Result<devlanes_transport::PairingCheck, devlanes_transport::BoxError> {
+            Ok(devlanes_transport::PairingCheck::Required(
+                devlanes_transport::PairingReason::Missing,
+            ))
+        }
+
+        /// Refuses every code.
+        async fn claim(
+            &self,
+            _: &devlanes_transport::ClientInfo,
+            _: &str,
+        ) -> Result<devlanes_transport::PairingClaim, devlanes_transport::BoxError> {
+            Ok(devlanes_transport::PairingClaim::Refused {
+                message: "the short pairing code is wrong".into(),
+                retry_after: None,
+            })
+        }
+    }
+
+    /// The code slot a `connect` fills, read as [`pairing::HostPairing`]
+    /// reads it, without a token store.
+    struct GivenOnly(pairing::GivenCode);
+
+    #[async_trait]
+    impl devlanes_transport::PairingClient for GivenOnly {
+        /// No token, so every connection is asked for a code.
+        async fn token(&self) -> Option<String> {
+            None
+        }
+
+        /// The given code, taken once.
+        async fn code(&self, _: devlanes_transport::PairingReason) -> Option<String> {
+            lock(&self.0).take().map(|(code, _)| code)
+        }
+
+        /// Never called, since the box refuses every code.
+        async fn store(&self, _: String) -> Result<(), devlanes_transport::BoxError> {
+            Ok(())
+        }
+    }
+
+    /// A `connect` whose code the link already sent, and the box refused,
+    /// keeps that refusal, as when the first attempt of a new link is
+    /// refused before `connect` looks. A `connect` with a code not sent yet,
+    /// or with none, tries the box again.
+    #[tokio::test]
+    async fn a_connect_keeps_the_refusal_of_its_code() -> Result<(), Box<dyn std::error::Error>> {
+        let (transport, mut listener) = devlanes_transport::memory::memory_transport();
+        let serving = tokio::spawn(async move {
+            while let Some(connection) = listener.accept().await {
+                let services = devlanes_transport::BoxServices {
+                    registry: Arc::new(devlanes_transport::SharedRegistry::new(
+                        devlanes_transport::RegistrySnapshot::default(),
+                        4,
+                    )),
+                    dialer: Arc::new(devlanes_transport::LoopbackDialer),
+                    sync: Arc::new(devlanes_transport::NoSync),
+                    pairing: Arc::new(RefusesCodes),
+                };
+                tokio::spawn(devlanes_transport::serve(
+                    connection,
+                    services,
+                    devlanes_transport::ServeOptions::new("box"),
+                ));
+            }
+        });
+        let slot: pairing::GivenCode = Arc::default();
+        *lock(&slot) = Some(("0000-0000".into(), std::time::Instant::now()));
+        let mut options = SessionOptions::new("client");
+        options.pairing = Some(Arc::new(GivenOnly(slot.clone())));
+        let link = Link::spawn(
+            Arc::new(transport),
+            options,
+            devlanes_transport::Backoff::new(Duration::from_millis(10), Duration::from_millis(10)),
+        );
+        let mut conn = conn_with(link.state());
+        let only = Arc::get_mut(&mut conn).ok_or("a second owner")?;
+        only.code = slot.clone();
+        only.link = tokio::sync::Mutex::new(Some(link));
+        let refused =
+            |state: &LinkState| matches!(state, LinkState::NeedsPairing { refused: true, .. });
+        let mut state = conn.state.clone();
+        tokio::time::timeout(Duration::from_secs(5), state.wait_for(refused)).await??;
+
+        assert!(!conn.resume_unless_sent(Some("0000-0000")).await);
+        assert!(refused(&conn.state.borrow()), "{:?}", *conn.state.borrow());
+
+        *lock(&slot) = Some(("1111-1111".into(), std::time::Instant::now()));
+        assert!(conn.resume_unless_sent(Some("1111-1111")).await);
+        tokio::time::timeout(Duration::from_secs(5), state.wait_for(refused)).await??;
+        assert!(lock(&slot).is_none(), "the new code went out");
+
+        assert!(
+            conn.resume_unless_sent(None).await,
+            "a connect without a code"
+        );
+        if let Some(link) = conn.link.lock().await.take() {
+            link.shutdown().await;
+        }
+        serving.abort();
+        Ok(())
     }
 
     /// Ranges overlap when they share one port; invalid ranges never parse.
