@@ -969,7 +969,7 @@ fn doctor_without_a_daemon() {
 /// A `devlanes-gui` that is missing, lacks a system library or is of another
 /// release fails doctor only when the daemon knows a `gui: true` service and
 /// this machine has a GUI backend. Where this machine only shows windows (a
-/// GUI service without a backend, as on macOS and Windows, or a mirrored box
+/// GUI service without a backend, as on macOS, or a mirrored box
 /// that lists a GUI port) it warns with the fix; where neither is known it
 /// is a fact with no fix and no install lines. Codec problems follow: all
 /// where GUI services run, the decoding side where it only shows windows,
@@ -1101,6 +1101,41 @@ fn a_missing_devlanes_gui_fails_doctor_only_for_gui_services() {
         let fact = doctor(gui, None, false);
         assert!(fact.contains(said) && !fact.contains("warn gui"), "{fact}");
     }
+}
+
+/// A Windows daemon outside the desktop session, or elevated, cannot start
+/// GUI hosts: doctor fails where the daemon knows a `gui: true` service,
+/// warns where it knows none, and says nothing without a GUI backend.
+#[test]
+fn a_daemon_that_cannot_start_gui_hosts_is_reported() {
+    let doctor = |desktop: bool, elevated: bool, services: bool, backend: Value| {
+        let data = json!({
+            "running": false, "version": "0.3.0", "home": "C:/Users/u/.devlanes",
+            "socket": "devlanes", "db_path": "C:/Users/u/.devlanes/state.db",
+            "home_check": {"path": "C:/Users/u/.devlanes", "exists": true, "problem": null},
+            "sandbox": {"codex_sandbox": false, "app_sandbox": false},
+            "desktop_session": desktop, "elevated": elevated, "gui_services": services,
+            "gui": {"path": "C:/devlanes/devlanes-gui.exe", "installed": true, "version": "0.3.0",
+                    "expected": "0.3.0", "backend": backend, "fix": "devlanes update"},
+        });
+        render_text(Method::Doctor, &data)
+    };
+    let ssh = doctor(false, false, true, json!("windows"));
+    assert!(ssh.contains("--- plain (exit 1)"), "{ssh}");
+    assert!(
+        ssh.contains("outside the signed-in user's desktop session"),
+        "{ssh}"
+    );
+    let admin = doctor(true, true, false, json!("windows"));
+    assert!(admin.contains("--- plain (exit 0)"), "{admin}");
+    assert!(
+        admin.contains("warn gui: the daemon runs as administrator"),
+        "{admin}"
+    );
+    let fine = doctor(true, false, true, json!("windows"));
+    assert!(!fine.contains("cannot start"), "{fine}");
+    let no_backend = doctor(false, false, true, Value::Null);
+    assert!(!no_backend.contains("desktop session"), "{no_backend}");
 }
 
 /// A GUI host that cannot encode H.264 is noted on its unit in status;

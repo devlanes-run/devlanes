@@ -1027,6 +1027,21 @@ impl WindowsUnit {
         self.inner.identity
     }
 
+    /// Puts a query-only handle of the unit's job into the process
+    /// `pid` started at `start_time` (its GUI host), which reads from it which
+    /// processes are the unit's, and returns the handle's value there.
+    /// `None` when that process is gone or the handle could not be made.
+    /// Quick: it opens a process and duplicates a handle.
+    pub fn share_job(&self, pid: u32, start_time: u64) -> Option<u64> {
+        match self.inner.job.share_with(pid, start_time) {
+            Ok(shared) => shared,
+            Err(error) => {
+                tracing::debug!(%error, pid, "cannot share the unit's job");
+                None
+            }
+        }
+    }
+
     /// Reports whether the unit runs in a pseudo console (`pty: true`).
     pub fn is_pty(&self) -> bool {
         self.inner.pty

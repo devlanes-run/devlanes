@@ -39,8 +39,9 @@ const IDENTITY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60)
 /// The arguments of `devlanes-gui host`.
 #[derive(Debug, clap::Args)]
 pub struct HostArgs {
-    /// The backend that owns the display: `test-pattern`, or on Linux `linux`
-    /// (a headless Wayland compositor with Xwayland).
+    /// The backend that owns the display: `test-pattern`, on Linux `linux`
+    /// (a headless Wayland compositor with Xwayland), on Windows `windows`
+    /// (the unit's windows on the signed-in user's desktop).
     #[arg(long, value_name = "NAME")]
     backend: String,
     /// The loopback address and port to listen on, such as 127.0.0.1:0 (port 0
@@ -60,6 +61,9 @@ enum BackendKind {
     /// The headless Wayland compositor.
     #[cfg(target_os = "linux")]
     Linux,
+    /// The unit's windows on the signed-in user's desktop.
+    #[cfg(windows)]
+    Windows,
 }
 
 impl BackendKind {
@@ -68,6 +72,8 @@ impl BackendKind {
         ("test-pattern", Self::TestPattern),
         #[cfg(target_os = "linux")]
         ("linux", Self::Linux),
+        #[cfg(windows)]
+        ("windows", Self::Windows),
     ];
 
     /// The backend `--backend` names.
@@ -91,6 +97,11 @@ impl BackendKind {
             Self::Linux => {
                 use devlanes_gui_host_linux::{LinuxBackend, LinuxOptions};
                 start_backend(LinuxBackend::new(LinuxOptions::new(port))).await
+            }
+            #[cfg(windows)]
+            Self::Windows => {
+                let _ = port;
+                start_backend(devlanes_gui_host_windows::WindowsBackend::new()).await
             }
         }
     }

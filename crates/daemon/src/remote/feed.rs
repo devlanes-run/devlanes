@@ -392,7 +392,7 @@ pub(crate) fn build(
                     for port in &mut listed {
                         port.address = address;
                     }
-                    // Without a GUI host (macOS and Windows) nothing listens
+                    // Without a GUI host (macOS) nothing listens
                     // on the GUI port, which the lane's block still reserves:
                     // a client would mirror it and open a viewer for nothing.
                     if unit
@@ -602,7 +602,7 @@ mod tests {
         );
     }
 
-    /// A GUI service that runs without a GUI host, as on macOS and Windows,
+    /// A GUI service that runs without a GUI host, as on macOS,
     /// keeps its own ports but not the GUI port, where nothing listens; one
     /// with a host lists both, so a client mirrors it.
     #[test]

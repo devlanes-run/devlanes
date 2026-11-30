@@ -54,6 +54,10 @@ tracing-subscriber.workspace = true
 [target.'cfg(target_os = "linux")'.dependencies]
 devlanes-gui-host-linux = { path = "../../crates/gui-host-linux" }
 
+# The unit's windows on the user's desktop.
+[target.'cfg(windows)'.dependencies]
+devlanes-gui-host-windows = { path = "../../crates/gui-host-windows" }
+
 [dev-dependencies]
 tempfile.workspace = true
 

@@ -240,7 +240,8 @@ pub enum Command {
         pid: u32,
         /// The process start time, compared for equality only.
         start_time: u64,
-        /// The unit's job object on Windows.
+        /// The unit's job object on Windows: the decimal value of a
+        /// query-only handle the daemon put into this process.
         job: Option<String>,
     },
     /// The unit's process exited.

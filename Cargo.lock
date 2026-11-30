@@ -1741,6 +1741,7 @@ dependencies = [
  "devlanes-gui-codec",
  "devlanes-gui-host",
  "devlanes-gui-host-linux",
+ "devlanes-gui-host-windows",
  "devlanes-gui-proto",
  "devlanes-gui-viewer",
  "devlanes-sys",

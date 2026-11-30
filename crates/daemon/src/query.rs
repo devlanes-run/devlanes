@@ -1383,6 +1383,10 @@ impl Inner {
         #[cfg(windows)]
         {
             doctor["elevated"] = json!(devlanes_sys_windows::token::elevated().ok());
+            // A GUI host started by this daemon shows windows only from the
+            // signed-in user's desktop session (not a service, not SSH).
+            doctor["desktop_session"] =
+                json!(devlanes_sys_windows::cert::interactive_desktop().ok());
             doctor["reserved_ports"] = self.reserved_ports_doctor().await;
             // `run:` strings and `ready.cmd` need Git for Windows' sh.exe.
             doctor["shell"] = json!({ "path": self.integ.shell });

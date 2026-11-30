@@ -796,16 +796,23 @@ impl GuiUnit {
         self.host.identity()
     }
 
-    /// Tells the host the unit's process identity, once its run is recorded.
-    /// A Windows job name comes with the Windows host.
+    /// Tells the host the unit's process identity, once its run is recorded,
+    /// with the unit's job shared with the host where the runner has one
+    /// (Windows), so the host finds every process of the unit. Sharing the
+    /// job takes two quick system calls (open the host, duplicate a handle)
+    /// that wait on nothing.
     pub(crate) fn tell_identity(&self) {
         let Some(identity) = self.unit.identity() else {
             tracing::warn!("the unit has no identity to tell its GUI host");
             return;
         };
+        let job = self
+            .host
+            .identity()
+            .and_then(|host| self.unit.share_job(&host));
         if let Err(error) = self
             .control
-            .unit_process(identity.pid, identity.start_time, None)
+            .unit_process(identity.pid, identity.start_time, job)
         {
             tracing::debug!(%error, "the GUI host did not get the unit's identity");
         }

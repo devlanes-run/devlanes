@@ -1,20 +1,27 @@
 //! GUI services (`gui: true`), as this build sets them up: on in every
-//! build, with the GUI backend of this OS (`linux` on Linux, none on macOS
-//! and Windows, where a GUI service runs without a GUI host and its windows
-//! stay on this machine's desktop).
+//! build, with the GUI backend of this OS (`linux` on Linux, `windows` on
+//! Windows, none on macOS, where a GUI service runs without a GUI host and
+//! its windows stay on this machine's desktop).
 
 use std::path::PathBuf;
 
 use devlanes_daemon::gui::GuiOptions;
 
 /// In a debug build, replaces this OS's backend, as `devlanes-gui host
-/// --backend` takes it: `test-pattern`, `linux` on Linux, or any other value
+/// --backend` takes it: `test-pattern`, this OS's own, or any other value
 /// for none, as on an OS without a backend. Tests use it; release builds
 /// never read it.
 pub(crate) const BACKEND_ENV: &str = "DEVLANES_GUI_BACKEND";
 
-/// The backend of a Linux machine, the headless compositor.
-const LINUX: &str = "linux";
+/// The backend of this OS: the headless compositor on Linux, the user's
+/// desktop on Windows, none elsewhere.
+const OS_BACKEND: Option<&str> = if cfg!(target_os = "linux") {
+    Some("linux")
+} else if cfg!(windows) {
+    Some("windows")
+} else {
+    None
+};
 
 /// GUI services for the daemon: [`backend`], and `devlanes-gui` next to the
 /// running executable.
@@ -38,14 +45,14 @@ fn backend() -> Option<String> {
         .filter(|backend| !backend.is_empty());
     match requested {
         Some(requested) => chosen(requested),
-        None => cfg!(target_os = "linux").then(|| LINUX.to_owned()),
+        None => OS_BACKEND.map(str::to_owned),
     }
 }
 
 /// The backend for the `requested` one: the test pattern runs everywhere
-/// and `linux` on Linux; any other name means none.
+/// and this OS's own here; any other name means none.
 fn chosen(requested: String) -> Option<String> {
-    let os_backend = cfg!(target_os = "linux") && requested == LINUX;
+    let os_backend = OS_BACKEND == Some(requested.as_str());
     (requested == "test-pattern" || os_backend).then_some(requested)
 }
 

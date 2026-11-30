@@ -1041,11 +1041,13 @@ fn fact_checks(data: &Value) -> Vec<Check> {
     checks.extend(elevation_checks(data));
     checks.extend(shell_checks(&data["shell"]));
     checks.extend(wsl_checks(data));
-    checks.extend(gui_checks(
+    let mut gui = gui_checks(
         &data["gui"],
         data.get("gui_services").and_then(Value::as_bool) == Some(true),
         data.get("gui_viewers").and_then(Value::as_bool) == Some(true),
-    ));
+    );
+    gui.extend(gui_host_checks(data));
+    checks.extend(gui);
     // Docker is the daemon's to ask; without one there is nothing to say.
     if data.get("infra").is_some() {
         checks.extend(docker_checks(data));
@@ -1231,7 +1233,7 @@ fn wsl_checks(data: &Value) -> Vec<Check> {
 /// command. How much a problem matters depends on what this machine does
 /// with `devlanes-gui` ([`GuiUse`]): it fails the check where GUI services
 /// run on a GUI host here, warns where it only shows windows (a `gui: true`
-/// service without a backend, as on macOS and Windows, or a mirrored box that
+/// service without a backend, as on macOS, or a mirrored box that
 /// lists a GUI port), and is a fact with no fix otherwise, so a machine that
 /// never uses GUI services passes. Codec problems follow: all of them where
 /// GUI services run, the decoding side where it only shows windows, none
@@ -1362,6 +1364,44 @@ fn gui_checks(gui: &Value, services: bool, viewers: bool) -> Vec<Check> {
         GuiUse::Nothing => CodecSides::Neither,
     };
     checks.extend(codec_checks(&gui["codecs"], side));
+    checks
+}
+
+/// Why the daemon's GUI hosts cannot start, where its OS needs a desktop
+/// session for them (Windows): the daemon runs outside the signed-in user's
+/// desktop session (`desktop_session: false`), or as administrator
+/// (`elevated`). A failure where the daemon knows a `gui: true` service, a
+/// warning otherwise; nothing on a machine without a GUI backend.
+fn gui_host_checks(data: &Value) -> Vec<Check> {
+    let gui = &data["gui"];
+    if gui.get("backend").and_then(Value::as_str).is_none() {
+        return Vec::new();
+    }
+    let outcome = match data.get("gui_services").and_then(Value::as_bool) {
+        Some(true) => Outcome::Fail,
+        _ => Outcome::Skip,
+    };
+    let mut checks = Vec::new();
+    if data.get("desktop_session").and_then(Value::as_bool) == Some(false) {
+        checks.push(
+            Check::new(
+                "gui",
+                outcome,
+                "the daemon runs outside the signed-in user's desktop session (as a service or over SSH), so gui: true services cannot start",
+            )
+            .fix("devlanes daemon restart from a terminal on the machine's desktop"),
+        );
+    }
+    if data.get("elevated").and_then(Value::as_bool) == Some(true) {
+        checks.push(
+            Check::new(
+                "gui",
+                outcome,
+                "the daemon runs as administrator, so gui: true services cannot start",
+            )
+            .fix("devlanes daemon restart from a terminal that is not elevated"),
+        );
+    }
     checks
 }
 

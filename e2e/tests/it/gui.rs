@@ -135,16 +135,16 @@ fn a_missing_devlanes_gui_fails_the_service() -> Result<()> {
     Ok(())
 }
 
-/// Where this OS has no GUI backend (macOS and Windows in every build;
-/// Linux simulates one with a backend name it does not have), a GUI service
-/// runs as any service, without a host and with its windows on this
+/// Where this OS has no GUI backend (macOS in every build; Linux and
+/// Windows simulate one with a backend name they do not have), a GUI
+/// service runs as any service, without a host and with its windows on this
 /// machine's desktop, so a shared project still starts there.
 #[test]
 fn without_a_backend_a_gui_service_runs_as_any_service() -> Result<()> {
     let lab = Lab::with_config(CONFIG, BUDGET)?;
     let devlanes = |args: &[&str]| -> Result<Output> {
         let mut command = lab.command(lab.repo(), args)?;
-        if cfg!(target_os = "linux") {
+        if !cfg!(target_os = "macos") {
             command.env("DEVLANES_GUI_BACKEND", "none");
         }
         lab.run(command, Duration::from_secs(60))
