@@ -42,7 +42,7 @@ The same command brings open windows to the front, and `w` in the TUI does it fo
 
 ## Agents drive the windows without opening them
 
-A coding agent can test the app without a screen. On a Windows host the commands drive that desktop's real pointer and keyboard. The `devlanes gui` commands, and the MCP tools of the same names, list a service's windows, take screenshots and send clicks, text, keys, scrolling and resizes. They work on a box's GUI service from your machine as well.
+A coding agent can test the app without a screen. On a Windows host the commands move that desktop's real pointer and type with its keyboard. The `devlanes gui` commands, and the MCP tools of the same names, list a service's windows, take screenshots and send clicks, text, keys, scrolling and resizes. They work on a box's GUI service from your machine as well.
 
 ```console
 $ devlanes gui screenshot desktop

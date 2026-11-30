@@ -1,6 +1,6 @@
 # devlanes-gui-host-windows
 
-The Windows GUI backend: it shows the unit's windows, which open on the signed-in user's own desktop, to viewers, and drives them with the desktop's one pointer and keyboard. It implements `devlanes_gui_host::Backend`; `devlanes-gui host --backend windows` runs it, and every call into Windows goes through `devlanes-sys-windows`.
+The Windows GUI backend: it shows the unit's windows, which open on the signed-in user's own desktop, to viewers, and passes viewers' clicks and keys to them through the desktop's one pointer and keyboard. It implements `devlanes_gui_host::Backend`; `devlanes-gui host --backend windows` runs it, and every call into Windows goes through `devlanes-sys-windows`.
 
 ## Usage
 
@@ -23,7 +23,7 @@ async fn host(port: u16) -> Result<(), Box<dyn std::error::Error>> {
 
 The unit's processes are the members of its job, which the daemon shares with the host as a handle narrowed to queries (a guard against mistakes, not a boundary: a process of the same user can open the job with full rights); without one, the process tree under the unit's first process. A window event hook reports their windows as they appear, and a scan every second catches what it missed. Viewers get main windows and dialogs that are shown and not cloaked; helper windows, menus, dropdowns and tooltips are not windows of their own. Windows of any other process are never captured and never get input.
 
-A picture is the whole visible window, title bar included, in physical pixels: the host thread is per-monitor DPI aware, so sizes, pictures and pointer positions agree on a scaled monitor. Every window keeps the viewer's own frame around that picture. Menus over the window are in its picture, cut at its edge. Windows.Graphics.Capture sends a picture only when the window changes, so the last one answers frame requests. A minimized window keeps its last picture and size; a resize asked of it is answered without a change, and a press on it restores it instead of reaching the app. A maximized window is restored before a resize.
+A picture is the whole visible window, title bar included, in physical pixels: the host thread is per-monitor DPI aware, so sizes, pictures and pointer positions agree on a scaled monitor. Every window keeps the viewer's own frame around that picture. Menus over the window are in its picture, cut at its edge. `Windows.Graphics.Capture` sends a picture only when the window changes, so the last one answers frame requests. A minimized window keeps its last picture and size; a resize asked of it is answered without a change, and a press on it restores it instead of reaching the app. A maximized window is restored before a resize.
 
 ## Input
 
