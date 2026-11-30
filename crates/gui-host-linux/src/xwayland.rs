@@ -181,6 +181,13 @@ pub(crate) fn offer_selection(xwm: &mut X11Wm, mimes: Option<Vec<String>>) {
 /// An exit within this long of the server coming up counts as an early one.
 const EARLY_EXIT: Duration = Duration::from_secs(30);
 
+/// How long a window manager that could not connect waits for its server to
+/// be seen gone before it is reported as a failure of its own. A killed
+/// Xwayland closes the window manager's socket before the host sees its
+/// Wayland connection end, so without the wait which arrives first would
+/// decide the reason.
+const WM_GRACE: Duration = Duration::from_millis(500);
+
 /// How many early exits in a row give X11 apps up, so a server that crashes
 /// soon after every start does not loop.
 const MAX_EARLY_EXITS: usize = 3;
@@ -189,13 +196,14 @@ const MAX_EARLY_EXITS: usize = 3;
 /// from `PATH`, or a socket directory that is missing or read-only. A
 /// missing directory is left to the system: it is shared by every account,
 /// and one this user made could let it remove other users' X sockets.
-pub(crate) fn blocker() -> Option<X11Problem> {
-    blocker_in(Path::new(SOCKET_DIR))
+/// `path` is the `PATH` it is looked up in, `None` for this process's.
+pub(crate) fn blocker(path: Option<&std::ffi::OsStr>) -> Option<X11Problem> {
+    blocker_in(Path::new(SOCKET_DIR), path)
 }
 
 /// [`blocker`] with the socket directory at `dir`, for tests.
-fn blocker_in(dir: &Path) -> Option<X11Problem> {
-    if find_binary().is_none() {
+fn blocker_in(dir: &Path, path: Option<&std::ffi::OsStr>) -> Option<X11Problem> {
+    if find_binary(path).is_none() {
         return Some(X11Problem::new(
             X11Reason::NotInstalled,
             "Xwayland is not on PATH",
@@ -216,9 +224,13 @@ fn blocker_in(dir: &Path) -> Option<X11Problem> {
     None
 }
 
-/// `Xwayland` on `PATH`, as the server's start looks it up.
-fn find_binary() -> Option<PathBuf> {
-    let path = std::env::var_os("PATH")?;
+/// `Xwayland` on `path` (this process's `PATH` for `None`), as the server's
+/// start looks it up.
+fn find_binary(path: Option<&std::ffi::OsStr>) -> Option<PathBuf> {
+    let path = match path {
+        Some(path) => path.to_owned(),
+        None => std::env::var_os("PATH")?,
+    };
     std::env::split_paths(&path)
         .map(|dir| dir.join("Xwayland"))
         .find(|candidate| {
@@ -241,6 +253,12 @@ pub(crate) struct Server {
     /// When the server of the current start was seen to die, before it was
     /// ready.
     pub died_at: Option<Instant>,
+    /// The window manager of the current start could not connect, and when:
+    /// reported as its own failure only once its server is seen alive past
+    /// [`WM_GRACE`], since a server that died makes it fail first.
+    pub wm_error: Option<(String, Instant)>,
+    /// The `PATH` Xwayland is looked up in, `None` for this process's.
+    pub path: Option<std::ffi::OsString>,
     /// The display it runs on, kept for starting it again.
     pub display: Option<u32>,
     /// When the current start began, for the timeout.
@@ -316,10 +334,18 @@ impl State {
                 (std::process::Stdio::inherit(), None)
             }
         };
+        // Smithay passes on this process's PATH; a test's own replaces it,
+        // and the server is then looked up in it.
+        let path: Vec<(std::ffi::OsString, std::ffi::OsString)> = self
+            .xwayland
+            .path
+            .iter()
+            .map(|path| ("PATH".into(), path.clone()))
+            .collect();
         let spawned = XWayland::spawn(
             &self.dh,
             display,
-            std::iter::empty::<(String, String)>(),
+            path,
             false,
             std::process::Stdio::null(),
             stderr,
@@ -338,6 +364,7 @@ impl State {
         self.xwayland.client = Some(client.clone());
         self.xwayland.log = log;
         self.xwayland.died_at = None;
+        self.xwayland.wm_error = None;
         let inserted = self
             .handle
             .clone()
@@ -360,10 +387,12 @@ impl State {
                                 state.xwayland.up_since = Some(Instant::now());
                                 state.x11 = X11::Ready(display_number);
                             }
-                            Err(error) => state.x11_failed(X11Problem::new(
-                                X11Reason::WmFailed,
-                                error.to_string(),
-                            )),
+                            // A server killed right after it said it was ready
+                            // fails the window manager's connection before the
+                            // host sees it gone: the check decides which it was.
+                            Err(error) => {
+                                state.xwayland.wm_error = Some((error.to_string(), Instant::now()));
+                            }
                         }
                     }
                     // Reported by the next turns' check, once its output is in.
@@ -484,11 +513,13 @@ impl State {
     }
 
     /// Ends a start whose server died, at once and with the server's own
-    /// error, and one that took too long, so no server comes up after the
-    /// unit was told there is none. Smithay reports neither: a server that
-    /// dies before it is ready closes the pipe it would have written to,
-    /// which Smithay takes as not ready yet, so its death shows as the end
-    /// of its Wayland connection.
+    /// error, one whose window manager failed by itself, and one that took
+    /// too long, so no server comes up after the unit was told there is
+    /// none. Smithay reports none of them: a server that dies before it is
+    /// ready closes the pipe it would have written to, which Smithay takes
+    /// as not ready yet, so its death shows as the end of its Wayland
+    /// connection. Death wins over a window manager's failure, whichever the
+    /// host saw first.
     pub(crate) fn check_xwayland_timeout(&mut self) {
         if self.x11 != X11::Starting || self.xwayland.started.is_none() {
             return;
@@ -516,6 +547,16 @@ impl State {
                 self.xwayland.log.as_ref(),
             );
             return self.x11_failed(X11Problem::new(X11Reason::Exited, detail));
+        }
+        // A window manager that could not connect to a server still alive
+        // after the grace time failed by itself; one whose server is gone is
+        // reported above as the server's exit, which the user can act on.
+        if let Some((error, at)) = &self.xwayland.wm_error {
+            if at.elapsed() < WM_GRACE {
+                return;
+            }
+            let problem = X11Problem::new(X11Reason::WmFailed, error.clone());
+            return self.x11_failed(problem);
         }
         let late = self
             .xwayland
@@ -646,13 +687,13 @@ mod tests {
     /// system.
     #[test]
     fn a_missing_socket_directory_is_reported_not_made() {
-        if find_binary().is_none() {
+        if find_binary(None).is_none() {
             eprintln!("skipped: Xwayland is not installed");
             return;
         }
         let dir = tempfile::tempdir().expect("a directory");
         let missing = dir.path().join(".X11-unix");
-        let problem = blocker_in(&missing).expect("a problem");
+        let problem = blocker_in(&missing, None).expect("a problem");
         assert_eq!(problem.reason, X11Reason::SocketDirMissing);
         assert!(!missing.exists(), "the directory was made");
     }

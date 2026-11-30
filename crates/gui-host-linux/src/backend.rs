@@ -62,6 +62,10 @@ pub struct LinuxOptions {
     /// Whether to start Xwayland for X11 apps where it can run. Off only in
     /// tests that need no X11, which then start faster.
     pub xwayland: bool,
+    /// The `PATH` `Xwayland` is looked up in instead of this process's. For
+    /// tests that start a stand-in server: changing a process's own `PATH`
+    /// from inside it takes `unsafe` code.
+    pub xwayland_path: Option<std::ffi::OsString>,
 }
 
 impl LinuxOptions {
@@ -71,6 +75,7 @@ impl LinuxOptions {
             port,
             runtime_dir: None,
             xwayland: true,
+            xwayland_path: None,
         }
     }
 }
@@ -113,7 +118,11 @@ impl Backend for LinuxBackend {
         let (commands, inbox) = channel::channel::<Command>();
         let (up_tx, up_rx) = mpsc::channel::<Result<Up, BackendError>>();
         let (done_tx, done) = mpsc::channel::<()>();
-        let xwayland = self.options.xwayland;
+        // Where Xwayland is looked up, `None` for no Xwayland.
+        let xwayland = self
+            .options
+            .xwayland
+            .then(|| self.options.xwayland_path.clone());
         let thread = std::thread::Builder::new()
             .name("devlanes-gui-compositor".into())
             .spawn(move || {
@@ -209,11 +218,13 @@ fn other(message: String) -> BackendError {
 }
 
 /// The compositor's thread: builds the display, reports it up, and runs the
-/// loop until the host drops its control or goes away.
+/// loop until the host drops its control or goes away. `xwayland` is the
+/// `PATH` Xwayland is looked up in (`None` inside for this process's), or
+/// `None` for a host without it.
 fn run(
     socket: PathBuf,
     typist: Typist,
-    xwayland: bool,
+    xwayland: Option<Option<std::ffi::OsString>>,
     events: EventSink,
     inbox: channel::Channel<Command>,
     up: mpsc::Sender<Result<Up, BackendError>>,
@@ -320,10 +331,15 @@ fn run(
         })
         .map_err(|error| BackendError::Failed(error.to_string().into()))?;
 
-    match (xwayland, xwayland::blocker()) {
-        (false, _) => state.x11 = X11::Off,
-        (true, Some(problem)) => state.x11 = X11::Absent(problem),
-        (true, None) => state.start_xwayland(None),
+    match xwayland {
+        None => state.x11 = X11::Off,
+        Some(path) => match xwayland::blocker(path.as_deref()) {
+            Some(problem) => state.x11 = X11::Absent(problem),
+            None => {
+                state.xwayland.path = path;
+                state.start_xwayland(None);
+            }
+        },
     }
     let mut reported = false;
     while !state.stopping {

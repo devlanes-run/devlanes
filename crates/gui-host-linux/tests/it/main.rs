@@ -50,6 +50,16 @@ impl Host {
     /// Starts a backend, with Xwayland when `xwayland` and it can run here,
     /// and serves it offering `encoders` (the default, `raw`, when empty).
     pub async fn start(xwayland: bool, encoders: Vec<std::sync::Arc<dyn EncoderBackend>>) -> Self {
+        Self::start_with(xwayland, None, encoders).await
+    }
+
+    /// [`Host::start`], with Xwayland looked up in `xwayland_path` instead
+    /// of this process's `PATH` when it is set.
+    pub async fn start_with(
+        xwayland: bool,
+        xwayland_path: Option<std::ffi::OsString>,
+        encoders: Vec<std::sync::Arc<dyn EncoderBackend>>,
+    ) -> Self {
         let runtime = tempfile::Builder::new()
             .prefix("dlg")
             .tempdir_in("/tmp")
@@ -63,6 +73,7 @@ impl Host {
             port: 0,
             runtime_dir: Some(runtime.path().to_owned()),
             xwayland,
+            xwayland_path,
         };
         let running: RunningBackend = start_backend(LinuxBackend::new(options))
             .await
