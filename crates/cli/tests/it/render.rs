@@ -3582,7 +3582,7 @@ fn remote_disconnect_says_what_forgetting_did() {
                          "removed_synced": ["preview"]});
     assert_eq!(
         render(OutputMode::Human, &removed),
-        "disconnected: my-vps\nforgot preview and removed the folders synced from it. To use it again, get a new pairing code from the box. devlanes remote connect preview would now take preview as an SSH host or a remote.boxes entry.\n"
+        "disconnected: my-vps\nforgot preview and deleted the folders synced from it. To use it again, get a new pairing code from the box. devlanes remote connect preview would now take preview as an SSH host or a remote.boxes entry.\n"
     );
     let kept = json!({"disconnected": ["preview"], "forgotten": ["preview"],
                       "kept_synced": [{"host": "preview", "reason": "name_held"}]});
@@ -3597,7 +3597,7 @@ fn remote_disconnect_says_what_forgetting_did() {
                         "kept_synced": [{"host": "preview", "reason": "removal_failed"}]});
     assert!(
         render(OutputMode::Human, &failed).contains(
-            "Removing the folders in sync/preview failed, and devlanes daemon logs says why."
+            "Deleting the folders in sync/preview failed. devlanes daemon logs says why."
         ),
         "{}",
         render(OutputMode::Human, &failed)
@@ -3627,7 +3627,7 @@ fn remote_disconnect_says_what_forgetting_did() {
                       "removed_synced": true});
     assert_eq!(
         event(OutputMode::Human, gone.clone()),
-        "forgot preview and removed the folders synced from it. To use it again, get a new pairing code from the box. devlanes remote connect preview would now take preview as an SSH host or a remote.boxes entry.\n"
+        "forgot preview and deleted the folders synced from it. To use it again, get a new pairing code from the box. devlanes remote connect preview would now take preview as an SSH host or a remote.boxes entry.\n"
     );
     assert!(
         event(OutputMode::Plain, gone).contains("forgotten=true"),
