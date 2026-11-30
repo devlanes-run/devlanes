@@ -292,10 +292,10 @@ async fn a_viewer_without_windows_ends_with_its_service() {
     let options = ServeOptions::new("acme@1:desktop");
     let shutdown = options.shutdown.clone();
     let served = tokio::spawn(serve(listener, running, options));
+    // A tool connection sees the host's windows come and go.
     let tool = ClientOptions::new(Role::Tool, "test", "test");
-    let (client, _events) = connect(address, tool).await.expect("a tool");
+    let (client, mut events) = connect(address, tool).await.expect("a tool");
     let window = client.welcome().windows[0].id;
-    client.close();
 
     let mut viewer = Command::new(EXE)
         .args(["view", "--auto", "--service", "acme@1:desktop", "--address"])
@@ -309,11 +309,38 @@ async fn a_viewer_without_windows_ends_with_its_service() {
         .kill_on_drop(true)
         .spawn()
         .expect("viewer starts");
-    tokio::time::sleep(Duration::from_secs(2)).await;
+    // The viewer is connected and streams the window once the host tells
+    // the app someone watches it.
+    let watched = timeout(TIMEOUT, async {
+        loop {
+            let commands = pattern.commands();
+            if commands.iter().any(|command| {
+                matches!(command, devlanes_gui_host::Command::Watch { window: w, watched: true } if *w == window)
+            }) {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await;
+    assert!(watched.is_ok(), "the viewer never watched the app's window");
     // The app closes its only window: Waiting, then Closed and gone after 5
     // seconds; then the service stops.
     pattern.close_window(window);
-    tokio::time::sleep(Duration::from_secs(7)).await;
+    let removed = timeout(TIMEOUT, async {
+        while let Some(event) = events.next().await {
+            if matches!(event, devlanes_gui_client::Event::WindowRemoved(w) if w == window) {
+                return true;
+            }
+        }
+        false
+    })
+    .await;
+    assert!(
+        matches!(removed, Ok(true)),
+        "the host never removed the closed window"
+    );
+    client.close();
     shutdown.cancel();
     let _ = served.await;
 
