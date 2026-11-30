@@ -171,7 +171,14 @@ impl Clipboard {
             ptr::copy_nonoverlapping(units.as_ptr(), pointer, units.len());
             GlobalUnlock(memory);
         }
-        let open = self.open()?;
+        let open = match self.open() {
+            Ok(open) => open,
+            Err(error) => {
+                // SAFETY: nothing took the block, so it is still ours.
+                unsafe { GlobalFree(memory) };
+                return Err(error);
+            }
+        };
         // SAFETY: the clipboard is open by this thread with its window, so
         // emptying makes that window the owner and setting data succeeds.
         let set = unsafe {
