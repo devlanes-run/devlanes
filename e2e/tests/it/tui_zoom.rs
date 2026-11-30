@@ -276,6 +276,18 @@ impl Tui {
         Ok(())
     }
 
+    /// Whether `text` shows on the screen within `limit`.
+    fn shows_within(&self, text: &str, limit: Duration) -> bool {
+        let start = Instant::now();
+        while !self.dump().contains(text) {
+            if start.elapsed() > limit {
+                return false;
+            }
+            thread::sleep(Duration::from_millis(50));
+        }
+        true
+    }
+
     /// Waits until `text` is nowhere on the screen.
     fn wait_for_gone(&self, text: &str) -> Result<()> {
         let start = Instant::now();
@@ -476,11 +488,24 @@ fn tui_shows_the_steps_through_restarts() -> Result<()> {
     tui.keys(b"R")?;
     tui.wait_for_text("Restart the daemon?")?;
     let before = lab.daemon_pid()?;
-    // On Windows a question takes no answer in its first third of a second.
-    #[cfg(windows)]
-    thread::sleep(Duration::from_millis(500));
-    tui.keys(b"y")?;
-    tui.wait_for_text("devlanes is restarting")?;
+    // On Windows a question takes no answer in its first third of a second,
+    // nor one within a third of a second of the key before, and drops it.
+    // So `y` goes again until the restart shows. Nothing else is open, and
+    // `y` in the Daemon view does nothing, so a repeat answers no other
+    // question.
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        tui.keys(b"y")?;
+        if tui.shows_within("devlanes is restarting", Duration::from_secs(1)) {
+            break;
+        }
+        if Instant::now() > deadline {
+            return Err(Error::Unexpected(format!(
+                "y never confirmed the restart\n{}",
+                tui.dump()
+            )));
+        }
+    }
     tui.wait_for_gone("devlanes is restarting")?;
     api_ready_again(&lab)?;
     assert_ne!(lab.daemon_pid()?, before, "a new daemon answers");
@@ -750,15 +775,37 @@ fn a_pasted_p2p_code_answers_no_question() -> Result<()> {
     // Six pastes of a pairing code, every other one into an open question, then
     // `dy` in one write: the question `d` opens and the `y` that answers it,
     // which confirms it whenever the guards are off.
+    let question = format!("Disconnect {name}?");
+    let told = "Pasted text goes only into a text field.";
     for round in 1..=7 {
         let bytes: &[u8] = if round == 7 { b"dy" } else { pasted.as_bytes() };
+        // The notice of the last paste goes first, so the next one is new.
+        tui.wait_for_gone(told)?;
         if round % 2 == 0 {
-            // The question is open before the paste arrives.
+            // The question is open before the paste arrives, and past the
+            // third of a second in which it takes no answer. The question
+            // showed after its clock started, so this sleep is a lower
+            // bound on its age, never too short.
             tui.keys(b"d")?;
-            tui.wait_for_text(&format!("Disconnect {name}?"))?;
+            tui.wait_for_text(&question)?;
             thread::sleep(Duration::from_millis(500));
         }
         tui.keys(bytes)?;
+        // What the write does on screen: a paste says where pasted text
+        // goes. `dy` read as one paste closes the question its `d` opened
+        // and says so too; read as two keys it leaves the question open.
+        let shown = Instant::now() + Duration::from_secs(20);
+        while !(tui.dump().contains(told) || round == 7 && tui.dump().contains(&question)) {
+            if Instant::now() > shown {
+                return Err(Error::Unexpected(format!(
+                    "round {round}: the write showed nothing\n{}",
+                    tui.dump()
+                )));
+            }
+            thread::sleep(Duration::from_millis(100));
+        }
+        // The assertion that nothing more happens, such as a pairing code
+        // made or the box disconnected: a bounded wait, then the state.
         thread::sleep(Duration::from_secs(2));
         let screen = tui.dump();
         let entry = listed(&client, &name)?
@@ -782,14 +829,13 @@ fn a_pasted_p2p_code_answers_no_question() -> Result<()> {
                 "round {round}: the paste asked the daemon for a pairing code\n{screen}"
             )));
         }
-        // A question still open is declined with a typed `n`, after a pause;
-        // a lone Esc reaches ConPTY's input parser as the start of a sequence.
-        if screen.contains(&format!("Disconnect {name}?")) {
-            thread::sleep(Duration::from_millis(500));
+        // A question still open is declined with a typed `n`, which comes
+        // seconds after the last key, past its guard. A lone Esc reaches
+        // ConPTY's input parser as the start of a sequence.
+        if screen.contains(&question) {
             tui.keys(b"n")?;
-            tui.wait_for_gone(&format!("Disconnect {name}?"))?;
+            tui.wait_for_gone(&question)?;
         }
-        thread::sleep(Duration::from_millis(500));
     }
     Ok(())
 }
