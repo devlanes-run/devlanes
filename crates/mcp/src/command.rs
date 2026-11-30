@@ -333,11 +333,23 @@ impl Call {
             },
             Command::Remote { command } => match command {
                 // The pairing code is a secret, and too long to read in a
-                // question.
+                // question. The box it names is shown by its key's start, in
+                // the `p2p:` form `remote ls` lists it by, and its first
+                // address: hex digits and an IP address, so nothing from the
+                // code reads as words.
                 RemoteCommand::Connect { host, .. }
                     if devlanes_proto::remote::is_p2p_code_text(devlanes_cli::pasted(host)) =>
                 {
-                    "Pair with the box in this pairing code and mirror its lanes here?".into()
+                    match devlanes_proto::remote::p2p_code_box(devlanes_cli::pasted(host)) {
+                        Some((label, Some(address))) => format!(
+                            "Pair with the box {label} at {address} and mirror its lanes here?"
+                        ),
+                        Some((label, None)) => {
+                            format!("Pair with the box {label} and mirror its lanes here?")
+                        }
+                        None => "Pair with the box in this pairing code and mirror its lanes here?"
+                            .into(),
+                    }
                 }
                 RemoteCommand::Connect { host, .. } => {
                     format!("Connect to {host} and mirror its lanes here?")

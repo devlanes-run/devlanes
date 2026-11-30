@@ -1612,6 +1612,39 @@ pub mod remote {
         p2p_code_fields(text).is_ok()
     }
 
+    /// Which box a whole pairing code names, for a question to a person:
+    /// `p2p:` and the first 8 hex digits of its key, the form the daemon
+    /// lists a box by before it has a name, and the first address in the
+    /// code, if any. `None` for text that is not a whole pairing code or
+    /// whose fields do not fit the layout `devlanes-transport` writes.
+    pub fn p2p_code_box(text: &str) -> Option<(String, Option<std::net::SocketAddr>)> {
+        let fields = p2p_code_fields(text).ok()?;
+        // Flags (1), key (32), secret (16), relay length (1) and the relay.
+        let key = fields.get(1..5)?;
+        let relay_len = usize::from(*fields.get(49)?);
+        let mut rest = fields.get(50 + relay_len..)?;
+        let label = format!(
+            "p2p:{}",
+            key.iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect::<String>()
+        );
+        let count = *rest.first()?;
+        rest = &rest[1..];
+        let address = (count > 0)
+            .then(|| {
+                let (ip, len): (std::net::IpAddr, usize) = match *rest.first()? {
+                    4 => (<[u8; 4]>::try_from(rest.get(1..5)?).ok()?.into(), 4),
+                    6 => (<[u8; 16]>::try_from(rest.get(1..17)?).ok()?.into(), 16),
+                    _ => return None,
+                };
+                let port = u16::from_be_bytes(rest.get(1 + len..3 + len)?.try_into().ok()?);
+                Some(std::net::SocketAddr::new(ip, port))
+            })
+            .flatten();
+        Some((label, address))
+    }
+
     /// [`holds_p2p_code`].
     fn holds(text: &str) -> bool {
         let base32 = |c: char| matches!(c.to_ascii_lowercase(), 'a'..='z' | '2'..='7');

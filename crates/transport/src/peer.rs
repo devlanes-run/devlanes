@@ -533,6 +533,16 @@ mod tests {
             assert_eq!(P2pCode::parse(&text).as_ref(), Ok(code), "{text}");
             let pasted = format!("  {}\n", text.to_uppercase());
             assert_eq!(P2pCode::parse(&pasted).as_ref(), Ok(code), "{pasted}");
+            // `devlanes-proto` names the box from the same text, for MCP's
+            // question.
+            assert_eq!(
+                devlanes_proto::remote::p2p_code_box(&text),
+                Some((
+                    format!("p2p:{}", &code.addr.id.to_string()[..8]),
+                    code.addr.direct.first().copied()
+                )),
+                "{text}"
+            );
         }
         // The sizes the CLI's detection of a pairing code and the docs rely on.
         assert_eq!(p2p_codes[1].encode().len(), 136);

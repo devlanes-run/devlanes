@@ -211,6 +211,70 @@ async fn named_tools_ask_too() {
     .expect("in time");
 }
 
+/// A whole pairing code for a box on documentation addresses, with the
+/// first `direct` address, or none.
+fn real_p2p_code(direct: &[&str]) -> String {
+    devlanes_transport::P2pCode {
+        addr: devlanes_transport::PeerAddr {
+            id: devlanes_transport::PeerId(std::array::from_fn(|index| (index * 7 + 26) as u8)),
+            relay: Some("https://relay.example.invalid".into()),
+            direct: direct
+                .iter()
+                .map(|addr| addr.parse().expect("socket address"))
+                .collect(),
+        },
+        secret: devlanes_transport::P2pCodeSecret([9; 16]),
+        ephemeral: false,
+    }
+    .encode()
+}
+
+#[tokio::test]
+/// A whole pairing code names its box in the question: `p2p:` and the
+/// first 8 hex digits of its key, and its first address when it holds one.
+/// The pairing code itself is never in it. A damaged one keeps the question
+/// that names no box.
+async fn the_question_names_the_box_in_a_p2p_code() {
+    tokio::time::timeout(LIMIT, async {
+        let with_address = real_p2p_code(&["192.0.2.4:4242", "[2001:db8::1]:4243"]);
+        let damaged = format!("{}a", &with_address[..with_address.len() - 1]);
+        for (p2p_code, question) in [
+            (
+                with_address.clone(),
+                "Pair with the box p2p:1a21282f at 192.0.2.4:4242 and mirror its lanes here?",
+            ),
+            (
+                real_p2p_code(&[]),
+                "Pair with the box p2p:1a21282f and mirror its lanes here?",
+            ),
+            (
+                damaged,
+                "Pair with the box in this pairing code and mirror its lanes here?",
+            ),
+        ] {
+            let harness = connect(
+                TestClient::new().answering(ElicitationAction::Decline),
+                Lifecycle::Initialize,
+                |_| {},
+            )
+            .await;
+            harness
+                .call("devlanes", &["remote", "connect", &p2p_code])
+                .await;
+            let questions = harness.handler.questions();
+            assert!(
+                questions
+                    .first()
+                    .is_some_and(|asked| asked.contains(question)),
+                "{questions:?}"
+            );
+            assert!(!questions[0].contains(&p2p_code[4..40]), "{}", questions[0]);
+        }
+    })
+    .await
+    .expect("in time");
+}
+
 #[tokio::test]
 /// Pairing peer to peer asks about the box in the pairing code without
 /// showing the pairing code, a secret, and runs with it after a yes. Neither
