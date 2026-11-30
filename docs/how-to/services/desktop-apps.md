@@ -37,7 +37,7 @@ A window you closed stays closed. Open the service's windows, or bring them to t
 $ devlanes gui open desktop
 ```
 
-In the TUI, select the service and press `w`. When the app has no window open at that moment, the command says so, and the app's next window opens on your machine.
+For a box's service, name its lane, as in `devlanes gui open myapp@1:desktop`. In the TUI, select the service and press `w`. When the app has no window open at that moment, the command says so, and the app's next window opens on your machine.
 
 ## Check the app from an agent
 
@@ -48,11 +48,19 @@ $ devlanes gui ls
 $ devlanes gui screenshot desktop
 ```
 
-For a box's service, name its lane, as in `devlanes gui screenshot acme@1:desktop`.
+For a box's service, name its lane, as in `devlanes gui screenshot myapp@1:desktop`.
 
 ## If the windows do not open by themselves
 
-`devlanes status` says why on the service: the daemon has no display, it runs outside your desktop session (as when it was started over SSH), or the viewer ended at once. Run `devlanes gui open desktop` from a terminal on your desktop; once that viewer runs, the note goes away. Run `devlanes doctor` when that fails too.
+For a service on your own Linux machine, `devlanes status` says why on the service: the daemon has no display, or the viewer closed at once. Run `devlanes gui open desktop` from a terminal on your desktop; once that viewer runs, the note goes away.
+
+For a box's service, open the windows from a terminal on your desktop, naming the box's lane; the command shows the error when it cannot:
+
+```console
+$ devlanes gui open myapp@1:desktop
+```
+
+When `devlanes gui open` fails too, run `devlanes doctor` on this machine.
 
 ## If the app runs on macOS or Windows
 

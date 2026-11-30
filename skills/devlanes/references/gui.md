@@ -32,7 +32,7 @@ Coordinates are window pixels from the top-left corner, the pixels of a screensh
 | Scroll | `devlanes gui scroll desktop 0 5` (positive DY scrolls down) |
 | Resize | `devlanes gui resize desktop 1280x800` |
 | Another window | `--window ID` or `--window TITLE`, from `gui ls` |
-| A box lane's service, from the user's machine | `devlanes gui screenshot acme@1:desktop` |
+| A box lane's service, from the user's machine | `devlanes gui screenshot myapp@1:desktop` |
 
 The input commands (`click`, `type`, `key`, `scroll`, `resize`) wake a frozen lane, as a click in the window does, and wait up to 5 seconds for it to thaw before acting.
 
@@ -53,4 +53,4 @@ The MCP tools `gui_ls`, `gui_screenshot`, `gui_click`, `gui_type`, `gui_key`, `g
 | `gui_outside_window` | The point is outside the window. | Take a screenshot for the current size. |
 | `gui_off_in_daemon`, or a `config_error` saying the daemon is from a release without GUI services | The daemon is of a release without GUI services. | Ask the user before `devlanes daemon restart`, which restarts the services. |
 
-A Linux machine needs `libpixman-1-0 libxkbcommon0 xkb-data` (Debian and Ubuntu names) and `xwayland` for X11 apps; installing packages needs `sudo`, so the user runs it. Without OpenH264, windows travel uncompressed: slower, still correct.
+A Linux machine needs `libpixman-1-0 libxkbcommon0 xkb-data` (Debian and Ubuntu names), and `xwayland libegl1` for X11 apps; installing packages needs `sudo`, so the user runs it. Without OpenH264, windows travel uncompressed: slower, still correct.

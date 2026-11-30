@@ -44,7 +44,7 @@ $ sudo dnf install --enablerepo=fedora-cisco-openh264 openh264
 $ sudo pacman -S openh264
 ```
 
-Restart the GUI services afterwards, as `devlanes restart desktop` does for one.
+If GUI services already run on the box, restart them, such as with `devlanes restart desktop`.
 :::
 ::::
 
