@@ -1864,18 +1864,18 @@ impl Inner {
         };
         // Recorded before it runs, so a caller that gives up on it leaves a
         // check that did not finish rather than none at all.
-        let record = |found: Option<Compared>| {
+        let record = |found: Option<Compared>, until: tokio::time::Instant| {
             *bound
                 .network
                 .compared
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner) = Some(PortCheck {
                 at: tokio::time::Instant::now(),
-                until: deadline,
+                until,
                 found,
             });
         };
-        record(None);
+        record(None, deadline);
         let lookup = wait / 3;
         let targets = futures_util::future::join_all(self.own_relays.iter().map(|url| {
             let resolver = resolver.clone();
@@ -1910,15 +1910,13 @@ impl Inner {
                     varies = ?compared.varies,
                     "compared the ports the relays saw"
                 );
-                record(Some(compared));
+                record(Some(compared), deadline);
             }
             Err(error) => {
+                // No relay was asked, so it reads as a check that did not
+                // finish, ended now rather than at its deadline.
                 tracing::debug!(%error, "the port check could not open its socket");
-                record(Some(Compared {
-                    varies: None,
-                    answers: 0,
-                    public: None,
-                }));
+                record(None, tokio::time::Instant::now());
             }
         }
     }
@@ -2244,7 +2242,8 @@ mod tests {
     }
 
     /// A port check that found nothing yet is running until its time limit
-    /// and cut off after it. A check that found something is not running.
+    /// and cut off after it. A check that found something is not running,
+    /// and neither is one whose socket did not open.
     #[test]
     fn a_port_check_runs_until_its_limit() {
         let start = tokio::time::Instant::now();
@@ -2264,6 +2263,16 @@ mod tests {
             ("started, within its limit", check(None), seconds(1), true),
             ("started, past its limit", check(None), seconds(4), false),
             ("finished", check(Some(found)), seconds(1), false),
+            (
+                "its socket did not open, so it ended at once",
+                PortCheck {
+                    at: start,
+                    until: start,
+                    found: None,
+                },
+                start,
+                false,
+            ),
         ];
         for (name, check, now, running) in cases {
             assert_eq!(check.running(now), running, "{name}");
