@@ -8,12 +8,12 @@
 //! move or resize, which the host forwards to viewers as a notice; and
 //! linux-dmabuf, since there is no GPU to share buffers with.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::time::{Duration, Instant};
 
 use devlanes_gui_codec::Frame;
 use devlanes_gui_host::{CapturedFrame, Command, Event, EventSink, Rect};
-use devlanes_gui_proto::{Buttons, Point, Size, WindowId};
+use devlanes_gui_proto::{Buttons, Point, Size, WindowId, X11Problem};
 use smithay::backend::allocator::Fourcc;
 use smithay::backend::renderer::damage::OutputDamageTracker;
 use smithay::backend::renderer::element::Kind;
@@ -53,6 +53,13 @@ pub(crate) const PRESS_SETTLE: Duration = Duration::from_millis(150);
 /// configure went to it, before the current picture answers it.
 const INPUT_SETTLE: Duration = Duration::from_millis(250);
 
+/// The frame callback period of a window nobody watches.
+const IDLE_FRAME: Duration = Duration::from_secs(1);
+
+/// How long after input or a configure a window gets every frame callback,
+/// watched or not, so a tool's input shows in time.
+const IDLE_AFTER: Duration = Duration::from_secs(2);
+
 /// How long a resize waits for the app before it is answered anyway.
 pub(crate) const RESIZE_WAIT: Duration = Duration::from_secs(1);
 
@@ -76,12 +83,15 @@ impl ClientData for ClientState {
 /// Xwayland's state as the host knows it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum X11 {
-    /// Not started yet.
+    /// Starting, or starting again after it exited.
     Starting,
     /// Running on display `:N`.
     Ready(u32),
     /// Not running, and why.
-    Absent(String),
+    Absent(X11Problem),
+    /// Not started: the host was asked to run without it, as tests that
+    /// need no X11 do.
+    Off,
 }
 
 /// The cursor the pointer's app shows.
@@ -118,6 +128,10 @@ pub(crate) struct State {
     pub next_id: u32,
     pub xwm: Option<X11Wm>,
     pub x11: X11,
+    /// Xwayland's process and restarts.
+    pub xwayland: crate::xwayland::Server,
+    /// The ready line told the unit X11 apps start, so losing them is news.
+    pub x11_announced: bool,
     pub typist: Typist,
     /// The buttons the pointer holds.
     pub buttons: Buttons,
@@ -138,6 +152,15 @@ pub(crate) struct State {
     pub acked: HashMap<WlSurface, Serial>,
     /// The loop ends after this iteration.
     pub stopping: bool,
+    /// A long text gave way: the rest of it, and every command behind it,
+    /// waits until this time (the next turn, or the spare keys an X11 app
+    /// may still be reading).
+    pub yielded: Option<Instant>,
+    /// Where clipboard threads hand the text they read to the loop.
+    pub clipboard: smithay::reexports::calloop::channel::Sender<String>,
+    /// The types of a Wayland app's clipboard while it is the seat's, for
+    /// offering it to an Xwayland that comes up later.
+    pub wayland_selection: Option<Vec<String>>,
 }
 
 impl std::fmt::Debug for State {
@@ -159,6 +182,7 @@ pub(crate) struct Parts {
     pub output: Output,
     pub renderer: PixmanRenderer,
     pub typist: Typist,
+    pub clipboard: smithay::reexports::calloop::channel::Sender<String>,
 }
 
 impl State {
@@ -171,6 +195,7 @@ impl State {
             output,
             renderer,
             typist,
+            clipboard,
         } = parts;
         let compositor = CompositorState::new::<Self>(&dh);
         let xdg_shell = XdgShellState::new::<Self>(&dh);
@@ -209,6 +234,8 @@ impl State {
             next_id: 1,
             xwm: None,
             x11: X11::Starting,
+            xwayland: crate::xwayland::Server::default(),
+            x11_announced: false,
             typist,
             buttons: Buttons::NONE,
             pointer_at: None,
@@ -220,6 +247,9 @@ impl State {
             cursor: CursorState::default(),
             acked: HashMap::new(),
             stopping: false,
+            yielded: None,
+            clipboard,
+            wayland_selection: None,
         };
         // The same layout the typing keymaps extend, so keys keep their
         // symbols when a keymap with spare keys replaces it.
@@ -366,7 +396,8 @@ impl State {
     }
 
     /// Answers the resizes of window `index` the app has applied: xdg ones
-    /// whose configure it acknowledged, X11 ones with any commit.
+    /// whose configure it acknowledged, X11 ones it committed after the X
+    /// server reported them configured.
     pub(crate) fn answer_applied_resizes(&mut self, index: usize) {
         let acked = self.windows[index]
             .surface()
@@ -378,7 +409,7 @@ impl State {
                 .resizes
                 .drain(..)
                 .partition(|resize| match resize.serial {
-                    None => true,
+                    None => resize.drawn,
                     Some(serial) => acked.is_some_and(|acked| acked >= serial),
                 });
         window.resizes = waiting;
@@ -393,17 +424,23 @@ impl State {
     /// Called for every commit, with the root of the committed surface tree.
     pub(crate) fn committed(&mut self, root: &WlSurface) {
         let client = root.client().map(|c| c.id());
+        // The pointer's cursor surface changing is no sign the app took the click.
+        let cursor = self.cursor_surface().as_ref() == Some(root);
         if let Some((settling, _)) = &self.settle
             && settling.is_some()
             && *settling == client
+            && !cursor
         {
             self.settle = None;
         }
         if let Some(index) = self.index_of_surface(root) {
             self.windows[index].dirty = true;
+            for resize in &mut self.windows[index].resizes {
+                resize.drawn |= resize.notified;
+            }
             self.refresh(index);
         }
-        if self.cursor_surface().as_ref() == Some(root) {
+        if cursor {
             self.cursor.dirty = true;
         }
     }
@@ -450,11 +487,7 @@ impl State {
     /// stopped client.
     pub(crate) fn dispatch(&mut self, command: Command) {
         if self.frozen {
-            match command {
-                // A stopped app cannot draw: answer with what it shows.
-                Command::RequestFrame { window, request } => self.answer_now(window, request),
-                other => self.frozen_queue.push(other),
-            }
+            self.keep_for_thaw(command);
             return;
         }
         match command {
@@ -469,6 +502,35 @@ impl State {
             Command::Clipboard { text } => self.set_clipboard(text),
             Command::RequestFrame { window, request } => self.request_frame(window, request),
             // Commands added to the host later; this backend has nothing for them.
+            _ => {}
+        }
+    }
+
+    /// Keeps what a frozen lane must still get once it thaws, and only that,
+    /// so the queue is bounded by what is held: releases of the keys and
+    /// buttons the app has down, the newest clipboard text, one focus change
+    /// and one close request per window. A resize is answered at once with
+    /// the size kept, and a frame request with what the window shows, since
+    /// a stopped app can do neither. Presses, motion, scrolls and text are
+    /// dropped, as the host core drops them for a frozen window anyway.
+    pub(crate) fn keep_for_thaw(&mut self, command: Command) {
+        let held_keys: HashSet<u32> = self
+            .seat
+            .get_keyboard()
+            .map(|keyboard| {
+                keyboard
+                    .pressed_keys()
+                    .iter()
+                    .map(|code| code.raw())
+                    .collect()
+            })
+            .unwrap_or_default();
+        match queue_for_thaw(&mut self.frozen_queue, command, &held_keys, self.buttons) {
+            Some(Command::RequestFrame { window, request }) => self.answer_now(window, request),
+            Some(Command::Resize { window, id, .. }) => self.emit(Event::Resized {
+                window,
+                answers: Some(id),
+            }),
             _ => {}
         }
     }
@@ -493,7 +555,7 @@ impl State {
     /// Runs the commands that waited for a settling press, until another
     /// press makes the rest wait again.
     pub(crate) fn run_deferred(&mut self) {
-        while self.settle.is_none() {
+        while self.settle.is_none() && self.yielded.is_none() {
             let Some(command) = self.deferred.pop_front() else {
                 break;
             };
@@ -508,11 +570,17 @@ impl State {
         if self.settle.as_ref().is_some_and(|(_, until)| now >= *until) {
             self.settle = None;
         }
+        // A long text that gave way goes on, on the next turn or once the
+        // keys it waits for are free.
+        if self.yielded.is_some_and(|until| now >= until) {
+            self.yielded = None;
+        }
         self.run_deferred();
+        self.check_xwayland_timeout();
         self.space.refresh();
         self.popups.cleanup();
         if !self.frozen {
-            self.send_frame_callbacks();
+            self.send_frame_callbacks(now);
         }
         // Resizes the app never applied.
         for index in 0..self.windows.len() {
@@ -553,14 +621,30 @@ impl State {
         }
     }
 
-    /// Frame callbacks for every surface, as a display's refresh would.
-    pub(crate) fn send_frame_callbacks(&mut self) {
+    /// Frame callbacks, as a display's refresh would send them: every tick
+    /// to a window someone watches, one with a frame request waiting, or one
+    /// input or a configure went to lately; about once a second to the rest,
+    /// so an animation nobody sees costs little and an app that waits for a
+    /// callback before it handles input still gets one.
+    pub(crate) fn send_frame_callbacks(&mut self, now: Instant) {
         let time = self.epoch.elapsed();
         let output = self.output.clone();
-        for window in &self.windows {
+        for window in &mut self.windows {
             let Some(surface) = window.surface() else {
                 continue;
             };
+            let busy = window.watched
+                || !window.requests.is_empty()
+                || window
+                    .touched
+                    .is_some_and(|at| now.duration_since(at) < IDLE_AFTER);
+            let due = window
+                .last_callbacks
+                .is_none_or(|at| now.duration_since(at) >= IDLE_FRAME);
+            if !busy && !due {
+                continue;
+            }
+            window.last_callbacks = Some(now);
             send_frames_surface_tree(&surface, &output, time, Some(Duration::ZERO), |_, _| {
                 Some(output.clone())
             });
@@ -647,6 +731,7 @@ impl State {
         // Pixman's own copy is the safe way to the pixels: reading the
         // image's memory directly takes a raw pointer.
         let region = Rectangle::from_size((size.w, size.h).into());
+        let copying = Instant::now();
         let pixels = match self
             .renderer
             .copy_framebuffer(&framebuffer, region, Fourcc::Argb8888)
@@ -659,6 +744,14 @@ impl State {
             }
         };
         drop(framebuffer);
+        // The copy is the capture's cost the window's size sets; trace level
+        // keeps it out of the logs unless asked for.
+        tracing::trace!(
+            width = size.w,
+            height = size.h,
+            micros = copying.elapsed().as_micros() as u64,
+            "copied a window's pixels"
+        );
         target.age = 1;
         // A8R8G8B8 in native byte order is B, G, R, A in memory, which is
         // the frame's layout on every little-endian machine Linux runs on.
@@ -765,5 +858,147 @@ impl State {
             }
         }?;
         Some((found.0, (surface_origin + found.1).to_f64()))
+    }
+}
+
+/// Adds `command` to `queue`, the commands a frozen lane gets on thaw, as
+/// [`State::keep_for_thaw`] says: `held_keys` are the xkb codes the seat has
+/// down and `buttons` the pointer's buttons. Returns the command when it is
+/// to be answered now instead.
+fn queue_for_thaw(
+    queue: &mut Vec<Command>,
+    command: Command,
+    held_keys: &HashSet<u32>,
+    buttons: Buttons,
+) -> Option<Command> {
+    match command {
+        Command::RequestFrame { .. } | Command::Resize { .. } => return Some(command),
+        Command::Key(key) if !key.down => {
+            let held = crate::keys::evdev(key.code)
+                .is_some_and(|evdev| held_keys.contains(&(evdev + crate::keys::XKB_OFFSET)));
+            let queued = queue
+                .iter()
+                .any(|c| matches!(c, Command::Key(other) if other.code == key.code));
+            if held && !queued {
+                queue.push(Command::Key(key));
+            }
+        }
+        Command::Pointer(pointer) => {
+            // The buttons as the app will have them once the queue ran.
+            let after = queue
+                .iter()
+                .rev()
+                .find_map(|c| match c {
+                    Command::Pointer(p) => Some(p.buttons),
+                    _ => None,
+                })
+                .unwrap_or(buttons);
+            if !after.pressed_since(pointer.buttons).is_empty() {
+                queue.push(Command::Pointer(devlanes_gui_proto::Pointer {
+                    buttons: Buttons(after.0 & pointer.buttons.0),
+                    ..pointer
+                }));
+            }
+        }
+        Command::Clipboard { text } => {
+            queue.retain(|c| !matches!(c, Command::Clipboard { .. }));
+            queue.push(Command::Clipboard { text });
+        }
+        Command::Focus { window, focused } => {
+            queue.retain(|c| !matches!(c, Command::Focus { window: w, .. } if *w == window));
+            queue.push(Command::Focus { window, focused });
+        }
+        Command::Close { window }
+            if !queue
+                .iter()
+                .any(|c| matches!(c, Command::Close { window: w } if *w == window)) =>
+        {
+            queue.push(Command::Close { window });
+        }
+        _ => {}
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use devlanes_gui_proto::{Key, Pointer, keys};
+
+    use super::*;
+
+    /// Whatever a frozen lane is sent, the queue for its thaw holds no more
+    /// than the releases of what is held, the newest clipboard text, and one
+    /// focus change and close request per window.
+    #[test]
+    fn the_thaw_queue_stays_bounded() {
+        let window = WindowId(1);
+        let letter = keys::letter(b'a').expect("a letter key");
+        let held =
+            HashSet::from([crate::keys::evdev(letter).expect("evdev") + crate::keys::XKB_OFFSET]);
+        let mut queue = Vec::new();
+        let pointer = |buttons| {
+            Command::Pointer(Pointer {
+                window,
+                position: Point::new(1, 1),
+                buttons,
+                screen_delta: None,
+            })
+        };
+        for i in 0..1000 {
+            let sent = [
+                Command::Key(Key {
+                    window,
+                    code: letter,
+                    down: false,
+                }),
+                Command::Key(Key {
+                    window,
+                    code: keys::SPACE,
+                    down: false,
+                }),
+                Command::Key(Key {
+                    window,
+                    code: keys::SPACE,
+                    down: true,
+                }),
+                pointer(Buttons::NONE),
+                pointer(Buttons::RIGHT),
+                Command::Clipboard {
+                    text: format!("acme {i}"),
+                },
+                Command::Focus {
+                    window,
+                    focused: i % 2 == 0,
+                },
+                Command::Close { window },
+                Command::Text {
+                    window,
+                    text: "acme".into(),
+                },
+            ];
+            for command in sent {
+                assert!(queue_for_thaw(&mut queue, command, &held, Buttons::LEFT).is_none());
+            }
+        }
+        // The held letter's release, the left button's, the newest text,
+        // one focus change and one close.
+        assert_eq!(queue.len(), 5, "{queue:?}");
+        assert!(
+            queue
+                .iter()
+                .any(|c| matches!(c, Command::Clipboard { text } if text == "acme 999"))
+        );
+        assert!(
+            queue
+                .iter()
+                .any(|c| matches!(c, Command::Pointer(p) if p.buttons == Buttons::NONE))
+        );
+        let answered = queue_for_thaw(
+            &mut queue,
+            Command::RequestFrame { window, request: 1 },
+            &held,
+            Buttons::LEFT,
+        );
+        assert!(answered.is_some(), "a frame request is answered at once");
     }
 }

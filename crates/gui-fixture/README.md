@@ -6,7 +6,10 @@ A test app for the GUI hosts, built on winit and softbuffer: it opens a window t
 
 ```sh
 devlanes-gui-fixture --size 320x200 --title "acme fixture"
+devlanes-gui-fixture --focus-delay --decorations
 ```
+
+`--size` and `--title` set the first window (titles end in the window's number). `--focus-delay` drops keys between a press and the window's next picture, printing `dropped` for each, as toolkits that move focus a frame after the click do. `--decorations` asks for the window manager's frame on main windows, where the default asks for none. `--animate` draws again at every frame the display allows, with a moving band, for measuring a host's cost.
 
 Lines it prints, one per event, windows numbered from 1:
 
@@ -20,16 +23,22 @@ wheel 1 0 -1
 key 1 down ShiftLeft
 modifiers 1 shift
 text 1 "A"
+dropped 1
+armed 1
+dragging 1
+copied "copied text"
 clipboard "copied text"
 closed 1
+error no window 3
 ```
 
-`key` names winit's physical key code; `text` is a JSON string. Commands it reads:
+`key` names winit's physical key code; `text`, `copied` and `clipboard` carry JSON strings. An `error` line answers a command the app could not carry out, with the reason. Commands it reads:
 
 - `open WIDTHxHEIGHT`: another main window.
 - `popup WINDOW X Y WIDTHxHEIGHT`: a menu window at an offset from a window, on X11 only (an override-redirect window).
 - `close WINDOW`: close a window as the app.
-- `copy TEXT` and `paste`: set the clipboard and print it, on X11 only.
+- `drag WINDOW`: the next left press in that window starts an interactive move, as a press on a title bar does; it answers `armed`, and the press `dragging`.
+- `copy TEXT` and `paste`: set the clipboard (answered with `copied`) and print it (`clipboard`), on X11 only.
 - `quit`, or the end of standard input.
 
 The app exits when its last window closes.

@@ -85,11 +85,15 @@ impl<'a> Report<'a> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GuiOutput {
     /// `gui ls`: `{lane, box, items: [{unit, state, host, runs, address,
-    /// real_desktop, unmirrored, error, windows: [{id, title, app_id, width, height,
-    /// kind, lock, parent}]}]}`.
+    /// real_desktop, unmirrored, error, encoders: [{codec, hardware}],
+    /// windows: [{id, title, app_id, width, height, kind, lock, parent}]}]}`.
+    /// `encoders` are the host's, in its order of preference.
     Ls,
-    /// `gui open`: `{lane, box, items: [{unit, address, viewer}]}`, where
-    /// `viewer` is `opened` or `already_open` (its windows came to the front).
+    /// `gui open`: `{lane, box, items: [{unit, address, viewer,
+    /// open_windows}]}`, where `viewer` is `opened` or `already_open` (its
+    /// windows came to the front) and `open_windows` counts the windows the
+    /// service has open; with none, the viewer shows the next one the app
+    /// opens.
     Open,
     /// `gui screenshot`: `{lane, unit, box, window: {id, title}, path, width, height}`.
     Screenshot,

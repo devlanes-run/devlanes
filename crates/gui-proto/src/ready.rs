@@ -23,6 +23,8 @@ use std::net::SocketAddr;
 
 use serde::{Deserialize, Serialize};
 
+use crate::{MAX_DETAIL, X11Problem};
+
 /// The variable that carries the control token from the daemon to the host
 /// it starts; the daemon's control connection presents it. It keeps other
 /// accounts on the machine, which can reach the loopback port, from taking
@@ -65,20 +67,15 @@ pub struct Ready {
     /// at worst. Left out of the line when empty.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub codecs: Vec<CodecProblem>,
-    /// What a person should know about the display, one sentence each, such
-    /// as that X11 apps will not start; the daemon shows them on the unit.
-    /// Left out of the line when empty.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub notes: Vec<String>,
+    /// Why X11 apps will not start on the display, on a host that can run
+    /// them only through Xwayland (Linux); left out of the line when they
+    /// start, and on hosts where the question does not arise.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub x11: Option<X11Problem>,
 }
 
 /// The most [`CodecProblem`]s a ready line may carry.
 pub const MAX_CODEC_PROBLEMS: usize = 8;
-
-/// The most notes a ready line may carry, and the longest one in bytes.
-pub const MAX_NOTES: usize = 8;
-/// See [`MAX_NOTES`].
-pub const MAX_NOTE: usize = 1024;
 
 /// A codec a GUI host or viewer machine lacks, and why: in the host's ready
 /// line, and in `devlanes-gui codecs`, which `devlanes doctor` reads.
@@ -102,9 +99,32 @@ pub struct CodecProblem {
     /// The versions devlanes uses on that side, such as `2.2 to 2.7`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub supported: Option<String>,
-    /// The loader's or the OS's own message, for logs.
+    /// The loader's or the OS's own message, for logs; at most
+    /// [`MAX_DETAIL`] bytes when made with [`CodecProblem::new`].
     #[serde(default)]
     pub detail: String,
+}
+
+impl CodecProblem {
+    /// A problem of `codec` on `side` without library or versions, with
+    /// `detail` cut to [`MAX_DETAIL`] bytes on a character boundary, since a
+    /// loader's message has no bound and the ready line has one.
+    pub fn new(
+        codec: impl Into<String>,
+        side: CodecSide,
+        reason: CodecReason,
+        detail: impl Into<String>,
+    ) -> Self {
+        Self {
+            codec: codec.into(),
+            side,
+            reason,
+            library: None,
+            found: None,
+            supported: None,
+            detail: crate::types::truncate(detail.into(), MAX_DETAIL),
+        }
+    }
 }
 
 /// Why a codec is missing. Unknown words read as [`CodecReason::Other`].
@@ -188,9 +208,9 @@ pub enum ReadyError {
     /// More than [`MAX_CODEC_PROBLEMS`] codec problems.
     #[error("the GUI host lists {0} codec problems, more than {MAX_CODEC_PROBLEMS}")]
     Codecs(usize),
-    /// More than [`MAX_NOTES`] notes, or one longer than [`MAX_NOTE`].
-    #[error("the GUI host's notes are more than {MAX_NOTES} or longer than {MAX_NOTE} bytes")]
-    Notes,
+    /// A detail longer than [`MAX_DETAIL`].
+    #[error("the GUI host's X11 detail is longer than {MAX_DETAIL} bytes")]
+    Detail,
 }
 
 /// The line as it is read, before the checks of [`Ready::parse`]. Unknown
@@ -209,7 +229,7 @@ struct Wire {
     codecs: Vec<CodecProblem>,
     /// Added later too.
     #[serde(default)]
-    notes: Vec<String>,
+    x11: Option<X11Problem>,
 }
 
 /// Just the format version, read before anything else.
@@ -287,7 +307,7 @@ impl Ready {
             remove,
             real_desktop,
             codecs: Vec::new(),
-            notes: Vec::new(),
+            x11: None,
         }
     }
 
@@ -344,8 +364,12 @@ impl Ready {
         if wire.codecs.len() > MAX_CODEC_PROBLEMS {
             return Err(ReadyError::Codecs(wire.codecs.len()));
         }
-        if wire.notes.len() > MAX_NOTES || wire.notes.iter().any(|note| note.len() > MAX_NOTE) {
-            return Err(ReadyError::Notes);
+        if wire
+            .x11
+            .as_ref()
+            .is_some_and(|x11| x11.detail.len() > MAX_DETAIL)
+        {
+            return Err(ReadyError::Detail);
         }
         Ok(Self {
             ready: wire.ready,
@@ -356,7 +380,7 @@ impl Ready {
             remove,
             real_desktop: wire.real_desktop,
             codecs: wire.codecs,
-            notes: wire.notes,
+            x11: wire.x11,
         })
     }
 }
@@ -571,24 +595,28 @@ mod tests {
         ));
     }
 
-    /// Notes read back, a line without them reads as one with none, and
-    /// too many or too long ones are refused.
+    /// The X11 fact reads back, a line without it reads as X11 running, a
+    /// reason this build does not know reads as other, and a long detail is
+    /// cut by the host and refused by the reader.
     #[test]
-    fn notes_read_back_within_their_caps() {
+    fn the_x11_fact_reads_back() {
+        use crate::X11Reason;
         let mut ready = Ready::new(address(), "0.17.0", &[], false);
-        assert!(!ready.to_line().contains("notes"), "left out when empty");
-        ready.notes = vec!["X11 apps will not start".into()];
-        assert_eq!(Ready::parse(&ready.to_line()).expect("reads"), ready);
-        ready.notes = vec!["n".into(); MAX_NOTES + 1];
-        assert!(matches!(
-            Ready::parse(&ready.to_line()),
-            Err(ReadyError::Notes)
-        ));
-        ready.notes = vec!["n".repeat(MAX_NOTE + 1)];
-        assert!(matches!(
-            Ready::parse(&ready.to_line()),
-            Err(ReadyError::Notes)
-        ));
+        assert!(!ready.to_line().contains("x11"), "left out when X11 runs");
+        ready.x11 = Some(X11Problem::new(X11Reason::SocketDirReadOnly, "read-only"));
+        let line = ready.to_line();
+        assert!(
+            line.contains(r#""reason":"socket_dir_read_only""#),
+            "{line}"
+        );
+        assert_eq!(Ready::parse(&line).expect("reads"), ready);
+        let later = line.replace("socket_dir_read_only", "gone_fishing");
+        let read = Ready::parse(&later).expect("reads");
+        assert_eq!(read.x11.map(|x11| x11.reason), Some(X11Reason::Other));
+        let cut = X11Problem::new(X11Reason::Exited, "é".repeat(MAX_DETAIL));
+        assert!(cut.detail.len() <= MAX_DETAIL);
+        let long = line.replace("read-only", &"d".repeat(MAX_DETAIL + 1));
+        assert!(matches!(Ready::parse(&long), Err(ReadyError::Detail)));
     }
 
     #[test]

@@ -4,8 +4,8 @@ use bytes::{Bytes, BytesMut};
 
 use crate::error::{DecodeError, EncodeError};
 use crate::types::{
-    Buttons, CodecId, CodecOffer, CursorShape, Edge, KeyCode, LockState, Point, Role, SessionId,
-    Size, Token, WheelUnit, WindowId, WindowInfo,
+    Buttons, CodecId, CodecOffer, CursorShape, Edge, KeyCode, LockState, MAX_DETAIL, Point, Role,
+    SessionId, Size, Token, WheelUnit, WindowId, WindowInfo, X11Problem,
 };
 use crate::wire::{self, Direction, Reader, Writer};
 use crate::{MAGIC, PROTOCOL_VERSION};
@@ -41,6 +41,9 @@ pub const MAX_REFUSAL: u32 = MAX_MESSAGE as u32 + SLACK;
 
 /// The feature that adds [`ClientMessage::Sync`] and [`HostMessage::Synced`].
 pub const SYNC_FEATURE: &str = "sync";
+
+/// The feature that adds [`HostMessage::X11Lost`].
+pub const X11_FEATURE: &str = "x11";
 
 /// Room left in each limit for fields later versions append.
 const SLACK: u32 = 1024;
@@ -88,6 +91,7 @@ mod to_client {
     pub const RESIZE_APPLIED: u8 = 0x8e;
     pub const SYNCED: u8 = 0x8f;
     pub const ACTIVITY: u8 = 0xa0;
+    pub const X11_LOST: u8 = 0xa1;
 }
 
 /// Body limit of each message type to the host, `None` for unknown types.
@@ -116,6 +120,7 @@ fn client_limit(kind: u8) -> Option<u32> {
         CURSOR => 256 * 256 * 4 + SLACK,
         CLIPBOARD => MAX_CLIPBOARD as u32 + SLACK,
         INPUT_HOLDER => (MAX_ID + MAX_NAME) as u32 + SLACK,
+        X11_LOST => MAX_DETAIL as u32 + SLACK,
         WINDOW_REMOVED | MOVE_RESIZE | LOCK_CHANGED | HEARTBEAT | RESIZE_APPLIED | SYNCED
         | ACTIVITY => SMALL,
         _ => return None,
@@ -879,6 +884,11 @@ pub enum HostMessage {
     /// To the control connection: a viewer sent input, which counts as lane
     /// activity. The host sends it at most once per [`crate::HEARTBEAT_INTERVAL`].
     Activity,
+    /// To the control connection: X11 apps stopped being able to start on
+    /// the display after the ready line said they could, such as when
+    /// Xwayland exited and did not start again. Sent only when both ends
+    /// list [`X11_FEATURE`].
+    X11Lost(X11Problem),
 }
 
 impl HostMessage {
@@ -983,6 +993,7 @@ impl HostMessage {
                     w.u64(*from_seq);
                 }
                 Self::Synced { request } => w.u32(*request),
+                Self::X11Lost(problem) => problem.write(w)?,
                 Self::Heartbeat | Self::Activity => {}
             }
             Ok(())
@@ -1009,6 +1020,7 @@ impl HostMessage {
             Self::ResizeApplied { .. } => RESIZE_APPLIED,
             Self::Synced { .. } => SYNCED,
             Self::Activity => ACTIVITY,
+            Self::X11Lost(_) => X11_LOST,
         }
     }
 
@@ -1151,6 +1163,7 @@ impl HostMessage {
                 request: r.u32("request")?,
             },
             ACTIVITY => Self::Activity,
+            X11_LOST => Self::X11Lost(X11Problem::read(r)?),
             // Only reached if a type gets a limit without a decoder.
             other => return Err(r.invalid("message type", other.into())),
         })

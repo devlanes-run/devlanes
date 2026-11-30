@@ -251,6 +251,40 @@ fn the_committed_stream_decodes_to_the_grid() {
     }
 }
 
+/// Every frame of the committed stream comes out of the call that decodes
+/// it, on fresh decoders over and over: a decoder that hands a picture back
+/// only with a later input (worker threads not done yet, a decoder that
+/// holds frames back) shows every picture a frame late. Bounded in time, so
+/// a slow machine runs fewer rounds.
+#[test]
+fn every_frame_comes_out_of_its_own_decode_call() {
+    let found = h264();
+    if found.decoders.is_empty() {
+        skip("decode", &found.decode);
+    }
+    for decoders in found.decoders {
+        bounded(move || {
+            let units = fixture();
+            let start = std::time::Instant::now();
+            let mut rounds = 0;
+            while rounds < 300 && (rounds < 20 || start.elapsed() < Duration::from_secs(20)) {
+                let mut decoder = decoders.decoder().expect("a decoder");
+                for (index, unit) in units.iter().enumerate() {
+                    let picture = decoder.decode(&packet(unit, index == 0));
+                    match picture {
+                        Ok(Some(_)) => {}
+                        other => panic!(
+                            "round {rounds}, frame {index} from {:?}: {other:?}",
+                            decoders.offer()
+                        ),
+                    }
+                }
+                rounds += 1;
+            }
+        });
+    }
+}
+
 /// A packet of the fixture's size.
 fn packet(payload: &[u8], keyframe: bool) -> Packet<'_> {
     Packet {
@@ -502,6 +536,188 @@ fn distance(a: &Frame, b: &Frame) -> f64 {
         .map(|(x, y)| (luma(x) - luma(y)).abs())
         .sum();
     total / (a.len() / 4) as f64
+}
+
+/// How a decoded picture differs from the exact one: the mean difference
+/// per channel, the mean of brightness alone (which 4:2:0 keeps at full
+/// resolution), the pixels with a channel off by more than 40, and how many
+/// of those lie in a 2x2 block of one colour difference in the exact
+/// picture. 4:2:0 keeps one colour difference per 2x2 block, so a block
+/// across a colour edge cannot come back exact at any quality; a far pixel
+/// in a block of one colour difference (white on black, say) is a loss of
+/// brightness the refinement should have taken away.
+#[derive(Debug, Clone, Copy)]
+struct Error {
+    channel: f64,
+    luma: f64,
+    far: usize,
+    far_in_flat_blocks: usize,
+}
+
+/// The BT.709 colour difference (Cb, Cr) of a BGRA pixel, which 4:2:0
+/// keeps once per 2x2 block; white, grey and black have none.
+fn chroma(pixel: &[u8; 4]) -> (f64, f64) {
+    let [b, g, r] = [pixel[0], pixel[1], pixel[2]].map(f64::from);
+    let y = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    ((b - y) / 1.8556, (r - y) / 1.5748)
+}
+
+/// [`Error`] of `decoded` against `exact`.
+fn error(decoded: &Frame, exact: &Frame) -> Error {
+    let (a, b) = (decoded.to_packed(), exact.to_packed());
+    let width = exact.width() as usize;
+    let (a, b) = (a.as_chunks::<4>().0, b.as_chunks::<4>().0);
+    let mut channel = 0.0;
+    let mut far = 0;
+    let mut far_in_flat_blocks = 0;
+    for (index, (x, y)) in a.iter().zip(b).enumerate() {
+        let diffs = [0, 1, 2].map(|c| x[c].abs_diff(y[c]));
+        channel += diffs.iter().map(|d| f64::from(*d)).sum::<f64>() / 3.0;
+        if diffs.iter().any(|d| *d > 40) {
+            far += 1;
+            let (column, row) = ((index % width) & !1, (index / width) & !1);
+            let block = [(0, 0), (1, 0), (0, 1), (1, 1)]
+                .map(|(dx, dy)| b.get((row + dy) * width + column + dx).map(chroma));
+            let flat = block.iter().all(|c| match (c, block[0]) {
+                (Some(c), Some(first)) => {
+                    (c.0 - first.0).abs() < 4.0 && (c.1 - first.1).abs() < 4.0
+                }
+                _ => true,
+            });
+            far_in_flat_blocks += usize::from(flat);
+        }
+    }
+    Error {
+        channel: channel / a.len() as f64,
+        luma: distance(decoded, exact),
+        far,
+        far_in_flat_blocks,
+    }
+}
+
+/// End to end through a GUI host, as a viewer sees it: a test-pattern host
+/// streaming in this machine's H.264 to a client that decodes and
+/// acknowledges like a viewer, on loopback. Once the picture has been still
+/// for a second (at the start, and after a click drew the press marker),
+/// the pacer's refinement has made the decoded picture closer to the exact
+/// `raw` screenshot than the frame that first showed it. What the
+/// refinement cannot take away is 4:2:0's colour at half resolution: every
+/// pixel still far off lies in a 2x2 block across a colour edge.
+#[test]
+fn a_still_window_is_refined_end_to_end() {
+    let found = h264();
+    if found.encoders.is_empty() {
+        return skip("encode", &found.encode);
+    }
+    if found.decoders.is_empty() {
+        return skip("decode", &found.decode);
+    }
+    bounded(move || {
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .expect("a runtime");
+        runtime.block_on(refined_end_to_end(found.encoders, found.decoders));
+    });
+}
+
+/// The frames `events` decodes in `still` without input: their sequence
+/// number, whether each was a keyframe, and its error against `exact`.
+async fn watch(
+    events: &mut devlanes_gui_client::Events,
+    exact: Frame,
+    still: Duration,
+) -> Vec<(u64, bool, Error)> {
+    let mut seen = Vec::new();
+    let deadline = tokio::time::Instant::now() + still;
+    while let Ok(Some(event)) = tokio::time::timeout_at(deadline, events.next()).await {
+        if let devlanes_gui_client::Event::Frame(decoded) = event {
+            seen.push((decoded.seq, decoded.keyframe, error(&decoded.frame, &exact)));
+        }
+    }
+    seen
+}
+
+/// How long the end-to-end test watches a still picture.
+const STILL: Duration = Duration::from_secs(4);
+
+/// The body of [`a_still_window_is_refined_end_to_end`].
+async fn refined_end_to_end(
+    encoders: Vec<Arc<dyn EncoderBackend>>,
+    decoders: Vec<Arc<dyn DecoderBackend>>,
+) {
+    use devlanes_gui_client::{ClientOptions, connect};
+    use devlanes_gui_host::{ServeOptions, TestPattern, TestPatternOptions, serve, start_backend};
+    use devlanes_gui_proto::{Buttons, Point, Role};
+
+    let (backend, _handle) = TestPattern::new(TestPatternOptions::default());
+    let running = start_backend(backend).await.expect("the pattern starts");
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind");
+    let address = listener.local_addr().expect("address");
+    let mut options = ServeOptions::new("acme:desktop");
+    options.encoders = encoders;
+    let shutdown = options.shutdown.clone();
+    let served = tokio::spawn(serve(listener, running, options));
+    let viewer = ClientOptions::new(Role::Viewer, "test:1", "test").with_decoders(decoders);
+    let (client, mut events) = connect(address, viewer).await.expect("a viewer");
+    let window = client.welcome().windows[0].id;
+
+    let exact = client
+        .screenshot(Some(window))
+        .await
+        .expect("the exact picture")
+        .frame;
+    // Long enough for the refinements (the first 400 ms after the picture
+    // settled, a finer one 400 ms after that) on a loaded runner.
+    let first = watch(&mut events, exact, STILL).await;
+
+    client
+        .click(window, Point::new(100, 60), Buttons::LEFT)
+        .expect("a click");
+    client.sync().await.expect("the click applied");
+    let exact = client
+        .screenshot(Some(window))
+        .await
+        .expect("the exact picture")
+        .frame;
+    let clicked = watch(&mut events, exact, STILL).await;
+    client.close();
+    shutdown.cancel();
+    let _ = served.await;
+
+    for (what, frames) in [("at the start", &first), ("after a click", &clicked)] {
+        let (Some(shown), Some(last)) = (frames.first(), frames.last()) else {
+            panic!("no frame {what}");
+        };
+        assert!(frames.len() >= 2, "no refinement {what}: {frames:?}");
+        let measured = format!(
+            "mean difference per channel {:.2} to {:.2}, luma {:.2} to {:.2}, {} of the {} pixels far off in blocks of one colour (worst frame {})",
+            shown.2.channel,
+            last.2.channel,
+            shown.2.luma,
+            last.2.luma,
+            last.2.far_in_flat_blocks,
+            last.2.far,
+            frames
+                .iter()
+                .map(|(_, _, e)| e.far_in_flat_blocks)
+                .max()
+                .unwrap_or(0)
+        );
+        assert!(
+            last.2.luma < shown.2.luma && last.2.channel < shown.2.channel,
+            "the refinement did not sharpen the picture {what}: {measured}"
+        );
+        // What is left is 4:2:0's: every pixel still far off lies in a
+        // block across a colour edge.
+        assert_eq!(
+            last.2.far_in_flat_blocks, 0,
+            "loss outside colour edges {what}: {measured}"
+        );
+    }
 }
 
 /// After the picture stops changing, the refinement the pacer asks for on a

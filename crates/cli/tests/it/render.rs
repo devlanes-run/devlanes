@@ -1102,6 +1102,126 @@ fn missing_h264_is_worded_in_status_and_doctor() {
     );
 }
 
+/// A devlanes-gui that cannot start for a library fails doctor: a missing
+/// one with the install lines, one the loader did not name likewise, and one
+/// that is too old with the upgrade. A running GUI host without X11 is
+/// noted on its unit in status with the reason.
+#[test]
+fn gui_libraries_and_x11_are_worded() {
+    let doctor = |gui: Value| {
+        let mut gui_data = json!({"path": "/opt/devlanes/devlanes-gui", "installed": true,
+            "version": null, "expected": "0.3.0", "error": null, "missing_library": null,
+            "old_library": null, "backend": "linux", "fix": "devlanes update", "codecs": null});
+        if let (Some(into), Some(from)) = (gui_data.as_object_mut(), gui.as_object()) {
+            into.extend(from.clone());
+        }
+        render_text(
+            Method::Doctor,
+            &json!({
+                "running": false, "version": "0.3.0", "home": "/home/u/.devlanes",
+                "socket": "/home/u/.devlanes/run/daemon.sock", "db_path": "/home/u/.devlanes/state.db",
+                "home_check": {"path": "/home/u/.devlanes", "exists": true, "mode": "700", "problem": null},
+                "sandbox": {"codex_sandbox": false, "app_sandbox": false},
+                // A machine that runs GUI services, where doctor fails for them.
+                "gui_services": true,
+                "gui": gui_data,
+            }),
+        )
+    };
+    let missing = doctor(json!({"missing_library": "libpixman-1.so.0"}));
+    assert!(missing.contains("--- plain (exit 1)"), "{missing}");
+    assert!(
+        missing.contains("the system library libpixman-1.so.0 is missing")
+            && missing.contains("apt install libpixman-1-0"),
+        "{missing}"
+    );
+    let unnamed = doctor(json!({"missing_library": ""}));
+    assert!(
+        unnamed.contains("a system library it needs is missing"),
+        "{unnamed}"
+    );
+    let old =
+        doctor(json!({"old_library": {"library": "libxkbcommon.so.0", "version": "V_1.0.0"}}));
+    assert!(old.contains("--- plain (exit 1)"), "{old}");
+    assert!(
+        old.contains("the system's libxkbcommon.so.0 is too old (it needs V_1.0.0)")
+            && old.contains("apt upgrade"),
+        "{old}"
+    );
+
+    let status = |reason: &str| {
+        let mut desktop = unit("desktop", "ready");
+        desktop["gui"] = json!({"host": "running", "real_desktop": false, "codecs": [],
+            "x11": {"reason": reason}});
+        render_text(
+            Method::Status,
+            &json!({"items": [lane(Some(2), "main", "running", vec![desktop])], "truncated": false, "next_cursor": null}),
+        )
+    };
+    let read_only = status("socket_dir_read_only");
+    assert!(
+        read_only.contains("X11 apps cannot start in it: /tmp/.X11-unix is read-only"),
+        "{read_only}"
+    );
+    let missing = status("not_installed");
+    assert!(
+        missing.contains("Xwayland is not installed on the machine that runs it; install it (apt install xwayland libegl1, dnf install xorg-x11-server-Xwayland libglvnd-egl, pacman -S xorg-xwayland libglvnd), then restart the service"),
+        "{missing}"
+    );
+    let mut desktop = unit("desktop", "ready");
+    desktop["gui"] = json!({"host": "running", "real_desktop": false, "codecs": [],
+        "x11": {"reason": "exited", "detail": "Couldn't open libEGL.so.1: libEGL.so.1: cannot open shared object file"}});
+    let died = render_text(
+        Method::Status,
+        &json!({"items": [lane(Some(2), "main", "running", vec![desktop])], "truncated": false, "next_cursor": null}),
+    );
+    assert!(
+        died.contains("Xwayland exited: Couldn't open libEGL.so.1")
+            && died.contains(
+                "install it (apt install libegl1, dnf install libglvnd-egl, pacman -S libglvnd)"
+            ),
+        "Xwayland's own error is quoted, with the fix: {died}"
+    );
+    let no_dir = status("socket_dir_missing");
+    assert!(
+        no_dir.contains(
+            "/tmp/.X11-unix is missing there; the system normally creates it at boot. Create it as root with mode 1777"
+        ),
+        "{no_dir}"
+    );
+
+    // Auto-open's viewer did not open the windows: the reason and the
+    // command that does, with the unit's label.
+    let note = "gui: its windows did not open by themselves: ";
+    for (viewer, why) in [
+        (
+            json!({"reason": "no_desktop_session"}),
+            "the daemon runs outside the desktop session, such as over SSH or as a service; run devlanes gui open acme@2:desktop from a terminal on the desktop",
+        ),
+        (
+            json!({"reason": "no_display"}),
+            "the daemon has no display (DISPLAY and WAYLAND_DISPLAY were not set where it started); run devlanes gui open acme@2:desktop from a desktop terminal",
+        ),
+        (
+            json!({"reason": "exited", "exit_code": 1, "log": "/home/u/.devlanes/logs/v.log"}),
+            "the viewer ended at once with code 1; its log /home/u/.devlanes/logs/v.log says why; devlanes gui open acme@2:desktop tries again",
+        ),
+        (
+            json!({"reason": "not_started", "message": "access denied"}),
+            "the viewer did not start (access denied); devlanes gui open acme@2:desktop tries again",
+        ),
+    ] {
+        let says = format!("{note}{why}");
+        let mut desktop = unit("desktop", "ready");
+        desktop["gui"] = json!({"host": "running", "real_desktop": false, "viewer": viewer});
+        let status = render_text(
+            Method::Status,
+            &json!({"items": [lane(Some(2), "main", "running", vec![desktop])], "truncated": false, "next_cursor": null}),
+        );
+        assert!(status.contains(&says), "{status}");
+    }
+}
+
 /// Windows facts: an elevated daemon or terminal and a terminal job that kills
 /// on close are warnings (exit 0); a home other accounts can reach is a warning
 /// while the daemon can tighten it and a failure with the `icacls` fix after.

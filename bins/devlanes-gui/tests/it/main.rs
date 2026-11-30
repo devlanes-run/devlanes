@@ -249,6 +249,89 @@ async fn the_viewer_shows_the_test_pattern() {
     );
 }
 
+/// A `devlanes` stand-in for the viewer's unit check that says the unit is
+/// gone (exit code 3, as `gui ls` for a unit that does not exist), in `dir`.
+fn gone_check(dir: &std::path::Path) -> std::path::PathBuf {
+    #[cfg(windows)]
+    {
+        let path = dir.join("devlanes.cmd");
+        std::fs::write(&path, "@exit /b 3\r\n").expect("check script");
+        path
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let path = dir.join("devlanes");
+        std::fs::write(&path, "#!/bin/sh\nexit 3\n").expect("check script");
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))
+            .expect("executable");
+        path
+    }
+}
+
+/// A viewer whose app closed its last window ends once its service is gone,
+/// through its own event loop: with no local window left nothing else wakes
+/// the loop, which once kept such a viewer, and its lock, for ever. The
+/// app's window goes through the test pattern's handle and the host stops
+/// without its unit's exit, so the viewer learns of the end from its unit
+/// check (30 seconds after the link went down). It opens one small window
+/// that takes no focus for a few seconds and sends no input. Never run it
+/// through WSLg.
+#[tokio::test]
+#[ignore = "needs a desktop session"]
+async fn a_viewer_without_windows_ends_with_its_service() {
+    use devlanes_gui_host::{ServeOptions, TestPattern, TestPatternOptions, serve, start_backend};
+
+    let dir = tempfile::tempdir().expect("dir");
+    let (backend, pattern) = TestPattern::new(TestPatternOptions::default());
+    let running = start_backend(backend).await.expect("the pattern starts");
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind");
+    let address = listener.local_addr().expect("address");
+    let options = ServeOptions::new("acme@1:desktop");
+    let shutdown = options.shutdown.clone();
+    let served = tokio::spawn(serve(listener, running, options));
+    let tool = ClientOptions::new(Role::Tool, "test", "test");
+    let (client, _events) = connect(address, tool).await.expect("a tool");
+    let window = client.welcome().windows[0].id;
+    client.close();
+
+    let mut viewer = Command::new(EXE)
+        .args(["view", "--auto", "--service", "acme@1:desktop", "--address"])
+        .arg(address.to_string())
+        .arg("--devlanes")
+        .arg(gone_check(dir.path()))
+        .args(["--unit", "acme@1:desktop"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .expect("viewer starts");
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    // The app closes its only window: Waiting, then Closed and gone after 5
+    // seconds; then the service stops.
+    pattern.close_window(window);
+    tokio::time::sleep(Duration::from_secs(7)).await;
+    shutdown.cancel();
+    let _ = served.await;
+
+    // The unit check after 30 seconds, then Closed for 3.
+    let ended = timeout(Duration::from_secs(60), viewer.wait()).await;
+    let mut stderr = String::new();
+    if ended.is_err() {
+        let _ = viewer.kill().await;
+    }
+    if let Some(mut pipe) = viewer.stderr.take() {
+        use tokio::io::AsyncReadExt;
+        let _ = timeout(TIMEOUT, pipe.read_to_string(&mut stderr)).await;
+    }
+    let status = ended.unwrap_or_else(|_| panic!("the viewer did not end: {stderr}"));
+    // 0 through its own event loop; the backstop would end it with 4.
+    assert_eq!(status.expect("waited").code(), Some(0), "{stderr}");
+}
+
 /// Stops the host as the runner does on Unix, with SIGTERM, and waits.
 /// Returns the status and that the stop was a signal.
 #[cfg(unix)]

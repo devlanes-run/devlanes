@@ -1005,10 +1005,31 @@ pub struct Decoder {
     width: u32,
     height: u32,
     stride: u32,
+    /// Whether an IDR picture came in, after which a unit with a slice
+    /// gives a picture.
+    started: bool,
 }
 
 // SAFETY: as for `Encoder`.
 unsafe impl Send for Decoder {}
+
+/// Whether an Annex B access unit holds a slice (NAL unit types 1 to 5),
+/// and whether one of them is an IDR slice (type 5).
+fn slices(data: &[u8]) -> (bool, bool) {
+    let (mut slice, mut idr) = (false, false);
+    for (at, window) in data.windows(3).enumerate() {
+        if window == [0, 0, 1]
+            && let Some(header) = data.get(at + 3)
+        {
+            match header & 0x1f {
+                5 => (slice, idr) = (true, true),
+                1..=4 => slice = true,
+                _ => {}
+            }
+        }
+    }
+    (slice, idr)
+}
 
 impl std::fmt::Debug for Decoder {
     /// The current output size.
@@ -1033,6 +1054,15 @@ impl Decoder {
         if let Ok(attributes) = attributes_of(&transform) {
             let _ = set_u32(&attributes, &MF_LOW_LATENCY, 1);
         }
+        // The decoder's own switch, before the media types. It takes a
+        // VT_UI4 (a VT_BOOL, which the encoders take, is refused with
+        // E_INVALIDARG). Low latency stops it holding pictures back for
+        // reordering; it still decodes on worker threads, which `decode`
+        // waits for.
+        if let Ok(codec) = transform.cast::<ICodecAPI>() {
+            codec_set(&codec, &CODECAPI_AVLowLatencyMode, &variant_u32(1))
+                .map_err(call("CODECAPI_AVLowLatencyMode"))?;
+        }
         let input = media_type(api)?;
         let input_set = (|| {
             set_guid(&input, &MF_MT_MAJOR_TYPE, &MFMediaType_Video)?;
@@ -1049,6 +1079,7 @@ impl Decoder {
             width: 0,
             height: 0,
             stride: 0,
+            started: false,
         };
         decoder.choose_output()?;
         message(&decoder.transform, MFT_MESSAGE_NOTIFY_BEGIN_STREAMING)
@@ -1100,6 +1131,16 @@ impl Decoder {
     /// Decodes one access unit of an H.264 byte stream and returns its
     /// picture, or `None` when it held none. An empty payload, and a picture
     /// with a side above [`MAX_SIDE`], are errors.
+    ///
+    /// Microsoft's decoder is a synchronous transform that decodes on worker
+    /// threads: right after `ProcessInput`, `ProcessOutput` can still answer
+    /// that it needs more input while a worker parses the unit, and give the
+    /// stream change and the picture a few milliseconds later (on a machine
+    /// with one or two cores, every few runs). An access unit that should
+    /// give a picture (one with a slice, once the stream has started with an
+    /// IDR picture) is therefore waited for, up to [`ASYNC_TIMEOUT`], and
+    /// [`Error::Timeout`] when it does not come; any other unit is answered
+    /// at once.
     pub fn decode(&mut self, data: &[u8], time: Duration) -> Result<Option<Nv12Picture>, Error> {
         debug_assert!(!in_single_threaded_apartment());
         let input = sample(self.api, Some(data), 0)?;
@@ -1115,7 +1156,24 @@ impl Decoder {
             }
             Err(error) => return Err(call("IMFTransform::ProcessInput")(error)),
         }
-        self.drain(picture)
+        let (slice, idr) = slices(data);
+        self.started |= idr;
+        if !(slice && self.started) {
+            return self.drain(picture);
+        }
+        let deadline = Instant::now() + ASYNC_TIMEOUT;
+        let mut pause = Duration::from_millis(1);
+        loop {
+            picture = self.drain(picture)?;
+            if picture.is_some() {
+                return Ok(picture);
+            }
+            if Instant::now() >= deadline {
+                return Err(Error::Timeout);
+            }
+            std::thread::sleep(pause);
+            pause = (pause * 2).min(Duration::from_millis(8));
+        }
     }
 
     /// Takes every picture out, keeping the last, and follows size changes.

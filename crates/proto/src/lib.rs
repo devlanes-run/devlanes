@@ -977,6 +977,62 @@ pub struct GuiStatus {
     /// uncompressed `raw` codec. Empty while no host runs.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub codecs: Vec<GuiCodecProblem>,
+    /// Why X11 apps will not start on the running host's display, as its
+    /// ready line said or as it reported later (Xwayland exited and did not
+    /// start again); absent when they start, on hosts without the question,
+    /// and while no host runs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub x11: Option<GuiX11Problem>,
+    /// Why the viewer the daemon's auto-open starts for this run did not
+    /// open its windows; absent when it did, when none was due, and while no
+    /// host runs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub viewer: Option<GuiViewerProblem>,
+}
+
+/// Why auto-open's viewer of a GUI service did not open its windows, as
+/// [`GuiStatus::viewer`] reports it. Auto-open does not try again in the
+/// same run of the service; `devlanes gui open` does.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct GuiViewerProblem {
+    /// [`GUI_VIEWER_NO_DISPLAY`], [`GUI_VIEWER_NO_DESKTOP`],
+    /// [`GUI_VIEWER_EXITED`] or [`GUI_VIEWER_NOT_STARTED`]; clients word it.
+    pub reason: String,
+    /// The viewer's exit code, for [`GUI_VIEWER_EXITED`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exit_code: Option<i32>,
+    /// The viewer's log file, which says why it ended.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub log: Option<String>,
+    /// The OS's error, for [`GUI_VIEWER_NOT_STARTED`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+}
+
+/// [`GuiViewerProblem::reason`]: the daemon has no display to open windows
+/// on (a Unix desktop other than macOS, with none of its variables set).
+pub const GUI_VIEWER_NO_DISPLAY: &str = "no_display";
+/// [`GuiViewerProblem::reason`]: the daemon runs outside the desktop session,
+/// such as over SSH or as a service on Windows.
+pub const GUI_VIEWER_NO_DESKTOP: &str = "no_desktop_session";
+/// [`GuiViewerProblem::reason`]: the viewer ended with a failure within
+/// seconds of its start.
+pub const GUI_VIEWER_EXITED: &str = "exited";
+/// [`GuiViewerProblem::reason`]: the viewer's process could not be started.
+pub const GUI_VIEWER_NOT_STARTED: &str = "not_started";
+
+/// Why X11 apps will not start on a GUI host's display, as [`GuiStatus::x11`]
+/// reports it.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct GuiX11Problem {
+    /// `not_installed`, `socket_dir_read_only`, `socket_dir_missing`,
+    /// `timeout`, `exited`, `wm_failed` or `other`, as the host's
+    /// `devlanes_gui_proto::X11Reason` spells it; clients word it.
+    pub reason: String,
+    /// The host's or Xwayland's own words, such as the library a server that
+    /// died at start lacked; empty when there are none.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub detail: String,
 }
 
 /// A codec a GUI host lacks, as [`GuiStatus::codecs`] reports it.

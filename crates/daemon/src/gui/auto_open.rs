@@ -33,6 +33,7 @@ use std::time::{Duration, Instant};
 
 use devlanes_core::ProcessIdentity;
 use devlanes_gui_client::instance::{self, StartedBy};
+use devlanes_proto::GuiViewerProblem;
 
 use super::lookup;
 use super::viewer::{self, Launch, Process};
@@ -124,6 +125,14 @@ struct Opened {
     /// The run of the service the viewer is for, by [`Candidate::run`].
     run: Option<u64>,
 }
+
+/// How long after its start a viewer that ends with a failure counts as one
+/// that could not open its windows (no window server, a session it cannot
+/// use), which the unit then shows. Later failures are the viewer's own.
+const FAILED_START: Duration = Duration::from_secs(10);
+
+/// Exit code of `devlanes-gui view` on a machine without a display.
+const NO_DISPLAY_EXIT: i32 = 3;
 
 /// The bookkeeping of auto-open.
 #[derive(Debug, Default)]
@@ -281,12 +290,24 @@ impl Planner {
     }
 }
 
+/// A viewer this daemon started.
+#[derive(Debug)]
+struct Child {
+    process: Process,
+    /// The service, as `lane:unit`.
+    label: String,
+    /// When it was started.
+    started: Instant,
+    /// Its log file.
+    log: std::path::PathBuf,
+}
+
 /// Auto-open's state in the daemon: the bookkeeping and the viewer processes
 /// this daemon started, kept to reap them.
 #[derive(Debug, Default)]
 pub(crate) struct AutoOpen {
     planner: Planner,
-    children: HashMap<String, Process>,
+    children: HashMap<String, Child>,
     /// The viewers earlier daemons left were taken on.
     adopted: bool,
 }
@@ -335,9 +356,9 @@ impl Inner {
                 engine.auto_open_step(&candidates, away, restoring)
             });
             match step.await {
-                Ok(unseen) => {
-                    for label in unseen {
-                        self.note_no_display(&label).await;
+                Ok(seen) => {
+                    for (label, problem) in seen {
+                        self.viewer_seen(&label, problem).await;
                     }
                 }
                 Err(error) => tracing::warn!(%error, "auto-open failed"),
@@ -414,17 +435,22 @@ impl Inner {
         (candidates, away)
     }
 
-    /// Says on the unit of the local service `label` that its windows did not
-    /// open by themselves for lack of a display, as a launch note `status`
-    /// and `debug why` show. A box's service has no unit here; the daemon log
-    /// has the line either way.
-    async fn note_no_display(self: &Arc<Self>, label: &str) {
-        let note = format!(
-            "[devlanes] gui: the windows of {label} did not open by themselves: the daemon has no \
-             display (DISPLAY and WAYLAND_DISPLAY were not set where it started); run devlanes gui \
-             open {label} from a desktop terminal"
-        );
-        tracing::warn!("{note}");
+    /// Records on the unit of the local service `label` why its windows did
+    /// not open by themselves (`problem`), which `status` shows as
+    /// `gui.viewer` and the CLI words, or with `None` that a viewer of it
+    /// runs now (one the user opened, say), which forgets such a reason.
+    /// Emits `unit.changed` when that changed what status shows. A box's
+    /// service has no unit here; the daemon log has the line either way.
+    async fn viewer_seen(self: &Arc<Self>, label: &str, problem: Option<GuiViewerProblem>) {
+        if let Some(problem) = &problem {
+            tracing::warn!(
+                service = %label,
+                reason = %problem.reason,
+                exit_code = ?problem.exit_code,
+                message = ?problem.message,
+                "the windows of a GUI service did not open by themselves"
+            );
+        }
         let Some((lane_ref, unit)) = label.split_once(':') else {
             return;
         };
@@ -434,27 +460,43 @@ impl Inner {
                 if st.reference(&project.name()) != lane_ref {
                     continue;
                 }
-                st.units().get(unit).map(|rec| rec.host.clone())
+                let Some(rec) = st.units().get(unit) else {
+                    return;
+                };
+                let changed = match (&rec.gui, problem) {
+                    (Some(gui), Some(problem)) => {
+                        gui.viewer_failed(problem);
+                        true
+                    }
+                    (Some(gui), None) => gui.viewer_runs(),
+                    (None, _) => false,
+                };
+                if !changed {
+                    return;
+                }
+                rec.host.clone()
             };
-            if let Some(host) = host {
-                self.note_unit(&project, &lane, unit, &host, &note).await;
-            }
+            self.emit_unit(&project, &lane, unit, &host);
             return;
         }
     }
 
     /// One auto-open pass over `candidates`. Blocking: it reads the locks
     /// and starts and ends processes. Returns the services whose windows did
-    /// not open for lack of a display, said once each.
+    /// not open by themselves and why: no display (said once), a viewer that
+    /// did not start, or one that ended with a failure within
+    /// [`FAILED_START`]. None of them is started again in the same run of
+    /// its service. A local service whose viewer lock is held (a viewer the
+    /// user or a daemon started runs) comes with `None`.
     fn auto_open_step(
         &self,
         candidates: &[Candidate],
         away: HashSet<String>,
         restoring: bool,
-    ) -> Vec<String> {
+    ) -> Vec<(String, Option<GuiViewerProblem>)> {
         let dir = viewer::instance_dir(&self.opts.home);
         let display = viewer::display_env();
-        let mut unseen = Vec::new();
+        let mut failed = Vec::new();
         let holder = |key: &str| match instance::holder(&dir, key) {
             Ok(Some(info)) if info.started_by == StartedBy::Daemon => Holder::Daemon,
             Ok(Some(_)) => Holder::User,
@@ -467,9 +509,17 @@ impl Inner {
             }
         };
         let mut state = crate::model::lock(&self.gui_viewers);
-        state
-            .children
-            .retain(|_, child| !matches!(child.exited(), Ok(Some(_))));
+        let now = Instant::now();
+        state.children.retain(|_, child| {
+            let Ok(Some(code)) = child.process.exited() else {
+                return true;
+            };
+            // Code 0 is a viewer that found another one holding the lock.
+            if code != 0 && now < child.started + FAILED_START {
+                failed.push((child.label.clone(), Some(early_exit(code, &child.log))));
+            }
+            false
+        });
         state.adopt_left(&dir);
         state.planner.set_away(away, restoring);
         let actions = state
@@ -496,24 +546,80 @@ impl Inner {
                         env: display.clone().unwrap_or_default(),
                     };
                     match viewer::spawn(&launch) {
-                        Ok(child) => {
+                        Ok(process) => {
                             tracing::info!(service = %label, "opened the viewer");
+                            let child = Child {
+                                process,
+                                label,
+                                started: now,
+                                log: launch.log,
+                            };
                             state.children.insert(key, child);
                         }
                         // Not tried again for this run of the service: no auto-restart.
-                        Err(error) => {
-                            tracing::warn!(service = %label, %error, "the viewer did not start");
-                        }
+                        Err(error) => failed.push((
+                            label,
+                            Some(GuiViewerProblem {
+                                reason: devlanes_proto::GUI_VIEWER_NOT_STARTED.into(),
+                                message: Some(error.to_string()),
+                                ..GuiViewerProblem::default()
+                            }),
+                        )),
                     }
                 }
                 Action::End { label, key } => {
                     tracing::info!(service = %label, "ending the viewer: the service is not running");
-                    end(&dir, &key, state.children.remove(&key));
+                    end(&dir, &key, state.children.remove(&key).map(|c| c.process));
                 }
-                Action::NoDisplay { label } => unseen.push(label),
+                Action::NoDisplay { label } => failed.push((
+                    label,
+                    Some(GuiViewerProblem {
+                        reason: viewer::no_display_reason().into(),
+                        ..GuiViewerProblem::default()
+                    }),
+                )),
             }
         }
-        unseen
+        // A viewer of this run runs after all, such as one the user opened
+        // with `devlanes gui open`: its unit no longer says none opened. Only
+        // units that say so are looked at, and a lock that cannot be read
+        // leaves the note.
+        for candidate in candidates.iter().filter(|c| c.runs && c.host_box.is_none()) {
+            let Some(address) = candidate.address else {
+                continue;
+            };
+            let failing = failed.iter().any(|(label, _)| *label == candidate.label);
+            if failing || !self.viewer_noted(&candidate.label) {
+                continue;
+            }
+            let key = instance::key(&candidate.label, address.port());
+            let held = match instance::holder(&dir, &key) {
+                Ok(Some(_)) => Some(true),
+                Ok(None) => instance::running(&dir, &key).ok(),
+                Err(_) => None,
+            };
+            if held == Some(true) {
+                failed.push((candidate.label.clone(), None));
+            }
+        }
+        failed
+    }
+
+    /// Whether the unit of the local service `label` says why auto-open's
+    /// viewer did not open its windows. Blocking only on the lane's lock.
+    fn viewer_noted(&self, label: &str) -> bool {
+        let Some((lane_ref, unit)) = label.split_once(':') else {
+            return false;
+        };
+        self.all_lanes().iter().any(|(project, lane)| {
+            let st = lane.st();
+            st.reference(&project.name()) == lane_ref
+                && st
+                    .units()
+                    .get(unit)
+                    .and_then(|rec| rec.gui.as_ref())
+                    .is_some_and(|gui| gui.has_viewer_problem())
+        })
     }
 
     /// Ends the viewers a daemon started, for a daemon that stops for good;
@@ -523,9 +629,27 @@ impl Inner {
         let mut state = crate::model::lock(&self.gui_viewers);
         state.adopt_left(&dir);
         for key in state.planner.ours() {
-            let child = state.children.remove(&key);
+            let child = state.children.remove(&key).map(|child| child.process);
             end(&dir, &key, child);
         }
+    }
+}
+
+/// Why a viewer that ended with `code` soon after its start, logging to
+/// `log`, did not open its windows: no display when it said so by its exit
+/// code, else a failure its log explains.
+fn early_exit(code: i32, log: &std::path::Path) -> GuiViewerProblem {
+    match code {
+        NO_DISPLAY_EXIT => GuiViewerProblem {
+            reason: viewer::no_display_reason().into(),
+            ..GuiViewerProblem::default()
+        },
+        code => GuiViewerProblem {
+            reason: devlanes_proto::GUI_VIEWER_EXITED.into(),
+            exit_code: Some(code),
+            log: Some(log.display().to_string()),
+            ..GuiViewerProblem::default()
+        },
     }
 }
 

@@ -40,10 +40,10 @@ use devlanes_core::{
 };
 use devlanes_gui_client::{Client, ClientOptions, Event, Events};
 use devlanes_gui_proto::{
-    Role, Token,
+    Role, Token, X11Problem,
     ready::{CodecProblem, HostLine, MAX_READY_LINE, Ready, ReadyError, UnavailableReason},
 };
-use devlanes_proto::{GuiCodecProblem, GuiStatus, RpcError};
+use devlanes_proto::{GuiCodecProblem, GuiStatus, GuiViewerProblem, GuiX11Problem, RpcError};
 use serde_json::{Value, json};
 use tokio::sync::{OnceCell, broadcast};
 
@@ -187,10 +187,18 @@ impl HostFailure {
         if !stderr.is_empty() {
             data["stderr"] = json!(stderr);
         }
-        // A host the loader could not start names the system library.
-        if let Some(failure) = crate::shared_library::loader_failure(stderr) {
-            data["library"] = json!(failure.library);
-            data["library_problem"] = json!(failure.problem.word());
+        // A host the loader could not start: which system library, and why.
+        if let Self::Exited(outcome) = self
+            && let Some(failure) = crate::shared_library::loader_failure(
+                stderr,
+                outcome.and_then(|outcome| outcome.code),
+            )
+        {
+            data["library"] = json!(failure.library());
+            data["library_problem"] = json!(failure.word());
+            if let crate::shared_library::LoaderFailure::TooOld { version, .. } = &failure {
+                data["library_version"] = json!(version);
+            }
         }
         RpcError::new(code, data, 1)
     }
@@ -217,6 +225,8 @@ struct Facts {
     real_desktop: Option<bool>,
     /// The codecs the host said it lacks.
     codecs: Vec<GuiCodecProblem>,
+    /// Why X11 apps will not start on the host's display, if they will not.
+    x11: Option<GuiX11Problem>,
     /// How the host ended while the unit ran.
     died: Option<ExitOutcome>,
     /// The end of the host's standard error when it died.
@@ -224,6 +234,8 @@ struct Facts {
     /// The unit is being restarted, so its host goes without telling viewers
     /// the service closed.
     restarting: bool,
+    /// Why auto-open's viewer of this run did not open its windows.
+    viewer: Option<GuiViewerProblem>,
 }
 
 /// A GUI service run's host as status and `debug why` read it.
@@ -236,7 +248,14 @@ impl GuiState {
     fn running(ready: &Ready) -> Arc<Self> {
         let state = Self::with(devlanes_proto::GUI_HOST_RUNNING, Some(ready.real_desktop));
         state.facts().codecs = ready.codecs.iter().map(codec_problem).collect();
+        state.facts().x11 = ready.x11.as_ref().map(x11_problem);
         state
+    }
+
+    /// Records that X11 apps can no longer start on the host's display, as
+    /// its control connection reported.
+    fn x11_lost(&self, problem: &X11Problem) {
+        self.facts().x11 = Some(x11_problem(problem));
     }
 
     /// A run without a host: `GUI_HOST_NONE` on a machine without a GUI
@@ -251,14 +270,33 @@ impl GuiState {
             host,
             real_desktop,
             codecs: Vec::new(),
+            x11: None,
             died: None,
             stderr: String::new(),
             restarting: false,
+            viewer: None,
         })))
     }
 
-    /// Marks the run as stopped for a restart: its host is stopped without
-    /// the unit's exit, so viewers wait for the next host.
+    /// Records why auto-open's viewer of this run did not open its windows.
+    pub(crate) fn viewer_failed(&self, problem: GuiViewerProblem) {
+        self.facts().viewer = Some(problem);
+    }
+
+    /// Whether the run says why auto-open's viewer did not open its windows.
+    pub(crate) fn has_viewer_problem(&self) -> bool {
+        self.facts().viewer.is_some()
+    }
+
+    /// Forgets why no viewer opened, once one runs; true when there was a
+    /// reason to forget.
+    pub(crate) fn viewer_runs(&self) -> bool {
+        self.facts().viewer.take().is_some()
+    }
+
+    /// Marks the run as stopped for a restart, of the unit or of the daemon:
+    /// its host is stopped without the unit's exit, so viewers wait for the
+    /// next host.
     pub(crate) fn restarting(&self) {
         self.facts().restarting = true;
     }
@@ -295,6 +333,8 @@ impl GuiState {
                 true => facts.codecs.clone(),
                 false => Vec::new(),
             },
+            x11: facts.x11.clone().filter(|_| running),
+            viewer: facts.viewer.clone().filter(|_| running),
         }
     }
 
@@ -603,6 +643,14 @@ fn codec_problem(problem: &CodecProblem) -> GuiCodecProblem {
     }
 }
 
+/// The X11 fact of a host as status reports it.
+fn x11_problem(problem: &X11Problem) -> GuiX11Problem {
+    GuiX11Problem {
+        reason: problem.reason.word().to_owned(),
+        detail: problem.detail.clone(),
+    }
+}
+
 /// Appends `bytes` to `tail`, keeping its last [`STDERR_TAIL`] bytes.
 fn keep_tail(tail: &Mutex<String>, bytes: &Bytes) {
     let mut tail = tail.lock().unwrap_or_else(PoisonError::into_inner);
@@ -641,9 +689,10 @@ async fn drain_stderr(mut output: broadcast::Receiver<OutputChunk>, stderr: Arc<
 /// launch record with it: its `set` variables over every other layer, as
 /// [`EnvLayer::Gui`], and its `remove` variables taken out where they were
 /// inherited from the client's environment, names matched the way the OS
-/// matches them. A variable the project's config sets stays: removals are
-/// about the desktop session the shell came from (such as `GDK_BACKEND=x11`
-/// on a machine whose GUI host has no X server), not the service's choices.
+/// matches them. A variable set by any layer but the client's environment
+/// stays: removals are about the desktop session the shell came from (such
+/// as `GDK_BACKEND=x11` on a machine whose GUI host has no X server), not the
+/// project's choices.
 pub(crate) fn apply_env(
     spec: &mut LaunchSpec,
     launch: &LaunchRecord,
@@ -981,14 +1030,6 @@ impl Inner {
         };
         let mut launch = apply_env(&mut request.spec, &request.launch, started.ready());
         launch.notes.extend(started.note.clone());
-        // What the host says about its display, such as X11 apps not starting.
-        launch.notes.extend(
-            started
-                .ready()
-                .notes
-                .iter()
-                .map(|note| format!("gui: {note}")),
-        );
         request.launch = Arc::new(launch);
         Ok(GuiStart::Host(Box::new(started)))
     }
@@ -1030,6 +1071,10 @@ impl Inner {
                     _ = host.wait_exit() => return,
                     event = event => match event {
                         Some(Event::Activity) => board.activity(&reference, crate::idle::Activity::Gui),
+                        Some(Event::X11Lost(problem)) => {
+                            tracing::warn!(unit = %name, reason = problem.reason.word(), detail = %problem.detail, "X11 apps can no longer start in this GUI service");
+                            unit.state.x11_lost(&problem);
+                        }
                         Some(Event::Closed(_)) | None => {
                             events = None;
                             // A host that dies closes the connection first.
@@ -1232,5 +1277,24 @@ mod tests {
             ),
             "{refused:?}"
         );
+    }
+
+    /// Status shows why X11 apps cannot start while the host runs, from the
+    /// ready line or a later loss, and nothing once the unit stopped.
+    #[test]
+    fn the_x11_fact_shows_while_the_host_runs() {
+        let address = SocketAddr::from((Ipv4Addr::LOCALHOST, 41234));
+        let ready = Ready::new(address, devlanes_version::VERSION, &[], false);
+        let state = GuiState::running(&ready);
+        assert_eq!(state.status(true).x11, None);
+        state.x11_lost(&X11Problem::new(
+            devlanes_gui_proto::X11Reason::Exited,
+            "gone",
+        ));
+        assert_eq!(
+            state.status(true).x11.map(|problem| problem.reason),
+            Some("exited".to_owned())
+        );
+        assert_eq!(state.status(false).x11, None);
     }
 }

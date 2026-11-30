@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use devlanes_gui_codec::Frame;
 use devlanes_gui_proto::{
-    ClientMessage, CodecId, Cursor, Holder, LockState, MoveResize, WindowId, WindowInfo,
+    ClientMessage, CodecId, Cursor, Holder, LockState, MoveResize, WindowId, WindowInfo, X11Problem,
 };
 use tokio::sync::{mpsc, oneshot};
 
@@ -62,6 +62,9 @@ pub enum Event {
     InputHolder(Option<Holder>),
     /// A viewer sent input; control connections only.
     Activity,
+    /// X11 apps can no longer start on the host's display; control
+    /// connections only.
+    X11Lost(X11Problem),
     /// This client's decoder of a codec failed on a frame and again on the
     /// keyframe it asked for after that, so the codec does not work here.
     /// The protocol has no way to change codecs on a connection: a viewer

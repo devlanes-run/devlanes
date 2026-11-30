@@ -1223,16 +1223,17 @@ fn wsl_checks(data: &Value) -> Vec<Check> {
 }
 
 /// GUI services (`gui`: `{path, installed, version, expected, error,
-/// missing_library, old_library, backend, fix}`, added by the CLI): whether
-/// `devlanes-gui` is next to `devlanes`, runs (or which system library it
-/// lacks) and is the same release, and which GUI backend this machine has.
-/// `fix` is the install method's own command. How much a `devlanes-gui` that
-/// is missing or does not run matters depends on `services`, whether the
-/// daemon knows a `gui: true` service: with one and a backend it fails the
-/// check; with one and no backend (macOS, Windows) it warns, since showing a
-/// box's windows still needs it; without one it is a fact with no fix, and
-/// codec problems are left out, so a machine that never runs GUI services
-/// passes. Another release is a warning: GUI hosts of another release that
+/// missing_library, old_library: {library, version}, backend, fix}`, added
+/// by the CLI): whether `devlanes-gui` is next to `devlanes`, runs (or which
+/// system library it lacks or finds too old) and is the same release, and
+/// which GUI backend this machine has. `fix` is the install method's own
+/// command. How much a `devlanes-gui` that is missing or does not run
+/// matters depends on `services`, whether the daemon knows a `gui: true`
+/// service: with one and a backend it fails the check; with one and no
+/// backend (macOS, Windows) it warns, since showing a box's windows still
+/// needs it; without one it is a fact with no fix, and codec problems are
+/// left out, so a machine that never runs GUI services passes. Another
+/// release is a warning: GUI hosts of another release that
 /// speak the same GUI protocol still work.
 fn gui_checks(gui: &Value, services: bool) -> Vec<Check> {
     if !gui.is_object() {
@@ -1265,18 +1266,25 @@ fn gui_checks(gui: &Value, services: bool) -> Vec<Check> {
             format!("{problem}; only gui: true services need it"),
         ),
     };
-    let library = |key: &str| gui.get(key).and_then(Value::as_str).map(clean);
     let binary = if gui.get("installed").and_then(Value::as_bool) != Some(true) {
         broken(format!("devlanes-gui is not installed at {path}"), fix)
-    } else if let Some(missing) = library("missing_library") {
+    } else if let Some(library) = gui.get("missing_library").and_then(Value::as_str) {
+        let what = match library {
+            "" => "a system library it needs is missing".to_owned(),
+            library => format!("the system library {} is missing", clean(library)),
+        };
         broken(
-            format!("devlanes-gui at {path} cannot start: the system library {missing} is missing"),
-            words::GUI_LIBRARIES_INSTALL.to_owned(),
+            format!("devlanes-gui at {path} cannot start: {what}"),
+            words::gui_libraries_install(),
         )
-    } else if let Some(old) = library("old_library") {
+    } else if let Some(old) = gui.get("old_library").filter(|old| old.is_object()) {
         broken(
-            format!("devlanes-gui at {path} cannot start: the system library {old} is too old"),
-            words::GUI_LIBRARIES_INSTALL.to_owned(),
+            format!(
+                "devlanes-gui at {path} cannot start: the system's {} is too old (it needs {})",
+                clean(&text(old, "library")),
+                clean(&text(old, "version"))
+            ),
+            words::GUI_LIBRARIES_UPGRADE.to_owned(),
         )
     } else if let Some(error) = gui.get("error").and_then(Value::as_str) {
         broken(

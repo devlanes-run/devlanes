@@ -763,3 +763,122 @@ impl Edge {
         w.u8(byte);
     }
 }
+
+/// Longest [`X11Problem::detail`], in bytes.
+pub const MAX_DETAIL: usize = 1024;
+
+/// Why X11 apps cannot start on a GUI host's display: a fact, which clients
+/// word. Unknown values read as [`X11Reason::Other`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "serde",
+    derive(serde::Serialize, serde::Deserialize),
+    serde(rename_all = "snake_case")
+)]
+pub enum X11Reason {
+    /// The `Xwayland` program is not installed.
+    NotInstalled,
+    /// `/tmp/.X11-unix` is read-only, as on WSLg.
+    SocketDirReadOnly,
+    /// `/tmp/.X11-unix` is missing; the system makes it, not the host.
+    SocketDirMissing,
+    /// Xwayland did not come up in time.
+    Timeout,
+    /// Xwayland exited while it started, or later and could not be started again.
+    Exited,
+    /// Xwayland ran, but its window manager did not start.
+    WmFailed,
+    /// Anything else; the detail says what.
+    #[cfg_attr(feature = "serde", serde(other))]
+    Other,
+}
+
+impl X11Reason {
+    /// Reasons in wire order; a reason's wire value is its index. Once a
+    /// release carries them, no value may move: a new reason gets the next
+    /// free index, after `Other`, which older readers take as `Other`.
+    const ALL: [X11Reason; 7] = [
+        Self::NotInstalled,
+        Self::SocketDirReadOnly,
+        Self::SocketDirMissing,
+        Self::Timeout,
+        Self::Exited,
+        Self::WmFailed,
+        Self::Other,
+    ];
+
+    /// The word for it, as the ready line and status spell it.
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::NotInstalled => "not_installed",
+            Self::SocketDirReadOnly => "socket_dir_read_only",
+            Self::SocketDirMissing => "socket_dir_missing",
+            Self::Timeout => "timeout",
+            Self::Exited => "exited",
+            Self::WmFailed => "wm_failed",
+            Self::Other => "other",
+        }
+    }
+
+    /// The reason a wire value names, [`X11Reason::Other`] for unknown ones.
+    fn from_u8(value: u8) -> Self {
+        Self::ALL
+            .get(usize::from(value))
+            .copied()
+            .unwrap_or(Self::Other)
+    }
+
+    /// The wire value.
+    fn to_u8(self) -> u8 {
+        Self::ALL.iter().position(|r| *r == self).unwrap_or(0) as u8
+    }
+}
+
+/// X11 apps cannot start on a GUI host's display, and why.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct X11Problem {
+    /// Why.
+    pub reason: X11Reason,
+    /// The OS's or Xwayland's own words, for logs; at most [`MAX_DETAIL`]
+    /// bytes, cut by [`X11Problem::new`].
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub detail: String,
+}
+
+impl X11Problem {
+    /// A problem with `detail` cut to [`MAX_DETAIL`] bytes on a character
+    /// boundary, so a long message never makes the line or message carrying
+    /// it unreadable.
+    pub fn new(reason: X11Reason, detail: impl Into<String>) -> Self {
+        Self {
+            reason,
+            detail: truncate(detail.into(), MAX_DETAIL),
+        }
+    }
+
+    /// Reads one.
+    pub(crate) fn read(r: &mut Reader) -> Result<Self, DecodeError> {
+        let reason = X11Reason::from_u8(r.u8("x11 reason")?);
+        let detail = r.string("x11 detail", MAX_DETAIL)?;
+        Ok(Self { reason, detail })
+    }
+
+    /// Writes one.
+    pub(crate) fn write(&self, w: &mut Writer<'_>) -> Result<(), EncodeError> {
+        w.u8(self.reason.to_u8());
+        w.string("x11 detail", &self.detail, MAX_DETAIL)
+    }
+}
+
+/// `text` cut to at most `max` bytes on a character boundary.
+pub(crate) fn truncate(mut text: String, max: usize) -> String {
+    if text.len() > max {
+        let mut cut = max;
+        while !text.is_char_boundary(cut) {
+            cut -= 1;
+        }
+        text.truncate(cut);
+    }
+    text
+}

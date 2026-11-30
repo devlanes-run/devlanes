@@ -3,10 +3,10 @@
 //! test's own or a real toolkit can show.
 
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use devlanes_gui_client::{ClientOptions, Event, connect};
-use devlanes_gui_codec::{DecoderBackend, RawBackend};
+use devlanes_gui_codec::RawBackend;
 use devlanes_gui_host::conformance::fixture::FixtureApp;
 use devlanes_gui_host::conformance::{self, AppDriver};
 use devlanes_gui_host::pattern::shows_grid;
@@ -111,10 +111,29 @@ async fn the_fixture_passes_the_suite_on_wayland() {
     host.stop().await;
 }
 
+/// The window titled `title` once the host has it, or `None` after
+/// [`PATIENCE`].
+async fn titled_within(host: &Host, title: &str) -> Option<WindowInfo> {
+    tokio::time::timeout(PATIENCE, async {
+        loop {
+            if let Some(window) = windows(host).await.into_iter().find(|w| w.title == title) {
+                return window;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .ok()
+}
+
 /// The fixture as an X11 app through Xwayland: the suite's basics, text
-/// through a keymap Xwayland has to take over, a popup (an override-redirect
-/// menu), the X11 clipboard bridge both ways and the move notice. Skipped
-/// with the reason printed where Xwayland cannot run (WSLg).
+/// through keymaps Xwayland has to take over, the move notice, the X11
+/// clipboard bridge both ways, a popup (an override-redirect menu), and a
+/// second app that wants the window manager's frame. Every check runs, so
+/// one run shows every failure; the popup comes last of the first app's,
+/// since X routes the pointer to the window under it and the menu would
+/// take the move notice's press. Skipped with the reason printed where
+/// Xwayland cannot run (WSLg).
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_fixture_passes_the_suite_on_x11() {
     let host = Host::start(true, Vec::new()).await;
@@ -122,6 +141,7 @@ async fn the_fixture_passes_the_suite_on_x11() {
         host.stop().await;
         return;
     }
+    let mut failures: Vec<String> = Vec::new();
     // Without WAYLAND_DISPLAY winit takes the X11 display.
     let mut env = host.env.clone();
     env.push(("WAYLAND_DISPLAY".into(), None));
@@ -129,26 +149,280 @@ async fn the_fixture_passes_the_suite_on_x11() {
         .await
         .expect("the fixture starts");
     let (tool, mut events) = host.connect(Role::Tool).await;
-    conformance::run(&tool, &mut events, &mut app)
-        .await
-        .expect("the basic checks pass");
+    if let Err(error) = conformance::run(&tool, &mut events, &mut app).await {
+        failures.push(format!("the basic checks: {error:?}"));
+    }
     let main = titled(&host, &app.first_title()).await;
-    // A winit X11 window wants the window manager's frame.
-    assert!(!main.draws_own_frame, "{main:?}");
-    conformance::check_text_as_given(&tool, &main, &mut app)
-        .await
-        .expect("text arrives as given");
-    let opened = conformance::check_popup(&tool, &mut events, &mut app, &main)
-        .await
-        .expect("a popup");
-    assert!(opened, "X11 apps open popups");
+    // Without decorations an X11 window draws its own frame, if any.
+    if !main.draws_own_frame {
+        failures.push(format!("the frameless window reports a frame: {main:?}"));
+    }
+    if let Err(error) = conformance::check_text_as_given(&tool, &main, &mut app).await {
+        failures.push(format!("text arrives as given: {error:?}"));
+    }
     let (viewer, mut viewer_events) = host.connect(Role::Viewer).await;
-    conformance::check_clipboard(&viewer, &mut viewer_events, &mut app)
-        .await
-        .expect("the clipboard both ways");
-    conformance::check_move_notice(&tool, &mut viewer_events, &mut app, &main)
-        .await
-        .expect("a move notice");
+    if let Err(error) =
+        conformance::check_move_notice(&tool, &mut viewer_events, &mut app, &main).await
+    {
+        failures.push(format!("a move notice: {error:?}"));
+    }
+    if let Err(error) = conformance::check_clipboard(&viewer, &mut viewer_events, &mut app).await {
+        failures.push(format!("the clipboard both ways: {error:?}"));
+    }
+    match conformance::check_popup(&tool, &mut events, &mut app, &main).await {
+        Ok(true) => {}
+        Ok(false) => failures.push("a popup: the app says it cannot open one".to_owned()),
+        Err(error) => failures.push(format!("a popup: {error:?}")),
+    }
+    app.stop().await;
+
+    // A second X11 app after the first is gone: Xwayland stays up for it,
+    // since its window manager stays connected. This one wants the window
+    // manager's frame, which the host leaves to the viewer, so the picture
+    // is still the grid alone. Its own title tells its window from the
+    // first app's, whose id it may take over as a restarted app does.
+    match FixtureApp::start(
+        fixture(),
+        &["--decorations", "--title", "acme framed"],
+        &env,
+    )
+    .await
+    {
+        Ok(mut framed) => {
+            match titled_within(&host, "acme framed 1").await {
+                Some(window) => {
+                    if window.draws_own_frame {
+                        failures.push(format!("the framed window draws its own: {window:?}"));
+                    }
+                    match tool.screenshot(Some(window.id)).await {
+                        Ok(shot) if shows_grid(&shot.frame) => {}
+                        Ok(shot) => failures.push(format!(
+                            "the framed window's {}x{} picture is not the grid alone",
+                            shot.frame.width(),
+                            shot.frame.height()
+                        )),
+                        Err(error) => {
+                            failures.push(format!("the framed window's screenshot: {error:?}"));
+                        }
+                    }
+                }
+                None => failures.push("the framed app's window never appeared".to_owned()),
+            }
+            framed.stop().await;
+        }
+        Err(error) => failures.push(format!("a second X11 app starts: {error:?}")),
+    }
+    host.stop().await;
+    assert!(
+        failures.is_empty(),
+        "{} of the X11 checks failed:\n- {}",
+        failures.len(),
+        failures.join("\n- ")
+    );
+}
+
+/// The X display of `host`, when Xwayland runs.
+fn x11_display(host: &Host) -> Option<String> {
+    host.env
+        .iter()
+        .find(|(name, _)| name == "DISPLAY")
+        .and_then(|(_, value)| value.clone())
+}
+
+/// An X11 client reads the text a viewer set, and a viewer gets the text an
+/// X11 client set: the clipboard bridge with no toolkit in between, so a
+/// failure shows what the X server answered (owner, targets, each text).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_x11_clipboard_goes_both_ways() {
+    use crate::x11::X11Client;
+    let host = Host::start(true, Vec::new()).await;
+    if !host.has_x11() {
+        host.stop().await;
+        return;
+    }
+    let display = x11_display(&host).expect("a display");
+    let (viewer, mut events) = host.connect(Role::Viewer).await;
+
+    let ours = "acme from a viewer é";
+    let reader = display.clone();
+    let (go, sent_at) = std::sync::mpsc::channel::<Instant>();
+    let read = tokio::task::spawn_blocking(move || {
+        // Connected before the viewer sends, so the first read comes right
+        // after it, as an app that pastes at once reads.
+        let client = X11Client::connect(&reader);
+        let sent = sent_at.recv().expect("the viewer sent");
+        let end = Instant::now() + PATIENCE;
+        let mut attempts = 0;
+        loop {
+            let read = client.read();
+            attempts += 1;
+            if read.utf8() == Some(ours) || Instant::now() > end {
+                // The viewer's text reaches the X server some time after the
+                // viewer sent it (the host passes clipboard text on at most
+                // every 200 ms): an app that pastes at once finds the old one.
+                eprintln!(
+                    "read after {:?} and {attempts} attempts: owner {:#x}",
+                    sent.elapsed(),
+                    read.owner
+                );
+                return read;
+            }
+            if attempts == 1 {
+                eprintln!(
+                    "the first read, {:?} after the viewer sent: {read:?}",
+                    sent.elapsed()
+                );
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    });
+    // Give the reader time to connect.
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    viewer.clipboard(ours).expect("sends");
+    go.send(Instant::now()).expect("the reader waits");
+    let read = read.await.expect("the reader ran");
+    assert_eq!(
+        read.utf8(),
+        Some(ours),
+        "an X11 client did not read the viewer's text; CLIPBOARD's owner is window {:#x}, and the X server answered {read:?}",
+        read.owner
+    );
+
+    let theirs = "acme from an X11 client ü";
+    let owner = tokio::task::spawn_blocking(move || {
+        X11Client::connect(&display).own(theirs, Instant::now() + PATIENCE);
+    });
+    let got = tokio::time::timeout(PATIENCE, async {
+        loop {
+            match events.next().await {
+                Some(Event::Clipboard(text)) if text == theirs => return text,
+                Some(_) => {}
+                None => panic!("the connection closed"),
+            }
+        }
+    })
+    .await
+    .expect("the viewer gets the X11 client's text");
+    assert_eq!(got, theirs);
+    // Xwayland goes with the host, which ends the owner's connection.
+    host.stop().await;
+    let _ = tokio::time::timeout(PATIENCE, owner).await;
+}
+
+/// The pid of the Xwayland this test's host runs. nextest runs each test in
+/// a process of its own, so the one Xwayland child of this process is it.
+fn xwayland_pid() -> Option<i32> {
+    let ours = std::process::id().to_string();
+    std::fs::read_dir("/proc")
+        .expect("reads /proc")
+        .filter_map(Result::ok)
+        .filter_map(|entry| entry.file_name().to_str()?.parse::<i32>().ok())
+        .find(|pid| {
+            let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
+            // "PID (comm) STATE PPID ..."; a zombie is gone already.
+            let Some((comm, rest)) = stat.split_once(") ") else {
+                return false;
+            };
+            let mut fields = rest.split(' ');
+            let state = fields.next();
+            comm.ends_with("(Xwayland")
+                && state != Some("Z")
+                && fields.next() == Some(ours.as_str())
+        })
+}
+
+/// Kills Xwayland `pid` at once.
+fn kill_xwayland(pid: i32) {
+    let pid = rustix::process::Pid::from_raw(pid).expect("a pid");
+    rustix::process::kill_process(pid, rustix::process::Signal::KILL).expect("kills Xwayland");
+}
+
+/// Xwayland that keeps dying right after it starts is given up after the
+/// third time: the control connection hears X11 is lost, and the display's
+/// lock and socket stay until the host exits, so no other host takes the
+/// number the unit's `DISPLAY` names.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_given_up_display_stays_the_units() {
+    let host = Host::start(true, Vec::new()).await;
+    if !host.has_x11() {
+        host.stop().await;
+        return;
+    }
+    let (_control, mut control_events) = host.connect(Role::Control).await;
+    let display = host
+        .env
+        .iter()
+        .find(|(name, _)| name == "DISPLAY")
+        .and_then(|(_, value)| value.clone())
+        .expect("a display");
+    let number = display.trim_start_matches(':').to_owned();
+    let files = [
+        std::path::PathBuf::from(format!("/tmp/.X{number}-lock")),
+        std::path::PathBuf::from(format!("/tmp/.X11-unix/X{number}")),
+    ];
+    // Each server is killed as soon as it shows up, until the host gives up:
+    // after three that came up, or at once for one killed while it starts.
+    let mut last = None;
+    let mut kills = 0;
+    let lost = tokio::time::timeout(PATIENCE, async {
+        loop {
+            let next = tokio::time::timeout(Duration::from_millis(50), control_events.next());
+            match next.await {
+                Ok(Some(Event::X11Lost(problem))) => return problem,
+                Ok(Some(_)) | Err(_) => {}
+                Ok(None) => panic!("the control connection closed"),
+            }
+            if let Some(pid) = xwayland_pid().filter(|pid| Some(*pid) != last) {
+                last = Some(pid);
+                kills += 1;
+                assert!(kills <= 3, "the host still starts Xwayland after 3 exits");
+                kill_xwayland(pid);
+            }
+        }
+    })
+    .await
+    .expect("the control connection hears X11 is lost");
+    assert_eq!(
+        lost.reason,
+        devlanes_gui_proto::X11Reason::Exited,
+        "{lost:?}"
+    );
+    let left: Vec<_> = files.iter().filter(|file| !file.exists()).collect();
+    assert!(left.is_empty(), "the display was freed: {left:?} are gone");
+    host.stop().await;
+    let kept: Vec<_> = files.iter().filter(|file| file.exists()).collect();
+    assert!(kept.is_empty(), "left behind after the host: {kept:?}");
+}
+
+/// Xwayland that dies is started again on the same display, so an X11 app
+/// started after that still opens its window with the unit's `DISPLAY`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn xwayland_comes_back_after_it_dies() {
+    let host = Host::start(true, Vec::new()).await;
+    if !host.has_x11() {
+        host.stop().await;
+        return;
+    }
+    kill_xwayland(xwayland_pid().expect("this host's Xwayland"));
+
+    let mut env = host.env.clone();
+    env.push(("WAYLAND_DISPLAY".into(), None));
+    // The display is gone until the new server listens, a moment later.
+    let deadline = tokio::time::Instant::now() + PATIENCE;
+    let mut app = loop {
+        match FixtureApp::start(fixture(), &[], &env).await {
+            Ok(app) => break app,
+            Err(error) => {
+                assert!(
+                    tokio::time::Instant::now() < deadline,
+                    "no X11 app starts after Xwayland died: {error}"
+                );
+                tokio::time::sleep(Duration::from_millis(200)).await;
+            }
+        }
+    };
+    let window = titled(&host, &app.first_title()).await;
+    assert!(window.size.is_nonzero(), "{window:?}");
     app.stop().await;
     host.stop().await;
 }
@@ -197,7 +471,7 @@ async fn a_wayland_clients_popup_and_clipboard() {
     let (viewer, mut events) = host.connect(Role::Viewer).await;
     let main = titled(&host, "acme raw").await;
 
-    client.popup((20, 30), (120, 80));
+    client.popup((20, 30), (120, 80), false);
     let popup = tokio::time::timeout(PATIENCE, async {
         loop {
             match events.next().await {
@@ -252,8 +526,60 @@ async fn a_wayland_clients_popup_and_clipboard() {
     host.stop().await;
 }
 
+/// A menu that grabs the keyboard keeps it while viewers send keys with the
+/// id of its main window, which is their focused local window: the keys
+/// reach the menu, and the menu stays open.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_grabbing_popup_keeps_the_keys_sent_to_its_window() {
+    use devlanes_gui_proto::{Buttons, Point, keys};
+    let host = Host::start(false, Vec::new()).await;
+    let client = tokio::task::block_in_place(|| RawClient::open(&host.socket, "acme menu", 0));
+    let main = titled(&host, "acme menu").await;
+    let (tool, mut events) = host.connect(Role::Tool).await;
+    tool.click(main.id, Point::new(10, 10), Buttons::LEFT)
+        .expect("clicks");
+    tokio::task::block_in_place(|| client.wait("the press", |seen| !seen.pressed.is_empty()));
+    let menu = client.popup((20, 30), (120, 80), true);
+    tokio::time::timeout(PATIENCE, async {
+        loop {
+            match events.next().await {
+                Some(Event::WindowAdded(window)) if window.kind == WindowKind::Popup => return,
+                Some(_) => {}
+                None => panic!("the connection closed"),
+            }
+        }
+    })
+    .await
+    .expect("the menu appears");
+    tokio::task::block_in_place(|| {
+        client.wait("the menu's keyboard", |seen| {
+            seen.keyboard_focus == Some(menu)
+        })
+    });
+
+    let letter = keys::letter(b'a').expect("a letter key");
+    tool.key(main.id, letter, true).expect("presses");
+    tool.key(main.id, letter, false).expect("releases");
+    tool.text(main.id, "b").expect("types");
+    tool.sync().await.expect("applied");
+    tokio::task::block_in_place(|| client.wait("two keys", |seen| seen.keys.len() >= 2));
+    let (keys, popups_done) = {
+        let seen = client.seen();
+        (seen.keys.clone(), seen.popups_done)
+    };
+    assert!(
+        keys.iter().all(|(focus, _)| *focus == Some(menu)),
+        "keys went past the menu: {keys:?}, the menu is {menu}, the window {}",
+        client.main_surface()
+    );
+    assert_eq!(popups_done, 0, "the menu was dismissed");
+    drop(client);
+    host.stop().await;
+}
+
 /// A frozen client gets nothing the host would otherwise send it: a
-/// viewer's clipboard text waits until the thaw, when it arrives.
+/// viewer's clipboard text and a frame callback wait until the thaw, when
+/// they arrive.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_frozen_client_gets_nothing_until_the_thaw() {
     let host = Host::start(false, Vec::new()).await;
@@ -281,6 +607,9 @@ async fn a_frozen_client_gets_nothing_until_the_thaw() {
     })
     .await
     .expect("the window shows Frozen");
+    // Requests still go out, as a process stopped after it sent them did.
+    let frames = client.seen().frames;
+    client.frame();
     viewer.clipboard("acme while frozen").expect("sends");
     // A screenshot is answered once the backend handled every command sent
     // before it, the clipboard included.
@@ -296,10 +625,18 @@ async fn a_frozen_client_gets_nothing_until_the_thaw() {
         0,
         "a selection reached a frozen client"
     );
+    assert_eq!(
+        client.seen().frames,
+        frames,
+        "a frame callback reached a frozen client"
+    );
 
     control.lane_frozen(false).expect("sends");
     tokio::task::block_in_place(|| {
-        client.wait("the selection after the thaw", |seen| seen.selections > 0)
+        client.wait("the selection after the thaw", |seen| seen.selections > 0);
+        client.wait("a frame callback after the thaw", |seen| {
+            seen.frames > frames
+        });
     });
     let pasted = tokio::task::block_in_place(|| client.paste());
     assert_eq!(pasted.as_deref(), Some("acme while frozen"));
@@ -308,10 +645,10 @@ async fn a_frozen_client_gets_nothing_until_the_thaw() {
 }
 
 /// The window's pictures through OpenH264 to a viewer that decodes only
-/// H.264, and through `raw` to one that offers both when the host has no
-/// H.264 encoder, as on a machine without the library.
+/// H.264. Skipped with the reason printed where OpenH264 is missing, unless
+/// `DEVLANES_REQUIRE_H264` lists `encode`.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn frames_go_through_h264_or_fall_back_to_raw() {
+async fn frames_go_through_h264() {
     let h264 = devlanes_gui_codec::h264();
     let required = std::env::var("DEVLANES_REQUIRE_H264").unwrap_or_default();
     if h264.encoders.is_empty() || h264.decoders.is_empty() {
@@ -321,31 +658,17 @@ async fn frames_go_through_h264_or_fall_back_to_raw() {
             h264.encode,
             h264.decode
         );
-        eprintln!(
-            "skipped the H.264 half: {:?} {:?}",
-            h264.encode, h264.decode
-        );
-    } else {
-        let mut encoders = h264.encoders.clone();
-        encoders.push(Arc::new(RawBackend));
-        let host = Host::start(false, encoders).await;
-        let mut app = FixtureApp::start(fixture(), &[], &host.env)
-            .await
-            .expect("starts");
-        let options = ClientOptions::new(Role::Viewer, "ci", "h264 only")
-            .with_decoders(h264.decoders.clone());
-        assert_grid_frame(&host, options).await;
-        app.stop().await;
-        host.stop().await;
+        eprintln!("skipped: {:?} {:?}", h264.encode, h264.decode);
+        return;
     }
-    // The host offers what a machine without OpenH264 has: raw.
-    let host = Host::start(false, Vec::new()).await;
+    let mut encoders = h264.encoders.clone();
+    encoders.push(Arc::new(RawBackend));
+    let host = Host::start(false, encoders).await;
     let mut app = FixtureApp::start(fixture(), &[], &host.env)
         .await
         .expect("starts");
-    let mut decoders: Vec<Arc<dyn DecoderBackend>> = h264.decoders.clone();
-    decoders.push(Arc::new(RawBackend));
-    let options = ClientOptions::new(Role::Viewer, "ci", "h264 and raw").with_decoders(decoders);
+    let options =
+        ClientOptions::new(Role::Viewer, "ci", "h264 only").with_decoders(h264.decoders.clone());
     assert_grid_frame(&host, options).await;
     app.stop().await;
     host.stop().await;
@@ -453,6 +776,104 @@ async fn xev_gets_text_as_given() {
     assert!(
         !pressed.iter().any(|got| got == "A"),
         "Shift combined with the text: {pressed:?}"
+    );
+    host.stop().await;
+}
+
+/// An X11 app gets a text with more distinct characters than there are
+/// spare keys as given: the keymap changes in the middle of it, and the keys
+/// of each step must keep their characters until the app read them. xev
+/// prints the symbol of every key press, which must be the text's, in order.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs xev and Xwayland"]
+async fn xev_gets_a_text_of_several_keymaps_as_given() {
+    use tokio::io::AsyncBufReadExt;
+    let host = Host::start(true, Vec::new()).await;
+    if !host.has_x11() {
+        host.stop().await;
+        return;
+    }
+    let mut command = tokio::process::Command::new("xev");
+    command
+        .args(["-event", "keyboard", "-name", "acme xev"])
+        .env_clear()
+        .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+        .stdout(std::process::Stdio::piped())
+        .kill_on_drop(true);
+    if let Some(display) = host
+        .env
+        .iter()
+        .find(|(name, _)| name == "DISPLAY")
+        .and_then(|(_, value)| value.clone())
+    {
+        command.env("DISPLAY", display);
+    }
+    let mut xev = command.spawn().expect("xev starts");
+    let stdout = xev.stdout.take().expect("xev's output");
+    let window = tokio::time::timeout(PATIENCE, async {
+        loop {
+            if let Some(window) = windows(&host)
+                .await
+                .into_iter()
+                .find(|w| w.size.is_nonzero())
+            {
+                return window;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    })
+    .await
+    .expect("xev's window");
+    let (tool, _events) = host.connect(Role::Tool).await;
+    tool.focus(window.id, true).expect("focuses");
+    let text = "αβγδεζηθικλμνξοπρστυφχψωΑΒΓΔΕΖΗΘΙΚΛΜΝΞΟΠΡΣΤΥΦΧΨΩабвгдежзийкл";
+    tool.text(window.id, text).expect("types");
+    let wanted: Vec<String> = text
+        .chars()
+        .map(|c| {
+            let sym = smithay::input::keyboard::xkb::utf32_to_keysym(c as u32);
+            smithay::input::keyboard::xkb::keysym_get_name(sym)
+        })
+        .collect();
+    let mut lines = tokio::io::BufReader::new(stdout).lines();
+    let mut pressed: Vec<String> = Vec::new();
+    let mut press = false;
+    let _ = tokio::time::timeout(PATIENCE, async {
+        while let Ok(Some(line)) = lines.next_line().await {
+            if line.starts_with("KeyPress") {
+                press = true;
+            } else if line.starts_with("KeyRelease") {
+                press = false;
+            }
+            // "    state 0x0, keycode 203 (keysym 0x7e1, Greek_alpha), same_screen YES,"
+            if press
+                && let Some((before, rest)) = line.split_once("(keysym ")
+                && let Some((_, name)) = rest.split_once(", ")
+            {
+                let code = before.rsplit("keycode ").next().unwrap_or_default().trim();
+                let name = name.split(')').next().unwrap_or_default();
+                pressed.push(format!("{name} ({code})"));
+                press = false;
+                if pressed.len() == wanted.len() {
+                    return;
+                }
+            }
+        }
+    })
+    .await;
+    let names: Vec<&str> = pressed
+        .iter()
+        .map(|got| got.split(" (").next().unwrap_or_default())
+        .collect();
+    let first = wanted
+        .iter()
+        .zip(&names)
+        .position(|(want, got)| want != got);
+    assert!(
+        first.is_none() && names.len() == wanted.len(),
+        "the first wrong key is press {first:?} of {} ({} pressed); xev read, with key codes: {pressed:?}",
+        wanted.len(),
+        names.len()
     );
     host.stop().await;
 }

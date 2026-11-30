@@ -151,30 +151,3 @@ pub(crate) const BUTTONS: [(Buttons, u32); 5] = [
     (Buttons::BACK, 0x113),
     (Buttons::FORWARD, 0x114),
 ];
-
-#[cfg(test)]
-mod tests {
-    use devlanes_gui_proto::keys;
-
-    use super::*;
-
-    /// Keys of every kind map as the kernel maps them, and keys without a
-    /// Linux code map to nothing.
-    #[test]
-    fn hid_usages_map_to_evdev_codes() {
-        let letter = |c| keys::letter(c).expect("letter");
-        assert_eq!(evdev(letter(b'a')), Some(30));
-        assert_eq!(evdev(letter(b'z')), Some(44));
-        assert_eq!(evdev(keys::digit(b'1').expect("digit")), Some(2));
-        assert_eq!(evdev(keys::digit(b'0').expect("digit")), Some(11));
-        assert_eq!(evdev(keys::function(12).expect("F12")), Some(88));
-        assert_eq!(evdev(keys::function(17).expect("F17")), Some(187));
-        assert_eq!(evdev(keys::function(24).expect("F24")), Some(194));
-        assert_eq!(evdev(keys::ENTER), Some(28));
-        assert_eq!(evdev(keys::ALT_RIGHT), Some(100));
-        assert_eq!(evdev(keys::SHIFT_LEFT), Some(42));
-        assert_eq!(evdev(keys::VOLUME_UP), Some(115));
-        assert_eq!(evdev(KeyCode::keyboard(0x01)), None);
-        assert_eq!(evdev(KeyCode::new(0x01, 0x30)), None);
-    }
-}

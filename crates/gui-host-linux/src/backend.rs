@@ -4,11 +4,12 @@ use std::os::fd::OwnedFd;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use devlanes_gui_host::{
-    Backend, BackendControl, BackendError, Command, EventSink, Started, Unavailable,
+    Backend, BackendControl, BackendError, Command, Event, EventSink, Started, Unavailable,
 };
+use devlanes_gui_proto::{X11Problem, X11Reason};
 use smithay::backend::renderer::pixman::PixmanRenderer;
 use smithay::output::{Mode, Output, PhysicalProperties, Subpixel};
 use smithay::reexports::calloop::channel::{self, Event as ChannelEvent};
@@ -17,7 +18,6 @@ use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 use smithay::reexports::calloop::{EventLoop, Interest, Mode as Trigger, PostAction};
 use smithay::reexports::wayland_server::{Display, ListeningSocket};
 use smithay::utils::Transform;
-use smithay::xwayland::{X11Wm, XWayland, XWaylandEvent};
 
 use crate::runtime;
 use crate::state::{ClientState, Parts, State, X11};
@@ -25,10 +25,25 @@ use crate::typing::Typist;
 use crate::xwayland;
 
 /// The frame timer's period: the refresh of a 60 Hz display.
-const FRAME: Duration = Duration::from_millis(16);
+const FRAME: Duration = Duration::from_micros(16_667);
 
-/// How long the start waits for Xwayland before X11 apps are given up.
-const XWAYLAND_TIMEOUT: Duration = Duration::from_secs(10);
+/// The frame tick after the one due at `deadline`, at `now` or later: one
+/// period after the last deadline, so ticks keep the display's pace however
+/// long a tick took, and the next one on the same grid when a tick ran more
+/// than a period late, so a stall is not made up with a burst.
+fn next_frame(deadline: Instant, now: Instant) -> Instant {
+    let next = deadline + FRAME;
+    if next > now {
+        return next;
+    }
+    let behind = now.duration_since(deadline).as_nanos();
+    let periods = behind / FRAME.as_nanos() + 1;
+    deadline + FRAME * u32::try_from(periods).unwrap_or(u32::MAX)
+}
+
+/// How long dropping the control waits for the compositor's thread to end,
+/// which removes the socket and Xwayland's files on its way out.
+const STOP_WAIT: Duration = Duration::from_secs(2);
 
 /// The output's size. Apps may open larger windows; each window is its own
 /// stream whatever the output.
@@ -41,9 +56,11 @@ pub struct LinuxOptions {
     /// names it after the process.
     pub port: u16,
     /// The directory for the socket instead of `XDG_RUNTIME_DIR` or the
-    /// private fallback, for tests.
+    /// private fallback. For tests: giving a process another
+    /// `XDG_RUNTIME_DIR` from inside it takes `unsafe` code.
     pub runtime_dir: Option<PathBuf>,
-    /// Whether to start Xwayland for X11 apps where it can run.
+    /// Whether to start Xwayland for X11 apps where it can run. Off only in
+    /// tests that need no X11, which then start faster.
     pub xwayland: bool,
 }
 
@@ -95,8 +112,9 @@ impl Backend for LinuxBackend {
         })?;
         let (commands, inbox) = channel::channel::<Command>();
         let (up_tx, up_rx) = mpsc::channel::<Result<Up, BackendError>>();
+        let (done_tx, done) = mpsc::channel::<()>();
         let xwayland = self.options.xwayland;
-        std::thread::Builder::new()
+        let thread = std::thread::Builder::new()
             .name("devlanes-gui-compositor".into())
             .spawn(move || {
                 let reply = up_tx.clone();
@@ -104,9 +122,17 @@ impl Backend for LinuxBackend {
                     // Only reaches the host when the start still waits.
                     let _ = reply.send(Err(error));
                 }
+                // Everything the loop owned is gone: the socket and
+                // Xwayland's files with it.
+                let _ = done_tx.send(());
             })
             .map_err(|error| BackendError::Failed(Box::new(error)))?;
-        let up = match up_rx.recv_timeout(XWAYLAND_TIMEOUT + Duration::from_secs(5)) {
+        let control = Control {
+            commands: Some(commands),
+            done,
+            thread: Some(thread),
+        };
+        let up = match up_rx.recv_timeout(xwayland::START_TIMEOUT + Duration::from_secs(5)) {
             Ok(up) => up?,
             Err(_) => {
                 return Err(BackendError::Failed(
@@ -114,27 +140,39 @@ impl Backend for LinuxBackend {
                 ));
             }
         };
-        let (x11_display, notes) = match up.x11 {
-            X11::Ready(display) => (Some(display), Vec::new()),
-            X11::Absent(reason) => (None, vec![xwayland::note(&reason)]),
-            X11::Starting => (None, vec![xwayland::note("Xwayland did not start in time")]),
+        let (x11_display, x11) = match up.x11 {
+            X11::Ready(display) => (Some(display), None),
+            X11::Absent(problem) => (None, Some(problem)),
+            // Tests that need no X11: no display, and nothing to report.
+            X11::Off => (None, None),
+            // The thread reports only once the start ended one way or the other.
+            X11::Starting => (
+                None,
+                Some(X11Problem::new(
+                    X11Reason::Timeout,
+                    "Xwayland did not start in time",
+                )),
+            ),
         };
-        for note in &notes {
-            tracing::warn!("{note}");
+        if let Some(problem) = &x11 {
+            tracing::warn!(reason = problem.reason.word(), detail = %problem.detail, "X11 apps will not start in this GUI service");
         }
         tracing::info!(socket = %up.socket.display(), ?x11_display, "Wayland display up");
         Ok(Started {
-            control: Box::new(Control { commands }),
+            control: Box::new(control),
             env: runtime::unit_env(&up.socket, x11_display),
             real_desktop: false,
-            notes,
+            x11,
         })
     }
 }
 
 /// The host's way to the compositor's thread.
 struct Control {
-    commands: channel::Sender<Command>,
+    commands: Option<channel::Sender<Command>>,
+    /// Says the thread ended.
+    done: mpsc::Receiver<()>,
+    thread: Option<std::thread::JoinHandle<()>>,
 }
 
 impl BackendControl for Control {
@@ -142,7 +180,23 @@ impl BackendControl for Control {
     fn send(&mut self, command: Command) {
         // A loop that ended has nothing to apply it to; the host sees the
         // event sink close.
-        let _ = self.commands.send(command);
+        if let Some(commands) = &self.commands {
+            let _ = commands.send(command);
+        }
+    }
+}
+
+impl Drop for Control {
+    /// Closes the channel, which ends the loop, and waits a moment for the
+    /// thread, so the socket and Xwayland's lock and socket files are gone
+    /// when the host exits. A thread stuck past that is left to the exit.
+    fn drop(&mut self) {
+        self.commands = None;
+        if self.done.recv_timeout(STOP_WAIT).is_ok()
+            && let Some(thread) = self.thread.take()
+        {
+            let _ = thread.join();
+        }
     }
 }
 
@@ -193,6 +247,10 @@ fn run(
     );
     output.set_preferred(mode);
     let handle = event_loop.handle();
+    // Clipboard text read on other threads comes back through the loop, so
+    // those threads hold no event sink that would keep the host waiting on
+    // a compositor that is gone.
+    let (clipboard, clipboard_texts) = channel::channel::<String>();
     let mut state = State::new(Parts {
         dh: dh.clone(),
         handle: handle.clone(),
@@ -200,6 +258,7 @@ fn run(
         output,
         renderer,
         typist,
+        clipboard,
     })
     .map_err(|error| {
         BackendError::Unavailable {
@@ -247,30 +306,26 @@ fn run(
         })
         .map_err(|error| BackendError::Failed(error.to_string().into()))?;
     handle
-        .insert_source(Timer::from_duration(FRAME), |_, _, state| {
+        .insert_source(clipboard_texts, |event, _, state| {
+            if let ChannelEvent::Msg(text) = event {
+                state.emit(Event::Clipboard(text));
+            }
+        })
+        .map_err(|error| BackendError::Failed(error.to_string().into()))?;
+    handle
+        .insert_source(Timer::from_duration(FRAME), |deadline, _, state| {
             state.drain_inbox();
             state.tick();
-            TimeoutAction::ToDuration(FRAME)
+            TimeoutAction::ToInstant(next_frame(deadline, Instant::now()))
         })
         .map_err(|error| BackendError::Failed(error.to_string().into()))?;
 
-    state.x11 = match (xwayland, xwayland::blocker()) {
-        (false, _) => X11::Absent("Xwayland is turned off for this host".to_owned()),
-        (true, Some(reason)) => X11::Absent(reason),
-        (true, None) => start_xwayland(&mut state),
-    };
+    match (xwayland, xwayland::blocker()) {
+        (false, _) => state.x11 = X11::Off,
+        (true, Some(problem)) => state.x11 = X11::Absent(problem),
+        (true, None) => state.start_xwayland(None),
+    }
     let mut reported = false;
-    let report = |state: &State| {
-        if state.x11 != X11::Starting {
-            let _ = up.send(Ok(Up {
-                socket: socket.clone(),
-                x11: state.x11.clone(),
-            }));
-            return true;
-        }
-        false
-    };
-    let started = std::time::Instant::now();
     while !state.stopping {
         if let Err(error) = event_loop.dispatch(Some(FRAME), &mut state) {
             tracing::warn!(%error, "the compositor's loop failed");
@@ -285,65 +340,44 @@ fn run(
         if let Err(error) = display.flush_clients() {
             tracing::debug!(%error, "flushing Wayland clients failed");
         }
-        if !reported {
-            if started.elapsed() > XWAYLAND_TIMEOUT && state.x11 == X11::Starting {
-                state.x11 = X11::Absent("Xwayland did not start within 10 seconds".to_owned());
-            }
-            reported = report(&state);
+        state.check_xwayland_timeout();
+        if !reported && state.x11 != X11::Starting {
+            reported = true;
+            state.x11_announced = matches!(state.x11, X11::Ready(_));
+            let _ = up.send(Ok(Up {
+                socket: socket.clone(),
+                x11: state.x11.clone(),
+            }));
         }
     }
+    // A client killed in the last turn (Xwayland's, when X11 was given up)
+    // is disconnected by a dispatch. Removing its source kills it again,
+    // and Smithay's client data panics on a second disconnect, so the
+    // dispatch comes first.
+    if let Err(error) = display.dispatch_clients(&mut state) {
+        tracing::debug!(%error, "dispatching Wayland clients on the way out failed");
+    }
+    state.stop_xwayland();
     tracing::debug!("the compositor stopped");
     Ok(())
 }
 
-/// Starts Xwayland with its window manager once it is ready. Smithay starts
-/// it with only `PATH` and `XDG_RUNTIME_DIR` of this process's variables, so
-/// the control token never reaches it.
-fn start_xwayland(state: &mut State) -> X11 {
-    let spawned = XWayland::spawn(
-        &state.dh,
-        None,
-        std::iter::empty::<(String, String)>(),
-        true,
-        // Standard output carries the ready line; Xwayland's logs go to
-        // standard error with the host's.
-        std::process::Stdio::null(),
-        std::process::Stdio::inherit(),
-        |_| (),
-    );
-    let (xwayland, client) = match spawned {
-        Ok(spawned) => spawned,
-        Err(error) => return X11::Absent(format!("Xwayland did not start: {error}")),
-    };
-    let inserted =
-        state
-            .handle
-            .clone()
-            .insert_source(xwayland, move |event, _, state| match event {
-                XWaylandEvent::Ready {
-                    x11_socket,
-                    display_number,
-                } => match X11Wm::start_wm(state.handle.clone(), x11_socket, client.clone()) {
-                    Ok(wm) => {
-                        state.xwm = Some(wm);
-                        state.x11 = X11::Ready(display_number);
-                    }
-                    Err(error) => {
-                        state.x11 =
-                            X11::Absent(format!("its window manager did not start: {error}"));
-                    }
-                },
-                XWaylandEvent::Error => {
-                    if state.x11 == X11::Starting {
-                        state.x11 = X11::Absent("Xwayland exited while starting".to_owned());
-                    } else {
-                        tracing::warn!("Xwayland exited; X11 apps of this service stop");
-                        state.xwm = None;
-                    }
-                }
-            });
-    match inserted {
-        Ok(_) => X11::Starting,
-        Err(error) => X11::Absent(format!("Xwayland did not start: {error}")),
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Ticks follow the deadlines, not the end of the tick before, and a
+    /// tick more than a period late skips to the next deadline after now.
+    #[test]
+    fn frame_ticks_keep_the_displays_pace() {
+        let start = Instant::now();
+        // A tick that took 5 ms still has the next one a period after its deadline.
+        let late = start + Duration::from_millis(5);
+        assert_eq!(next_frame(start, late), start + FRAME);
+        // Three and a half periods late: the fourth deadline, no burst.
+        let stalled = start + FRAME * 3 + FRAME / 2;
+        assert_eq!(next_frame(start, stalled), start + FRAME * 4);
+        // Exactly on a later deadline: the one after it.
+        assert_eq!(next_frame(start, start + FRAME * 2), start + FRAME * 3);
     }
 }

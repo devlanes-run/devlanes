@@ -58,49 +58,33 @@ pub fn find() -> Codecs {
 
 /// The facts of a missing side of H.264, for the ready line and `codecs`.
 fn problem(side: CodecSide, unavailable: Unavailable) -> CodecProblem {
-    let blank = CodecProblem {
-        codec: "h264".to_owned(),
-        side,
-        reason: CodecReason::Other,
-        library: None,
-        found: None,
-        supported: None,
-        detail: String::new(),
-    };
+    let blank = |reason, detail: String| CodecProblem::new("h264", side, reason, detail);
     match unavailable {
         Unavailable::MissingLibrary { library, detail } => CodecProblem {
-            reason: CodecReason::MissingLibrary,
             library: Some(library.to_owned()),
-            detail,
-            ..blank
+            ..blank(CodecReason::MissingLibrary, detail)
         },
         Unavailable::UnsupportedVersion {
             library,
             found,
             supported,
         } => CodecProblem {
-            reason: CodecReason::UnsupportedVersion,
             library: Some(library.to_owned()),
             found: Some(found),
             supported: Some(supported),
-            ..blank
+            ..blank(CodecReason::UnsupportedVersion, String::new())
         },
         Unavailable::DecoderTooOld {
             library,
             found,
             supported,
         } => CodecProblem {
-            reason: CodecReason::DecoderTooOld,
             library: Some(library.to_owned()),
             found: Some(found),
             supported: Some(supported),
-            ..blank
+            ..blank(CodecReason::DecoderTooOld, String::new())
         },
-        Unavailable::Os { detail } => CodecProblem {
-            reason: CodecReason::Unavailable,
-            detail,
-            ..blank
-        },
+        Unavailable::Os { detail } => blank(CodecReason::Unavailable, detail),
     }
 }
 

@@ -128,6 +128,13 @@ fn gui_commands_drive_the_test_pattern() -> Result<()> {
     assert_eq!(items[0]["unit"], "desktop", "{listed}");
     assert_eq!(items[0]["host"], "running", "{listed}");
     assert_eq!(items[0]["real_desktop"], false, "{listed}");
+    // Every host has `raw`, last, as the fallback for any viewer.
+    let encoders = items[0]["encoders"].as_array().cloned().unwrap_or_default();
+    assert_eq!(
+        encoders.last().map(|offer| &offer["codec"]),
+        Some(&serde_json::json!("raw")),
+        "{listed}"
+    );
     let window = &items[0]["windows"][0];
     assert_eq!(window["kind"], "toplevel", "{listed}");
     let size = Size::new(

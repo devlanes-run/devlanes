@@ -35,12 +35,18 @@ no GUI services in acme@2
 --- open human
 opened the windows of acme@2:desktop on box hetzner
 acme@2:settings on box hetzner is open already; its windows come to the front
+opened the viewer of acme@2:splash on box hetzner; the service has no window open right now, and its next window opens here
+acme@2:wizard on box hetzner is open already, but the service has no window open right now; its next window opens here
 --- open plain
 opened the windows of acme@2:desktop on box hetzner
 acme@2:settings on box hetzner is open already; its windows come to the front
+opened the viewer of acme@2:splash on box hetzner; the service has no window open right now, and its next window opens here
+acme@2:wizard on box hetzner is open already, but the service has no window open right now; its next window opens here
 --- open agent
 opened the windows of acme@2:desktop on box hetzner
 acme@2:settings on box hetzner is open already; its windows come to the front
+opened the viewer of acme@2:splash on box hetzner; the service has no window open right now, and its next window opens here
+acme@2:wizard on box hetzner is open already, but the service has no window open right now; its next window opens here
 --- screenshot human
 wrote /home/ada/.devlanes/screenshots/acme@2-desktop-1.png (320x200, window 1 "Test pattern 1" of acme@2:desktop)
 --- screenshot plain

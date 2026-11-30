@@ -6,7 +6,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Instant;
 
-use devlanes_gui_host::Event;
+use devlanes_gui_host::{Command, Event};
 use devlanes_gui_proto::{
     Cursor, CursorImage, CursorShape, Edge, KeyCode, MoveResize, Point, Pointer, Size, Wheel,
     WheelUnit, WindowId,
@@ -30,7 +30,6 @@ use smithay::reexports::wayland_server::Resource;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::utils::{Rectangle, SERIAL_COUNTER, Transform};
 use smithay::wayland::compositor::with_states;
-use smithay::wayland::selection::SelectionTarget;
 use smithay::wayland::selection::data_device::set_data_device_selection;
 use smithay::xwayland::xwm::ResizeEdge as X11ResizeEdge;
 
@@ -199,13 +198,15 @@ impl State {
     }
 
     /// Gives the keyboard to `window` when it is a main window that does not
-    /// have it, as the window a viewer types into.
+    /// have it, as the window a viewer types into. A menu of that window that
+    /// holds the keyboard keeps it: viewers send keys with the id of their
+    /// focused local window, which is the menu's main window.
     fn keyboard_to(&mut self, window: WindowId) {
         let Some(index) = self.index_of(window) else {
             return;
         };
         self.touch(index);
-        if self.windows[index].is_popup() {
+        if self.windows[index].is_popup() || self.menu_of_has_keyboard(window) {
             return;
         }
         let focused = self
@@ -215,6 +216,35 @@ impl State {
         if !self.windows[index].has_keyboard(focused.as_ref()) {
             self.focus(Some(index));
         }
+    }
+
+    /// Whether the keyboard is held by a popup whose chain of parents reaches
+    /// `window`.
+    fn menu_of_has_keyboard(&self, window: WindowId) -> bool {
+        let focused = self
+            .seat
+            .get_keyboard()
+            .and_then(|keyboard| keyboard.current_focus());
+        let Some(holder) = self
+            .windows
+            .iter()
+            .find(|w| w.is_popup() && w.has_keyboard(focused.as_ref()))
+        else {
+            return false;
+        };
+        let mut at = holder.parent;
+        let mut steps = 0;
+        while let Some(id) = at {
+            if id == window {
+                return true;
+            }
+            steps += 1;
+            if steps > self.windows.len() {
+                return false;
+            }
+            at = self.index_of(id).and_then(|i| self.windows[i].parent);
+        }
+        false
     }
 
     /// A physical key down or up, through the seat's US keymap.
@@ -246,7 +276,10 @@ impl State {
     }
 
     /// Types `text` exactly as given, whatever the viewer holds: see
-    /// [`crate::typing`].
+    /// [`crate::typing`]. One keymap goes out per loop turn: what needs
+    /// another waits at the head of the deferred commands for the next turn,
+    /// or until the spare keys an X11 app may still be reading are free, so
+    /// a long text never holds up the loop and keeps its place in order.
     pub(crate) fn text(&mut self, window: WindowId, text: &str) {
         self.keyboard_to(window);
         let Some(keyboard) = self.seat.get_keyboard() else {
@@ -260,16 +293,35 @@ impl State {
             .iter()
             .map(|code| code.raw())
             .collect();
-        let held_mods = keyboard.modifier_state();
-        let steps = self.typist.plan(text, &held);
-        let mut told = held_mods;
-        for step in steps {
-            if let Some(keymap) = step.keymap
-                && let Err(error) = keyboard.set_keymap_from_string(self, keymap)
-            {
-                tracing::warn!(?error, "a keymap for typed text does not compile");
-                continue;
+        let mut told = keyboard.modifier_state();
+        let to_x11 = matches!(focus, crate::focus::KeyboardFocus::X11(_));
+        let mut rest = text;
+        let mut keymaps = 0;
+        while !rest.is_empty() {
+            let now = Instant::now();
+            let snapshot = self.typist.snapshot();
+            let step = self.typist.plan(rest, &held, now, to_x11);
+            if step.keymap.is_some() && keymaps > 0 {
+                self.typist.restore(snapshot);
+                self.deferred.push_front(Command::Text {
+                    window,
+                    text: rest.to_owned(),
+                });
+                self.yielded = Some(now);
+                break;
             }
+            if let Some(keymap) = step.keymap {
+                if let Err(error) = keyboard.set_keymap_from_string(self, keymap) {
+                    tracing::warn!(?error, "a keymap for typed text does not compile");
+                    self.typist.restore(snapshot);
+                    rest = &rest[step.consumed..];
+                    continue;
+                }
+                keymaps += 1;
+                // The new keymap went out with the modifiers the viewer holds.
+                told = keyboard.modifier_state();
+            }
+            rest = &rest[step.consumed..];
             for tap in step.taps {
                 let wanted = self.typist.modifiers(tap);
                 if wanted.serialized != told.serialized {
@@ -292,6 +344,18 @@ impl State {
                         |_, _, _| FilterResult::Forward,
                     );
                 }
+            }
+            // The next characters need a spare key an X11 app may still read
+            // with its old character: they wait until it is free.
+            if let Some(until) = step.wait_until
+                && !rest.is_empty()
+            {
+                self.deferred.push_front(Command::Text {
+                    window,
+                    text: rest.to_owned(),
+                });
+                self.yielded = Some(until);
+                break;
             }
         }
         let held_mods = keyboard.modifier_state();
@@ -341,6 +405,8 @@ impl State {
             Some(serial) => self.windows[index].resizes.push(PendingResize {
                 id,
                 serial,
+                notified: false,
+                drawn: false,
                 deadline: Instant::now() + RESIZE_WAIT,
             }),
             None => self.emit(Event::Resized {
@@ -379,7 +445,9 @@ impl State {
             return;
         }
         if focused {
-            self.focus(Some(index));
+            if !self.menu_of_has_keyboard(window) {
+                self.focus(Some(index));
+            }
             return;
         }
         let current = self
@@ -428,10 +496,9 @@ impl State {
             mimes.clone(),
             Selection::Host(Arc::from(text)),
         );
-        if let Some(xwm) = self.xwm.as_mut()
-            && let Err(error) = xwm.new_selection(SelectionTarget::Clipboard, Some(mimes))
-        {
-            tracing::debug!(?error, "cannot offer the clipboard to X11 apps");
+        self.wayland_selection = None;
+        if let Some(xwm) = self.xwm.as_mut() {
+            crate::xwayland::offer_selection(xwm, Some(mimes));
         }
     }
 

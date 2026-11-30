@@ -5,7 +5,7 @@
 use std::path::Path;
 
 use devlanes_client::Paths;
-use devlanes_daemon::shared_library::{LibraryProblem, LoaderFailure, loader_failure};
+use devlanes_daemon::shared_library::{LoaderFailure, loader_failure};
 use serde_json::{Value, json};
 
 /// Doctor facts gathered locally: home and socket paths, the home's permissions,
@@ -118,21 +118,19 @@ pub async fn add_gui(data: &mut Value) {
         .await
         .unwrap_or((false, "devlanes update".to_owned()))
     };
-    let (version, error, library) = if installed {
+    let (mut version, mut error, mut missing_library, mut old_library) = (None, None, None, None);
+    if installed {
         match gui_version(&path).await {
-            Ok(version) => (Some(version), None, None),
-            Err(GuiRunError::Library(failure)) => (None, None, Some(failure)),
-            Err(GuiRunError::Other(error)) => (None, Some(error), None),
+            Ok(found) => version = Some(found),
+            Err(GuiRunError::Library(LoaderFailure::Missing(library))) => {
+                missing_library = Some(library);
+            }
+            Err(GuiRunError::Library(LoaderFailure::TooOld { library, version })) => {
+                old_library = Some(json!({"library": library, "version": version}));
+            }
+            Err(GuiRunError::Other(found)) => error = Some(found),
         }
-    } else {
-        (None, None, None)
-    };
-    let library_with = |problem| {
-        library
-            .as_ref()
-            .filter(|failure| failure.problem == problem)
-            .map(|failure| failure.library.clone())
-    };
+    }
     // The codecs only from a devlanes-gui that runs; an older one without
     // the subcommand reports nothing.
     let codecs = match version {
@@ -148,8 +146,8 @@ pub async fn add_gui(data: &mut Value) {
                 "version": version,
                 "expected": devlanes_version::VERSION,
                 "error": error,
-                "missing_library": library_with(LibraryProblem::Missing),
-                "old_library": library_with(LibraryProblem::TooOld),
+                "missing_library": missing_library,
+                "old_library": old_library,
                 "backend": options.backend,
                 "fix": fix,
                 "codecs": codecs,
@@ -205,7 +203,7 @@ async fn gui_version(path: &Path) -> Result<String, GuiRunError> {
         .map_err(|error| GuiRunError::Other(error.to_string()))?;
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
-        if let Some(failure) = loader_failure(&stderr) {
+        if let Some(failure) = loader_failure(&stderr, output.status.code()) {
             return Err(GuiRunError::Library(failure));
         }
         return Err(GuiRunError::Other(format!(

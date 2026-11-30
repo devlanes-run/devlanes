@@ -154,11 +154,18 @@ pub trait AppDriver: Probe {
 
 /// The text the held-modifier checks type, with the keys held: none, Shift
 /// (a viewer typing "A"), and Control with right Alt (AltGr on a Windows
-/// viewer). Each must arrive exactly as given.
-pub const TYPED_AS_GIVEN: [(&[KeyCode], &str); 3] = [
+/// viewer). Each must arrive exactly as given. The last has more distinct
+/// characters than a backend may have spare keys for, so one that types
+/// through spare keys changes its keymap in the middle while the modifiers
+/// are held.
+pub const TYPED_AS_GIVEN: [(&[KeyCode], &str); 4] = [
     (&[], "café ü € 😀"),
     (&[keys::SHIFT_LEFT], "acme"),
     (&[keys::CONTROL_LEFT, keys::ALT_RIGHT], "€ @ {"),
+    (
+        &[keys::CONTROL_LEFT, keys::ALT_RIGHT],
+        "αβγδεζηθικλμνξοπρστυφχψωΑΒΓΔΕΖΗΘΙΚΛΜΝΞΟΠΡΣΤΥΦΧΨΩабвгдежзийкл",
+    ),
 ];
 
 /// Physical keys go down and up in order, and Shift held over a letter key
@@ -223,8 +230,18 @@ pub async fn check_text_as_given(
         })
         .await;
         if typed != text {
+            // Where it went wrong: a backend that types through spare keys
+            // changes its keymap every few dozen characters, so the position
+            // tells which keymap step it was.
+            let first = text
+                .chars()
+                .zip(typed.chars())
+                .position(|(sent, got)| sent != got)
+                .unwrap_or_else(|| text.chars().count().min(typed.chars().count()));
+            let wanted: Option<char> = text.chars().nth(first);
+            let got: Option<char> = typed.chars().nth(first);
             return Err(ConformanceError::Unexpected(format!(
-                "typed {text:?} holding {held:?}; the app got {typed:?}"
+                "typed {text:?} holding {held:?}; the app got {typed:?}: the first difference is character {first}, {wanted:?} sent, {got:?} typed"
             )));
         }
     }
@@ -472,14 +489,21 @@ pub async fn check_clipboard(
     viewer.clipboard(ours)?;
     let deadline = tokio::time::Instant::now() + STEP_TIMEOUT;
     loop {
-        // The host passes clipboard text on at most every 200 ms.
-        if app.paste().await? == ours {
-            break;
-        }
+        // The text reaches the app's display some time after the viewer sent
+        // it: the host passes clipboard text on at most every 200 ms, and an
+        // X server hears of it after the host. Until then the app reads the
+        // old text, or none, which some toolkits report as an error.
+        let last = match app.paste().await {
+            Ok(text) if text == ours => break,
+            Ok(text) => format!("the app read {text:?}"),
+            Err(AppError::Failed(error)) => format!("the app reports: {error}"),
+            Err(error) => return Err(error.into()),
+        };
         if tokio::time::Instant::now() >= deadline {
-            return Err(ConformanceError::Timeout(
-                "the viewer's clipboard in the app",
-            ));
+            return Err(ConformanceError::Unexpected(format!(
+                "the viewer's clipboard never reached the app within {} s; last, {last}",
+                STEP_TIMEOUT.as_secs()
+            )));
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
     }

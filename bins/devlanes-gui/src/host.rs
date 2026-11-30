@@ -218,7 +218,7 @@ async fn host(backend: BackendKind, args: HostArgs, token: Option<Token>) -> Res
         running.real_desktop(),
     );
     ready.codecs = problems;
-    ready.notes = running.notes().to_vec();
+    ready.x11 = running.x11().cloned();
     let line = ready.to_line();
     print_line(&line)?;
     tracing::info!(%address, backend = ?backend, "GUI host ready");

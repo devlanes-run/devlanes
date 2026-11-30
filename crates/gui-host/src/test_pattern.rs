@@ -400,7 +400,7 @@ impl Backend for TestPattern {
             }),
             env,
             real_desktop: self.real_desktop,
-            notes: Vec::new(),
+            x11: None,
         })
     }
 }

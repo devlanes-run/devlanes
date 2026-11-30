@@ -224,6 +224,15 @@ pub fn pool(range: &str) -> Option<devlanes_config::UserConfig> {
     Some(user)
 }
 
+/// The engine options of every test engine over `home`, with its socket in
+/// `home`: `EngineOptions::new` with auto-open off, since its default user
+/// config has it on and no test may start a viewer unless it asks.
+pub fn engine_options(home: &Path) -> EngineOptions {
+    let mut options = EngineOptions::new(home, home.join("d.sock"));
+    options.user.gui.auto_open = false;
+    options
+}
+
 /// Opens an engine over `home` (reusing its state.db when present).
 pub async fn harness(home: &Path, setup: Setup) -> Harness {
     let runner = FakeRunner::default();
@@ -255,7 +264,7 @@ pub async fn harness(home: &Path, setup: Setup) -> Harness {
     }
     std::fs::create_dir_all(home).expect("home");
     let store = Store::open(home.join("state.db")).await.expect("store");
-    let mut options = EngineOptions::new(home, home.join("d.sock"));
+    let mut options = engine_options(home);
     // The machine's TCP table holds whatever else runs; tests rely on what they do.
     options.idle =
         Arc::new(devlanes_daemon::idle::IdleBoard::default().without_connection_checks());
@@ -274,7 +283,7 @@ pub async fn harness(home: &Path, setup: Setup) -> Harness {
         options.user = user;
         options.dns_listen = "127.0.0.1:0".parse().expect("address");
     }
-    // No test opens a viewer window, whatever its user config says; the
+    // A user config of the setup comes with auto-open on by default; the
     // tests of auto-open ask for it.
     options.user.gui.auto_open = setup.auto_open;
     let idle = options.idle.clone();

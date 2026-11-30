@@ -14,14 +14,22 @@ const RUNTIME_DIR_ENV: &str = "XDG_RUNTIME_DIR";
 /// it a connection to another compositor; the toolkit choices and the
 /// desktop names describe the session the shell came from, which a GUI
 /// service does not run in (`GDK_BACKEND=x11` from that shell would also
-/// send GTK to an X server this host may not have). Only inherited values
-/// go: a value the service's config sets is kept.
-pub(crate) const REMOVED: [&str; 5] = [
+/// send GTK to an X server this host may not have). The input method
+/// choices name an input method daemon of that session, which this host
+/// does not run, and an app that loads its module may wait on it or drop
+/// keys. Only inherited values go: a value the service's config sets is
+/// kept.
+pub(crate) const REMOVED: [&str; 10] = [
     "WAYLAND_SOCKET",
     "GDK_BACKEND",
     "QT_QPA_PLATFORM",
     "XDG_CURRENT_DESKTOP",
     "XDG_SESSION_DESKTOP",
+    "GTK_IM_MODULE",
+    "QT_IM_MODULE",
+    "XMODIFIERS",
+    "SDL_IM_MODULE",
+    "CLUTTER_IM_MODULE",
 ];
 
 /// Why no socket path could be found, for `Unavailable::Other`.

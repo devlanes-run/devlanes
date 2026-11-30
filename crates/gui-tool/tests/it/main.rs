@@ -2,17 +2,24 @@
 //! sends reaches the window it picked, with the keys and text as written,
 //! and the steps refuse what the window cannot take.
 
+use std::sync::Arc;
 use std::time::Duration;
 
+use devlanes_gui_client::ClientOptions;
 use devlanes_gui_host::{
     Echo, ServeOptions, TestPattern, TestPatternOptions, serve, start_backend,
 };
-use devlanes_gui_proto::{Buttons, KeyCode, MAX_TEXT, Point, Size, WindowId};
+use devlanes_gui_proto::{
+    Buttons, KeyCode, LockState, MAX_TEXT, Point, Role, Size, Token, WindowId,
+};
 use devlanes_gui_tool::{After, ToolError, connect, parse_chord, write_png};
 use tokio::net::TcpListener;
 
 /// Longest the whole test may take.
 const PATIENCE: Duration = Duration::from_secs(60);
+
+/// The control token of the test hosts.
+const TOKEN: &str = "0123456789abcdef";
 
 /// Picks the second window by id, sends a click, text longer than one
 /// message, a chord and a resize to it, and reads the echoes. A click outside
@@ -137,4 +144,79 @@ async fn a_session_drives_the_window_it_picked() {
     );
     shutdown.cancel();
     let _ = served.await;
+}
+
+/// A click into a frozen window wakes its lane, as a viewer's click does:
+/// the host reports the first input as activity and drops it, the daemon
+/// (here a stand-in that thaws on activity) thaws the lane, and the click
+/// then reaches the app once. A lane that stays frozen fails the step.
+#[tokio::test]
+async fn input_into_a_frozen_window_wakes_its_lane_first() {
+    for thaws in [true, false] {
+        let (backend, handle) = TestPattern::new(TestPatternOptions::default());
+        let running = start_backend(backend).await.expect("the pattern starts");
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let address = listener.local_addr().expect("address");
+        let mut options = ServeOptions::new("acme:desktop");
+        options.control_token = Some(Token::new(TOKEN));
+        let (activity, mut reported) = tokio::sync::mpsc::unbounded_channel();
+        options.on_activity = Some(Arc::new(move || {
+            let _ = activity.send(());
+        }));
+        let shutdown = options.shutdown.clone();
+        let served = tokio::spawn(serve(listener, running, options));
+
+        let work = async {
+            let control = ClientOptions::new(Role::Control, "daemon:1", "daemon")
+                .with_token(Token::new(TOKEN));
+            let (control, _events) = devlanes_gui_client::connect(address, control)
+                .await
+                .expect("control");
+            control.lane_frozen(true).expect("freeze");
+            // The freeze travels on another connection: a session welcomed
+            // before the host applied it sees the window unlocked.
+            let (mut session, window) = loop {
+                let session = connect(address, "test").await.expect("connect");
+                let window = session.window(None).expect("main window");
+                if window.lock == LockState::Frozen {
+                    break (session, window);
+                }
+                session.close();
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            };
+            // The daemon thaws the lane on the activity the host reports.
+            let daemon = tokio::spawn(async move {
+                if reported.recv().await.is_some() && thaws {
+                    control.lane_frozen(false).expect("thaw");
+                }
+                control
+            });
+            let clicked = session
+                .click(window.id, Point::new(30, 40), Buttons::LEFT, false)
+                .await;
+            session.close();
+            drop(daemon.await.expect("the daemon"));
+            clicked
+        };
+        let clicked = tokio::time::timeout(PATIENCE, work)
+            .await
+            .expect("the session finishes");
+        let presses = handle
+            .echoes()
+            .into_iter()
+            .filter(|echo| matches!(echo, Echo::Pressed { .. }))
+            .count();
+        if thaws {
+            assert_eq!(clicked.expect("the click"), After::Open);
+            assert_eq!(presses, 1, "the click reached the app once");
+        } else {
+            assert!(
+                matches!(clicked, Err(ToolError::StillFrozen)),
+                "{clicked:?}"
+            );
+            assert_eq!(presses, 0);
+        }
+        shutdown.cancel();
+        let _ = served.await;
+    }
 }

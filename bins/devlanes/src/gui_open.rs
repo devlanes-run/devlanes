@@ -29,7 +29,9 @@ const NO_DISPLAY_EXIT: i32 = 3;
 
 /// Opens `services` of `found`: the ones the command `named`, each of which
 /// must run, or else every GUI service of the lane, of which the running
-/// ones open. Returns `{lane, box, items: [{unit, address, viewer}]}`.
+/// ones open. Returns `{lane, box, items: [{unit, address, viewer,
+/// open_windows}]}`, where `open_windows` counts the windows the host has
+/// open.
 pub(crate) async fn open(
     found: &Found,
     services: Vec<Service>,
@@ -77,10 +79,17 @@ pub(crate) async fn open(
         let base = base(found, service);
         let address = reachable(&base, service)?;
         // The port answers the protocol, or the viewer would only reconnect.
-        devlanes_gui_tool::connect(address, CLIENT_NAME)
+        let session = devlanes_gui_tool::connect(address, CLIENT_NAME)
             .await
-            .map_err(|error| unreachable_error(&base, address, &error))?
-            .close();
+            .map_err(|error| unreachable_error(&base, address, &error))?;
+        // An app between windows (a splash closed, the main window not open
+        // yet) has nothing to show: the viewer shows its next window.
+        let windows = session
+            .windows()
+            .iter()
+            .filter(|window| window.lock != devlanes_gui_proto::LockState::Closed)
+            .count();
+        session.close();
         let label = format!("{}:{}", found.lane, service.unit);
         let launch = Launch {
             program: program.clone(),
@@ -96,7 +105,12 @@ pub(crate) async fn open(
         let state = start(launch)
             .await
             .map_err(|message| failed(found, &service.unit, &message))?;
-        items.push(json!({"unit": service.unit, "address": address.to_string(), "viewer": state}));
+        items.push(json!({
+            "unit": service.unit,
+            "address": address.to_string(),
+            "viewer": state,
+            "open_windows": windows,
+        }));
     }
     Ok(json!({"lane": found.lane, "box": found.host_box, "items": items}))
 }

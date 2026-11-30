@@ -35,7 +35,7 @@ hint: devlanes config check
 error: the running daemon is from a release without GUI services; restart it to run this release
 hint: devlanes daemon restart
 error: desktop couldn't start: its GUI host cannot start: the system library libpixman-1.so.0 is missing
-hint: install them with the package manager: apt install libpixman-1-0 libxkbcommon0 xkb-data xwayland, dnf install pixman libxkbcommon xkeyboard-config xorg-x11-server-Xwayland, pacman -S pixman libxkbcommon xkeyboard-config xorg-xwayland, or apk add pixman libxkbcommon xkeyboard-config xwayland; then restart the GUI services
+hint: install them with the package manager: apt install libpixman-1-0 libxkbcommon0 xkb-data xwayland libegl1, dnf install pixman libxkbcommon xkeyboard-config xorg-x11-server-Xwayland libglvnd-egl, pacman -S pixman libxkbcommon xkeyboard-config xorg-xwayland libglvnd; then restart the GUI services
 error: the daemon restarted and lost this lane's shell environment
 hint: devlanes start --lane acme@2
 error: global_env.API_TOKEN has no value in lane acme@2: undefined value (devlanes.yaml:4:14)

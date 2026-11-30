@@ -43,13 +43,9 @@ fn typed(lines: &[String]) -> String {
 
 /// `gui ls` finds the fixture's window with its title and size, a
 /// screenshot shows its grid, a click lands where it was aimed, typed text
-/// and a chord arrive as sent, and a resize applies. Linux only.
+/// and a chord arrive as sent, and a resize applies.
 #[test]
 fn gui_commands_drive_an_app_on_the_linux_host() -> Result<()> {
-    if !cfg!(target_os = "linux") {
-        eprintln!("skipped: the headless compositor is the Linux GUI host");
-        return Ok(());
-    }
     let fixture = bin_dir()?.join("devlanes-gui-fixture");
     let config = format!(
         "project: fixture-gui-linux\nservices:\n  desktop:\n    run: [{}, --size, 320x200]\n    gui: true\n",

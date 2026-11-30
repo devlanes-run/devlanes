@@ -76,8 +76,17 @@ fn decoders() -> Vec<Arc<dyn DecoderBackend>> {
             }
             codecs.decoders
         });
-    // A probe that panicked leaves `raw`, which every host has.
-    found.unwrap_or_else(|_| vec![Arc::new(RawBackend)])
+    // A probe that panicked leaves `raw`, which every host has, so the
+    // viewer keeps working; the log says why H.264 is gone.
+    found.unwrap_or_else(|panic| {
+        let message = panic
+            .downcast_ref::<&str>()
+            .map(|s| (*s).to_owned())
+            .or_else(|| panic.downcast_ref::<String>().cloned())
+            .unwrap_or_else(|| "no message".to_owned());
+        tracing::warn!(panic = %message, "the video codec probe panicked; decoding whole pictures only");
+        vec![Arc::new(RawBackend)]
+    })
 }
 
 /// Runs the viewer on the main thread until the service is gone.
