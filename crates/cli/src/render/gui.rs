@@ -128,11 +128,18 @@ fn open(data: &Value) -> Vec<String> {
             if !host.is_empty() {
                 target.push_str(&format!(" on box {host}"));
             }
-            match text(item, "viewer").as_str() {
-                "already_open" => {
+            let none = int(item, "open_windows") == Some(0);
+            match (text(item, "viewer").as_str(), none) {
+                ("already_open", false) => {
                     format!("{target} is open already; its windows come to the front")
                 }
-                _ => format!("opened the windows of {target}"),
+                ("already_open", true) => format!(
+                    "{target} is open already, but the service has no window open right now; its next window opens here"
+                ),
+                (_, false) => format!("opened the windows of {target}"),
+                (_, true) => format!(
+                    "opened the viewer of {target}; the service has no window open right now, and its next window opens here"
+                ),
             }
         })
         .collect()

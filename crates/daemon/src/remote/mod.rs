@@ -347,6 +347,18 @@ impl Remotes {
         !lock(&self.hosts).is_empty()
     }
 
+    /// Whether a box's registry, as this machine last received it, lists a
+    /// unit with a GUI port: only then has auto-open a box service to look at.
+    pub(crate) fn boxes_have_gui(&self) -> bool {
+        lock(&self.hosts).values().any(|conn| {
+            conn.registry.current().units().any(|unit| {
+                unit.ports
+                    .iter()
+                    .any(|port| port.name == devlanes_core::ports::GUI_PORT)
+            })
+        })
+    }
+
     /// Whether a starting daemon is still reopening the boxes an earlier one
     /// had connected, some of which may have no connection yet.
     pub(crate) fn restoring(&self) -> bool {

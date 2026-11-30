@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use bytes::{Bytes, BytesMut};
-use devlanes_gui_codec::{DecoderBackend, Packet, VideoDecoder};
+use devlanes_gui_codec::{CodecOffer, DecoderBackend, Packet, VideoDecoder};
 use devlanes_gui_proto::{
     ClientMessage, CodecId, HEARTBEAT_INTERVAL, HostMessage, VideoFrame, WindowId,
 };
@@ -306,6 +306,7 @@ async fn decode_loop(
     // The codec whose failure asked for a keyframe that has not come yet.
     let mut awaiting_keyframe: Option<CodecId> = None;
     let mut reported = false;
+    let mut logged: Option<CodecOffer> = None;
     while let Some((frame, slot)) = rx.recv().await {
         let (seq, keyframe, codec) = (frame.seq, frame.keyframe, frame.codec);
         if awaiting_keyframe == Some(codec) && !keyframe {
@@ -320,6 +321,24 @@ async fn decode_loop(
             Err(_) => (None, Err(())),
         };
         decoder = kept;
+        // Said once per window and codec, so a viewer's log tells which
+        // codec and decoder each window of each connection used.
+        if let Some((_, current)) = &decoder
+            && logged != Some(current.offer())
+        {
+            let offer = current.offer();
+            logged = Some(offer);
+            tracing::info!(
+                window = window.0,
+                codec = offer.codec.name().unwrap_or("unknown"),
+                decoder = if offer.hardware {
+                    "hardware"
+                } else {
+                    "software"
+                },
+                "decoding a GUI window"
+            );
+        }
         if outcome.is_ok() {
             awaiting_keyframe = None;
         }

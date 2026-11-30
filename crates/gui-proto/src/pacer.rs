@@ -219,6 +219,17 @@ pub fn refine_qp(quality: u8, stream_qp: u8) -> u8 {
         .min(stream_qp)
 }
 
+/// How late an encode may come after its due time and still keep the
+/// schedule on its deadlines: a timer's lateness, the smaller of an eighth
+/// of `interval` and 2 ms. That fits a host whose timer wakes within about a
+/// millisecond (tokio's timer on Linux, and on Windows where the system
+/// timer runs at 1 ms); a host on a coarser timer, such as Windows' default
+/// 15.6 ms tick, is late by more and must be measured before this is
+/// trusted there.
+fn schedule_slack(interval: Duration) -> Duration {
+    (interval / 8).min(Duration::from_millis(2))
+}
+
 /// A frame whose acknowledgement took this many times the link's base delay
 /// is large enough that the time measures the link's throughput.
 const LARGE_FRAME_DELAY: f64 = 3.0;
@@ -566,7 +577,19 @@ impl<F: Clone> Pacer<F> {
         }
         self.last = Some(frame.clone());
         self.last_stale_since = None;
-        self.last_encode = Some(now);
+        // The next frame is due one interval after this one was, not after
+        // the timer tick that woke the host late: counted from `now`, every
+        // encode would drift by a tick and a capture at the window's own
+        // rate would replace a waiting one now and then. Only a timer's
+        // lateness is absorbed: an encode held back longer (a slow viewer's
+        // acknowledgement) starts the schedule over, so the next frame never
+        // follows sooner than the interval less that slack.
+        let interval = target.frame_interval;
+        let due = self.last_encode.map(|last| last + interval);
+        self.last_encode = Some(match due {
+            Some(due) if now <= due + schedule_slack(interval) => due,
+            _ => now,
+        });
         Some(Encode {
             frame,
             seq,
@@ -985,6 +1008,94 @@ mod tests {
         let end = pacer.target();
         assert!(end.bitrate_bps > start.bitrate_bps);
         assert_eq!(end, level_target(1.0));
+    }
+
+    /// A window that draws at the highest frame rate reaches a viewer that
+    /// acknowledges at once at that rate, although the host's timer wakes
+    /// it up to a millisecond late: the schedule follows the deadlines, not
+    /// the wake-ups. Captures come at 60 a second to the nanosecond, so
+    /// some arrive a hair before their deadline and wait for the timer.
+    #[test]
+    fn a_window_at_the_full_rate_streams_at_the_full_rate() {
+        let t0 = Instant::now();
+        let mut pacer = Pacer::new();
+        pacer.add_viewer(A);
+        pacer.viewers[0].rate.level = 1.0;
+        let capture = |k: u64| t0 + Duration::from_nanos(k * 1_000_000_000 / 60);
+        // The host's timer fires on whole milliseconds, never early.
+        let tick = |at: Instant| {
+            let nanos = at.saturating_duration_since(t0).as_nanos() as u64;
+            t0 + Duration::from_nanos(nanos.div_ceil(1_000_000) * 1_000_000)
+        };
+        let (mut next, mut encoded) = (0, 0);
+        let mut now = t0;
+        for step in 0.. {
+            assert!(step < 10_000, "the simulation does not move on");
+            if next > 600 {
+                break;
+            }
+            let woken = pacer.wake_at(now).map(tick);
+            if woken.is_none_or(|at| at >= capture(next)) {
+                now = capture(next);
+                pacer.offer(next as u32);
+                next += 1;
+            } else if let Some(at) = woken {
+                now = at.max(now);
+            }
+            if let Some(frame) = pacer.poll(now) {
+                encoded += 1;
+                pacer.ack(A, frame.seq, now);
+            }
+        }
+        assert_eq!(
+            pacer.target().frame_interval,
+            Duration::from_secs_f64(1.0 / 60.0)
+        );
+        assert!(encoded >= 600, "{encoded} of 601 frames in ten seconds");
+    }
+
+    /// Frames held back by a slow viewer's acknowledgements never follow
+    /// each other sooner than the frame interval less the slack for a late
+    /// timer: being late does not earn a frame early.
+    #[test]
+    fn a_late_frame_does_not_bring_the_next_one_closer() {
+        let t0 = Instant::now();
+        let mut pacer = Pacer::new();
+        pacer.add_viewer(A);
+        // The starting level: 35 frames a second.
+        assert_eq!(
+            pacer.target().frame_interval,
+            Duration::from_secs_f64(1.0 / 35.0)
+        );
+        let delays = [ms(5), ms(30), ms(52), ms(70), ms(20)];
+        let mut acks: Vec<(Instant, u64)> = Vec::new();
+        let mut last: Option<Instant> = None;
+        let mut encodes = 0;
+        for n in 0..10_000u32 {
+            let now = t0 + ms(u64::from(n));
+            acks.retain(|(at, seq)| {
+                let due = *at <= now;
+                if due {
+                    pacer.ack(A, *seq, *at);
+                }
+                !due
+            });
+            let interval = pacer.target().frame_interval;
+            pacer.offer(n);
+            if let Some(frame) = pacer.poll(now) {
+                encodes += 1;
+                if let Some(last) = last {
+                    let gap = now - last;
+                    assert!(
+                        gap + schedule_slack(interval) >= interval,
+                        "{gap:?} after the last frame at an interval of {interval:?}"
+                    );
+                }
+                last = Some(now);
+                acks.push((now + delays[frame.seq as usize % delays.len()], frame.seq));
+            }
+        }
+        assert!(encodes > 100, "only {encodes} frames");
     }
 
     #[test]

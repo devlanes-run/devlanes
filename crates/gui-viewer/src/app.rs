@@ -16,6 +16,7 @@ use winit::dpi::{PhysicalPosition, PhysicalSize};
 use winit::event::{ElementState, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, OwnedDisplayHandle};
 use winit::keyboard::{Key, ModifiersState, PhysicalKey};
+use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
 use winit::window::{
     Cursor, CursorIcon, CustomCursor, ResizeDirection, Window, WindowId as OsWindowId, WindowLevel,
 };
@@ -276,6 +277,9 @@ impl ApplicationHandler<FromLink> for App {
                     pressed: event.state == ElementState::Pressed,
                     repeat: event.repeat,
                     text: event.text.as_ref().map(|text| text.to_string()),
+                    // Without any modifier: `logical_key` has Shift's effect
+                    // (`Z`, or `1` for Shift and AZERTY's `&` key).
+                    label: key.and_then(|key| input::label(key, &event.key_without_modifiers())),
                     dead: matches!(event.logical_key, Key::Dead(_)),
                     navigation: key.and_then(|key| input::navigation(key, &event.logical_key)),
                 };
@@ -298,10 +302,24 @@ impl ApplicationHandler<FromLink> for App {
         // another window of the service means focus left it.
         self.viewer.settle_focus(now);
         self.with_ui(event_loop, |viewer, ui| viewer.tick(now, ui));
-        event_loop.set_control_flow(match self.viewer.next_deadline() {
-            Some(at) => ControlFlow::WaitUntil(at),
-            None => ControlFlow::Wait,
-        });
+        event_loop.set_control_flow(control_flow(
+            event_loop.exiting(),
+            self.viewer.next_deadline(),
+        ));
+    }
+}
+
+/// How the event loop waits after a turn, `exiting` once the model ended
+/// the viewer, until `deadline`, the model's next one. An exit asked for in
+/// `about_to_wait` takes effect only once the loop wakes again: winit's
+/// Windows backend checks it after `MsgWaitForMultipleObjectsEx` returns.
+/// With a window open some message soon comes; a viewer with no window left
+/// would wait for ever, so an exiting loop does not wait at all.
+fn control_flow(exiting: bool, deadline: Option<Instant>) -> ControlFlow {
+    match (exiting, deadline) {
+        (true, _) => ControlFlow::Poll,
+        (false, Some(at)) => ControlFlow::WaitUntil(at),
+        (false, None) => ControlFlow::Wait,
     }
 }
 

@@ -23,8 +23,13 @@ error: several windows of acme@2:desktop are titled Twin: 3 "Twin", 4 "Twin"; na
 hint: devlanes gui ls --lane acme@2
 error: acme@2:desktop has no main window open; its windows: none
 hint: devlanes gui ls --lane acme@2
-error: window 1 "Test pattern 1" of acme@2:desktop is frozen: its lane is frozen for inactivity
+error: window 1 "Test pattern 1" of acme@2:desktop is frozen: its lane is frozen for inactivity and did not thaw within 5 seconds of the input
 hint: devlanes debug thaw acme@2
+error: window 1 "Test pattern 1" of acme@2:desktop is frozen: its lane is frozen for inactivity and did not thaw within 5 seconds of the input
+hint: devlanes gui ls --lane acme@2
+error: window 1 "Test pattern 1" of acme@2:desktop is waiting: its app is opening it again
+error: window 1 "Test pattern 1" of acme@2:desktop is resizing: it was still resizing 3 seconds after the command asked
+hint: run the command again
 error: the GUI host of acme@2:desktop failed: the GUI host did not answer the screenshot in time
 error: unknown key "hyper" in "hyper+a"; key names: ctrl, a-z, enter
 hint: devlanes gui key --help

@@ -2200,6 +2200,41 @@ pub(crate) fn gui_x11_note(gui: &devlanes_proto::GuiStatus) -> Option<String> {
     Some(format!("X11 apps cannot start in it: {why}"))
 }
 
+/// Why auto-open's viewer of the GUI service `label` (`lane:unit`) did not
+/// open its windows, and what opens them.
+pub(crate) fn gui_viewer_note(gui: &devlanes_proto::GuiStatus, label: &str) -> Option<String> {
+    let problem = gui.viewer.as_ref()?;
+    let open = format!("devlanes gui open {label}");
+    let why = match problem.reason.as_str() {
+        "no_display" => format!(
+            "the daemon has no display (DISPLAY and WAYLAND_DISPLAY were not set where it started); run {open} from a desktop terminal"
+        ),
+        "no_desktop_session" => format!(
+            "the daemon runs outside the desktop session, such as over SSH or as a service; run {open} from a terminal on the desktop"
+        ),
+        "exited" => {
+            let code = problem
+                .exit_code
+                .map(|code| format!(" with code {code}"))
+                .unwrap_or_default();
+            let log = problem
+                .log
+                .as_deref()
+                .map(|log| format!("; its log {log} says why"))
+                .unwrap_or_default();
+            format!("the viewer ended at once{code}{log}; {open} tries again")
+        }
+        "not_started" => format!(
+            "the viewer did not start ({}); {open} tries again",
+            problem.message.as_deref().unwrap_or("no reason given")
+        ),
+        _ => format!("{open} opens them"),
+    };
+    Some(format!(
+        "gui: its windows did not open by themselves: {why}"
+    ))
+}
+
 /// For a GUI service whose host did not start, why (the end of `couldn't
 /// start: ...`) and the command that helps, for the CLI and the TUI; `None`
 /// for any other error.
@@ -2386,15 +2421,33 @@ fn gui_command_error(code: &str, data: &Value) -> (String, Option<Hint>) {
                 title => format!("window {} {title:?}", field(window, "id")),
             };
             let lock = text(data, "lock");
-            let (why, hint) = match lock.as_str() {
-                "frozen" if host.is_empty() => (
-                    "its lane is frozen for inactivity",
-                    Some(Hint::command(["debug", "thaw", &text(data, "lane")])),
+            let waited = data
+                .get("waited_ms")
+                .and_then(Value::as_u64)
+                .map(|ms| ms.div_ceil(1000));
+            let (why, hint) = match (lock.as_str(), waited) {
+                // The command's input asked the lane to thaw, as a click in a
+                // viewer does. Here `debug thaw` thaws a local lane; a box's
+                // lane is the box's daemon's, and `gui ls` shows when its
+                // window takes input again.
+                ("frozen", Some(seconds)) => (
+                    format!(
+                        "its lane is frozen for inactivity and did not thaw within {seconds} seconds of the input"
+                    ),
+                    Some(if host.is_empty() {
+                        Hint::command(["debug", "thaw", &text(data, "lane")])
+                    } else {
+                        ls()
+                    }),
                 ),
-                "frozen" => ("its lane is frozen for inactivity", None),
-                "waiting" => ("its app is opening it again", None),
-                "resizing" => ("it is resizing", None),
-                _ => ("it takes no input now", Some(ls())),
+                ("waiting", _) => ("its app is opening it again".to_owned(), None),
+                // The command waited as long as the host keeps the lock.
+                ("resizing", Some(seconds)) => (
+                    format!("it was still resizing {seconds} seconds after the command asked"),
+                    Some(Hint("run the command again".to_owned())),
+                ),
+                ("resizing", None) => ("it is resizing".to_owned(), None),
+                _ => ("it takes no input now".to_owned(), Some(ls())),
             };
             (format!("{name} of {unit} is {lock}: {why}"), hint)
         }

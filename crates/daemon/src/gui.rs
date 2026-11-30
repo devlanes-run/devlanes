@@ -43,7 +43,7 @@ use devlanes_gui_proto::{
     Role, Token, X11Problem,
     ready::{CodecProblem, HostLine, MAX_READY_LINE, Ready, ReadyError, UnavailableReason},
 };
-use devlanes_proto::{GuiCodecProblem, GuiStatus, GuiX11Problem, RpcError};
+use devlanes_proto::{GuiCodecProblem, GuiStatus, GuiViewerProblem, GuiX11Problem, RpcError};
 use serde_json::{Value, json};
 use tokio::sync::{OnceCell, broadcast};
 
@@ -224,6 +224,8 @@ struct Facts {
     /// The unit is being restarted, so its host goes without telling viewers
     /// the service closed.
     restarting: bool,
+    /// Why auto-open's viewer of this run did not open its windows.
+    viewer: Option<GuiViewerProblem>,
 }
 
 /// A GUI service run's host as status and `debug why` read it.
@@ -262,11 +264,29 @@ impl GuiState {
             died: None,
             stderr: String::new(),
             restarting: false,
+            viewer: None,
         })))
     }
 
-    /// Marks the run as stopped for a restart: its host is stopped without
-    /// the unit's exit, so viewers wait for the next host.
+    /// Records why auto-open's viewer of this run did not open its windows.
+    pub(crate) fn viewer_failed(&self, problem: GuiViewerProblem) {
+        self.facts().viewer = Some(problem);
+    }
+
+    /// Whether the run says why auto-open's viewer did not open its windows.
+    pub(crate) fn has_viewer_problem(&self) -> bool {
+        self.facts().viewer.is_some()
+    }
+
+    /// Forgets why no viewer opened, once one runs; true when there was a
+    /// reason to forget.
+    pub(crate) fn viewer_runs(&self) -> bool {
+        self.facts().viewer.take().is_some()
+    }
+
+    /// Marks the run as stopped for a restart, of the unit or of the daemon:
+    /// its host is stopped without the unit's exit, so viewers wait for the
+    /// next host.
     pub(crate) fn restarting(&self) {
         self.facts().restarting = true;
     }
@@ -304,6 +324,7 @@ impl GuiState {
                 false => Vec::new(),
             },
             x11: facts.x11.clone().filter(|_| running),
+            viewer: facts.viewer.clone().filter(|_| running),
         }
     }
 

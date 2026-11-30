@@ -442,6 +442,25 @@ impl TestPatternHandle {
         }
     }
 
+    /// Changes `window`'s size as the app itself would (a restored size
+    /// right after opening), with no request to answer. No frame follows,
+    /// as from a backend that captures only watched windows; [`Self::redraw`]
+    /// sends one.
+    pub fn resize_by_app(&self, window: WindowId, size: Size) {
+        let mut pattern = lock(&self.shared);
+        let size = pattern.clamp(size);
+        let Some(win) = pattern.windows.get_mut(&window) else {
+            return;
+        };
+        win.info.size = size;
+        let info = win.info.clone();
+        pattern.emit(Event::WindowChanged(info));
+        pattern.emit(Event::Resized {
+            window,
+            answers: None,
+        });
+    }
+
     /// Redraws `window` with its counter one higher, as an animation would.
     pub fn redraw(&self, window: WindowId) {
         lock(&self.shared).redraw(window, None);

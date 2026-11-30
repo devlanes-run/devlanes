@@ -2,17 +2,24 @@
 //! sends reaches the window it picked, with the keys and text as written,
 //! and the steps refuse what the window cannot take.
 
+use std::sync::Arc;
 use std::time::Duration;
 
+use devlanes_gui_client::ClientOptions;
 use devlanes_gui_host::{
     Echo, ServeOptions, TestPattern, TestPatternOptions, serve, start_backend,
 };
-use devlanes_gui_proto::{Buttons, KeyCode, MAX_TEXT, Point, Size, WindowId};
+use devlanes_gui_proto::{
+    Buttons, KeyCode, LockState, MAX_TEXT, Point, Role, Size, Token, WindowId,
+};
 use devlanes_gui_tool::{After, ToolError, connect, parse_chord, write_png};
 use tokio::net::TcpListener;
 
 /// Longest the whole test may take.
 const PATIENCE: Duration = Duration::from_secs(60);
+
+/// The control token of the test hosts.
+const TOKEN: &str = "0123456789abcdef";
 
 /// Picks the second window by id, sends a click, text longer than one
 /// message, a chord and a resize to it, and reads the echoes. A click outside
@@ -135,6 +142,167 @@ async fn a_session_drives_the_window_it_picked() {
             key(ctrl, false),
         ]
     );
+    shutdown.cancel();
+    let _ = served.await;
+}
+
+/// A click into a frozen window wakes its lane, as a viewer's click does:
+/// the host reports the first input as activity and drops it, the daemon
+/// (here a stand-in that thaws on activity) thaws the lane, and the click
+/// then reaches the app once. A lane that stays frozen fails the step.
+#[tokio::test]
+async fn input_into_a_frozen_window_wakes_its_lane_first() {
+    for thaws in [true, false] {
+        let (backend, handle) = TestPattern::new(TestPatternOptions::default());
+        let running = start_backend(backend).await.expect("the pattern starts");
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let address = listener.local_addr().expect("address");
+        let mut options = ServeOptions::new("acme:desktop");
+        options.control_token = Some(Token::new(TOKEN));
+        let (activity, mut reported) = tokio::sync::mpsc::unbounded_channel();
+        options.on_activity = Some(Arc::new(move || {
+            let _ = activity.send(());
+        }));
+        let shutdown = options.shutdown.clone();
+        let served = tokio::spawn(serve(listener, running, options));
+
+        let work = async {
+            let control = ClientOptions::new(Role::Control, "daemon:1", "daemon")
+                .with_token(Token::new(TOKEN));
+            let (control, _events) = devlanes_gui_client::connect(address, control)
+                .await
+                .expect("control");
+            control.lane_frozen(true).expect("freeze");
+            // The freeze travels on another connection: a session welcomed
+            // before the host applied it sees the window unlocked.
+            let (mut session, window) = loop {
+                let session = connect(address, "test").await.expect("connect");
+                let window = session.window(None).expect("main window");
+                if window.lock == LockState::Frozen {
+                    break (session, window);
+                }
+                session.close();
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            };
+            // The daemon thaws the lane on the activity the host reports.
+            let daemon = tokio::spawn(async move {
+                if reported.recv().await.is_some() && thaws {
+                    control.lane_frozen(false).expect("thaw");
+                }
+                control
+            });
+            let clicked = session
+                .click(window.id, Point::new(30, 40), Buttons::LEFT, false)
+                .await;
+            session.close();
+            drop(daemon.await.expect("the daemon"));
+            clicked
+        };
+        let clicked = tokio::time::timeout(PATIENCE, work)
+            .await
+            .expect("the session finishes");
+        let presses = handle
+            .echoes()
+            .into_iter()
+            .filter(|echo| matches!(echo, Echo::Pressed { .. }))
+            .count();
+        if thaws {
+            assert_eq!(clicked.expect("the click"), After::Open);
+            assert_eq!(presses, 1, "the click reached the app once");
+        } else {
+            assert!(
+                matches!(clicked, Err(ToolError::StillFrozen)),
+                "{clicked:?}"
+            );
+            assert_eq!(presses, 0);
+        }
+        shutdown.cancel();
+        let _ = served.await;
+    }
+}
+
+/// A window resizing because its app chose a new size while a viewer
+/// streams it: a click from a session welcomed then waits for the host's
+/// next frame, which ends Resizing, and reaches the app; so does a click
+/// whose session saw the window unlocked and the lock come on after. A
+/// window that keeps resizing past the host's own bound fails the step.
+#[tokio::test]
+async fn input_into_a_resizing_window_waits_for_it() {
+    let (backend, handle) = TestPattern::new(TestPatternOptions::default());
+    let running = start_backend(backend).await.expect("the pattern starts");
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let address = listener.local_addr().expect("address");
+    let options = ServeOptions::new("acme:desktop");
+    let shutdown = options.shutdown.clone();
+    let served = tokio::spawn(serve(listener, running, options));
+    let window = handle.first_window();
+    let pressed = || {
+        handle
+            .echoes()
+            .into_iter()
+            .filter(|echo| matches!(echo, Echo::Pressed { .. }))
+            .count()
+    };
+    let at = Point::new(30, 30);
+
+    let work = async {
+        // A viewer streams the window and reads what comes.
+        let viewer = ClientOptions::new(Role::Viewer, "viewer:1", "viewer");
+        let (viewer, mut seen) = devlanes_gui_client::connect(address, viewer)
+            .await
+            .expect("a viewer");
+        tokio::spawn(async move { while seen.next().await.is_some() {} });
+
+        // Welcomed while the window resizes.
+        handle.resize_by_app(window, Size::new(300, 180));
+        let mut session = loop {
+            let session = connect(address, "test").await.expect("connect");
+            if session.window(None).expect("main window").lock == LockState::Resizing {
+                break session;
+            }
+            session.close();
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        };
+        let after = session
+            .click(window, at, Buttons::LEFT, false)
+            .await
+            .expect("the click");
+        assert_eq!(after, After::Open);
+        assert_eq!(pressed(), 1, "the click reached the app");
+
+        // Welcomed unlocked; the app resizes before the click.
+        handle.resize_by_app(window, Size::new(320, 200));
+        session
+            .click(window, at, Buttons::LEFT, false)
+            .await
+            .expect("the click");
+        assert_eq!(pressed(), 2, "the click after the lock reached the app");
+        session.close();
+
+        // An app that keeps resizing, with no frame: the step gives up.
+        handle.hold_frames(true);
+        let mut session = connect(address, "test").await.expect("connect");
+        let keep = tokio::spawn({
+            let handle = handle.clone();
+            async move {
+                for n in 0..20u32 {
+                    handle.resize_by_app(window, Size::new(300 + n, 180));
+                    tokio::time::sleep(Duration::from_millis(500)).await;
+                }
+            }
+        });
+        let refused = session.click(window, at, Buttons::LEFT, false).await;
+        assert!(
+            matches!(refused, Err(ToolError::StillResizing)),
+            "{refused:?}"
+        );
+        keep.abort();
+        session.close();
+        viewer.close();
+    };
+    tokio::time::timeout(PATIENCE, work)
+        .await
+        .expect("the steps finish");
     shutdown.cancel();
     let _ = served.await;
 }

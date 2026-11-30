@@ -31,6 +31,12 @@ use winit::event_loop::EventLoop;
 
 pub use link::UnitCheck;
 
+/// The exit code the connection's runtime ends the process with when the
+/// window thread has not ended 5 seconds after the viewer's end time (its
+/// service gone), so a stuck event loop tells itself apart from the
+/// ordinary end (0).
+pub const BACKSTOP_EXIT: i32 = 4;
+
 /// How often the viewer looks for a `devlanes gui open` asking for its windows.
 const SHOW_POLL: Duration = Duration::from_secs(1);
 
@@ -76,7 +82,9 @@ pub enum ViewerError {
 }
 
 /// Runs the viewer on this thread, which must be the main thread, until the
-/// service is gone or the process is ended.
+/// service is gone or the process is ended. When the window thread has not
+/// ended 5 seconds after the viewer's end time, the connection's runtime
+/// ends the process with [`BACKSTOP_EXIT`].
 pub fn run(options: Options) -> Result<(), ViewerError> {
     if !devlanes_gui_client::display::here() {
         return Err(ViewerError::NoDisplay);
@@ -148,6 +156,7 @@ pub fn run(options: Options) -> Result<(), ViewerError> {
     let viewer = model::Viewer::new(frame::Os::current(), options.focus, options.check.is_some());
     let mut app = app::App::new(viewer, to_link, frames, tell, runtime.handle().clone());
     let ran = event_loop.run_app(&mut app).map_err(ViewerError::EventLoop);
+    tracing::info!("the viewer's event loop returned");
     runtime.shutdown_timeout(Duration::from_secs(1));
     match app.error {
         Some(error) => Err(error),

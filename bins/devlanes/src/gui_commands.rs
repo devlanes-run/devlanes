@@ -137,11 +137,34 @@ async fn drive(
         .map_err(|error| tool_error(base, error))?;
     let mut data = base.clone();
     data["window"] = json!({"id": window.id.0, "title": window.title});
+    let locked = |lock: LockState| {
+        let mut error = base.clone();
+        error["window"] = json!({"id": window.id.0, "title": window.title});
+        error["lock"] = json!(lock_word(lock));
+        // Only the steps' own waits end in these two.
+        match lock {
+            LockState::Frozen => {
+                error["waited_ms"] = json!(devlanes_gui_tool::THAW_TIMEOUT.as_millis());
+            }
+            LockState::Resizing => {
+                error["waited_ms"] = json!(devlanes_gui_proto::RESIZE_TIMEOUT.as_millis());
+            }
+            _ => {}
+        }
+        RpcError::new("gui_window_locked", error, exit::FAILED)
+    };
     // The host drops input to a locked window, so it would not reach the app.
-    if !matches!(command, GuiCommand::Screenshot { .. }) && window.lock != LockState::Unlocked {
-        let mut error = data.clone();
-        error["lock"] = json!(lock_word(window.lock));
-        return Err(RpcError::new("gui_window_locked", error, exit::FAILED));
+    // A frozen one is woken by the session's step, as a viewer's click does,
+    // and one still resizing is waited for; the app is reopening a Waiting
+    // window, which may come back under another id, and the other states
+    // do not end by waiting.
+    if !matches!(command, GuiCommand::Screenshot { .. })
+        && !matches!(
+            window.lock,
+            LockState::Unlocked | LockState::Frozen | LockState::Resizing
+        )
+    {
+        return Err(locked(window.lock));
     }
     let id = window.id;
     let done = async {
@@ -215,7 +238,12 @@ async fn drive(
         };
         Ok::<_, ToolError>((GuiOutput::Input, None))
     };
-    let (output, frame) = done.await.map_err(|error| tool_error(base, error))?;
+    let (output, frame) = match done.await {
+        Ok(done) => done,
+        Err(ToolError::StillFrozen) => return Err(locked(LockState::Frozen)),
+        Err(ToolError::StillResizing) => return Err(locked(LockState::Resizing)),
+        Err(error) => return Err(tool_error(base, error)),
+    };
     Ok((output, data, frame))
 }
 
@@ -540,12 +568,28 @@ async fn ls(found: &Found, services: &[Service]) -> Value {
             "real_desktop": null,
             "unmirrored": service.unmirrored,
             "error": null,
+            "encoders": [],
             "windows": [],
         });
         if let Some(address) = service.address {
             match devlanes_gui_tool::connect(address, CLIENT_NAME).await {
                 Ok(session) => {
                     item["real_desktop"] = json!(session.real_desktop());
+                    // What the host can send; which one a viewer gets also
+                    // depends on its decoders, which its log names.
+                    item["encoders"] = json!(
+                        session
+                            .encoders()
+                            .iter()
+                            .map(|offer| json!({
+                                "codec": offer.codec.name().map_or_else(
+                                    || format!("codec {}", offer.codec.0),
+                                    str::to_owned,
+                                ),
+                                "hardware": offer.hardware,
+                            }))
+                            .collect::<Vec<_>>()
+                    );
                     item["windows"] = json!(
                         session
                             .windows()

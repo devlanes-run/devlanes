@@ -36,6 +36,10 @@ devlanes-sys-windows = { path = "../sys-windows", optional = true }
 
 [dev-dependencies]
 devlanes-gui-host = { path = "../gui-host" }
+# A client that decodes and acknowledges like a viewer, for the refinement
+# end to end.
+devlanes-gui-client = { path = "../gui-client" }
+tokio.workspace = true
 
 [target.'cfg(windows)'.dev-dependencies]
 # The timing example reads the process's CPU time.

@@ -34,6 +34,33 @@ pub const fn digit(digit: u8) -> Option<KeyCode> {
     }
 }
 
+/// The key that types `character` without Shift on a US layout: a letter of
+/// either case, a digit, or the punctuation of the main block (`` ` `` `-`
+/// `=` `[` `]` `\` `;` `'` `,` `.` `/`). `None` for anything else, including
+/// characters a US layout types only with Shift, such as `&`.
+pub const fn us_key(character: char) -> Option<KeyCode> {
+    if character.is_ascii_alphabetic() {
+        return letter(character as u8);
+    }
+    if character.is_ascii_digit() {
+        return digit(character as u8);
+    }
+    Some(match character {
+        '`' => BACKQUOTE,
+        '-' => MINUS,
+        '=' => EQUAL,
+        '[' => BRACKET_LEFT,
+        ']' => BRACKET_RIGHT,
+        '\\' => BACKSLASH,
+        ';' => SEMICOLON,
+        '\'' => QUOTE,
+        ',' => COMMA,
+        '.' => PERIOD,
+        '/' => SLASH,
+        _ => return None,
+    })
+}
+
 /// The function key F1 to F24, or `None` for any other number.
 pub const fn function(number: u8) -> Option<KeyCode> {
     match number {
@@ -201,5 +228,11 @@ mod tests {
         assert_eq!(function(25), None);
         assert_eq!(keypad_digit(b'1'), Some(KeyCode::keyboard(0x59)));
         assert_eq!(keypad_digit(b'0'), Some(KeyCode::keyboard(0x62)));
+        // US characters land on the keys that type them without Shift.
+        assert_eq!(us_key('Z'), letter(b'z'));
+        assert_eq!(us_key('0'), digit(b'0'));
+        assert_eq!(us_key(';'), Some(SEMICOLON));
+        assert_eq!(us_key('&'), None, "Shift+7 on a US layout");
+        assert_eq!(us_key('é'), None);
     }
 }

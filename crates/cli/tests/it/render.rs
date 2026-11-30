@@ -1133,6 +1133,37 @@ fn gui_libraries_and_x11_are_worded() {
         ),
         "{no_dir}"
     );
+
+    // Auto-open's viewer did not open the windows: the reason and the
+    // command that does, with the unit's label.
+    let note = "gui: its windows did not open by themselves: ";
+    for (viewer, why) in [
+        (
+            json!({"reason": "no_desktop_session"}),
+            "the daemon runs outside the desktop session, such as over SSH or as a service; run devlanes gui open acme@2:desktop from a terminal on the desktop",
+        ),
+        (
+            json!({"reason": "no_display"}),
+            "the daemon has no display (DISPLAY and WAYLAND_DISPLAY were not set where it started); run devlanes gui open acme@2:desktop from a desktop terminal",
+        ),
+        (
+            json!({"reason": "exited", "exit_code": 1, "log": "/home/u/.devlanes/logs/v.log"}),
+            "the viewer ended at once with code 1; its log /home/u/.devlanes/logs/v.log says why; devlanes gui open acme@2:desktop tries again",
+        ),
+        (
+            json!({"reason": "not_started", "message": "access denied"}),
+            "the viewer did not start (access denied); devlanes gui open acme@2:desktop tries again",
+        ),
+    ] {
+        let says = format!("{note}{why}");
+        let mut desktop = unit("desktop", "ready");
+        desktop["gui"] = json!({"host": "running", "real_desktop": false, "viewer": viewer});
+        let status = render_text(
+            Method::Status,
+            &json!({"items": [lane(Some(2), "main", "running", vec![desktop])], "truncated": false, "next_cursor": null}),
+        );
+        assert!(status.contains(&says), "{status}");
+    }
 }
 
 /// Windows facts: an elevated daemon or terminal and a terminal job that kills

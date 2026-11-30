@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use devlanes_gui_client::{Client, ClientError, ClientOptions, DecodedFrame, Event, connect};
-use devlanes_gui_proto::{CodecId, RECONNECT_AFTER, WindowId, WindowInfo};
+use devlanes_gui_proto::{CodecId, CodecOffer, RECONNECT_AFTER, WindowId, WindowInfo};
 use tokio::sync::mpsc;
 
 use crate::model::{Check, Out};
@@ -185,6 +185,14 @@ pub async fn run(
         };
         first = false;
         backoff.connected(Instant::now());
+        // The codec of each window follows from these, and the client says
+        // which one each window decodes with once its first frame came.
+        let decoders: Vec<CodecOffer> = options.decoders.iter().map(|d| d.offer()).collect();
+        tracing::info!(
+            encoders = %offers(&client.welcome().encoders),
+            decoders = %offers(&decoders),
+            "connected to the GUI host"
+        );
         if !tell(FromLink::Connected(client.welcome().windows.clone())) {
             return;
         }
@@ -205,7 +213,10 @@ pub async fn run(
                         tracing::info!(%error, "the GUI connection closed");
                         break;
                     }
-                    Some(Event::Closed(None)) | None => break,
+                    Some(Event::Closed(None)) | None => {
+                        tracing::info!("the GUI host closed the connection");
+                        break;
+                    }
                     // The protocol has no way to change codecs on a live
                     // connection, so the viewer dials again without the
                     // decoder; `raw`, which every host has, always stays.
@@ -254,6 +265,25 @@ pub async fn run(
     }
 }
 
+/// `offers` for a log line: `h264 (hardware), raw (software)`.
+fn offers(offers: &[CodecOffer]) -> String {
+    let named: Vec<String> = offers
+        .iter()
+        .map(|offer| {
+            let kind = if offer.hardware {
+                "hardware"
+            } else {
+                "software"
+            };
+            match offer.codec.name() {
+                Some(name) => format!("{name} ({kind})"),
+                None => format!("codec {} ({kind})", offer.codec.0),
+            }
+        })
+        .collect();
+    named.join(", ")
+}
+
 /// Waits `delay` while handling what the viewer asks with no connection.
 /// False when the viewer is gone.
 async fn wait(
@@ -288,7 +318,10 @@ async fn wait(
 /// to go, the rest is done.
 fn idle(out: Out, tell: &Tell, check: &Option<UnitCheck>, reconnect: &mut bool) {
     match out {
-        Out::StopReconnecting => *reconnect = false,
+        Out::StopReconnecting => {
+            *reconnect = false;
+            tokio::spawn(backstop());
+        }
         Out::CheckUnit => start_check(tell, check),
         _ => {}
     }
@@ -318,6 +351,20 @@ fn apply(client: &Client, out: Out, tell: &Tell, check: &Option<UnitCheck>, reco
     }
 }
 
+/// How long after its end time a viewer whose service is gone may still run
+/// before the connection's runtime ends the process.
+const BACKSTOP: Duration = Duration::from_secs(5);
+
+/// Ends the process with [`crate::BACKSTOP_EXIT`] when the window thread did
+/// not end the viewer [`BACKSTOP`] after the end time
+/// [`crate::model::CLOSED_LINGER`] set, so a stuck event loop cannot keep
+/// the one-viewer lock.
+async fn backstop() {
+    tokio::time::sleep(crate::model::CLOSED_LINGER + BACKSTOP).await;
+    tracing::warn!("the viewer did not end after its service was gone; ending the process");
+    std::process::exit(crate::BACKSTOP_EXIT);
+}
+
 /// Runs the unit check in the background and reports its answer.
 fn start_check(tell: &Tell, check: &Option<UnitCheck>) {
     let tell = tell.clone();
@@ -327,6 +374,7 @@ fn start_check(tell: &Tell, check: &Option<UnitCheck>) {
             Some(check) => unit_check(&check).await,
             None => Check::Unknown,
         };
+        tracing::info!(?answer, "asked the daemon whether the GUI service runs");
         tell(FromLink::UnitChecked(answer));
     });
 }

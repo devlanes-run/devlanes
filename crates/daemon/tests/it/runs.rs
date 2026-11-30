@@ -6,7 +6,7 @@ use std::time::Duration;
 
 #[cfg(unix)]
 use devlanes_daemon::{
-    Engine, EngineOptions, Handler,
+    Engine, Handler,
     integrations::{CoreRunner, Integrations},
 };
 #[cfg(unix)]
@@ -125,7 +125,7 @@ async fn a_pipe_task_shows_its_output_right_away() {
         let integ = Integrations::with_runner(Arc::new(CoreRunner(
             devlanes_runner_pty::PtyRunner::default(),
         )));
-        let mut options = EngineOptions::new(&home, home.join("d.sock"));
+        let mut options = crate::engine_options(&home);
         options.watch = false;
         let engine = Engine::new(options, store, integ, CancellationToken::new());
         engine.reconcile().await.expect("reconcile");

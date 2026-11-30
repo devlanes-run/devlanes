@@ -4958,14 +4958,26 @@ impl Inner {
     /// explicit shutdown) each lane with live units first runs its `lane.stop`
     /// tasks, as a whole-lane stop does, until `hooks` fires. Returns the
     /// stopped units (`{lane, unit}`) and the task results. Reports the
-    /// `thaw`, `tasks` and `units` steps of `steps`.
+    /// `thaw`, `tasks` and `units` steps of `steps`. For a `restart` (an
+    /// update's included) GUI hosts stop as for a unit restart, without
+    /// telling viewers the service closed: the next daemon brings the lanes
+    /// back, and viewers reconnect to the next hosts.
     pub(crate) async fn stop_everything(
         self: &Arc<Self>,
         hooks: Option<&CancellationToken>,
         steps: &StopSteps<'_>,
+        restart: bool,
     ) -> (Vec<Value>, Vec<Value>) {
         let lanes = self.all_lanes();
         let _ops = self.lock_lanes(&lanes).await;
+        if restart {
+            for (_, lane) in &lanes {
+                let st = lane.st();
+                for gui in st.units().values().filter_map(|rec| rec.gui.as_ref()) {
+                    gui.restarting();
+                }
+            }
+        }
         let idle = lanes
             .iter()
             .filter(|(_, lane)| lane.st().power.is_some())

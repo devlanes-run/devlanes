@@ -38,7 +38,7 @@ use std::{
 };
 
 use devlanes_daemon::{
-    Engine, EngineOptions, Handler, Options, Server, Session,
+    Engine, Handler, Options, Server, Session,
     integrations::{
         Integrations, RemoteConnector, RemotePrompt, RemotePrompter, RemoteTransport, RouteEntry,
         RouteSink, RouteStatus,
@@ -126,7 +126,7 @@ async fn engine_full(
     }
     std::fs::create_dir_all(home).expect("home");
     let store = Store::open(home.join("state.db")).await.expect("store");
-    let mut options = EngineOptions::new(home, home.join("d.sock"));
+    let mut options = crate::engine_options(home);
     options.watch = false;
     options.start_timeout = Duration::from_secs(10);
     options.user.ports.range = ports.into();

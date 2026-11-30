@@ -16,8 +16,8 @@ use std::time::Duration;
 use devlanes_gui_client::{Client, ClientError, ClientOptions, Event, Events};
 use devlanes_gui_codec::Frame;
 use devlanes_gui_proto::{
-    Buttons, LockState, MAX_DIMENSION, MAX_TEXT, Point, Size, Wheel, WheelUnit, WindowId,
-    WindowInfo, WindowKind,
+    Buttons, CodecOffer, LockState, MAX_DIMENSION, MAX_TEXT, Point, RESIZE_TIMEOUT, Size, Wheel,
+    WheelUnit, WindowId, WindowInfo, WindowKind,
 };
 
 pub use keys::{Chord, KeyError, known_names, parse_chord};
@@ -30,6 +30,10 @@ pub const STEP_TIMEOUT: Duration = Duration::from_secs(15);
 /// How long to wait before the one retry of a screenshot the host answered
 /// with `Failed`, which it does while it encodes too many at once.
 const RETRY_AFTER: Duration = Duration::from_millis(150);
+
+/// How long a frozen window's lane has to wake after the input that asks it
+/// to, which the daemon (the box's, for a box lane) does on the host's report.
+pub const THAW_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Why a command could not do what it was asked.
 #[derive(Debug, thiserror::Error)]
@@ -76,6 +80,14 @@ pub enum ToolError {
         /// The largest side.
         max: u32,
     },
+    /// The window's lane is frozen and did not wake within
+    /// [`THAW_TIMEOUT`] of the input that asked it to.
+    #[error("the window's lane is frozen and did not wake")]
+    StillFrozen,
+    /// The window was still resizing [`RESIZE_TIMEOUT`] after the step
+    /// asked for a frame.
+    #[error("the window was still resizing")]
+    StillResizing,
     /// The host closed the connection while a step waited.
     #[error("the GUI host closed the connection")]
     Closed,
@@ -139,6 +151,12 @@ impl Session {
         self.client.welcome().real_desktop
     }
 
+    /// The encoders the host has, in its order; a viewer streams each window
+    /// in the first of them it can decode that takes the window's size.
+    pub fn encoders(&self) -> &[CodecOffer] {
+        &self.client.welcome().encoders
+    }
+
     /// The windows the host has open, as of the last step.
     pub fn windows(&self) -> &[WindowInfo] {
         &self.windows
@@ -174,6 +192,7 @@ impl Session {
         double: bool,
     ) -> Result<After, ToolError> {
         self.inside(window, at)?;
+        self.ready(window).await?;
         self.client.click(window, at, button)?;
         if double {
             self.client.click(window, at, button)?;
@@ -187,7 +206,7 @@ impl Session {
     /// arrive in the same instant as the click that focused a field, and that
     /// click may have come from the command just before.
     pub async fn type_text(&mut self, window: WindowId, text: &str) -> Result<After, ToolError> {
-        self.sync().await?;
+        self.ready(window).await?;
         for piece in pieces(text, MAX_TEXT) {
             self.client.text(window, piece)?;
         }
@@ -197,7 +216,7 @@ impl Session {
     /// Presses each chord in turn: its keys down in order, then up in
     /// reverse. Waits for a frame first, as [`Session::type_text`] does.
     pub async fn keys(&mut self, window: WindowId, chords: &[Chord]) -> Result<After, ToolError> {
-        self.sync().await?;
+        self.ready(window).await?;
         for chord in chords {
             for key in &chord.keys {
                 self.client.key(window, *key, true)?;
@@ -219,6 +238,7 @@ impl Session {
         dy: f32,
     ) -> Result<After, ToolError> {
         self.inside(window, at)?;
+        self.ready(window).await?;
         self.client.wheel(Wheel {
             window,
             position: at,
@@ -251,6 +271,7 @@ impl Session {
         if !size.is_valid() {
             return Err(ToolError::TooLarge { max: MAX_DIMENSION });
         }
+        self.wake(window).await?;
         let request = self.client.resize(window, size)?;
         self.resized.push(window);
         let events = &mut self.events;
@@ -303,24 +324,85 @@ impl Session {
     /// became of `window` meanwhile.
     async fn finish(&mut self, window: WindowId) -> Result<After, ToolError> {
         self.sync().await?;
-        // What the host said before it answered the sync is queued already,
-        // so it is read without waiting (a zero timeout polls once).
-        while let Ok(Some(event)) = tokio::time::timeout(Duration::ZERO, self.events.next()).await {
-            track(&mut self.windows, event);
-        }
+        self.take_events().await;
         if !self.windows.iter().any(|info| info.id == window) {
             return Ok(After::Closed);
         }
-        Ok(match self.client.lock_state(window) {
+        Ok(match self.lock(window) {
             None => After::Closed,
             Some(LockState::Unlocked) => After::Open,
-            // The client shows a window this session resized as Resizing until
-            // it sees a frame, which a tool never streams. The sync waited for
-            // the host's frame after the resize, so the host has ended it.
-            Some(LockState::Resizing) if self.resized.contains(&window) => After::Open,
             Some(LockState::Closed) => After::Closed,
             Some(lock) => After::Locked(lock),
         })
+    }
+
+    /// Reads what the host said so far without waiting: what it sent before
+    /// it answered a sync is queued already (a zero timeout polls once).
+    async fn take_events(&mut self) {
+        while let Ok(Some(event)) = tokio::time::timeout(Duration::ZERO, self.events.next()).await {
+            track(&mut self.windows, event);
+        }
+    }
+
+    /// `window`'s lock state as the host has it. The client shows a window
+    /// this session resized as Resizing until it sees a frame, which a tool
+    /// never streams; the sync after the resize waited for the host's frame,
+    /// which ended it there.
+    fn lock(&self, window: WindowId) -> Option<LockState> {
+        match self.client.lock_state(window) {
+            Some(LockState::Resizing) if self.resized.contains(&window) => {
+                Some(LockState::Unlocked)
+            }
+            lock => lock,
+        }
+    }
+
+    /// Readies `window` for input: wakes a frozen lane ([`Session::wake`]),
+    /// then waits for a frame, which also makes the host end a Resizing
+    /// that nobody streams and tells the session of a lock that came on
+    /// since the welcome, and waits up to [`RESIZE_TIMEOUT`] (the longest
+    /// the host keeps Resizing) for a window still resizing.
+    /// [`ToolError::StillResizing`] when it does not end. The wait for a
+    /// frame also keeps toolkits from dropping keys sent in the same instant
+    /// as a click that focused a field.
+    async fn ready(&mut self, window: WindowId) -> Result<(), ToolError> {
+        self.wake(window).await?;
+        self.sync().await?;
+        self.take_events().await;
+        let deadline = tokio::time::Instant::now() + RESIZE_TIMEOUT;
+        while self.lock(window) == Some(LockState::Resizing) {
+            match tokio::time::timeout_at(deadline, self.events.next()).await {
+                Err(_) => return Err(ToolError::StillResizing),
+                Ok(Some(Event::Closed(Some(error)))) => return Err(error.into()),
+                Ok(Some(Event::Closed(None)) | None) => return Err(ToolError::Closed),
+                Ok(Some(event)) => track(&mut self.windows, event),
+            }
+        }
+        Ok(())
+    }
+
+    /// Wakes the lane of `window` when the window is frozen, as a click in a
+    /// viewer does: the host drops input to a locked window but reports it
+    /// as lane activity, so one input goes first, then the session waits up
+    /// to [`THAW_TIMEOUT`] for the window to leave Frozen. That input is a
+    /// pointer-left notice, not the step's own input, which would reach the
+    /// app twice if the lane thawed before it arrived, and whose key
+    /// releases go through to a locked app.
+    async fn wake(&mut self, window: WindowId) -> Result<(), ToolError> {
+        if self.client.lock_state(window) != Some(LockState::Frozen) {
+            return Ok(());
+        }
+        self.client.pointer_left(window)?;
+        let deadline = tokio::time::Instant::now() + THAW_TIMEOUT;
+        while self.client.lock_state(window) == Some(LockState::Frozen) {
+            match tokio::time::timeout_at(deadline, self.events.next()).await {
+                Err(_) => return Err(ToolError::StillFrozen),
+                Ok(Some(Event::Closed(Some(error)))) => return Err(error.into()),
+                Ok(Some(Event::Closed(None)) | None) => return Err(ToolError::Closed),
+                Ok(Some(event)) => track(&mut self.windows, event),
+            }
+        }
+        Ok(())
     }
 
     /// Waits until the host applied what this session sent.

@@ -11,16 +11,17 @@
 //!
 //! Keys go out as typed text where they type a character and as physical
 //! keys otherwise ([`Viewer::key`]), so a layout other than the host's types
-//! what its user sees on the keys, and shortcuts keep their positions. The
-//! host inserts text exactly as given, whatever modifiers the viewer holds.
+//! what its user sees on the keys, and shortcuts go by the label of their
+//! key. The host inserts text exactly as given, whatever modifiers the
+//! viewer holds.
 
 use std::time::{Duration, Instant};
 
 use devlanes_gui_client::Event;
 use devlanes_gui_codec::Frame;
 use devlanes_gui_proto::{
-    Buttons, CursorShape, KeyCode, LockState, Point, Pointer, Size, Wheel, WheelUnit, WindowId,
-    WindowInfo, WindowKind, keys,
+    Buttons, CursorShape, KeyCode, LockState, MAX_DIMENSION, Point, Pointer, Size, Wheel,
+    WheelUnit, WindowId, WindowInfo, WindowKind, keys,
 };
 
 use crate::frame::{self, CloseAction, Decoration, Drag, Os};
@@ -143,6 +144,10 @@ pub struct KeyInput {
     pub repeat: bool,
     /// The text the press types with the local layout and modifiers.
     pub text: Option<String>,
+    /// The character the key types with the local layout and no modifier,
+    /// which names it in a shortcut (`z` for the key at W's place on AZERTY,
+    /// `m` for the one at `;`'s); see [`crate::input::label`].
+    pub label: Option<char>,
     /// A dead key, whose character comes with the next press.
     pub dead: bool,
     /// For a keypad key, the navigation key its local meaning names (keypad
@@ -219,6 +224,20 @@ struct Win {
     pointer: Option<Point>,
     /// Since when the window shows Closed.
     closed_since: Option<Instant>,
+    /// It showed Waiting for the app since it was last Unlocked: once Closed,
+    /// the app closed it while the service runs.
+    waited: bool,
+}
+
+/// Whether a window showed Waiting since it was last Unlocked, after it
+/// showed `state`, when it had before (`before`). Other states between
+/// (Reconnecting while the link was silent, say) keep what it was.
+fn waited(before: bool, state: LockState) -> bool {
+    match state {
+        LockState::Waiting => true,
+        LockState::Unlocked => false,
+        _ => before,
+    }
 }
 
 /// The viewer's state and decisions.
@@ -350,6 +369,7 @@ impl Viewer {
     fn take_over(&mut self, index: usize, info: WindowInfo, now: Instant, ui: &mut impl Windows) {
         let win = &mut self.windows[index];
         let size = win.resize.reconnected(info.size, now);
+        win.waited = waited(win.waited, info.lock);
         win.lock = info.lock;
         win.closed_since = None;
         win.info = info;
@@ -385,6 +405,7 @@ impl Viewer {
             texted: Vec::new(),
             pointer: None,
             closed_since: None,
+            waited: false,
             info,
         });
         if !hidden {
@@ -435,6 +456,17 @@ impl Viewer {
                     if win.open {
                         ui.close(win.local);
                     }
+                    // The app closed it while the service runs: the host
+                    // showed it Waiting for the app's next window, then
+                    // Closed, then removed it. Without windows left, the
+                    // viewer waits for the app's next one. A window of a
+                    // stopped service goes Closed without Waiting first, and
+                    // its removal (an app ending after its unit's exit) does
+                    // not undo the service's end.
+                    if win.waited {
+                        self.closed_by_host = !self.windows.is_empty()
+                            && self.windows.iter().all(|win| win.lock == LockState::Closed);
+                    }
                 }
             }
             Event::Frame(decoded) => {
@@ -448,8 +480,10 @@ impl Viewer {
             }
             Event::Lock { window, state } => {
                 if let Some(index) = self.index_of(window) {
-                    self.windows[index].lock = state;
-                    self.windows[index].resize.client_reported();
+                    let win = &mut self.windows[index];
+                    win.waited = waited(win.waited, state);
+                    win.lock = state;
+                    win.resize.client_reported();
                 }
                 // Remembered, since windows that showed Closed go away
                 // before the connection ends.
@@ -536,7 +570,7 @@ impl Viewer {
             return;
         }
         if self.closed_by_host {
-            self.over(now);
+            self.over(now, "the host showed every window Closed");
         } else {
             self.link = Link::Down;
             self.check_at = self.can_check.then_some(now + CHECK_AFTER);
@@ -565,7 +599,11 @@ impl Viewer {
             Check::Unknown => false,
         };
         if gone {
-            self.over(now);
+            let cause = match check {
+                Check::Gone => "the daemon says the service no longer runs",
+                _ => "the daemon stayed away",
+            };
+            self.over(now, cause);
             self.redraw_changed(now, ui);
         } else {
             self.check_at = Some(now + CHECK_AFTER);
@@ -573,8 +611,10 @@ impl Viewer {
     }
 
     /// The service is gone: every window shows Closed, nothing reconnects,
-    /// and the viewer ends after [`CLOSED_LINGER`].
-    fn over(&mut self, now: Instant) {
+    /// and the viewer ends after [`CLOSED_LINGER`]; `cause` says why, in the
+    /// log.
+    fn over(&mut self, now: Instant, cause: &str) {
+        tracing::info!(cause, "the GUI service is gone; the viewer ends shortly");
         self.link = Link::Over;
         self.check_at = None;
         self.end_at = Some(now + CLOSED_LINGER);
@@ -625,10 +665,22 @@ impl Viewer {
         }
     }
 
-    /// `local` reports its size.
+    /// `local` reports its size. A side past the protocol's
+    /// [`MAX_DIMENSION`] is cut to it, and the local window is given the cut
+    /// size, so it shows what the app is asked for. A zero side is a
+    /// minimized window, which asks the app for nothing.
     pub fn resized(&mut self, local: LocalId, size: Size, now: Instant, ui: &mut impl Windows) {
-        if let Some(index) = self.index_of_local(local) {
-            self.windows[index].resize.local(size, now);
+        if let Some(index) = self.index_of_local(local)
+            && size.is_nonzero()
+        {
+            let cut = Size::new(
+                size.width.min(MAX_DIMENSION),
+                size.height.min(MAX_DIMENSION),
+            );
+            if cut != size {
+                ui.set_size(local, cut);
+            }
+            self.windows[index].resize.local(cut, now);
             ui.redraw(local);
         }
         self.redraw_changed(now, ui);
@@ -808,18 +860,23 @@ impl Viewer {
     ///
     /// A press that types a character with the local layout goes out as that
     /// text, and its release not at all; a repeat of it repeats the text.
-    /// Shortcuts stay physical keys, so they keep their positions: presses
-    /// with Control without Alt (Control with Alt is AltGr on Windows), with
-    /// Super or Command, and on Windows and Linux with Alt without Control
-    /// (menu mnemonics; Option types characters on macOS). A key keeps the
-    /// way its press went out until its release, whatever the modifiers do
-    /// meanwhile. Space and keys that type nothing go out as physical keys,
-    /// a keypad key that types nothing as the navigation key it means; the
-    /// app repeats a held one itself. Caps Lock and Num Lock stay local: text
+    /// Shortcuts go as physical keys: presses with Control without Alt
+    /// (Control with Alt is AltGr on Windows), with Super or Command, and on
+    /// Windows and Linux with Alt without Control (menu mnemonics; Option
+    /// types characters on macOS). One whose key types a Latin letter, or a
+    /// mark a US layout types without Shift ([`crate::input::label`]), goes
+    /// as the US key that types it; any other keeps its position. A code
+    /// another held key sends already makes the press go by its position,
+    /// or, held too, drops it and its release. A key keeps the way its press
+    /// went out until its release, whatever the modifiers do meanwhile.
+    /// Space and keys that type nothing go out as physical keys, a keypad
+    /// key that types nothing as the navigation key it means; the app
+    /// repeats a held one itself. Caps Lock and Num Lock stay local: text
     /// already has their effect, and the host types text as given. A dead
-    /// key sends nothing; its character comes as the text of the next press.
-    /// Presses go out only while the window is unlocked; releases of held
-    /// keys always do.
+    /// key sends nothing, its character coming as the text of the next
+    /// press, unless a shortcut modifier is held: then it goes by its
+    /// position. Presses go out only while the window is unlocked; releases
+    /// of held keys always do.
     pub fn key(&mut self, local: LocalId, input: KeyInput, modifiers: Modifiers, now: Instant) {
         let Some(index) = self.index_of_local(local) else {
             return;
@@ -855,7 +912,10 @@ impl Viewer {
         {
             return;
         }
-        if self.shown(&self.windows[index], now) != LockState::Unlocked || input.dead {
+        let shortcut = self.is_shortcut(modifiers);
+        // Nothing is composed inside a shortcut: there a dead key is a key.
+        if self.shown(&self.windows[index], now) != LockState::Unlocked || (input.dead && !shortcut)
+        {
             return;
         }
         let text = self.text_of(&input, modifiers);
@@ -870,15 +930,39 @@ impl Viewer {
         if input.repeat || win.texted.contains(&code) {
             return;
         }
-        let sent = input.navigation.unwrap_or(code);
+        // A shortcut is named by what its key types, as the app's menus name
+        // it: the US key that types that without Shift, since the host types
+        // physical keys through a US layout. Any other key, a dead key
+        // included, keeps its position. A code another key holds already is
+        // not sent twice: the press goes by its position, or, when that is
+        // held too, not at all (nor its release).
+        let position = input.navigation.unwrap_or(code);
+        let labelled = input
+            .label
+            .filter(|_| shortcut && !input.dead)
+            .and_then(keys::us_key);
+        let held = |sent: KeyCode| win.keys.iter().any(|(_, other)| *other == sent);
+        let sent = match labelled {
+            Some(letter) if !held(letter) => letter,
+            _ if !held(position) => position,
+            _ => return,
+        };
         win.keys.push((code, sent));
         self.out.push(Out::Key(window, sent, true));
     }
 
+    /// Whether a press with `modifiers` is a shortcut: Control without Alt
+    /// (Control with Alt is AltGr on Windows), Super or Command, and on
+    /// Windows and Linux Alt without Control (menu mnemonics; Option types
+    /// characters on macOS).
+    fn is_shortcut(&self, modifiers: Modifiers) -> bool {
+        let mnemonic = modifiers.alt && !modifiers.ctrl && self.os != Os::Mac;
+        (modifiers.ctrl && !modifiers.alt) || modifiers.meta || mnemonic
+    }
+
     /// The text a press sends, or `None` when it goes as a physical key.
     fn text_of(&self, input: &KeyInput, modifiers: Modifiers) -> Option<String> {
-        let mnemonic = modifiers.alt && !modifiers.ctrl && self.os != Os::Mac;
-        let shortcut = (modifiers.ctrl && !modifiers.alt) || modifiers.meta || mnemonic;
+        let shortcut = self.is_shortcut(modifiers);
         input.text.clone().filter(|text| {
             !shortcut && !text.is_empty() && text != " " && !text.chars().any(char::is_control)
         })
@@ -898,6 +982,7 @@ impl Viewer {
             self.out.push(Out::CheckUnit);
         }
         if self.end_at.is_some_and(|at| now >= at) {
+            tracing::info!("the end timer fired; the viewer exits");
             self.end_at = None;
             for win in &mut self.windows {
                 if win.open {

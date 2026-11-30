@@ -1776,11 +1776,13 @@ name = "devlanes-gui-codec"
 version = "0.1.0"
 dependencies = [
  "bytes",
+ "devlanes-gui-client",
  "devlanes-gui-host",
  "devlanes-gui-proto",
  "devlanes-sys",
  "devlanes-sys-windows",
  "thiserror 2.0.21",
+ "tokio",
  "zstd",
 ]
 

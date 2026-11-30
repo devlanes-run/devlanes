@@ -184,6 +184,67 @@ pub fn navigation(key: Physical, logical: &Key) -> Option<KeyCode> {
     })
 }
 
+/// For a key of the letter or punctuation block, the character it types
+/// without modifiers (`unmodified`, winit's key without any), lowercased
+/// when it is a Latin letter: what the key is called in a shortcut,
+/// wherever the layout put it (AZERTY's M sits where US has `;`, Dvorak's
+/// `'` where US has Q). The model sends the US key that types it without
+/// Shift ([`devlanes_gui_proto::keys::us_key`]) and keeps the position for
+/// any other character. `None` for the digit row on every layout (AZERTY's
+/// 4 and 6 type `'` and `-`) and for keys that type nothing.
+pub fn label(key: Physical, unmodified: &Key) -> Option<char> {
+    use Physical as P;
+    let block_key = matches!(
+        key,
+        P::KeyA
+            | P::KeyB
+            | P::KeyC
+            | P::KeyD
+            | P::KeyE
+            | P::KeyF
+            | P::KeyG
+            | P::KeyH
+            | P::KeyI
+            | P::KeyJ
+            | P::KeyK
+            | P::KeyL
+            | P::KeyM
+            | P::KeyN
+            | P::KeyO
+            | P::KeyP
+            | P::KeyQ
+            | P::KeyR
+            | P::KeyS
+            | P::KeyT
+            | P::KeyU
+            | P::KeyV
+            | P::KeyW
+            | P::KeyX
+            | P::KeyY
+            | P::KeyZ
+            | P::Minus
+            | P::Equal
+            | P::BracketLeft
+            | P::BracketRight
+            | P::Backslash
+            | P::Semicolon
+            | P::Quote
+            | P::Backquote
+            | P::Comma
+            | P::Period
+            | P::Slash
+            | P::IntlBackslash
+    );
+    let Key::Character(text) = unmodified else {
+        return None;
+    };
+    let mut chars = text.chars();
+    match (block_key, chars.next(), chars.next()) {
+        (true, Some(c), None) => Some(c.to_ascii_lowercase()),
+        _ => None,
+    }
+}
+
 /// Whether `key` is a modifier, whose press the OS reports again when a
 /// window gains focus with it held, so a Control held while clicking into
 /// the viewer reaches the app.
@@ -232,6 +293,19 @@ pub fn wheel(delta: MouseScrollDelta) -> Option<(f32, f32, WheelUnit)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Only the letter and punctuation block has labels, so a shortcut on
+    /// the digit row, the keypad or Space keeps its key (Ctrl with keypad
+    /// minus is not Ctrl+Minus).
+    #[test]
+    fn only_the_letter_and_punctuation_block_has_labels() {
+        use Physical as P;
+        let character = |text: &str| Key::Character(text.into());
+        // AZERTY's 6 types -, a US key of its own.
+        assert_eq!(label(P::Digit6, &character("-")), None);
+        assert_eq!(label(P::NumpadSubtract, &character("-")), None);
+        assert_eq!(label(P::Space, &character(" ")), None);
+    }
 
     /// The viewer and `devlanes gui key` send the same code for the same key:
     /// winit names keys by their US-layout position, as the tool's key names

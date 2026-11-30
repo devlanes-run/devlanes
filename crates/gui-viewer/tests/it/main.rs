@@ -9,6 +9,7 @@ use devlanes_gui_proto::{
     WindowInfo, WindowKind, keys,
 };
 use devlanes_gui_viewer::frame::{Drag, Os};
+use devlanes_gui_viewer::input;
 use devlanes_gui_viewer::model::{
     CHECK_AFTER, CLOSED_LINGER, Check, DAEMON_AWAY, KeyInput, LocalId, Modifiers, Out, Spec,
     Viewer, Windows,
@@ -120,6 +121,7 @@ fn key_press(code: KeyCode, text: Option<&str>) -> KeyInput {
         pressed: true,
         repeat: false,
         text: text.map(str::to_owned),
+        label: None,
         dead: false,
         navigation: None,
     }
@@ -300,6 +302,71 @@ fn the_viewer_ends_when_the_service_is_gone() {
     );
 }
 
+/// An app that closes its last window while the service runs (the host
+/// shows it Waiting, then Closed, then removes it) leaves a viewer that stays
+/// connected and opens the next window the app opens; a restart of the
+/// service then reconnects and shows the new host's window, where it used to
+/// count as the service's end.
+#[test]
+fn a_viewer_whose_app_closed_its_last_window_waits_for_the_next() {
+    let t0 = Instant::now();
+    let (mut viewer, mut ui, main) = one_window(Os::Windows, true);
+    viewer.event(lock(LockState::Waiting), t0, &mut ui);
+    viewer.event(lock(LockState::Closed), at(t0, 5000), &mut ui);
+    viewer.event(Event::WindowRemoved(WindowId(1)), at(t0, 5000), &mut ui);
+    assert_eq!(ui.take(), [Call::Close(main)]);
+    viewer.tick(at(t0, 9000), &mut ui);
+    assert_eq!(ui.take(), [], "no exit while the service runs");
+
+    // The app opens its main window later, as after a splash window.
+    viewer.event(
+        Event::WindowAdded(window(2, "later")),
+        at(t0, 10_000),
+        &mut ui,
+    );
+    let [Call::Open(later, _)] = ui.take()[..] else {
+        panic!("the next window opens");
+    };
+
+    // The app closes that one too, and the service restarts: its new host
+    // is dialed again and its window opens.
+    let restart = at(t0, 20_000);
+    // A silent link shows Reconnecting during the app's grace.
+    for state in [
+        LockState::Waiting,
+        LockState::Reconnecting,
+        LockState::Closed,
+    ] {
+        viewer.event(
+            Event::Lock {
+                window: WindowId(2),
+                state,
+            },
+            restart,
+            &mut ui,
+        );
+    }
+    viewer.event(Event::WindowRemoved(WindowId(2)), restart, &mut ui);
+    assert_eq!(ui.take(), [Call::Close(later)]);
+    viewer.disconnected(restart, &mut ui);
+    assert_eq!(viewer.take_out(), [], "it keeps reconnecting");
+    viewer.tick(restart + CLOSED_LINGER, &mut ui);
+    assert_eq!(ui.take(), []);
+    viewer.connected(vec![window(1, "again")], restart + CLOSED_LINGER, &mut ui);
+    assert!(
+        matches!(ui.take()[..], [Call::Open(_, ref title)] if title == "again"),
+        "the new host's window opens"
+    );
+
+    // A stop shows the window Closed without Waiting first; its removal
+    // after that (the app ending with its unit) still ends the viewer.
+    let (mut viewer, mut ui, _) = one_window(Os::Windows, true);
+    viewer.event(lock(LockState::Closed), t0, &mut ui);
+    viewer.event(Event::WindowRemoved(WindowId(1)), t0, &mut ui);
+    viewer.disconnected(t0, &mut ui);
+    assert_eq!(viewer.take_out(), [Out::StopReconnecting]);
+}
+
 /// The outer close button closes only the local window when the app has a
 /// frame of its own inside, and it stays closed when the host describes the
 /// window again, until `gui open` asks; without the app's frame it asks the
@@ -375,6 +442,7 @@ fn input_follows_the_lock_and_never_leaves_anything_held() {
         pressed: true,
         repeat: false,
         text: None,
+        label: None,
         dead: false,
         navigation: None,
     };
@@ -477,6 +545,45 @@ fn input_follows_the_lock_and_never_leaves_anything_held() {
             Out::Focus(id, false),
         ]
     );
+}
+
+/// A local size past the protocol's limit is cut to it: the local window is
+/// given the cut size, shows Resizing and the app is asked for that size,
+/// whose answer the window then takes. A minimized window's zero size asks
+/// the app for nothing.
+#[test]
+fn a_local_size_past_the_limit_is_cut_and_a_minimized_one_sends_nothing() {
+    let t0 = Instant::now();
+    let (mut viewer, mut ui, main) = one_window(Os::Windows, false);
+    let id = WindowId(1);
+    let max = devlanes_gui_proto::MAX_DIMENSION;
+    let cut = Size::new(516, max);
+    viewer.resized(main, Size::new(516, 65535), at(t0, 1000), &mut ui);
+    assert_eq!(ui.take(), [Call::Size(main, cut)]);
+    assert_eq!(
+        viewer.view(main, at(t0, 1000)).map(|v| v.lock),
+        Some(LockState::Resizing)
+    );
+    // The OS's answer to the cut size.
+    viewer.resized(main, cut, at(t0, 1010), &mut ui);
+    viewer.tick(at(t0, 1010) + SETTLE, &mut ui);
+    assert_eq!(viewer.take_out(), [Out::Resize(id, cut)]);
+    // The app clamps it further; the local window follows.
+    let applied = Size::new(516, 4000);
+    viewer.event(
+        Event::WindowChanged(WindowInfo {
+            size: applied,
+            ..window(1, "main")
+        }),
+        at(t0, 1500),
+        &mut ui,
+    );
+    assert_eq!(ui.take(), [Call::Size(main, applied)]);
+
+    viewer.resized(main, Size::new(0, 0), at(t0, 3000), &mut ui);
+    viewer.tick(at(t0, 3000) + SETTLE, &mut ui);
+    assert_eq!(viewer.take_out(), [], "a minimized window keeps its size");
+    assert_eq!(ui.take(), []);
 }
 
 /// Moving focus between the viewer's own windows is no focus loss for the
@@ -756,6 +863,173 @@ fn alt_is_a_shortcut_except_on_macos() {
         viewer.key(main, release(&press), modifiers, t0);
         assert_eq!(viewer.take_out(), expected, "{name}");
     }
+}
+
+/// A shortcut goes as the US key that types, without Shift, what its key
+/// types, since the host types physical keys through a US layout, wherever
+/// the layout put that letter or mark. Every other key keeps its position:
+/// the digit row, a character a US layout types only with Shift, a
+/// non-Latin letter, keys that type nothing. A code another held key sends
+/// already goes by position instead. Text is untouched. Each row goes
+/// through the viewer's own key and label mapping.
+#[test]
+fn shortcuts_go_by_their_label_on_any_layout() {
+    use winit::keyboard::{Key, KeyCode as P, NamedKey};
+    let t0 = Instant::now();
+    let id = WindowId(1);
+    let letter = |c| keys::letter(c).expect("letter");
+    let digit = |c| keys::digit(c).expect("digit");
+    let ctrl = Modifiers {
+        ctrl: true,
+        ..Modifiers::default()
+    };
+    let cmd = Modifiers {
+        meta: true,
+        ..Modifiers::default()
+    };
+    let alt = Modifiers {
+        alt: true,
+        ..Modifiers::default()
+    };
+    let physical = |code| vec![Out::Key(id, code, true), Out::Key(id, code, false)];
+    let typed = |text: &str| Key::Character(text.into());
+    // The key, what it types without modifiers, its text with them, the OS
+    // and modifiers, and what goes out.
+    let cases = [
+        (
+            "a letter elsewhere: AZERTY Ctrl+M",
+            P::Semicolon,
+            typed("m"),
+            "\r",
+            Os::Windows,
+            ctrl,
+            physical(letter(b'm')),
+        ),
+        (
+            "a mark elsewhere: Dvorak Ctrl+'",
+            P::KeyQ,
+            typed("'"),
+            "'",
+            Os::Windows,
+            ctrl,
+            physical(keys::QUOTE),
+        ),
+        (
+            "the digit row: AZERTY Ctrl+4",
+            P::Digit4,
+            typed("'"),
+            "'",
+            Os::Windows,
+            ctrl,
+            physical(digit(b'4')),
+        ),
+        (
+            "Shift on a US layout: AZERTY Ctrl+!",
+            P::Slash,
+            typed("!"),
+            "!",
+            Os::Windows,
+            ctrl,
+            physical(keys::SLASH),
+        ),
+        (
+            "non-Latin: Russian Ctrl+C",
+            P::KeyC,
+            typed("с"),
+            "\u{3}",
+            Os::Linux,
+            ctrl,
+            physical(letter(b'c')),
+        ),
+        (
+            "no label: Ctrl+F5",
+            P::F5,
+            Key::Named(NamedKey::F5),
+            "",
+            Os::Windows,
+            ctrl,
+            physical(keys::function(5).expect("f5")),
+        ),
+        (
+            "Cmd on macOS: AZERTY Cmd+A",
+            P::KeyQ,
+            typed("a"),
+            "a",
+            Os::Mac,
+            cmd,
+            physical(letter(b'a')),
+        ),
+        (
+            "a mnemonic: AZERTY Alt+A on Windows",
+            P::KeyQ,
+            typed("a"),
+            "a",
+            Os::Windows,
+            alt,
+            physical(letter(b'a')),
+        ),
+        (
+            "text: AZERTY a",
+            P::KeyQ,
+            typed("a"),
+            "a",
+            Os::Windows,
+            Modifiers::default(),
+            vec![Out::Text(id, "a".into())],
+        ),
+    ];
+    let press = |key: P, unmodified: &Key, text: &str| KeyInput {
+        label: input::label(key, unmodified),
+        ..key_press(
+            input::key_code(key).expect("a code"),
+            Some(text).filter(|text| !text.is_empty()),
+        )
+    };
+    for (name, key, unmodified, text, os, modifiers, expected) in cases {
+        let (mut viewer, _, main) = one_window(os, false);
+        let press = press(key, &unmodified, text);
+        viewer.key(main, press.clone(), modifiers, t0);
+        viewer.key(main, release(&press), modifiers, t0);
+        assert_eq!(viewer.take_out(), expected, "{name}");
+    }
+
+    // Nothing is composed inside a shortcut: AZERTY's dead ^ with Control
+    // goes by its position, press and release.
+    let (mut viewer, _, main) = one_window(Os::Windows, false);
+    let circumflex = KeyInput {
+        dead: true,
+        ..press(P::BracketLeft, &typed("^"), "")
+    };
+    viewer.key(main, circumflex.clone(), ctrl, t0);
+    viewer.key(main, release(&circumflex), ctrl, t0);
+    assert_eq!(viewer.take_out(), physical(keys::BRACKET_LEFT));
+
+    // The release names the code of the press, also once Control is up.
+    let (mut viewer, _, main) = one_window(Os::Windows, false);
+    let z = press(P::KeyW, &typed("z"), "\u{1a}");
+    viewer.key(main, z.clone(), ctrl, t0);
+    viewer.key(main, release(&z), Modifiers::default(), t0);
+    assert_eq!(viewer.take_out(), physical(letter(b'z')));
+
+    // A collision on QWERTZ: the `ß` key keeps its position, Minus; held,
+    // the `-` key would send Minus too, so it goes by its position, and each
+    // release names its own press's code.
+    let (mut viewer, _, main) = one_window(Os::Windows, false);
+    let sharp_s = press(P::Minus, &typed("ß"), "ß");
+    let minus = press(P::Slash, &typed("-"), "-");
+    viewer.key(main, sharp_s.clone(), ctrl, t0);
+    viewer.key(main, minus.clone(), ctrl, t0);
+    viewer.key(main, release(&sharp_s), ctrl, t0);
+    viewer.key(main, release(&minus), ctrl, t0);
+    assert_eq!(
+        viewer.take_out(),
+        [
+            Out::Key(id, keys::MINUS, true),
+            Out::Key(id, keys::SLASH, true),
+            Out::Key(id, keys::MINUS, false),
+            Out::Key(id, keys::SLASH, false),
+        ]
+    );
 }
 
 /// A key keeps the way its press went out until its release, whatever the

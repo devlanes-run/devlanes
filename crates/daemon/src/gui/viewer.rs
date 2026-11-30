@@ -282,10 +282,31 @@ pub fn display_env() -> Option<Vec<(String, String)>> {
     [handed, own].into_iter().find(|vars| usable(vars))
 }
 
-/// macOS and Windows viewers open on the session's desktop.
-#[cfg(not(all(unix, not(target_os = "macos"))))]
+/// Windows viewers open on the session's desktop, which a daemon started
+/// over SSH or as a service does not have: its window station is not
+/// visible, so a viewer there would show windows nobody sees.
+#[cfg(windows)]
+pub fn display_env() -> Option<Vec<(String, String)>> {
+    devlanes_sys_windows::cert::interactive_desktop()
+        .unwrap_or(true)
+        .then(Vec::new)
+}
+
+/// macOS viewers open on the session's desktop. A daemon without one (over
+/// SSH) starts viewers that end at once, which auto-open reports.
+#[cfg(target_os = "macos")]
 pub fn display_env() -> Option<Vec<(String, String)>> {
     Some(Vec::new())
+}
+
+/// Why [`display_env`] found no display, as [`devlanes_proto::GuiViewerProblem`]
+/// says it: no desktop session on Windows, no display variables elsewhere.
+pub fn no_display_reason() -> &'static str {
+    if cfg!(windows) {
+        devlanes_proto::GUI_VIEWER_NO_DESKTOP
+    } else {
+        devlanes_proto::GUI_VIEWER_NO_DISPLAY
+    }
 }
 
 #[cfg(test)]

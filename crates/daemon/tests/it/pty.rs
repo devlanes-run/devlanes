@@ -6,7 +6,7 @@
 use std::{sync::Arc, time::Duration};
 
 use devlanes_daemon::{
-    Engine, EngineOptions, Handler,
+    Engine, Handler,
     integrations::{CoreRunner, Integrations},
 };
 use devlanes_proto::{Method, StartResult};
@@ -30,7 +30,7 @@ async fn two_services_with_pty_runner() {
         std::fs::create_dir_all(&home).expect("home");
         let store = devlanes_state::Store::open(home.join("state.db")).await.expect("store");
         let integ = Integrations::with_runner(Arc::new(CoreRunner(devlanes_runner_pty::PtyRunner::default())));
-        let mut options = EngineOptions::new(&home, home.join("d.sock"));
+        let mut options = crate::engine_options(&home);
         options.watch = false;
         let engine = Engine::new(options, store, integ, CancellationToken::new());
         engine.reconcile().await.expect("reconcile");

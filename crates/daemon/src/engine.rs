@@ -298,7 +298,10 @@ impl Handler for Engine {
         let steps = StopSteps::new(&self.inner.bus, request.reason, request.restart);
         self.inner.remote_shutdown(&steps).await;
         let hooks = (request.reason == ShutdownReason::Explicit).then_some(&request.interrupt);
-        let (stopped, tasks) = self.inner.stop_everything(hooks, &steps).await;
+        let (stopped, tasks) = self
+            .inner
+            .stop_everything(hooks, &steps, request.restart)
+            .await;
         tracing::info!(
             reason = request.reason.as_str(),
             stopped = stopped.len(),

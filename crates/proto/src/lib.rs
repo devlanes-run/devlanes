@@ -978,7 +978,43 @@ pub struct GuiStatus {
     /// and while no host runs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub x11: Option<GuiX11Problem>,
+    /// Why the viewer the daemon's auto-open starts for this run did not
+    /// open its windows; absent when it did, when none was due, and while no
+    /// host runs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub viewer: Option<GuiViewerProblem>,
 }
+
+/// Why auto-open's viewer of a GUI service did not open its windows, as
+/// [`GuiStatus::viewer`] reports it. Auto-open does not try again in the
+/// same run of the service; `devlanes gui open` does.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct GuiViewerProblem {
+    /// [`GUI_VIEWER_NO_DISPLAY`], [`GUI_VIEWER_NO_DESKTOP`],
+    /// [`GUI_VIEWER_EXITED`] or [`GUI_VIEWER_NOT_STARTED`]; clients word it.
+    pub reason: String,
+    /// The viewer's exit code, for [`GUI_VIEWER_EXITED`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exit_code: Option<i32>,
+    /// The viewer's log file, which says why it ended.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub log: Option<String>,
+    /// The OS's error, for [`GUI_VIEWER_NOT_STARTED`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+}
+
+/// [`GuiViewerProblem::reason`]: the daemon has no display to open windows
+/// on (a Unix desktop other than macOS, with none of its variables set).
+pub const GUI_VIEWER_NO_DISPLAY: &str = "no_display";
+/// [`GuiViewerProblem::reason`]: the daemon runs outside the desktop session,
+/// such as over SSH or as a service on Windows.
+pub const GUI_VIEWER_NO_DESKTOP: &str = "no_desktop_session";
+/// [`GuiViewerProblem::reason`]: the viewer ended with a failure within
+/// seconds of its start.
+pub const GUI_VIEWER_EXITED: &str = "exited";
+/// [`GuiViewerProblem::reason`]: the viewer's process could not be started.
+pub const GUI_VIEWER_NOT_STARTED: &str = "not_started";
 
 /// Why X11 apps will not start on a GUI host's display, as [`GuiStatus::x11`]
 /// reports it.
