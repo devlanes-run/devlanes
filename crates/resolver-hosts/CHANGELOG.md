@@ -1,6 +1,6 @@
 # devlanes-resolver-hosts
 
-## 0.13.3 ... 0.17.0 — 2026-11-28
+## 0.13.3 ... 0.17.1 — 2026-11-30
 
 Version bump only, to follow other packages.
 
