@@ -4625,7 +4625,7 @@ impl App {
             self.dialog = Some(Dialog::Confirm {
                 prompt: format!("Disconnect and forget {name}?"),
                 detail: vec![
-                    "This box was paired as throwaway, so disconnecting forgets it.".into(),
+                    "This is a throwaway box. Disconnecting forgets it.".into(),
                     "Folders synced from it are deleted here.".into(),
                     "To connect again, you need a new pairing code from the box.".into(),
                 ],
@@ -5054,8 +5054,8 @@ impl App {
         }
         let short = crate::clients::short_id(&client.id);
         let pairing = match client.pairings {
-            0 | 1 => "It deletes the client's pairing".to_owned(),
-            n => format!("It deletes the client's {n} pairings"),
+            0 | 1 => "It deletes the machine's pairing".to_owned(),
+            n => format!("It deletes the machine's {n} pairings"),
         };
         let connections = match client.connections.len() {
             0 => format!("{pairing}."),
@@ -6438,8 +6438,7 @@ impl App {
         }
         // `n` opens the form with the pairing code row only in the Boxes view.
         let notice = if self.view == View::Boxes {
-            "Pasted text goes only into a text field. To pair with a pairing code, press n, then \
-             paste it."
+            "Pasted text goes only into a text field. To pair, press n, then paste the code."
         } else {
             "Pasted text goes only into a text field."
         };
@@ -6602,7 +6601,9 @@ impl App {
             KeyCode::Char('p' | 's') if repeat || dialog.asking() => {
                 self.dialog = Some(Dialog::Pair(dialog));
             }
-            KeyCode::Char('p') if dialog.too_soon(self.now()) => {
+            // Windows reports no key repeat, so a held key arrives as
+            // presses: each waits a second after the last answer.
+            KeyCode::Char('p' | 's') if dialog.too_soon(self.now()) => {
                 self.dialog = Some(Dialog::Pair(dialog));
             }
             KeyCode::Char('p') => self.pair(effects),
@@ -8769,14 +8770,13 @@ fn forgotten_notice(host: &str, removed: bool, kept: Option<&str>) -> String {
         Some("name_held") => {
             format!("forgot {host}. Its synced folders stay: another box has that name.")
         }
+        // The Daemon view, on `D`, shows the daemon log with the reason.
         Some("removal_failed") => format!(
-            "forgot {host}. Its synced folders could not be deleted. devlanes daemon logs has \
-             the reason."
+            "forgot {host}. Its synced folders could not be deleted. Press D to read why in the \
+             daemon log."
         ),
-        Some(reason) => format!(
-            "forgot {host}. Its synced folders stay ({}).",
-            text::clean(reason)
-        ),
+        // A reason this devlanes does not know yet still says the folders stay.
+        Some(_) => format!("forgot {host}. Its synced folders stay."),
         None => format!("forgot {host}"),
     }
 }

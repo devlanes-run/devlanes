@@ -335,7 +335,7 @@ async fn x_asks_before_revoking_the_selected_client() -> TestResult {
             assert_eq!(
                 detail,
                 &[
-                    "It deletes the client's 2 pairings and ends its connection now.".to_owned(),
+                    "It deletes the machine's 2 pairings and ends its connection now.".to_owned(),
                     "remote.require_pairing is false here, so it can reconnect without a code."
                         .to_owned()
                 ]

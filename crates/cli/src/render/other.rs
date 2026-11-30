@@ -2626,7 +2626,7 @@ fn forgot_line(name: &str, removed: bool, kept: Option<&str>, cx: &Ctx<'_>) -> S
     let tick = if cx.agent() { "`" } else { "" };
     let shown = clean(name);
     let mut line = if removed {
-        format!("forgot {shown} and removed the folders synced from it.")
+        format!("forgot {shown} and deleted the folders synced from it.")
     } else {
         format!("forgot {shown}.")
     };
@@ -2637,8 +2637,8 @@ fn forgot_line(name: &str, removed: bool, kept: Option<&str>, cx: &Ctx<'_>) -> S
              name."
         )),
         Some(_) => line.push_str(&format!(
-            " Removing the folders in sync/{shown} failed, and {tick}devlanes daemon logs{tick} \
-             says why."
+            " Deleting the folders in sync/{shown} failed. {tick}devlanes daemon logs{tick} says \
+             why."
         )),
         None => {}
     }

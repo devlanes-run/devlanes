@@ -18,6 +18,7 @@
 │                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
+│                                                                                                                                                                                                      │
 │                                                                 ┌ pair another machine ────────────────────────────────────────────┐                                                                 │
 │                                                                 │ Press y to copy this pairing code.                               │                                                                 │
 │                                                                 │ On the other machine, press n in its Boxes view and paste it. Or │                                                                 │
@@ -28,8 +29,7 @@
 │                                                                 │ epq7xkexamplem2vz4h3dexamplew6yr5jtnexamplepq7xkexam             │                                                                 │
 │                                                                 │                                                                  │                                                                 │
 │                                                                 │ It works once and expires in 10m.                                │                                                                 │
-│                                                                 │ The other machine reaches this one only while the daemon here    │                                                                 │
-│                                                                 │ runs.                                                            │                                                                 │
+│                                                                 │ The other machine reaches this one only while this daemon runs.  │                                                                 │
 │                                                                 │ If y does not copy, run devlanes daemon pair in a shell here.    │                                                                 │
 │                                                                 │                                                                  │                                                                 │
 │                                                                 │ Short pairing codes are paused after 5 wrong codes.              │                                                                 │
@@ -80,18 +80,18 @@
 17: 0 darkgray, 199 darkgray
 18: 0 darkgray, 199 darkgray
 19: 0 darkgray, 199 darkgray
-20: 0 darkgray, 66-133 bold yellow, 199 darkgray
-21: 0 darkgray, 66 bold yellow, 133 bold yellow, 199 darkgray
+20: 0 darkgray, 199 darkgray
+21: 0 darkgray, 66-133 bold yellow, 199 darkgray
 22: 0 darkgray, 66 bold yellow, 133 bold yellow, 199 darkgray
 23: 0 darkgray, 66 bold yellow, 133 bold yellow, 199 darkgray
 24: 0 darkgray, 66 bold yellow, 133 bold yellow, 199 darkgray
-25: 0 darkgray, 66 bold yellow, 68-131 bold yellow, 133 bold yellow, 199 darkgray
+25: 0 darkgray, 66 bold yellow, 133 bold yellow, 199 darkgray
 26: 0 darkgray, 66 bold yellow, 68-131 bold yellow, 133 bold yellow, 199 darkgray
-27: 0 darkgray, 66 bold yellow, 68-119 bold yellow, 133 bold yellow, 199 darkgray
-28: 0 darkgray, 66 bold yellow, 133 bold yellow, 199 darkgray
-29: 0 darkgray, 66 bold yellow, 68-100 dim, 133 bold yellow, 199 darkgray
-30: 0 darkgray, 66 bold yellow, 68-128 dim, 133 bold yellow, 199 darkgray
-31: 0 darkgray, 66 bold yellow, 68-72 dim, 133 bold yellow, 199 darkgray
+27: 0 darkgray, 66 bold yellow, 68-131 bold yellow, 133 bold yellow, 199 darkgray
+28: 0 darkgray, 66 bold yellow, 68-119 bold yellow, 133 bold yellow, 199 darkgray
+29: 0 darkgray, 66 bold yellow, 133 bold yellow, 199 darkgray
+30: 0 darkgray, 66 bold yellow, 68-100 dim, 133 bold yellow, 199 darkgray
+31: 0 darkgray, 66 bold yellow, 68-130 dim, 133 bold yellow, 199 darkgray
 32: 0 darkgray, 66 bold yellow, 68-128 dim, 133 bold yellow, 199 darkgray
 33: 0 darkgray, 66 bold yellow, 133 bold yellow, 199 darkgray
 34: 0 darkgray, 66 bold yellow, 68-118 yellow, 133 bold yellow, 199 darkgray

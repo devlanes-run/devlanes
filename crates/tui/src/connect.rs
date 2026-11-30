@@ -209,6 +209,9 @@ pub struct Form {
     pub live: Vec<String>,
     /// The box whose configured command Enter replaces, once asked.
     replace: Option<String>,
+    /// Enter refused what the form held, so a whole pairing code after it
+    /// says Enter now pairs; before that the key row says so.
+    refused: bool,
 }
 
 /// What the form asks for once it is sent.
@@ -260,6 +263,7 @@ impl Form {
         (self.reach == Reach::P2p && self.error.is_none())
             .then(|| p2p_code_note(&self.p2p_code.0))
             .flatten()
+            .filter(|note| *note != READY_TO_PAIR || self.refused)
     }
 
     /// The configured command of the SSH name typed, which `connect` uses
@@ -291,8 +295,8 @@ impl Form {
             self.reach = Reach::Ssh;
             self.field = Field::Name;
             return Err(
-                "That is not a pairing code. It moved to the SSH name row. Press enter \
-                        to connect over SSH."
+                "That is not a pairing code. It moved to the Name row as an SSH name. Press \
+                        enter to connect over SSH."
                     .into(),
             );
         }
@@ -311,8 +315,8 @@ impl Form {
         if !is_whole_p2p_code(&p2p_code) {
             return Err(
                 "This starts like a pairing code but is too short. Copy it again on \
-                        the box (y in its pair dialog). For a box with this SSH name, choose SSH \
-                        name in the Reach by row."
+                        the box (y in its pair dialog). For a box with this SSH name, choose over \
+                        SSH in the Reach row."
                     .into(),
             );
         }
@@ -782,7 +786,10 @@ impl ConnectDialog {
                         }
                     };
                 }
-                Err(error) => form.error = Some(error),
+                Err(error) => {
+                    form.error = Some(error);
+                    form.refused = true;
+                }
             },
             KeyCode::Backspace => {
                 if let Some(text) = form.text() {
@@ -1148,8 +1155,18 @@ impl PairDialog {
                         }),
                         ..Offer::default()
                     },
+                    // An older daemon ignores `p2p_code` and makes a short
+                    // code, which stays valid; shown, it is not wasted.
                     None => Offer {
                         no_p2p_code: Some(NoP2pCode::OldDaemon),
+                        short: value
+                            .get("code")
+                            .and_then(Value::as_str)
+                            .map(|code| Short::Code {
+                                code: text::clean(code),
+                                valid_ms: valid_ms(&value),
+                                since: 0,
+                            }),
                         ..Offer::default()
                     },
                 })
@@ -1638,13 +1655,19 @@ mod tests {
             (reason, dialog.ask_short())
         };
         // A daemon older than this devlanes ignores `p2p_code` and answers
-        // a short code, which is not shown.
+        // a short code, which shows as the short pairing code it is.
         for old in [
             Ok(json!({"code": "K7QM-3XWD", "valid_ms": 600_000})),
             rpc("pairing_paused", json!({"retry_after_ms": 252_000})),
         ] {
             assert_eq!(no_code(old), (Some(NoP2pCode::OldDaemon), true));
         }
+        let mut old = PairDialog::loading();
+        old.answered(Ok(json!({"code": "K7QM-3XWD", "valid_ms": 600_000})));
+        assert_eq!(
+            (old.p2p_code(), old.short_code()),
+            (None, Some("K7QM-3XWD"))
+        );
         assert_eq!(
             no_code(rpc(
                 "p2p_unavailable",

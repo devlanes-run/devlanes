@@ -182,7 +182,7 @@ impl Fake {
         }));
     }
 
-    /// `n` in the boxes view, then SSH name at "Reach by", with the name
+    /// `n` in the boxes view, then over SSH at "Reach", with the name
     /// row taking keys: the new form opens on the pairing code row.
     fn new_ssh_box(&mut self) {
         self.key(KeyCode::Char('n'));
@@ -868,7 +868,7 @@ fn scenes() -> Vec<Scene> {
         },
         Scene {
             name: "dialog-connect",
-            what: "a new connection (n, then SSH name at Reach by): a box reached by its SSH name",
+            what: "a new connection (n, then over SSH at Reach): a box reached by its SSH name",
             setup: |f| {
                 f.shifted('B');
                 f.new_ssh_box();
@@ -1076,6 +1076,8 @@ fn scenes() -> Vec<Scene> {
                 f.shifted('B');
                 f.key(KeyCode::Char('p'));
                 f.send(Msg::Tick);
+                // `s` waits a second after the pairing code's answer.
+                f.later(1_000);
                 f.key(KeyCode::Char('s'));
             },
         },
@@ -1086,12 +1088,13 @@ fn scenes() -> Vec<Scene> {
                 f.short_pairing = Err(data::pairing_paused());
                 f.shifted('B');
                 f.key(KeyCode::Char('p'));
+                f.later(1_000);
                 f.key(KeyCode::Char('s'));
             },
         },
         Scene {
             name: "dialog-pair-old-daemon",
-            what: "p with a daemon older than this devlanes, which answers a short code: no pairing code, how to start this release's daemon, and s still works",
+            what: "p with a daemon older than this devlanes, which answers a short code: no pairing code, how to start this release's daemon, and the short code it made",
             setup: |f| {
                 f.pairing = Ok(data::short_code());
                 f.shifted('B');

@@ -15,7 +15,7 @@
 │                                                                                                                      │
 │                                                                                                                      │
 │                         ┌ connect a box ───────────────────────────────────────────────────┐                         │
-│                         │   Reach by   ( ) pairing code    (•) SSH name    ( ) command     │                         │
+│                         │   Reach  ( ) peer to peer  (•) over SSH  ( ) through a command   │                         │
 │                         │ ▌ Name       hetzner▏                                            │                         │
 │                         │                                                                  │                         │
 │                         │ devlanes runs ssh hetzner, so your SSH config applies.           │                         │
@@ -57,7 +57,7 @@
 14: 0 darkgray, 119 darkgray
 15: 0 darkgray, 119 darkgray
 16: 0 darkgray, 26-93 bold yellow, 119 darkgray
-17: 0 darkgray, 26 bold yellow, 28 bold yellow, 40-59 dim, 60-73 bold, 74-88 dim, 93 bold yellow, 119 darkgray
+17: 0 darkgray, 26 bold yellow, 28 bold yellow, 35-54 dim, 55-66 bold, 67-89 dim, 93 bold yellow, 119 darkgray
 18: 0 darkgray, 26 bold yellow, 28 bold reversed yellow, 29-39 reversed, 40-91 bold yellow, 93 bold yellow, 119 darkgray
 19: 0 darkgray, 26 bold yellow, 93 bold yellow, 119 darkgray
 20: 0 darkgray, 26 bold yellow, 28-81 dim, 93 bold yellow, 119 darkgray

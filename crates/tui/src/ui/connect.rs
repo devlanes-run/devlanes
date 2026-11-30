@@ -125,12 +125,19 @@ fn input_row(
     fit(spans, width)
 }
 
-/// `▌ Reach by    (•) pairing code  ( ) SSH name  ( ) command`: how the box is
+/// `▌ Reach  (•) peer to peer  ( ) over SSH  ( ) through a command`: how the box is
 /// reached, the choice in bold. While the row has the keys it is selected and the choice
 /// is cut out of the selection like a field.
 fn reach_row(theme: &Theme, reach: Reach, focused: bool, width: usize) -> Line<'static> {
     let ascii = theme.glyphs == Glyphs::Ascii;
-    let mut spans = label_spans(theme, "Reach by", focused);
+    // A label column of its own, narrower than the text rows', so the
+    // three choices fit the form at 80 columns.
+    let marker = if focused {
+        theme.glyph(Glyph::Marker)
+    } else {
+        " "
+    };
+    let mut spans = vec![Span::styled(marker, theme.focus()), Span::raw(" Reach")];
     if focused {
         spans = selected(theme, spans);
     }
@@ -144,25 +151,20 @@ fn reach_row(theme: &Theme, reach: Reach, focused: bool, width: usize) -> Line<'
     } else {
         theme.quiet()
     };
-    for (index, (option, label)) in [
-        (Reach::P2p, "pairing code"),
-        (Reach::Ssh, "SSH name"),
-        (Reach::Command, "command"),
-    ]
-    .into_iter()
-    .enumerate()
-    {
+    for (option, label) in [
+        (Reach::P2p, "peer to peer"),
+        (Reach::Ssh, "over SSH"),
+        (Reach::Command, "through a command"),
+    ] {
         let on = option == reach;
         let mark = match (on, ascii) {
             (true, false) => "(•)",
             (true, true) => "(*)",
             (false, _) => "( )",
         };
-        if index > 0 {
-            spans.push(Span::styled("  ", other));
-        }
+        spans.push(Span::styled("  ", other));
         spans.push(Span::styled(
-            format!(" {mark} {label} "),
+            format!("{mark} {label}"),
             if on { pick } else { other },
         ));
     }
@@ -252,6 +254,16 @@ pub(super) fn connect(app: &App, dialog: &ConnectDialog, width: usize) -> Parts 
             }
             if let Some(hint) = &worded.hint {
                 body.extend(wrapped(&format!("run: {hint}"), width, theme.quiet()));
+            }
+            // The pairing went through before the link failed: the pairing
+            // code is spent and the box is kept, so no new code is needed.
+            if let Some(paired) = &dialog.paired {
+                body.extend(wrapped(&paired.words(), width, Style::new()));
+                body.extend(wrapped(
+                    "Press enter to connect again.",
+                    width,
+                    Style::new(),
+                ));
             }
             // A pairing code is not kept once sent, so trying again means
             // pasting it.
@@ -622,8 +634,10 @@ fn offer(app: &App, dialog: &PairDialog, offer: &Offer, width: usize) -> Parts {
             width,
             theme.quiet(),
         ));
+        // One row at 80 columns, so the modal with both codes stays off the
+        // footer.
         body.extend(wrapped(
-            "The other machine reaches this one only while the daemon here runs.",
+            "The other machine reaches this one only while this daemon runs.",
             width,
             theme.quiet(),
         ));
@@ -646,13 +660,21 @@ fn offer(app: &App, dialog: &PairDialog, offer: &Offer, width: usize) -> Parts {
     body.extend(short_lines(app, dialog, offer.short.as_ref(), width));
     let mut pairs = Vec::new();
     match (p2p_code.is_some(), short.is_some()) {
-        (true, true) => pairs.extend([("y", "copy"), ("c", "copy short code")]),
+        (true, true) => pairs.extend([("y", "copy"), ("c", "copy short")]),
         (true, false) => pairs.push(("y", "copy")),
-        (false, true) => pairs.push(("y", "copy short code")),
+        (false, true) => pairs.push(("y", "copy short")),
         (false, false) => {}
     }
     if !dialog.asking() {
-        pairs.push(("s", "short code"));
+        // With a short code on screen, `s` replaces it.
+        pairs.push((
+            "s",
+            if short.is_some() {
+                "new short"
+            } else {
+                "short code"
+            },
+        ));
     }
     pairs.extend([("p", "new code"), ("esc", "close")]);
     (

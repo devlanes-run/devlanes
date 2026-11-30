@@ -1182,10 +1182,7 @@ mod tests {
             // question.
             assert_eq!(
                 devlanes_proto::remote::p2p_code_box(&text),
-                Some((
-                    format!("p2p:{}", &code.addr.id.to_string()[..8]),
-                    code.addr.direct.first().copied()
-                )),
+                Some(format!("p2p:{}", &code.addr.id.to_string()[..8])),
                 "{text}"
             );
         }
