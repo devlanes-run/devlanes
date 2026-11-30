@@ -6,7 +6,7 @@ kind: concept
 
 A desktop app, an emulator or another program that opens windows can run as a service like any other. With `gui: true` on the service, devlanes also takes care of its windows: on a Linux or Windows machine you see and use them from that machine or from another one.
 
-## Each GUI service gets a display of its own
+## On Linux each GUI service gets a display of its own
 
 On a Linux machine, devlanes starts a GUI host next to each replica of a service with `gui: true`. The GUI host is a small display server with no screen: the app opens its windows there, wherever it runs, and the GUI host serves them on a port of the lane named `devlanes_gui`. Nothing appears on the machine's own desktop, and it works on a box with no desktop at all.
 
@@ -42,7 +42,7 @@ The same command brings open windows to the front, and `w` in the TUI does it fo
 
 ## Agents drive the windows without opening them
 
-A coding agent can test the app without a screen. The `devlanes gui` commands, and the MCP tools of the same names, list a service's windows, take screenshots and send clicks, text, keys, scrolling and resizes. They work on a box's GUI service from your machine as well.
+A coding agent can test the app without a screen. On a Windows host the commands drive that desktop's real pointer and keyboard. The `devlanes gui` commands, and the MCP tools of the same names, list a service's windows, take screenshots and send clicks, text, keys, scrolling and resizes. They work on a box's GUI service from your machine as well.
 
 ```console
 $ devlanes gui screenshot desktop
