@@ -65,9 +65,15 @@ fn blank(frame: &Frame) -> bool {
     })
 }
 
-/// Pictures of another size than the window's frame in a row, after which
-/// the capture's size counts: a resize settles within one or two.
+/// Pictures in a row that differ from the window's frame by the same amount
+/// while the frame keeps its size, after which the capture's size counts: a
+/// resize settles within one or two.
 pub(crate) const MISMATCHES: u32 = 5;
+
+/// The most pixels a side the capture may differ from the frame bounds and
+/// still be taken: Windows' own differences are a border pixel or so, and a
+/// larger steady one is more likely a wrong reading than the window's size.
+pub(crate) const MAX_SKEW: i64 = 4;
 
 /// How long a frame request waits for a window's first picture before it
 /// is given up, so the capture started for it ends. The host core answers a
@@ -83,6 +89,9 @@ pub(crate) enum Picture {
     Adopted,
     /// Dropped: of another size than the window, or the window went.
     Dropped,
+    /// Dropped, the [`MISMATCHES`]th in a row off by the same amount, which
+    /// is more than [`MAX_SKEW`] and so not taken.
+    TooFarOff,
 }
 
 /// What one window's thread-shared state holds.
@@ -99,10 +108,15 @@ pub(crate) struct Stream {
     requests: Vec<(u64, Instant)>,
     /// Pictures are held back, a window that just appeared.
     settling: Option<Settling>,
-    /// Pictures in a row whose size differs from the window's frame.
+    /// Pictures in a row that differ from the window's frame by
+    /// `mismatch`'s amount while the frame measured its bounds.
     mismatched: u32,
+    /// The difference (picture minus bounds) and the frame bounds of the
+    /// mismatched pictures in a row.
+    mismatch: Option<((i64, i64), Size)>,
     /// How much wider and taller the capture is than the frame bounds, once
-    /// [`MISMATCHES`] showed they differ for good.
+    /// [`MISMATCHES`] showed they differ for good; back to none once a
+    /// picture matches the bounds as they are.
     skew: (i64, i64),
     /// The window went; nothing more is sent for it.
     gone: bool,
@@ -122,6 +136,7 @@ impl Stream {
                 drawn: false,
             }),
             mismatched: 0,
+            mismatch: None,
             skew: (0, 0),
             gone: false,
         }
@@ -142,9 +157,11 @@ impl Stream {
     /// ones wait for what the app draws next. A window that just appeared
     /// keeps it until [`SETTLE`] passed and its app drew, at most
     /// [`SETTLE_MAX`]. A picture of another size than `bounds` is from
-    /// before or after a resize and is dropped, unless [`MISMATCHES`] come
-    /// in a row: then the two measure the window differently and the
-    /// capture's size is taken.
+    /// before or after a resize and is dropped, unless [`MISMATCHES`] in a
+    /// row differ by the same few pixels while the frame keeps its size:
+    /// then the two measure the window differently and the capture's size
+    /// is taken. During a live resize the difference changes from picture
+    /// to picture, so nothing is taken then.
     pub(crate) fn picture(
         &mut self,
         frame: Frame,
@@ -157,21 +174,41 @@ impl Stream {
             return Picture::Dropped;
         }
         let mut taken = Picture::Taken;
-        if size == self.skewed(bounds) {
+        if size == bounds {
+            self.skew = (0, 0);
             self.mismatched = 0;
+            self.mismatch = None;
+        } else if size == self.skewed(bounds) {
+            self.mismatched = 0;
+            self.mismatch = None;
         } else {
-            self.mismatched += 1;
-            if self.mismatched < MISMATCHES {
-                return Picture::Dropped;
-            }
-            // The capture and the frame bounds disagree for good, by a
-            // pixel or more: the capture's size is the picture's, and the
-            // frame bounds read later are taken with the same difference.
-            self.skew = (
+            let difference = (
                 i64::from(size.width) - i64::from(bounds.width),
                 i64::from(size.height) - i64::from(bounds.height),
             );
+            if self.mismatch == Some((difference, bounds)) {
+                self.mismatched += 1;
+            } else {
+                self.mismatch = Some((difference, bounds));
+                self.mismatched = 1;
+            }
+            if self.mismatched < MISMATCHES {
+                return Picture::Dropped;
+            }
+            if difference.0.abs() > MAX_SKEW || difference.1.abs() > MAX_SKEW {
+                // Said once per run; the pictures stay dropped.
+                return if self.mismatched == MISMATCHES {
+                    Picture::TooFarOff
+                } else {
+                    Picture::Dropped
+                };
+            }
+            // The capture and the frame bounds disagree for good, by a
+            // pixel or a few: the capture's size is the picture's, and the
+            // frame bounds read later are taken with the same difference.
+            self.skew = difference;
             self.mismatched = 0;
+            self.mismatch = None;
             taken = Picture::Adopted;
         }
         self.sized(size, out);
@@ -546,24 +583,74 @@ mod tests {
         );
     }
 
-    /// Pictures that keep another size than the frame bounds, by a pixel,
-    /// are taken after a few in a row and the frame bounds read later are
-    /// taken with that difference, so the size does not flip back; a frame
-    /// request for a window with no picture is given up, so its capture
-    /// can end.
+    /// Pictures that keep another size than the frame bounds by the same
+    /// pixel are taken after a few in a row, and the frame bounds read later
+    /// are taken with that difference, so the size does not flip back; a
+    /// picture of the bounds' own size undoes it. A live resize, where the
+    /// difference changes with every picture, and a steady difference of
+    /// more than a few pixels are never taken. A frame request for a window
+    /// with no picture is given up, so its capture can end.
     #[test]
     fn stuck_pictures_and_requests_come_loose() {
-        let now = Instant::now();
-        let mut stream = stream(now);
-        let mut out = Vec::new();
-        let got: Vec<Picture> = (0..MISMATCHES)
-            .map(|_| stream.picture(picture(401, 300), Size::new(400, 300), now, &mut out))
+        use Picture::{Adopted, Dropped, Taken, TooFarOff};
+        let n = MISMATCHES as usize;
+        let steady =
+            |picture: (u32, u32), bounds: (u32, u32), count: usize| vec![(picture, bounds); count];
+        // A person drags the window's edge: each picture is a few pixels
+        // behind the frame read after it.
+        let dragged: Vec<_> = (0..12u32)
+            .map(|i| ((400 + i * 7, 300), (405 + i * 7, 300)))
             .collect();
-        assert_eq!(got.last(), Some(&Picture::Adopted));
-        assert!(got[..got.len() - 1].iter().all(|p| *p == Picture::Dropped));
-        stream.bounds(Size::new(400, 300), &mut out);
-        assert_eq!(stream.info().size, Size::new(401, 300));
-        assert_eq!(stream.frame_for(Size::new(301, 200)), Size::new(300, 200));
+        let back = [
+            steady((401, 300), (400, 300), n),
+            steady((400, 300), (400, 300), 1),
+        ]
+        .concat();
+        // Pictures with the frame bounds read for each, what became of
+        // them, and the window's size after the bounds are read again.
+        type Case = (&'static str, Vec<(Wh, Wh)>, Vec<Picture>, Wh);
+        type Wh = (u32, u32);
+        let cases: [Case; 4] = [
+            (
+                "a steady pixel",
+                steady((401, 300), (400, 300), n),
+                [vec![Dropped; n - 1], vec![Adopted]].concat(),
+                (401, 300),
+            ),
+            ("a live resize", dragged, vec![Dropped; 12], (400, 300)),
+            (
+                "matching again",
+                back,
+                [vec![Dropped; n - 1], vec![Adopted, Taken]].concat(),
+                (400, 300),
+            ),
+            (
+                "too far off",
+                steady((420, 300), (400, 300), n + 2),
+                [vec![Dropped; n - 1], vec![TooFarOff, Dropped, Dropped]].concat(),
+                (400, 300),
+            ),
+        ];
+        let now = Instant::now();
+        for (name, pictures, expected, size) in cases {
+            let mut stream = stream(now);
+            let mut out = Vec::new();
+            let got: Vec<Picture> = pictures
+                .iter()
+                .map(|&((w, h), (bw, bh))| {
+                    stream.picture(picture(w, h), Size::new(bw, bh), now, &mut out)
+                })
+                .collect();
+            assert_eq!(got, expected, "{name}");
+            stream.bounds(Size::new(400, 300), &mut out);
+            assert_eq!(stream.info().size, Size::new(size.0, size.1), "{name}");
+        }
+
+        let mut skewed = stream(now);
+        for _ in 0..MISMATCHES {
+            skewed.picture(picture(401, 300), Size::new(400, 300), now, &mut Vec::new());
+        }
+        assert_eq!(skewed.frame_for(Size::new(301, 200)), Size::new(300, 200));
 
         let mut empty = stream_at(now);
         empty.request(1, now);

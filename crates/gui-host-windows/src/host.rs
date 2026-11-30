@@ -659,6 +659,12 @@ impl Host {
                         ?bounds,
                         "a window's pictures keep another size than its frame; taking theirs"
                     ),
+                    Picture::TooFarOff => tracing::warn!(
+                        width = image.width,
+                        height = image.height,
+                        ?bounds,
+                        "a window's pictures keep a size far from its frame's; dropping them"
+                    ),
                 }
                 for event in out {
                     let _ = sink.send(event);
