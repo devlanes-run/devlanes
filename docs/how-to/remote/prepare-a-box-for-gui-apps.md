@@ -67,7 +67,7 @@ Once the project with `gui: true` has started on the box, run:
 $ devlanes doctor
 ```
 
-Its `gui` lines say whether `devlanes-gui` runs, whether the box can send windows as H.264 video, and on Windows whether the daemon runs where GUI services can start.
+Its `gui` lines say whether `devlanes-gui` runs, whether the box can send windows as H.264 video, and on Windows whether other machines can see the windows.
 
 ## If X11 apps do not start
 
