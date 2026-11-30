@@ -40,13 +40,13 @@ pub use hostname::{
     DEFAULT_DOMAIN_SUFFIX, check_host_header, checked_lane_domain, lane_domain, normalize_host,
 };
 pub use loader::{
-    ConfigSources, LocalFallback, ProjectLoad, ProjectOptions, check, check_compose_files,
-    is_local_overlay, load_lane_project_with, load_project, load_project_files, load_project_with,
-    local_overlay_path, parse_project, parse_project_with, parse_project_with_options,
+    ConfigSources, LocalFallback, ProjectLoad, check, check_compose_files, is_local_overlay,
+    load_lane_project_with, load_project, load_project_files, load_project_with,
+    local_overlay_path, parse_project, parse_project_with,
 };
 pub use model::*;
 pub use scalar::{ByteSize, ConfigDuration, Percent, Scalar, Templated};
-pub use service::{GUI_UNSUPPORTED, ServiceConfig, StopConfig};
+pub use service::{ServiceConfig, StopConfig};
 pub use setting::{
     Applies, applies, check_user_key, effective_user_value, parse_setting_value, to_yaml,
     user_keys, user_setting,
@@ -179,31 +179,9 @@ fn rebase_schema_refs(schema: &mut serde_json::Value, base: &str) {
     }
 }
 
-/// Generate the separate machine configuration schema, as published: without
-/// the settings of GUI services, which stay unpublished while GUI services are
-/// off for users.
+/// Generate the separate machine configuration schema.
 pub fn user_schema() -> serde_json::Value {
-    user_schema_for(false)
-}
-
-/// The machine configuration schema, with the settings of GUI services
-/// (`gui`) when `gui_services` is set, for a build that has them on.
-pub fn user_schema_for(gui_services: bool) -> serde_json::Value {
     let mut schema = schemars::schema_for!(UserConfig);
-    if !gui_services {
-        if let Some(properties) = schema
-            .get_mut("properties")
-            .and_then(serde_json::Value::as_object_mut)
-        {
-            properties.remove("gui");
-        }
-        if let Some(defs) = schema
-            .get_mut("$defs")
-            .and_then(serde_json::Value::as_object_mut)
-        {
-            defs.remove("GuiUserConfig");
-        }
-    }
     schema.insert(
         "$id".into(),
         "https://devlanes.run/v1/user-schema.json".into(),

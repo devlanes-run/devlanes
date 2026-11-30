@@ -84,9 +84,6 @@ const EXIT_GRACE: Duration = Duration::from_secs(3);
 /// GUI services as the composition root sets them up.
 #[derive(Debug, Clone, Default)]
 pub struct GuiOptions {
-    /// Project files may set `services.<name>.gui`; otherwise the key fails
-    /// to load as "not supported yet".
-    pub enabled: bool,
     /// The backend `devlanes-gui host --backend` runs on this machine. `None`
     /// when this OS has none: GUI services then run without a host, their
     /// windows on this machine's desktop, with a note.
@@ -189,6 +186,19 @@ impl HostFailure {
         };
         if !stderr.is_empty() {
             data["stderr"] = json!(stderr);
+        }
+        // A host the loader could not start: which system library, and why.
+        if let Self::Exited(outcome) = self
+            && let Some(failure) = crate::shared_library::loader_failure(
+                stderr,
+                outcome.and_then(|outcome| outcome.code),
+            )
+        {
+            data["library"] = json!(failure.library());
+            data["library_problem"] = json!(failure.word());
+            if let crate::shared_library::LoaderFailure::TooOld { version, .. } = &failure {
+                data["library_version"] = json!(version);
+            }
         }
         RpcError::new(code, data, 1)
     }

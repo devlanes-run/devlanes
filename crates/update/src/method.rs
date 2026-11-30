@@ -286,7 +286,20 @@ impl InstallMethod {
             Self::Pip(venv) => os::pip_upgrade(venv),
             Self::UvPip(venv) => os::uv_pip_upgrade(venv),
             Self::Local { manifest } => format!("update devlanes in {}", manifest.display()),
-            Self::Source => format!("git pull, then cargo build --release (v{version})"),
+            // devlanes-gui builds in a cargo invocation of its own, as
+            // releases build it, so its GUI features stay out of devlanes.
+            // A debug build is rebuilt as one.
+            Self::Source => {
+                let release = if cfg!(debug_assertions) {
+                    ""
+                } else {
+                    " --release"
+                };
+                format!(
+                    "git pull, then cargo build{release} -p devlanes and cargo build{release} -p {} (v{version})",
+                    crate::GUI_PACKAGE
+                )
+            }
             #[cfg(not(windows))]
             Self::Script(dir) => os::script_upgrade(dir, false),
             #[cfg(windows)]

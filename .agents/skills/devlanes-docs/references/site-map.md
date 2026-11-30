@@ -55,6 +55,7 @@ Read in order. One project, myapp, from one service to lanes on a box.
 | `one-off-commands.md` (skill) | Run a command with a lane's environment | A reset, a seed or a script with the lane's variables and without its services: a task run by hand, `exec` with `wait`, or a shell. |
 | `external.md` | Give a server you run yourself a hostname | A hostname and HTTPS for a server devlanes does not start. |
 | `sync-build-output.md` | Copy build output to a fixed folder | A folder a service builds, copied on this machine or from a box. |
+| `desktop-apps.md` | Run a desktop app and open its windows | A service with `gui: true`, its windows opened on your machine and checked by an agent. |
 | `gui-tools.md` | Open a GUI tool as a service | A simulator or a remote desktop that serves HTTP or TCP. |
 
 ### Hostnames and HTTPS (`how-to/hostnames/`)
@@ -105,6 +106,7 @@ Read in order. One project, myapp, from one service to lanes on a box.
 | Page | Title | Goal |
 |---|---|---|
 | `prepare-a-box.md` (skill) | Prepare a box | Get a machine ready to be a box. |
+| `prepare-a-box-for-gui-apps.md` (skill) | Prepare a box for GUI apps | The system packages and OpenH264 a box needs for `gui: true` services, per OS, and what a Linux viewer needs. |
 | `connect.md` (skill) | Connect to a box | Connect, pair, reconnect without a terminal, revoke a machine, turn every machine away. |
 | `connect-by-command.md` | Connect to a box without SSH | A container, pod, WSL distribution or codespace. |
 | `tailscale.md` | Connect over Tailscale | A box on a tailnet. |
@@ -135,7 +137,8 @@ Read in order. One project, myapp, from one service to lanes on a box.
 | `config-and-reload.md` | Config files and reload | How the project file and the local file merge, drift, what a reload does. |
 | `freezing.md` | Throttling and freezing | What happens to a lane nobody uses and what thaws it. |
 | `remote-mirroring.md` | Remote mirroring | Two daemons and one connection, and why a box keeps its hostnames and ports on your machine. |
-| `security.md` | Security | Who can reach the daemon, that a lane is not a sandbox, what the CA can sign, what pairing protects, what the browser extension's saved logins expose, the release check. |
+| `gui-apps.md` | GUI apps | What `gui: true` does: the GUI host and its display, the viewer, where windows open, what agents can do, the shared pointer, video. |
+| `security.md` | Security | Who can reach the daemon, that a lane is not a sandbox, what the CA can sign, what pairing protects, who can reach a GUI port, what the browser extension's saved logins expose, the release check. |
 
 ## Reference (`reference/`)
 
@@ -180,3 +183,6 @@ Read in order. One project, myapp, from one service to lanes on a box.
 | Windows differences | `reference/windows.md` | OS tabs where a command differs |
 | Problems and their fixes | `troubleshooting.md` | Nowhere else |
 | What devlanes does not do | `reference/limits.md` | Nowhere else |
+| What `gui: true` does and where windows open | `concepts/gui-apps.md` | `how-to/services/desktop-apps.md` shows the steps |
+| Packages a machine needs for GUI services, OpenH264 included | `how-to/remote/prepare-a-box-for-gui-apps.md` | One sentence in `install.md` |
+| Which Linux releases have an OpenH264 devlanes uses | `reference/limits.md` | Linked from the GUI pages |

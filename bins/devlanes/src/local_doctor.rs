@@ -5,6 +5,7 @@
 use std::path::Path;
 
 use devlanes_client::Paths;
+use devlanes_daemon::shared_library::{LoaderFailure, loader_failure};
 use serde_json::{Value, json};
 
 /// Doctor facts gathered locally: home and socket paths, the home's permissions,
@@ -96,16 +97,12 @@ const GUI_VERSION_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(
 /// took well under a second where it was measured; a slow driver gets more.
 const GUI_CODECS_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 
-/// Adds `gui` (`{path, installed, version, expected, error, backend, fix,
-/// codecs}`) to doctor `data` while GUI services are on, by running
-/// `devlanes-gui version` and `devlanes-gui codecs`; otherwise `data` is
-/// left as it is, since users cannot reach the feature yet. `fix` is the
-/// command that installs `devlanes-gui` again the way devlanes was installed.
+/// Adds `gui` (`{path, installed, version, expected, error, missing_library,
+/// old_library, backend, fix, codecs}`) to doctor `data`, by running `devlanes-gui version` and
+/// `devlanes-gui codecs`. `fix` is the command that installs `devlanes-gui`
+/// again the way devlanes was installed.
 pub async fn add_gui(data: &mut Value) {
     let options = crate::gui::options().await;
-    if !options.enabled {
-        return;
-    }
     let path = options.program.clone();
     let (installed, fix) = {
         let path = path.clone();
@@ -125,18 +122,24 @@ pub async fn add_gui(data: &mut Value) {
     if installed {
         match gui_version(&path).await {
             Ok(found) => version = Some(found),
-            Err(GuiRunError::MissingLibrary(library)) => missing_library = Some(library),
-            Err(GuiRunError::OldLibrary { library, version }) => {
+            Err(GuiRunError::Library(LoaderFailure::Missing(library))) => {
+                missing_library = Some(library);
+            }
+            Err(GuiRunError::Library(LoaderFailure::TooOld { library, version })) => {
                 old_library = Some(json!({"library": library, "version": version}));
             }
             Err(GuiRunError::Other(found)) => error = Some(found),
         }
     }
     // The codecs only from a devlanes-gui that runs; an older one without
-    // the subcommand reports nothing.
-    let codecs = match version {
-        Some(_) => gui_codecs(&path).await,
-        None => Value::Null,
+    // the subcommand reports nothing, and any other failure says why.
+    let (codecs, codecs_error) = match version {
+        Some(_) => match gui_codecs(&path).await {
+            Ok(codecs) => (codecs, Value::Null),
+            Err(CodecsProbe::Unknown) => (Value::Null, Value::Null),
+            Err(problem) => (Value::Null, problem.data()),
+        },
+        None => (Value::Null, Value::Null),
     };
     if let Some(data) = data.as_object_mut() {
         data.insert(
@@ -152,16 +155,71 @@ pub async fn add_gui(data: &mut Value) {
                 "backend": options.backend,
                 "fix": fix,
                 "codecs": codecs,
+                "codecs_error": codecs_error,
             }),
         );
     }
 }
 
+/// Why `devlanes-gui codecs` gave no codecs.
+#[derive(Debug, PartialEq, Eq)]
+enum CodecsProbe {
+    /// A `devlanes-gui` from before the subcommand: clap refuses an unknown
+    /// subcommand with its usage error. Doctor stays silent about codecs.
+    Unknown,
+    /// It could not be started, with the OS's error.
+    NotStarted(String),
+    /// No answer within [`GUI_CODECS_TIMEOUT`].
+    Timeout,
+    /// It failed with this exit code, `None` for a signal.
+    Exited(Option<i32>),
+    /// Its answer is not the JSON it prints.
+    Unreadable(String),
+}
+
+/// The exit code clap gives a usage error, such as an unknown subcommand.
+const USAGE_ERROR: i32 = 2;
+
+impl CodecsProbe {
+    /// `codecs_error` in doctor's `gui` data: `{reason: not_started |
+    /// timeout | exited | unreadable, message?, exit_code?, timeout_s?}`.
+    fn data(&self) -> Value {
+        match self {
+            Self::Unknown => Value::Null,
+            Self::NotStarted(message) => json!({"reason": "not_started", "message": message}),
+            Self::Timeout => {
+                json!({"reason": "timeout", "timeout_s": GUI_CODECS_TIMEOUT.as_secs()})
+            }
+            Self::Exited(code) => json!({"reason": "exited", "exit_code": code}),
+            Self::Unreadable(message) => json!({"reason": "unreadable", "message": message}),
+        }
+    }
+}
+
+/// The codecs a finished `devlanes-gui codecs` reported, from its exit code
+/// (`None` for a signal) and standard output. Only clap's usage error counts
+/// as a `devlanes-gui` too old to have the subcommand: its stderr is not
+/// read, since clap's wording may change, and no other command of it exits
+/// with that code.
+fn read_codecs(success: bool, code: Option<i32>, stdout: &[u8]) -> Result<Value, CodecsProbe> {
+    if !success {
+        return Err(match code {
+            Some(USAGE_ERROR) => CodecsProbe::Unknown,
+            code => CodecsProbe::Exited(code),
+        });
+    }
+    match serde_json::from_slice::<Value>(stdout) {
+        Ok(value) if value.is_object() => Ok(value),
+        Ok(_) => Err(CodecsProbe::Unreadable("not a JSON object".into())),
+        Err(error) => Err(CodecsProbe::Unreadable(error.to_string())),
+    }
+}
+
 /// What `devlanes-gui codecs` at `path` prints (`{h264, problems}`: the
-/// H.264 library this machine has, or why there is none), or `null` when it
-/// did not answer. It loads OpenH264 or asks Media Foundation, which
-/// `devlanes` itself never does.
-async fn gui_codecs(path: &Path) -> Value {
+/// H.264 library this machine has, or why there is none), or why it gave
+/// nothing. It loads OpenH264 or asks Media Foundation, which `devlanes`
+/// itself never does.
+async fn gui_codecs(path: &Path) -> Result<Value, CodecsProbe> {
     let mut command = tokio::process::Command::new(path);
     command
         .arg("codecs")
@@ -169,51 +227,24 @@ async fn gui_codecs(path: &Path) -> Value {
         .stderr(std::process::Stdio::null())
         .kill_on_drop(true);
     match tokio::time::timeout(GUI_CODECS_TIMEOUT, command.output()).await {
-        Ok(Ok(output)) if output.status.success() => {
-            serde_json::from_slice(&output.stdout).unwrap_or(Value::Null)
-        }
-        _ => Value::Null,
+        Ok(Ok(output)) => read_codecs(
+            output.status.success(),
+            output.status.code(),
+            &output.stdout,
+        ),
+        Ok(Err(error)) => Err(CodecsProbe::NotStarted(error.to_string())),
+        Err(_) => Err(CodecsProbe::Timeout),
     }
 }
 
 /// Why `devlanes-gui version` did not answer.
 #[derive(Debug, PartialEq, Eq)]
 enum GuiRunError {
-    /// The dynamic loader did not find a shared library it links, such as
-    /// `libpixman-1.so.0` on a Linux machine without Pixman; empty when the
-    /// loader failed (exit status 127) without naming it.
-    MissingLibrary(String),
-    /// A shared library it links is older than the one it was built
-    /// against: the library and the version it lacks, such as
-    /// `libxkbcommon.so.0` and `V_1.0.0`.
-    OldLibrary { library: String, version: String },
+    /// The dynamic loader could not use a shared library it links, such as
+    /// `libpixman-1.so.0` on a Linux machine without Pixman.
+    Library(LoaderFailure),
     /// Anything else, as text.
     Other(String),
-}
-
-/// The exit status of glibc's `ld.so` when it cannot start a program.
-const LOADER_FAILED: i32 = 127;
-
-/// The library the dynamic loader names in `stderr` when it cannot find it:
-/// glibc's `ld.so` writes `PROGRAM: error while loading shared libraries:
-/// LIBRARY: cannot open shared object file: ...`, in English whatever the
-/// locale, since the loader runs before any translation is loaded.
-fn missing_library(stderr: &str) -> Option<String> {
-    let (_, rest) = stderr.split_once("error while loading shared libraries: ")?;
-    let (library, _) = rest.split_once(':')?;
-    let library = library.trim();
-    (!library.is_empty()).then(|| library.to_owned())
-}
-
-/// The library and version the dynamic loader names in `stderr` when a
-/// library is too old: `PROGRAM: /lib/.../libxkbcommon.so.0: version
-/// `V_1.0.0' not found (required by PROGRAM)`, also untranslated.
-fn old_library(stderr: &str) -> Option<(String, String)> {
-    let (before, rest) = stderr.split_once(": version `")?;
-    let (version, _) = rest.split_once("' not found")?;
-    let path = before.rsplit(": ").next()?.trim();
-    let library = path.rsplit('/').next().unwrap_or(path);
-    (!library.is_empty() && !version.is_empty()).then(|| (library.to_owned(), version.to_owned()))
 }
 
 /// The release `devlanes-gui version` at `path` prints, or why it did not.
@@ -234,14 +265,8 @@ async fn gui_version(path: &Path) -> Result<String, GuiRunError> {
         .map_err(|error| GuiRunError::Other(error.to_string()))?;
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
-        if let Some(library) = missing_library(&stderr) {
-            return Err(GuiRunError::MissingLibrary(library));
-        }
-        if let Some((library, version)) = old_library(&stderr) {
-            return Err(GuiRunError::OldLibrary { library, version });
-        }
-        if output.status.code() == Some(LOADER_FAILED) {
-            return Err(GuiRunError::MissingLibrary(String::new()));
+        if let Some(failure) = loader_failure(&stderr, output.status.code()) {
+            return Err(GuiRunError::Library(failure));
         }
         return Err(GuiRunError::Other(format!(
             "version exited with {}",
@@ -458,19 +483,38 @@ mod tests {
     #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt;
 
-    /// The library glibc's loader names when `devlanes-gui` cannot start,
-    /// and nothing for other failures.
+    /// A `codecs` answer is the object it prints; clap's usage error means a
+    /// `devlanes-gui` without the subcommand, which stays silent; any other
+    /// exit, a signal and an answer that is not a JSON object each say why.
     #[test]
-    fn a_missing_library_is_read_from_the_loaders_message() {
-        let stderr = "/usr/local/bin/devlanes-gui: error while loading shared libraries: libpixman-1.so.0: cannot open shared object file: No such file or directory\n";
-        assert_eq!(missing_library(stderr).as_deref(), Some("libpixman-1.so.0"));
-        assert_eq!(missing_library("devlanes-gui: unknown GUI backend\n"), None);
-        let stderr = "/usr/local/bin/devlanes-gui: /lib/x86_64-linux-gnu/libxkbcommon.so.0: version `V_1.0.0' not found (required by /usr/local/bin/devlanes-gui)\n";
+    fn the_codecs_probe_says_why_it_gave_nothing() {
         assert_eq!(
-            old_library(stderr),
-            Some(("libxkbcommon.so.0".to_owned(), "V_1.0.0".to_owned()))
+            read_codecs(true, Some(0), br#"{"h264": {}, "problems": []}"#),
+            Ok(json!({"h264": {}, "problems": []}))
         );
-        assert_eq!(old_library("devlanes-gui: unknown GUI backend\n"), None);
+        assert_eq!(read_codecs(false, Some(2), b""), Err(CodecsProbe::Unknown));
+        assert_eq!(CodecsProbe::Unknown.data(), Value::Null);
+        assert_eq!(
+            read_codecs(false, Some(101), b""),
+            Err(CodecsProbe::Exited(Some(101)))
+        );
+        assert_eq!(
+            read_codecs(false, None, b""),
+            Err(CodecsProbe::Exited(None))
+        );
+        assert!(matches!(
+            read_codecs(true, Some(0), b"OpenH264 2.6.0"),
+            Err(CodecsProbe::Unreadable(_))
+        ));
+        assert!(matches!(
+            read_codecs(true, Some(0), b"[]"),
+            Err(CodecsProbe::Unreadable(_))
+        ));
+        assert_eq!(CodecsProbe::Timeout.data()["reason"], "timeout");
+        assert_eq!(
+            CodecsProbe::NotStarted("denied".into()).data(),
+            json!({"reason": "not_started", "message": "denied"})
+        );
     }
 
     /// The reserved ranges are checked against the configured pool and proxy

@@ -1,7 +1,8 @@
 //! GUI services with the real `devlanes-gui` and its test-pattern backend,
-//! which a debug build turns on with `DEVLANES_GUI_BACKEND`: the host's port
-//! answers, a restart brings it back, a stop takes it away, and a `devlanes`
-//! with no `devlanes-gui` next to it fails the service with `gui_host_missing`.
+//! which a debug build selects with `DEVLANES_GUI_BACKEND` on every OS: the
+//! host's port answers, a restart brings it back, a stop takes it away, and
+//! a `devlanes` with no `devlanes-gui` next to it fails the service with
+//! `gui_host_missing`. Without a backend the service runs as any other.
 
 use std::{path::Path, process::Command, time::Duration};
 
@@ -22,14 +23,14 @@ services:
     gui: true
 ";
 
-/// `command` with GUI services on and the test-pattern backend; the daemon
-/// the first command spawns keeps the variable.
+/// `command` with the test-pattern backend; the daemon the first command
+/// spawns keeps the variable.
 fn with_gui(mut command: Command) -> Command {
     command.env("DEVLANES_GUI_BACKEND", "test-pattern");
     command
 }
 
-/// `devlanes <args>` in the repository with GUI services on.
+/// `devlanes <args>` in the repository with the test-pattern backend.
 fn devlanes(lab: &Lab, args: &[&str]) -> Result<Output> {
     let command = with_gui(lab.command(lab.repo(), args)?);
     lab.run(command, Duration::from_secs(60))
@@ -131,6 +132,32 @@ fn a_missing_devlanes_gui_fails_the_service() -> Result<()> {
     assert_eq!(unit["reason"]["code"], "gui_host_missing", "{unit}");
     let api = unit_of(&lab, &program, "api")?;
     assert_eq!(api["state"], "ready", "{api}");
+    Ok(())
+}
+
+/// Where this OS has no GUI backend (macOS and Windows in every build;
+/// Linux simulates one with a backend name it does not have), a GUI service
+/// runs as any service, without a host and with its windows on this
+/// machine's desktop, so a shared project still starts there.
+#[test]
+fn without_a_backend_a_gui_service_runs_as_any_service() -> Result<()> {
+    let lab = Lab::with_config(CONFIG, BUDGET)?;
+    let devlanes = |args: &[&str]| -> Result<Output> {
+        let mut command = lab.command(lab.repo(), args)?;
+        if cfg!(target_os = "linux") {
+            command.env("DEVLANES_GUI_BACKEND", "none");
+        }
+        lab.run(command, Duration::from_secs(60))
+    };
+    let started = devlanes(&["start"])?.expect_code(0)?.json()?;
+    assert_eq!(started["ready"], true, "{started}");
+    let status = devlanes(&["status", "--json"])?.expect_code(0)?.json()?;
+    let lanes = status["items"].as_array().cloned().unwrap_or_default();
+    let found = lane(&lanes, "fixture-gui@0").and_then(|lane| unit(lane, "desktop"));
+    let desktop = need(found.cloned(), "the desktop unit")?;
+    assert_eq!(desktop["state"], "ready", "{desktop}");
+    assert_eq!(desktop["gui"]["host"], "none", "{desktop}");
+    devlanes(&["stop"])?.expect_code(0)?;
     Ok(())
 }
 

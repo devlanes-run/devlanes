@@ -896,6 +896,232 @@
     },
     {
       "path": [
+        "gui"
+      ],
+      "flags": [
+        "--budget",
+        "--env",
+        "--file",
+        "--help",
+        "--json",
+        "--lane",
+        "--output",
+        "--project",
+        "--quiet",
+        "--timeout",
+        "--verbose",
+        "--yes",
+        "-h",
+        "-p",
+        "-v"
+      ],
+      "aliases": []
+    },
+    {
+      "path": [
+        "gui",
+        "ls"
+      ],
+      "flags": [
+        "--budget",
+        "--env",
+        "--file",
+        "--help",
+        "--json",
+        "--lane",
+        "--output",
+        "--project",
+        "--quiet",
+        "--timeout",
+        "--verbose",
+        "--yes",
+        "-h",
+        "-p",
+        "-v"
+      ],
+      "aliases": []
+    },
+    {
+      "path": [
+        "gui",
+        "open"
+      ],
+      "flags": [
+        "--budget",
+        "--env",
+        "--file",
+        "--help",
+        "--json",
+        "--lane",
+        "--output",
+        "--project",
+        "--quiet",
+        "--timeout",
+        "--verbose",
+        "--yes",
+        "-h",
+        "-p",
+        "-v"
+      ],
+      "aliases": []
+    },
+    {
+      "path": [
+        "gui",
+        "screenshot"
+      ],
+      "flags": [
+        "--budget",
+        "--env",
+        "--file",
+        "--help",
+        "--json",
+        "--lane",
+        "--output",
+        "--project",
+        "--quiet",
+        "--timeout",
+        "--to",
+        "--verbose",
+        "--window",
+        "--yes",
+        "-h",
+        "-o",
+        "-p",
+        "-v"
+      ],
+      "aliases": []
+    },
+    {
+      "path": [
+        "gui",
+        "click"
+      ],
+      "flags": [
+        "--budget",
+        "--button",
+        "--double",
+        "--env",
+        "--file",
+        "--help",
+        "--json",
+        "--lane",
+        "--output",
+        "--project",
+        "--quiet",
+        "--timeout",
+        "--verbose",
+        "--window",
+        "--yes",
+        "-h",
+        "-p",
+        "-v"
+      ],
+      "aliases": []
+    },
+    {
+      "path": [
+        "gui",
+        "type"
+      ],
+      "flags": [
+        "--budget",
+        "--env",
+        "--file",
+        "--help",
+        "--json",
+        "--lane",
+        "--output",
+        "--project",
+        "--quiet",
+        "--timeout",
+        "--verbose",
+        "--window",
+        "--yes",
+        "-h",
+        "-p",
+        "-v"
+      ],
+      "aliases": []
+    },
+    {
+      "path": [
+        "gui",
+        "key"
+      ],
+      "flags": [
+        "--budget",
+        "--env",
+        "--file",
+        "--help",
+        "--json",
+        "--lane",
+        "--output",
+        "--project",
+        "--quiet",
+        "--timeout",
+        "--verbose",
+        "--window",
+        "--yes",
+        "-h",
+        "-p",
+        "-v"
+      ],
+      "aliases": []
+    },
+    {
+      "path": [
+        "gui",
+        "scroll"
+      ],
+      "flags": [
+        "--at",
+        "--budget",
+        "--env",
+        "--file",
+        "--help",
+        "--json",
+        "--lane",
+        "--output",
+        "--project",
+        "--quiet",
+        "--timeout",
+        "--verbose",
+        "--window",
+        "--yes",
+        "-h",
+        "-p",
+        "-v"
+      ],
+      "aliases": []
+    },
+    {
+      "path": [
+        "gui",
+        "resize"
+      ],
+      "flags": [
+        "--budget",
+        "--env",
+        "--file",
+        "--help",
+        "--json",
+        "--lane",
+        "--output",
+        "--project",
+        "--quiet",
+        "--timeout",
+        "--verbose",
+        "--window",
+        "--yes",
+        "-h",
+        "-p",
+        "-v"
+      ],
+      "aliases": []
+    },
+    {
+      "path": [
         "infra"
       ],
       "flags": [

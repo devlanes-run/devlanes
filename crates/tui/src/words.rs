@@ -426,6 +426,14 @@ pub fn rpc(error: &RpcError) -> Worded {
             Vec::new(),
             None,
         ),
+        // A daemon released before GUI services refuses `gui: true`, which
+        // this release's `config check` passes.
+        "config_error" if message.contains(devlanes_proto::GUI_UNSUPPORTED) => (
+            "the running daemon is from a release without GUI services; restart it to run this release"
+                .into(),
+            rest,
+            Some("devlanes daemon restart".into()),
+        ),
         "config_error" => (
             config_invalid(data, &message),
             rest,

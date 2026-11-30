@@ -35,8 +35,11 @@ These count as activity, reset the lane's timer and thaw it:
 - a request through the devlanes proxy to one of the lane's hostnames, or bytes your browser sends on an open WebSocket
 - a new connection to one of the lane's ports, as a database client makes
 - a devlanes command that needs the lane's processes, such as a start, a stop or an exec
+- your mouse or keyboard in a window of one of the lane's [GUI apps](gui-apps.md), and the input of the `devlanes gui` commands
 
 A request to a frozen lane waits while the lane thaws and then goes through, so you see a short pause and no error. Commands that only look at a lane, such as reading its logs or its status, do not count, so a TUI left open does not keep a lane awake.
+
+A GUI app's window keeps its last picture while the lane is frozen, with a line saying so. A click in it thaws the lane, and the app gets what you do next. The `devlanes gui` commands thaw it the same way, then send their input once the window takes it again.
 
 ## Some lanes stay awake
 

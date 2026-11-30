@@ -233,7 +233,6 @@ where
     app.theme = options.theme();
     app.on_quit = crate::app::OnQuit::parse(options.on_quit.as_deref());
     app.start_default = options.start_default;
-    app.gui = options.gui;
     app.time_zone = options
         .time_zone
         .clone()

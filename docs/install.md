@@ -42,9 +42,12 @@ $ uv tool install devlanes
 ```console
 $ cargo binstall --git https://github.com/devlanes-run/devlanes devlanes
 $ cargo binstall --git https://github.com/devlanes-run/devlanes devlanes-hosts-helper
+$ cargo binstall --git https://github.com/devlanes-run/devlanes devlanes-gui
 ```
 :::
 ::::
+
+Homebrew, npm, uv and the install script below also put `devlanes-gui` next to `devlanes`, the program that runs the windows of [GUI apps](concepts/gui-apps.md); with cargo, install it with the third line. On Linux it needs Pixman and xkbcommon, which a desktop has; a box gets them as [Prepare a box for GUI apps](how-to/remote/prepare-a-box-for-gui-apps.md) shows.
 
 You install it once. devlanes then keeps itself on the latest patch release in the background, and [Update and uninstall](how-to/update.md) covers the rest.
 

@@ -966,6 +966,143 @@ fn doctor_without_a_daemon() {
     );
 }
 
+/// A `devlanes-gui` that is missing, lacks a system library or is of another
+/// release fails doctor only when the daemon knows a `gui: true` service and
+/// this machine has a GUI backend. Where this machine only shows windows (a
+/// GUI service without a backend, as on macOS and Windows, or a mirrored box
+/// that lists a GUI port) it warns with the fix; where neither is known it
+/// is a fact with no fix and no install lines. Codec problems follow: all
+/// where GUI services run, the decoding side where it only shows windows,
+/// none otherwise.
+#[test]
+fn a_missing_devlanes_gui_fails_doctor_only_for_gui_services() {
+    let doctor = |gui: Value, services: Option<bool>, viewers: bool| {
+        let mut data = json!({
+            "running": false, "version": "0.3.0", "home": "/home/u/.devlanes",
+            "socket": "/home/u/.devlanes/run/daemon.sock", "db_path": "/home/u/.devlanes/state.db",
+            "home_check": {"path": "/home/u/.devlanes", "exists": true, "mode": "700", "problem": null},
+            "sandbox": {"codex_sandbox": false, "app_sandbox": false},
+            "gui_viewers": viewers,
+            "gui": gui,
+        });
+        if let Some(services) = services {
+            data["gui_services"] = json!(services);
+        }
+        render_text(Method::Doctor, &data)
+    };
+    let missing = json!({"path": "/opt/devlanes/devlanes-gui", "installed": false,
+                         "expected": "0.3.0", "backend": "linux", "fix": "devlanes update"});
+    let library = json!({"path": "/opt/devlanes/devlanes-gui", "installed": true,
+                         "missing_library": "libpixman-1.so.0", "expected": "0.3.0",
+                         "backend": "linux", "fix": "devlanes update"});
+    let release = json!({"path": "/opt/devlanes/devlanes-gui", "installed": true,
+                         "version": "0.2.0", "expected": "0.3.0",
+                         "backend": "linux", "fix": "devlanes update"});
+    for gui in [missing, library, release] {
+        for services in [None, Some(false)] {
+            let text = doctor(gui.clone(), services, false);
+            assert!(text.contains("--- plain (exit 0)"), "{text}");
+            assert!(
+                !text.contains("warn gui")
+                    && !text.contains("apt install")
+                    && !text.contains("fix: devlanes update"),
+                "a fact without a fix: {text}"
+            );
+        }
+        let runs = doctor(gui.clone(), Some(true), false);
+        let failed = gui["version"] != "0.2.0";
+        assert_eq!(runs.contains("--- plain (exit 1)"), failed, "{runs}");
+        let mut no_backend = gui.clone();
+        no_backend["backend"] = Value::Null;
+        let shows = doctor(no_backend, Some(true), false);
+        assert!(shows.contains("--- plain (exit 0)"), "{shows}");
+        assert!(shows.contains("warn gui"), "{shows}");
+        if failed {
+            assert!(
+                shows.contains("it is needed to show a box's windows")
+                    && !shows.contains("cannot show"),
+                "{shows}"
+            );
+        }
+        // A laptop that only shows a box's windows.
+        let views = doctor(gui, Some(false), true);
+        assert!(views.contains("--- plain (exit 0)"), "{views}");
+        assert!(views.contains("warn gui"), "{views}");
+        if failed {
+            assert!(
+                views.contains("so this machine cannot show a box's windows"),
+                "{views}"
+            );
+        }
+    }
+    let nothing = doctor(
+        json!({"path": "/opt/devlanes/devlanes-gui", "installed": false,
+               "expected": "0.3.0", "backend": null, "fix": "devlanes update"}),
+        None,
+        false,
+    );
+    assert!(
+        nothing.contains("devlanes-gui runs gui: true services and shows a box's windows"),
+        "{nothing}"
+    );
+    // OpenH264 that cannot encode and is too old to decode: no row where
+    // nothing is known, the decoding row where this machine shows a box's
+    // windows, both where GUI services run.
+    let codecs = json!({"path": "/opt/devlanes/devlanes-gui", "installed": true,
+                        "version": "0.3.0", "expected": "0.3.0", "backend": "linux",
+                        "fix": "devlanes update", "codecs": {"h264": {}, "problems": [
+                            {"codec": "h264", "side": "encode", "reason": "missing_library",
+                             "library": "OpenH264"},
+                            {"codec": "h264", "side": "decode", "reason": "decoder_too_old",
+                             "library": "OpenH264", "found": "2.4.1", "supported": "2.6 to 2.7"}]}});
+    let text = doctor(codecs.clone(), None, false);
+    assert!(!text.contains("OpenH264"), "{text}");
+    let views = doctor(codecs.clone(), None, true);
+    assert!(
+        views.contains("decoding") && !views.contains("encoding"),
+        "{views}"
+    );
+    let runs = doctor(codecs, Some(true), false);
+    assert!(
+        runs.contains("decoding") && runs.contains("encoding"),
+        "{runs}"
+    );
+
+    // A `devlanes-gui codecs` that gave nothing says why: a warning where GUI
+    // services run, a fact elsewhere, never a failure.
+    for (problem, said) in [
+        (
+            json!({"reason": "not_started", "message": "permission denied"}),
+            "devlanes-gui codecs did not start: permission denied",
+        ),
+        (
+            json!({"reason": "timeout", "timeout_s": 10}),
+            "devlanes-gui codecs did not answer within 10 seconds",
+        ),
+        (
+            json!({"reason": "exited", "exit_code": 101}),
+            "devlanes-gui codecs exited with code 101",
+        ),
+        (
+            json!({"reason": "exited", "exit_code": null}),
+            "devlanes-gui codecs was killed by a signal",
+        ),
+        (
+            json!({"reason": "unreadable", "message": "expected value at line 1 column 1"}),
+            "devlanes-gui codecs printed an answer devlanes cannot read: expected value",
+        ),
+    ] {
+        let gui = json!({"path": "/opt/devlanes/devlanes-gui", "installed": true,
+                         "version": "0.3.0", "expected": "0.3.0", "backend": "linux",
+                         "fix": "devlanes update", "codecs": null, "codecs_error": problem});
+        let warned = doctor(gui.clone(), Some(true), false);
+        assert!(warned.contains("--- plain (exit 0)"), "{warned}");
+        assert!(warned.contains(&format!("warn gui: {said}")), "{warned}");
+        let fact = doctor(gui, None, false);
+        assert!(fact.contains(said) && !fact.contains("warn gui"), "{fact}");
+    }
+}
+
 /// A GUI host that cannot encode H.264 is noted on its unit in status;
 /// doctor names the H.264 library a machine has and the sides it works for,
 /// warns (exit 0) without OpenH264 with the install lines of the common
@@ -987,6 +1124,7 @@ fn missing_h264_is_worded_in_status_and_doctor() {
             "socket": "/home/u/.devlanes/run/daemon.sock", "db_path": "/home/u/.devlanes/state.db",
             "home_check": {"path": "/home/u/.devlanes", "exists": true, "mode": "700", "problem": null},
             "sandbox": {"codex_sandbox": false, "app_sandbox": false},
+            "gui_services": true,
             "gui": {"path": "/opt/devlanes/devlanes-gui", "installed": true, "version": "0.3.0",
                     "expected": "0.3.0", "error": null, "backend": "test-pattern",
                     "fix": "devlanes update", "codecs": codecs},
@@ -1068,6 +1206,8 @@ fn gui_libraries_and_x11_are_worded() {
                 "socket": "/home/u/.devlanes/run/daemon.sock", "db_path": "/home/u/.devlanes/state.db",
                 "home_check": {"path": "/home/u/.devlanes", "exists": true, "mode": "700", "problem": null},
                 "sandbox": {"codex_sandbox": false, "app_sandbox": false},
+                // A machine that runs GUI services, where doctor fails for them.
+                "gui_services": true,
                 "gui": gui_data,
             }),
         )
@@ -2554,6 +2694,19 @@ fn daemon_errors_are_worded_with_hints() {
         RpcError::new(
             "config_error",
             json!({"message": "unknown field `serivces`", "file": "devlanes.yaml", "line": 2, "column": 1}),
+            1,
+        ),
+        // A daemon released before GUI services refuses the key.
+        RpcError::new(
+            "config_error",
+            json!({"message": "`gui` is not supported yet", "file": "devlanes.yaml", "line": 5, "column": 10}),
+            1,
+        ),
+        RpcError::new(
+            "gui_host_failed",
+            json!({"lane": "acme@2", "unit": "desktop", "reason": "exited", "exit_code": 127,
+                   "library": "libpixman-1.so.0", "library_problem": "missing",
+                   "stderr": "devlanes-gui: error while loading shared libraries: libpixman-1.so.0: cannot open shared object file"}),
             1,
         ),
         RpcError::new("needs_env", json!({"lane": "acme@2"}), 1),

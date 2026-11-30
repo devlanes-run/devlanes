@@ -255,10 +255,8 @@ REQUESTS_CA_BUNDLE point at the devlanes CA unless the shell sets them, and\n\
         #[command(subcommand)]
         command: UrlCommand,
     },
-    // Hidden until GUI services are on for users; the help is written as it
-    // will be published.
     /// Open, list, screenshot and drive the windows of GUI services: click, type, press keys, scroll and resize
-    #[command(hide = true, long_about = GUI_ABOUT, after_help = GUI_AFTER)]
+    #[command(long_about = GUI_ABOUT, after_help = GUI_AFTER)]
     Gui {
         #[command(subcommand)]
         command: GuiCommand,
@@ -668,15 +666,16 @@ pub enum UrlCommand {
 const GUI_ABOUT: &str = "\
 Open, list, screenshot and drive the windows of GUI services: click, type, press keys, scroll and resize.
 
-gui open shows a service's windows on this machine. The other commands work
-on services with gui: true without opening their windows. Each command
-does one thing and returns once the app has the input. A slow app may not show
-the result in a screenshot taken right after. Coordinates are window pixels
-from the window's top-left corner, and a point outside the window is refused.
+A GUI service is a service with gui: true in devlanes.yaml. devlanes gui open
+shows its windows on this machine; the other commands work on them without
+opening them. Each command does one thing and returns once the app has the
+input. A slow app may not show the result in a screenshot taken right after.
+Coordinates are window pixels from the window's top-left corner, and a point
+outside the window is refused.
 
---window picks a window by the id or title gui ls prints; without it, the
-service's first main window. A box's GUI service works the same from your
-machine: name its lane, such as acme@2:desktop.";
+The --window option picks a window by the id or title gui ls prints; without
+it, the service's first main window. A box's GUI service works the same from
+your machine: name its lane, such as acme@2:desktop.";
 
 const GUI_AFTER: &str = "\
 Examples:
@@ -765,7 +764,7 @@ pub enum GuiCommand {
     /// Open a GUI service's windows on this machine's desktop, or bring them to the front
     #[command(long_about = GUI_OPEN_ABOUT)]
     Open {
-        /// GUI service (unit or lane:unit, such as desktop or acme@2:desktop) [default: every running GUI service of the lane]
+        /// GUI service ([lane:]unit, such as desktop or acme@2:desktop) [default: every running GUI service of the lane]
         #[arg(value_name = "UNIT")]
         unit: Option<String>,
     },
@@ -803,7 +802,7 @@ pub enum GuiCommand {
         #[arg(long, value_name = "WINDOW")]
         window: Option<String>,
     },
-    /// Type text into a GUI service's window, as if typed
+    /// Type text into a GUI service's window, as a keyboard would
     Type {
         /// GUI service ([lane:]unit, such as desktop or 2:desktop)
         #[arg(value_name = "UNIT")]

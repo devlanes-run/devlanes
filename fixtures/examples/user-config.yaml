@@ -112,6 +112,11 @@ tui:
   theme: auto
   glyphs: auto
   on_quit: ask
+# The windows of GUI services (gui: true) open here by themselves when they are not on
+# this machine's desktop: a box's GUI services, and this machine's on a display of their
+# own. false leaves it to `devlanes gui open`.
+gui:
+  auto_open: true
 # A daemon a command started on demand stops about 15 seconds after the last TUI
 # (or command showing progress) closes while nothing runs, or after about 5 minutes
 # when nothing ever watched it; the next command starts it again. false keeps it up.

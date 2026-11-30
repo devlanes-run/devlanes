@@ -1330,6 +1330,18 @@ impl Inner {
         Ok(json!({}))
     }
 
+    /// Whether the project file a lane of this daemon last loaded has a
+    /// `gui: true` service. Read from memory; a project file never loaded
+    /// does not count.
+    fn has_gui_services(&self) -> bool {
+        self.all_lanes().iter().any(|(_, lane)| {
+            lane.st()
+                .config()
+                .loaded()
+                .is_some_and(|config| config.services.values().any(|s| s.gui == Some(true)))
+        })
+    }
+
     /// `doctor`: daemon, state, sandbox, Docker, proxy and CA facts.
     pub(crate) async fn doctor(self: &Arc<Self>) -> Result<Value, RpcError> {
         let schema = self.store.schema_version().await.ok();
@@ -1361,6 +1373,11 @@ impl Inner {
             "user_config": self.user_config_doctor().await,
             // The CLI compares them with the service manager's stop window.
             "stop_timeouts": self.stop_timeouts(),
+            // Whether `devlanes-gui` problems fail the check or only warn:
+            // GUI services of this machine's lanes, and boxes this machine
+            // mirrors that list a GUI port, whose windows its viewer shows.
+            "gui_services": self.has_gui_services(),
+            "gui_viewers": self.remote.boxes_have_gui(),
         });
         // An elevated daemon runs every unit elevated; `doctor` warns.
         #[cfg(windows)]

@@ -1394,9 +1394,6 @@ pub struct App {
     pub on_quit: OnQuit,
     /// `start.restore: false`: `s` on a lane starts its default selection.
     pub start_default: bool,
-    /// GUI services are on in this build: `w` opens a GUI service's windows
-    /// and the options page has the GUI settings.
-    pub gui: bool,
     /// Where daemon.log times are shown: UTC until the runtime sets the
     /// system's zone, so tests draw the same everywhere.
     pub time_zone: jiff::tz::TimeZone,
@@ -1539,7 +1536,6 @@ impl App {
             start_run: None,
             on_quit: OnQuit::Ask,
             start_default: false,
-            gui: false,
             time_zone: jiff::tz::TimeZone::UTC,
             version: devlanes_version::VERSION,
             service_report: None,
@@ -6037,7 +6033,7 @@ impl App {
                 );
             }
             KeyCode::Char('o') => self.open_url(effects),
-            KeyCode::Char('w') if self.gui => self.open_viewer(effects),
+            KeyCode::Char('w') => self.open_viewer(effects),
             KeyCode::Char('m') => {
                 if let Some(reference) = self.selected.as_ref().map(|s| s.lane.clone()) {
                     self.use_lane(&reference, effects);
@@ -6411,7 +6407,7 @@ impl App {
     /// Opens the options page and loads config.yaml, with setting `key`
     /// selected when one is named.
     fn open_options(&mut self, key: &str, effects: &mut Vec<Effect>) {
-        let mut settings = Box::new(crate::settings::Settings::for_gui(self.gui));
+        let mut settings = Box::new(crate::settings::Settings::new());
         if !key.is_empty() {
             settings.select(key);
         }

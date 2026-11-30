@@ -16,6 +16,8 @@ The words the devlanes docs use most, in alphabetical order, each with the page 
 | Drift | A difference between what a lane runs and what its project file now says, which `devlanes reload` applies. | [Config files and reload](../concepts/config-and-reload.md) |
 | Expression | A `${{ ... }}` value in the project file, evaluated for each lane. | [Expressions](expressions.md) |
 | Frozen, thaw | A lane nobody uses is suspended, and runs again on its next request, connection or command. | [Throttling and freezing](../concepts/freezing.md) |
+| GUI host | The display devlanes runs for each replica of a GUI service on Linux, which serves its windows on the `devlanes_gui` port. | [GUI apps](../concepts/gui-apps.md) |
+| GUI service | A service with `gui: true`, whose windows devlanes shows on any machine. | [GUI apps](../concepts/gui-apps.md) |
 | Hostname | A name the proxy serves over HTTPS, such as `api.myapp1.localhost`. | [Hostnames and HTTPS](../concepts/hostnames-and-https.md) |
 | Lane | One worktree's place to run the project, with ports, hostnames and data of its own. | [Lanes and projects](../concepts/lanes-and-projects.md) |
 | Lane 0 | The lane of the primary worktree, the folder you cloned into, whatever branch it has checked out. | [Lanes and projects](../concepts/lanes-and-projects.md) |
@@ -37,4 +39,5 @@ The words the devlanes docs use most, in alphabetical order, each with the page 
 | Task | A one-off command of a lane, such as an install or a migration. | [Run installs, migrations and seeds](../how-to/services/tasks.md) |
 | Unit | A service, task or command that a lane runs. | [Lane and unit references](lane-and-unit-references.md#unit-references) |
 | User config | `~/.devlanes/config.yaml`. | [Files and folders](files.md#the-devlanes-home) |
+| Viewer | The program that shows a GUI service's windows on your machine and sends your input back. | [GUI apps](../concepts/gui-apps.md) |
 | Worktree | A Git worktree. | [Every worktree gets a lane](../learn/worktrees.md) |

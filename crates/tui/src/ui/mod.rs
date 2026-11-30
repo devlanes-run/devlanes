@@ -1501,8 +1501,7 @@ fn hints(app: &App) -> Vec<Hint> {
     };
     let mut hints = lane_hints(app, lane);
     // A running GUI service's windows open next to its address.
-    let gui = app.gui
-        && matches!(app.selected_id(), Some(RowId::Unit(_)))
+    let gui = matches!(app.selected_id(), Some(RowId::Unit(_)))
         && app
             .selected_unit()
             .is_some_and(|unit| crate::app::is_gui(unit) && crate::app::is_active(&unit.state));

@@ -804,9 +804,8 @@ fn is_reserved_port(name: &str) -> bool {
 /// Fails, naming the key, for a port name starting with `devlanes_` in a
 /// service's `hosts[].port`, `ready.tcp` or an expression's
 /// `self.ports.<name>`, `services.<alias>.ports.<name>` or
-/// `lanes.main.services.<alias>.ports.<name>`. The loader applies it with GUI
-/// services, whose `devlanes_gui` port it keeps apart; without them such a
-/// name stays a project's own.
+/// `lanes.main.services.<alias>.ports.<name>`. It keeps the `devlanes_gui`
+/// port of GUI services apart from a project's own names.
 pub(crate) fn reserved_port_names<E: Extensions>(
     config: &ProjectConfig<E>,
 ) -> Result<(), ConfigError> {
@@ -857,7 +856,7 @@ pub(crate) fn reserved_port_names<E: Extensions>(
 /// The error for a project naming a port devlanes keeps for itself.
 fn reserved_port(name: &str) -> String {
     format!(
-        "port `{name}`: names starting with `{}` are reserved for devlanes",
+        "port `{name}`: names starting with `{}` are reserved for devlanes; rename the port",
         devlanes_core::ports::RESERVED_PORT_PREFIX
     )
 }

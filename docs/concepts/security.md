@@ -56,6 +56,10 @@ The token is a bearer secret: any process running as you on the paired machine c
 
 A box's services see your connections as coming from the box itself. A service there that trusts local connections without a password, such as an admin page or a database, trusts every machine the box serves.
 
+## A GUI port is open like a debugger port
+
+A service with `gui: true` serves its windows on a port of its own, the way Node's `--inspect` serves a debugger. The port has no password. Any program of any account on that machine can connect to it, see the app's windows and use them with your rights, and so can any program on a machine that mirrors the port. On Linux, the X server devlanes starts for X11 apps takes connections only through a socket file that other accounts cannot open under the usual file permissions, and it has no password, so any program of your account can use it. A lane's other ports are as open; this one also hands over the app's windows, keyboard and clipboard.
+
 ## The browser extension holds test passwords
 
 The browser extension saves the usernames and passwords you sign in with on lanes. They are stored unencrypted in that browser. A page gets saved logins only when it is on an HTTPS lane route, and only those of that lane's project. Through devlanes, the extension can read your lanes, switch boxes and stop a lane on your machine before a switch. It never receives environments, secrets or logs. devlanes answers the devlanes extension installed from the Chrome Web Store, which has the id `konofbnhgejkgkonkleipkkpkphbfgee`. The extension's manifest carries the store's public key, so an unpacked build with that key gets the same id and the same access. Install the extension from the Chrome Web Store or build it from devlanes-run/browser.

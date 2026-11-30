@@ -198,10 +198,9 @@ fn command_entries(
     flags.dedup();
     let aliases: Vec<&str> = command.get_all_aliases().collect();
     entries.push(serde_json::json!({ "path": path, "flags": flags, "aliases": aliases }));
-    let top = path.is_empty();
     for sub in command
         .get_subcommands()
-        .filter(|sub| sub.get_name() != "help" && !(top && unreleased(sub)))
+        .filter(|sub| sub.get_name() != "help")
     {
         path.push(sub.get_name().to_owned());
         command_entries(sub, path, entries);
@@ -392,7 +391,7 @@ fn hidden(command: &Command, path: &str, found: &mut Vec<(String, String)>) {
     }
     for sub in command
         .get_subcommands()
-        .filter(|sub| sub.get_name() != "help" && !(path == "devlanes" && unreleased(sub)))
+        .filter(|sub| sub.get_name() != "help")
     {
         if sub.is_hide_set() {
             let about = sub
@@ -404,16 +403,6 @@ fn hidden(command: &Command, path: &str, found: &mut Vec<(String, String)>) {
             hidden(sub, &format!("{path} {}", sub.get_name()), found);
         }
     }
-}
-
-/// Hidden top-level commands of a feature users cannot reach yet: `gui`,
-/// while GUI services are off in releases.
-const UNRELEASED: &[&str] = &["gui"];
-
-/// Whether the top-level command `sub` is one of [`UNRELEASED`], which the
-/// reference leaves out.
-fn unreleased(sub: &Command) -> bool {
-    sub.is_hide_set() && UNRELEASED.contains(&sub.get_name())
 }
 
 /// Subcommands a user can see, without clap's `help`.
@@ -484,14 +473,18 @@ fn argument(arg: &Arg, usage: &str) -> String {
             }
             let mut text = flags.join(", ");
             if takes_value {
-                text.push_str(&format!(" <{}>", value_name(arg)));
+                text.push_str(&format!(" {}", placeholders(arg)));
             }
             text
         }
     };
-    if arg
-        .get_num_args()
-        .is_some_and(|range| range.max_values() > 1)
+    // A flag with one name per value, such as `--at <X> <Y>`, already shows
+    // how many it takes.
+    let named_each = arg.get_value_names().is_some_and(|names| names.len() > 1);
+    if !named_each
+        && arg
+            .get_num_args()
+            .is_some_and(|range| range.max_values() > 1)
     {
         name.push_str("...");
     }
@@ -529,6 +522,18 @@ fn argument(arg: &Arg, usage: &str) -> String {
     }
     item.push('\n');
     item
+}
+
+/// A flag's values as `<X>`, or `<X> <Y>` for one with a name per value.
+fn placeholders(arg: &Arg) -> String {
+    match arg.get_value_names() {
+        Some(names) if names.len() > 1 => names
+            .iter()
+            .map(|name| format!("<{name}>"))
+            .collect::<Vec<_>>()
+            .join(" "),
+        _ => format!("<{}>", value_name(arg)),
+    }
 }
 
 /// The value placeholder: clap's value name, or the argument id in capitals.

@@ -162,6 +162,25 @@ command to run there. The server asks the user first.",
         "Call it when hostnames do not resolve, HTTPS is not trusted or Docker fails, before \
 debugging a single unit.",
     ),
+    (
+        "gui_ls",
+        "Call it first for a service with gui: true, to see its windows and their ids. To show \
+the windows to the user, ask them to run devlanes gui open; no tool opens windows.",
+    ),
+    (
+        "gui_screenshot",
+        "Look at the image to find what to click: its pixels are the window pixels gui_click and \
+gui_scroll take. Take a new one after input to check the result, since the app may need a moment \
+to redraw.",
+    ),
+    (
+        "gui_type",
+        "The text goes to the field that has focus, so click the field with gui_click first.",
+    ),
+    (
+        "gui_key",
+        "Use it for enter, tab, arrows and shortcuts such as ctrl+s; use gui_type for text.",
+    ),
 ];
 
 /// The guidance of the tool `name`, from [`GUIDANCE`].

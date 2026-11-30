@@ -148,6 +148,27 @@ fn candidates(data: &Value) -> String {
     }
 }
 
+/// What a daemon of a release without GUI services means by refusing `gui`.
+pub(crate) const DAEMON_WITHOUT_GUI: &str =
+    "the running daemon is from a release without GUI services; restart it to run this release";
+
+/// A `config_error` and its hint. A daemon released before GUI services
+/// refuses a project with `gui: true` ([`devlanes_proto::GUI_UNSUPPORTED`])
+/// although this CLI's `config check` passes it, so that one says to restart
+/// the daemon.
+fn config_error(data: &Value) -> (String, Option<Hint>) {
+    if text(data, "message").contains(devlanes_proto::GUI_UNSUPPORTED) {
+        return (
+            DAEMON_WITHOUT_GUI.into(),
+            Some(Hint::command(["daemon", "restart"])),
+        );
+    }
+    (
+        config_invalid(data),
+        Some(Hint::command(["config", "check"])),
+    )
+}
+
 /// `devlanes.yaml is invalid at line 2, column 1: unknown field`, the TUI's
 /// wording of `config_error` (`devlanes-tui` `words.rs`). Line 0 means the
 /// file could not be read, so it is left out.
@@ -513,10 +534,7 @@ pub(crate) fn error_message(error: &RpcError) -> (String, Option<Hint>) {
             (format!("{feature} is not supported yet"), None)
         }
         code if is_gui_command_error(code) => gui_command_error(code, data),
-        "config_error" => (
-            config_invalid(data),
-            Some(Hint::command(["config", "check"])),
-        ),
+        "config_error" => config_error(data),
         // 0.12.0 daemons send `lane_env_unresolved` for the lane env.
         "unresolved_value" | "lane_env_unresolved" => (unresolved_value(data), None),
         // `config get|set|unset` with a key the user config does not have.
@@ -2149,6 +2167,28 @@ pub(crate) fn gui_libraries_install() -> String {
     )
 }
 
+/// Why `devlanes-gui codecs` gave doctor no codecs (`codecs_error`:
+/// `{reason, message, exit_code, timeout_s}`), as the end of
+/// `devlanes-gui codecs ...`.
+pub(crate) fn codecs_probe(problem: &Value) -> String {
+    match text(problem, "reason").as_str() {
+        "not_started" => format!("did not start: {}", clean(&text(problem, "message"))),
+        "timeout" => format!(
+            "did not answer within {} seconds",
+            field(problem, "timeout_s")
+        ),
+        "exited" => match int(problem, "exit_code") {
+            Some(code) => format!("exited with code {code}"),
+            None => "was killed by a signal".to_owned(),
+        },
+        "unreadable" => format!(
+            "printed an answer devlanes cannot read: {}",
+            clean(&text(problem, "message"))
+        ),
+        _ => "did not answer".to_owned(),
+    }
+}
+
 /// How to bring the system's libraries up to date, for a `devlanes-gui`
 /// built against newer ones than the system has.
 pub(crate) const GUI_LIBRARIES_UPGRADE: &str = "upgrade the system's packages (apt upgrade, dnf upgrade or pacman -Syu); on a release too old for that, run GUI services on a newer one";
@@ -2339,13 +2379,19 @@ fn gui_command_error(code: &str, data: &Value) -> (String, Option<Hint>) {
     match code {
         "gui_not_gui_service" => {
             let services: Vec<String> = list(data, "services").iter().map(display_value).collect();
-            let message = if services.is_empty() {
-                format!("{unit} is not a GUI service, and its lane has none")
-            } else {
-                format!(
+            let message = match (services.is_empty(), host.is_empty()) {
+                (true, true) => format!("{unit} is not a GUI service, and its lane has none"),
+                // A box without a GUI host (macOS, Windows) lists no GUI
+                // port for its `gui: true` services.
+                (true, false) => format!(
+                    "{} is not a GUI service of {}: its lane has none, or its box has no GUI host",
+                    field(data, "unit"),
+                    field(data, "lane")
+                ),
+                (false, _) => format!(
                     "{unit} is not a GUI service; GUI services there: {}",
                     services.join(", ")
-                )
+                ),
             };
             (message, Some(ls()))
         }
@@ -2364,7 +2410,7 @@ fn gui_command_error(code: &str, data: &Value) -> (String, Option<Hint>) {
             format!(
                 "{unit} has no GUI host on this machine, so its windows open on this machine's desktop"
             ),
-            Some(Hint::command(["doctor"])),
+            None,
         ),
         "gui_host_down" => (
             format!(
@@ -2486,8 +2532,7 @@ fn gui_command_error(code: &str, data: &Value) -> (String, Option<Hint>) {
             None,
         ),
         "gui_off_in_daemon" => (
-            "GUI services are off in the running daemon; restart it from a shell that has them on"
-                .into(),
+            DAEMON_WITHOUT_GUI.into(),
             Some(Hint::command(["daemon", "restart"])),
         ),
         "gui_bad_reference" => (
@@ -2588,6 +2633,28 @@ pub(crate) fn gui_cause(code: &str, data: &Value) -> (String, Option<Hint>) {
             },
             Some(Hint::command(["doctor"])),
         ),
+        // The loader could not start it: which system library, and the
+        // packages that bring it, as doctor words them.
+        _ if data.get("library_problem").is_some_and(Value::is_string) => {
+            let library = field(data, "library");
+            match text(data, "library_problem").as_str() {
+                "too_old" => (
+                    format!(
+                        "its GUI host needs a newer {library} than the system's (one with {})",
+                        field(data, "library_version")
+                    ),
+                    Some(Hint(GUI_LIBRARIES_UPGRADE.to_owned())),
+                ),
+                _ if library.is_empty() => (
+                    "its GUI host needs a system library that is missing".into(),
+                    Some(Hint(gui_libraries_install())),
+                ),
+                _ => (
+                    format!("its GUI host needs the system library {library}, which is missing"),
+                    Some(Hint(gui_libraries_install())),
+                ),
+            }
+        }
         _ => {
             let cause = match text(data, "reason").as_str() {
                 "exited" => match (int(data, "exit_code"), int(data, "signal")) {
@@ -2651,10 +2718,7 @@ pub(crate) fn reason(code: &str, data: &Value, lane: &str, unit: &str) -> (Strin
             "the daemon restarted and lost this lane's shell environment".into(),
             Some(Hint::command(["start", "--lane", lane])),
         ),
-        "config_error" => (
-            config_invalid(data),
-            Some(Hint::command(["config", "check"])),
-        ),
+        "config_error" => config_error(data),
         "unresolved_value" => (unresolved_value(data), None),
         "port_in_use" => (
             match data.get("pid").filter(|pid| !pid.is_null()) {

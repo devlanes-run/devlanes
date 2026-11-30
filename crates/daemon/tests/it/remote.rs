@@ -210,11 +210,10 @@ impl BoxSide {
         Self::around(tmp, name, h, dialer, https_port, require_pairing, refusal).await
     }
 
-    /// A box with GUI services on, whose GUI hosts serve the test pattern
+    /// A box whose GUI hosts serve the test pattern
     /// in-process (the fake runner's).
     async fn start_gui(tmp: &Temp, name: &str, ports: &str) -> Self {
         let gui = devlanes_daemon::gui::GuiOptions {
-            enabled: true,
             backend: Some("test-pattern".into()),
             program: tmp.path.join("bin").join("devlanes-gui"),
         };

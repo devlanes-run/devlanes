@@ -18,6 +18,13 @@ kind: reference
 | `PATH has no value in LANE` | An expression such as `${{ env.API_KEY }}` has no value, often a missing `.env` | [Read .env values and pin tool versions](how-to/projects/env-files-and-tools.md) |
 | `global_env.NAME has no value in LANE` on each service, under a profile with `infra: false` | The value reads a container the profile did not start | [Share settings and choose which services start](how-to/projects/templates-and-profiles.md#if-a-profile-should-skip-the-containers) |
 | `Docker isn't running or can't be reached` | The project has containers and Docker is down | Start Docker |
+| `devlanes-gui, which runs its GUI host, is not installed at PATH` | The service has `gui: true`, and the install has no `devlanes-gui` next to `devlanes` | Run the command devlanes prints, then restart the service ([Install devlanes](install.md)) |
+| `its GUI host needs the system library LIBRARY, which is missing` | This Linux machine lacks a library that `devlanes-gui` needs | Install the packages the hint names ([Prepare a box for GUI apps](how-to/remote/prepare-a-box-for-gui-apps.md)) |
+| `its GUI host needs a newer LIBRARY than the system's` | This Linux release's library is older than the one `devlanes-gui` was built against | Upgrade the system's packages, or run GUI services on a newer release |
+| A GUI service's windows update slowly | The box has no OpenH264, or the viewer on a Linux machine has one older than 2.6 | Run `devlanes doctor` on the box, and on your machine with the box connected ([Prepare a box for GUI apps](how-to/remote/prepare-a-box-for-gui-apps.md)) |
+| ``KEY: port `NAME`: names starting with `devlanes_` are reserved for devlanes; rename the port`` | The project file names a port that starts with `devlanes_` | Rename that port |
+| `the running daemon is from a release without GUI services` | The project has `gui: true`, and the daemon runs an older release | `devlanes daemon restart`; everyone on the project needs a release with GUI services |
+| A GUI service's windows do not open on your machine | The daemon was started without your desktop, or the window was closed | Run `devlanes gui open UNIT` from a terminal on your desktop ([Run a desktop app and open its windows](how-to/services/desktop-apps.md)) |
 
 ## Lanes and the daemon
 

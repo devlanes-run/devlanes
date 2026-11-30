@@ -567,8 +567,8 @@ async fn a_project_whose_last_lane_went_away_still_opens() -> TestResult {
     Ok(())
 }
 
-/// `w` asks for a GUI service's windows by its full reference, only in a
-/// build with GUI services on; another unit says it has none.
+/// `w` asks for a GUI service's windows by its full reference; another unit
+/// says it has none.
 #[tokio::test]
 async fn w_opens_the_windows_of_a_gui_service() -> TestResult {
     let mut lanes = mixed_lanes();
@@ -590,11 +590,6 @@ async fn w_opens_the_windows_of_a_gui_service() -> TestResult {
             .iter()
             .any(|e| matches!(e, Effect::OpenViewer(unit) if unit == "acme@0:api"))
     };
-    assert!(
-        !opened(&app.update(key(KeyCode::Char('w')))),
-        "GUI services off"
-    );
-    app.gui = true;
     assert!(opened(&app.update(key(KeyCode::Char('w')))));
     let other = app.selected_lane().and_then(|lane| {
         lane.units

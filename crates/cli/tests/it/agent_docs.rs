@@ -8,6 +8,7 @@ const PAGES: &[&str] = &[
     "docs/how-to/agents/set-up.md",
     "docs/how-to/agents/sandboxes.md",
     "docs/how-to/ci/tests.md",
+    "docs/how-to/remote/prepare-a-box-for-gui-apps.md",
 ];
 
 /// The skill's `SKILL.md`, every file under its `references/`, and [`PAGES`],

@@ -331,10 +331,9 @@ impl AutoOpen {
 }
 
 impl Inner {
-    /// Runs auto-open until shutdown, when GUI services and `gui.auto_open`
-    /// are on.
+    /// Runs auto-open until shutdown, when `gui.auto_open` is on.
     pub(crate) async fn auto_open_loop(self: Arc<Self>) {
-        if !self.opts.gui.enabled || !self.opts.user.gui.auto_open {
+        if !self.opts.user.gui.auto_open {
             return;
         }
         let mut tick = tokio::time::interval(POLL);
