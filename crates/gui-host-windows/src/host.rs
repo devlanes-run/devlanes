@@ -23,7 +23,7 @@ use devlanes_gui_proto::{
     Buttons, Cursor, CursorShape, Key, KeyCode, LockState, Point, Pointer, Size, Wheel, WheelUnit,
     WindowId, WindowInfo, WindowKind,
 };
-use devlanes_sys_windows::capture::{CaptureDevice, WindowCapture};
+use devlanes_sys_windows::capture::{self, CaptureDevice, WindowCapture};
 use devlanes_sys_windows::desktop::{
     self, Pump, Rect, SystemCursor, Waker, Window, WindowEvent, WindowEventKind, WindowEvents,
     WindowFacts,
@@ -227,35 +227,54 @@ fn describe(window: Option<Window>) -> String {
 /// paces them, for the frame rate example (`captured_pictures`).
 pub(crate) static CAPTURED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
-/// The input after a press waits ([`PRESS_SETTLE`] at most) until the
-/// pressed window drew: a new picture of it from its capture, when one
-/// runs, which Windows sends only on a change. Without a capture nothing
-/// tells, so it waits the whole time. All input waits, whichever of the
-/// unit's windows it is for, since the press may have moved the focus.
+/// The input after a press waits ([`PRESS_SETTLE`] at most) for a sign the
+/// pressed window drew after it. All input waits, whichever of the unit's
+/// windows it is for, since the press may have moved the focus.
+///
+/// Order needs no wait: a thread's mouse and keyboard input come in one
+/// queue in the order they were sent, so an app that handles the press
+/// when it reads it sees it before the keys. The wait is for apps that move
+/// the focus, or become ready, only after drawing in response to the click
+/// (egui, the fixture with `--focus-delay`).
+///
+/// Windows gives no answer that the app has read the press. A reply to a
+/// sent message (`SendMessageTimeoutW`) would not do: sent messages are
+/// handled before queued input, so the reply can come before the press is
+/// read. Nor does `GetQueueStatus`, which reads only the caller's own
+/// queue. The sign taken is a captured picture composed at least one
+/// display refresh after the press: its content was presented after the
+/// press, so a picture drawn before it, still pending or delivered late,
+/// does not end the wait. It does not prove the app drew it in answer to
+/// the press: an animation or a blinking caret can present one too, and
+/// then a slow app can still lose keys sent within 150 ms of the click.
+/// Without a capture there is no sign, and the wait is the whole
+/// [`PRESS_SETTLE`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Hold {
     /// The pressed window.
     window: Window,
-    /// The pictures its capture had delivered at the press.
-    arrived: u64,
+    /// The earliest composition time, on the capture's clock, of a picture
+    /// that ends the wait: the press plus one display refresh.
+    after: Duration,
     until: Instant,
 }
 
 impl Hold {
-    /// A hold for a press on `window` at `now`, whose capture had delivered
-    /// `arrived` pictures.
-    fn new(window: Window, arrived: u64, now: Instant) -> Self {
+    /// A hold for a press on `window` at `now`, sent at `pressed` on the
+    /// capture's clock, with `refresh` the display's refresh period.
+    fn new(window: Window, pressed: Duration, refresh: Duration, now: Instant) -> Self {
         Self {
             window,
-            arrived,
+            after: pressed + refresh,
             until: now + PRESS_SETTLE,
         }
     }
 
-    /// Whether the input may go at `now`, with `arrived` the pictures the
-    /// pressed window's capture delivered so far, `None` when none runs.
-    fn over(&self, now: Instant, arrived: Option<u64>) -> bool {
-        now >= self.until || arrived.is_some_and(|arrived| arrived > self.arrived)
+    /// Whether the input may go at `now`, with `composed` the time of the
+    /// newest picture the pressed window's capture delivered, `None` when
+    /// none runs or none came.
+    fn over(&self, now: Instant, composed: Option<Duration>) -> bool {
+        now >= self.until || composed.is_some_and(|composed| composed >= self.after)
     }
 }
 
@@ -302,13 +321,18 @@ impl Deferral {
         self.hold.map(|hold| hold.until)
     }
 
-    /// Ends the hold once it is over at `now`, `arrived` telling the
-    /// pictures a window's capture delivered (`None` without one); then the
-    /// next waiting command, while no hold is set. A press among them sets
-    /// one again ([`Deferral::hold`]), which stops the rest.
-    fn next(&mut self, now: Instant, arrived: impl Fn(Window) -> Option<u64>) -> Option<Command> {
+    /// Ends the hold once it is over at `now`, `composed` telling when a
+    /// window's newest captured picture was composed (`None` without a
+    /// capture); then the next waiting command, while no hold is set. A
+    /// press among them sets one again ([`Deferral::hold`]), which stops
+    /// the rest.
+    fn next(
+        &mut self,
+        now: Instant,
+        composed: impl Fn(Window) -> Option<Duration>,
+    ) -> Option<Command> {
         if let Some(hold) = self.hold
-            && hold.over(now, arrived(hold.window))
+            && hold.over(now, composed(hold.window))
         {
             self.hold = None;
         }
@@ -507,6 +531,9 @@ struct Host {
     members_read: Instant,
     /// This process's integrity level.
     integrity: u32,
+    /// The display's refresh period, which a picture must be composed after
+    /// a press by to end its [`Hold`].
+    refresh: Duration,
     /// Problems already logged, so each is logged once per window.
     warned: HashSet<(isize, &'static str)>,
     /// The wait of input after a press.
@@ -546,6 +573,9 @@ impl Host {
             integrity: token::current_facts()
                 .map(|facts| facts.integrity)
                 .unwrap_or(token::MEDIUM_INTEGRITY),
+            refresh: Duration::from_secs_f64(
+                1.0 / f64::from(desktop::refresh_rate().unwrap_or(60).max(1)),
+            ),
             warned: HashSet::new(),
             deferral: Deferral::default(),
         }
@@ -599,11 +629,12 @@ impl Host {
             .is_some_and(|pid| self.shared.owns(pid))
     }
 
-    /// The pictures `window`'s capture delivered so far, while one runs.
-    fn arrived(&self, window: Window) -> Option<u64> {
+    /// When `window`'s newest captured picture was composed, while a
+    /// capture runs.
+    fn composed(&self, window: Window) -> Option<Duration> {
         let tracked = &self.windows[self.index(window)?];
         tracked.capture.as_ref()?;
-        Some(lock(&tracked.stream).arrived())
+        lock(&tracked.stream).composed()
     }
 
     /// When the loop has something to do next.
@@ -636,11 +667,11 @@ impl Host {
         // What waited for a press goes out, until another press makes the
         // rest wait again.
         loop {
-            let arrived = self
+            let composed = self
                 .deferral
                 .hold
-                .and_then(|hold| self.arrived(hold.window));
-            let next = self.deferral.next(now, |_| arrived);
+                .and_then(|hold| self.composed(hold.window));
+            let next = self.deferral.next(now, |_| composed);
             let Some(command) = next else {
                 break;
             };
@@ -1226,9 +1257,8 @@ impl Host {
             }
             if !accepted.is_empty() {
                 let window = self.windows[index].window;
-                let arrived = lock(&self.windows[index].stream).arrived();
-                self.deferral
-                    .hold(Hold::new(window, arrived, Instant::now()));
+                let hold = Hold::new(window, capture::clock_now(), self.refresh, Instant::now());
+                self.deferral.hold(hold);
                 self.shared.holding.store(true, Ordering::SeqCst);
             }
             inputs.extend(buttons(released, false));
@@ -1817,21 +1847,27 @@ mod tests {
     fn sent(
         deferral: &mut Deferral,
         command: &Command,
-        (now, arrived): (Instant, u64),
+        (now, clock): (Instant, u64),
         out: &mut Vec<String>,
     ) {
         if matches!(command, Command::Pointer(p) if !p.buttons.is_empty()) {
-            deferral.hold(Hold::new(Window::from_raw(1), arrived, now));
+            let pressed = Duration::from_millis(clock);
+            deferral.hold(Hold::new(Window::from_raw(1), pressed, REFRESH, now));
         }
         out.push(said(command));
     }
 
-    /// What goes out once the pressed window's capture delivered `arrived`
-    /// pictures at `now`.
-    fn drain(deferral: &mut Deferral, now: Instant, arrived: u64) -> Vec<String> {
+    /// The display's refresh period in these tests.
+    const REFRESH: Duration = Duration::from_millis(10);
+
+    /// What goes out at `now` once the pressed window's newest picture was
+    /// composed at `clock` milliseconds on the capture's clock, where the
+    /// commands fed went out at 0.
+    fn drain(deferral: &mut Deferral, now: Instant, clock: u64) -> Vec<String> {
         let mut out = Vec::new();
-        while let Some(command) = deferral.next(now, |_| Some(arrived)) {
-            sent(deferral, &command, (now, arrived), &mut out);
+        let composed = Duration::from_millis(clock);
+        while let Some(command) = deferral.next(now, |_| Some(composed)) {
+            sent(deferral, &command, (now, clock), &mut out);
         }
         out
     }
@@ -1853,7 +1889,8 @@ mod tests {
         })
     }
 
-    /// Input behind a press waits for the pressed window's next picture and
+    /// Input behind a press waits for a picture of the pressed window
+    /// composed a refresh after the press, not one presented before it, and
     /// then goes out in order; a second press among it holds the rest
     /// again; a freeze in the middle drops the waiting presses, keys and
     /// text and keeps the releases.
@@ -1873,8 +1910,12 @@ mod tests {
         );
         assert_eq!(out, ["press"]);
         assert!(drain(&mut deferral, now, 0).is_empty(), "no picture yet");
+        assert!(
+            drain(&mut deferral, now, 5).is_empty(),
+            "a picture presented before the press"
+        );
         assert_eq!(
-            drain(&mut deferral, now, 1),
+            drain(&mut deferral, now, 10),
             ["key down", "key up", "release"]
         );
         assert!(!deferral.holding());
@@ -1891,12 +1932,12 @@ mod tests {
             ],
             now,
         );
-        assert_eq!(drain(&mut twice, now, 1), ["text a", "release", "press"]);
+        assert_eq!(drain(&mut twice, now, 10), ["text a", "release", "press"]);
         assert!(
-            drain(&mut twice, now, 1).is_empty(),
+            drain(&mut twice, now, 10).is_empty(),
             "the second press holds"
         );
-        assert_eq!(drain(&mut twice, now + PRESS_SETTLE, 1), ["text b"]);
+        assert_eq!(drain(&mut twice, now + PRESS_SETTLE, 10), ["text b"]);
 
         let mut frozen = Deferral::default();
         let out = feed(
@@ -1912,7 +1953,7 @@ mod tests {
             now,
         );
         assert_eq!(out, ["press", "Frozen"]);
-        assert_eq!(drain(&mut frozen, now, 1), ["key up", "release"]);
+        assert_eq!(drain(&mut frozen, now, 10), ["key up", "release"]);
     }
 
     /// After a refusal the window is not asked for again for a second, so
@@ -1952,21 +1993,26 @@ mod tests {
     }
 
     /// Input after a press goes once the pressed window's capture delivers
-    /// a picture newer than the press, or after [`PRESS_SETTLE`] when no
-    /// capture runs or nothing new comes; input for another of the unit's
-    /// windows waits for the pressed one the same way.
+    /// a picture composed a display refresh after the press, or after
+    /// [`PRESS_SETTLE`] when no capture runs or no such picture comes. A
+    /// picture the app drew before the press that arrives after it, as a
+    /// redraw still pending from earlier input does, keeps the hold.
     #[test]
-    fn input_after_a_press_waits_for_the_pressed_window_to_draw() {
+    fn input_after_a_press_waits_for_a_picture_composed_after_it() {
         let now = Instant::now();
-        let pressed = Window::from_raw(1);
-        let hold = Hold::new(pressed, 7, now);
-        // A picture came: the key goes at once.
-        assert!(hold.over(now, Some(8)));
-        // No picture yet, or no capture: it waits, at most PRESS_SETTLE.
-        assert!(!hold.over(now, Some(7)));
+        let pressed_at = Duration::from_secs(100);
+        let refresh = Duration::from_micros(16_667);
+        let hold = Hold::new(Window::from_raw(1), pressed_at, refresh, now);
+        // Drawn before the press, delivered after it.
+        assert!(!hold.over(now, Some(pressed_at - Duration::from_millis(5))));
+        // Composed at the refresh right after the press: presented before it.
+        assert!(!hold.over(now, Some(pressed_at + refresh / 2)));
+        // Composed a refresh later: presented after the press.
+        assert!(hold.over(now, Some(pressed_at + refresh)));
+        // No picture, or no capture: it waits, at most PRESS_SETTLE.
         assert!(!hold.over(now + PRESS_SETTLE / 2, None));
         assert!(hold.over(now + PRESS_SETTLE, None));
-        assert!(hold.over(now + PRESS_SETTLE, Some(7)));
+        assert!(hold.over(now + PRESS_SETTLE, Some(pressed_at)));
     }
 
     /// A held key stops repeating once another window is in front or the

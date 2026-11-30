@@ -120,9 +120,10 @@ pub(crate) struct Stream {
     skew: (i64, i64),
     /// The window went; nothing more is sent for it.
     gone: bool,
-    /// Pictures the capture delivered so far, sent or not: each is a sign
-    /// the app drew, since the capture sends one only on a change.
-    arrived: u64,
+    /// When the latest picture the capture delivered was composed, sent or
+    /// not, on the capture's clock (`capture::clock_now`); the capture
+    /// sends one only on a change.
+    composed: Option<Duration>,
 }
 
 impl Stream {
@@ -142,7 +143,7 @@ impl Stream {
             mismatch: None,
             skew: (0, 0),
             gone: false,
-            arrived: 0,
+            composed: None,
         }
     }
 
@@ -151,9 +152,9 @@ impl Stream {
         &self.info
     }
 
-    /// Pictures the capture delivered so far.
-    pub(crate) fn arrived(&self) -> u64 {
-        self.arrived
+    /// When the latest picture the capture delivered was composed.
+    pub(crate) fn composed(&self) -> Option<Duration> {
+        self.composed
     }
 
     /// Whether a frame request waits for a picture.
@@ -182,7 +183,8 @@ impl Stream {
         if self.gone {
             return Picture::Dropped;
         }
-        self.arrived += 1;
+        // A picture that arrives late keeps the newest time.
+        self.composed = self.composed.max(Some(frame.timestamp()));
         let mut taken = Picture::Taken;
         if size == bounds {
             self.skew = (0, 0);

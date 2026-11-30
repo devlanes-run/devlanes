@@ -377,6 +377,25 @@ fn next_picture(
     }))
 }
 
+/// The time now on the clock of [`CapturedImage::time`]: the performance
+/// counter, in the 100 ns units a picture's time has.
+pub fn clock_now() -> Duration {
+    use windows_sys::Win32::System::Performance::{
+        QueryPerformanceCounter, QueryPerformanceFrequency,
+    };
+    let (mut count, mut frequency) = (0_i64, 0_i64);
+    // SAFETY: both write one i64 through the pointer; they cannot fail on
+    // Windows XP and later.
+    unsafe {
+        QueryPerformanceCounter(&raw mut count);
+        QueryPerformanceFrequency(&raw mut frequency);
+    }
+    let ticks = u128::try_from(count.max(0)).unwrap_or(0);
+    let per_second = u128::try_from(frequency.max(1)).unwrap_or(1);
+    let hundreds = ticks * 10_000_000 / per_second;
+    Duration::from_nanos(u64::try_from(hundreds * 100).unwrap_or(u64::MAX))
+}
+
 impl Drop for WindowCapture {
     /// Stops the capture.
     fn drop(&mut self) {

@@ -43,6 +43,8 @@ gui-host = [
     "windows-sys/Win32_UI_Accessibility",
     "windows-sys/Win32_UI_HiDpi",
     "windows-sys/Win32_UI_Input_KeyboardAndMouse",
+    # The clock of captured pictures' times.
+    "windows-sys/Win32_System_Performance",
 ]
 
 # The crate is empty on other platforms, so its dependencies are Windows-only too.
