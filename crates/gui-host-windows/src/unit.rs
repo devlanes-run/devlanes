@@ -27,13 +27,9 @@ impl Unit {
     pub(crate) fn new(pid: u32, start_time: u64, job: Option<&str>) -> Self {
         if let Some(value) = job {
             match value.parse::<u64>().map(SharedJob::open) {
-                Ok(Ok(job)) if job.contains(pid) => return Self::Job(job),
-                Ok(Ok(_)) => {
-                    tracing::warn!(
-                        pid,
-                        "the shared job does not hold the unit; following its process tree"
-                    )
-                }
+                // Also when the first process already left it, as a launcher
+                // that starts the app and exits does: the job keeps the rest.
+                Ok(Ok(job)) => return Self::Job(job),
                 Ok(Err(error)) => {
                     tracing::warn!(%error, "cannot open the unit's job; following its process tree")
                 }

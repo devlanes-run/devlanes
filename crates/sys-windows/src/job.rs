@@ -126,7 +126,9 @@ impl Job {
 const JOB_OBJECT_QUERY: u32 = 0x0004;
 
 /// A job another process shared with this one through [`Job::share_with`],
-/// open for queries only: who is in it.
+/// opened for queries only: who is in it. The narrow rights keep this
+/// process from changing the job by mistake; they are no boundary, since a
+/// process of the same user can open the job with full rights another way.
 #[cfg(feature = "gui-host")]
 #[derive(Debug)]
 pub struct SharedJob(OwnedHandle);
@@ -134,8 +136,9 @@ pub struct SharedJob(OwnedHandle);
 #[cfg(feature = "gui-host")]
 impl SharedJob {
     /// Opens the job behind `value`, a handle another process put into this
-    /// one. The handle is duplicated, so the original stays where it was,
-    /// and a value that names no job of this process is an error.
+    /// one for it to own. A value that names no job is an error and is left
+    /// alone; one that does is taken over: the handle is duplicated and the
+    /// original closed, so nothing leaks however often the daemon shares.
     pub fn open(value: u64) -> io::Result<Self> {
         let source = usize::try_from(value)
             .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "not a handle value"))?;
@@ -143,7 +146,7 @@ impl SharedJob {
         // SAFETY: duplicating within this process reads `source` only as a
         // handle table entry: a value that names nothing fails, and one that
         // names another kind of object yields a handle the job query below
-        // refuses. The original is neither used further nor closed here.
+        // refuses, before the original is touched.
         let ok = unsafe {
             DuplicateHandle(
                 GetCurrentProcess(),
@@ -161,6 +164,10 @@ impl SharedJob {
         let job = Self(owned(copy)?);
         // A query that only a job answers.
         members_of(raw(&job.0))?;
+        // SAFETY: `source` names a job handle that was put into this process
+        // for this call to own (the contract above); the copy keeps the job
+        // open, and nothing else in this process uses the original.
+        unsafe { windows_sys::Win32::Foundation::CloseHandle(source as HANDLE) };
         Ok(job)
     }
 
