@@ -899,6 +899,79 @@ async fn a_failed_attempt_ends_the_modal_with_its_error() -> TestResult {
     Ok(())
 }
 
+/// A daemon older than this devlanes answers a pairing code as a request
+/// without a host; the TUI says the daemon is old and how to restart it.
+#[tokio::test]
+async fn an_older_daemon_asks_for_a_restart_to_pair() -> TestResult {
+    let mut app = boxes_app(100, 30, json!([])).await;
+    app.update(key(KeyCode::Char('n')));
+    app.update(Msg::Paste(test_p2p_code()));
+    let effects = app.update(key(KeyCode::Enter));
+    let generation = effects
+        .iter()
+        .find_map(|e| match e {
+            Effect::ConnectP2pCode { generation, .. } => Some(*generation),
+            _ => None,
+        })
+        .ok_or("no pairing")?;
+    app.update(Msg::ConnectDone {
+        generation,
+        result: Err(ApiError::Rpc(RpcError::new(
+            "bad_request",
+            json!({"message": "missing field `host`"}),
+            2,
+        ))),
+    });
+    let text = screen(&render(&app)?);
+    assert!(
+        text.contains("the daemon running here is older than this devlanes."),
+        "{text}"
+    );
+    assert!(
+        text.contains("Close this, then press D, then R to restart it."),
+        "{text}"
+    );
+    assert!(!text.contains("missing field"), "{text}");
+
+    // A folder path with ". " in it stays on one line of the error.
+    app.update(key(KeyCode::Esc));
+    app.update(key(KeyCode::Char('n')));
+    app.update(Msg::Paste(test_p2p_code()));
+    let effects = app.update(key(KeyCode::Enter));
+    let generation = effects
+        .iter()
+        .find_map(|e| match e {
+            Effect::ConnectP2pCode { generation, .. } => Some(*generation),
+            _ => None,
+        })
+        .ok_or("no second pairing")?;
+    app.update(Msg::ConnectDone {
+        generation,
+        result: Err(ApiError::Rpc(RpcError::new(
+            "box_name_taken",
+            json!({"name": "acme", "taken_by": "synced_folder", "folder": "/home/j. doe/sync/acme",
+                   "message": "folders synced from an earlier box named acme are in /home/j. doe/sync/acme. Move them, or choose another name with `--name`."}),
+            4,
+        ))),
+    });
+    // The line wraps after "/home/j.", but its rest stays in the bold of
+    // the first sentence instead of starting a new one.
+    let buffer = render(&app)?;
+    let text = screen(&buffer);
+    assert!(text.contains("are in /home/j."), "{text}");
+    let y = (0..buffer.area.height)
+        .find(|y| row(&buffer, *y).contains("doe/sync/acme."))
+        .ok_or("no folder row")?;
+    let line = row(&buffer, y);
+    let at = line.find("doe/sync").ok_or("no folder")?;
+    let x = u16::try_from(line[..at].chars().count())?;
+    assert!(
+        buffer[(x, y)].style().add_modifier.contains(Modifier::BOLD),
+        "{text}"
+    );
+    Ok(())
+}
+
 /// A pairing that went through before its first attempt failed says the
 /// box is kept, so the user connects again instead of asking for a new
 /// pairing code.
@@ -936,9 +1009,9 @@ async fn a_paired_box_whose_attempt_failed_connects_again() -> TestResult {
         text.contains("Paired. This machine keeps the box as acme."),
         "{text}"
     );
-    // The key row says Enter tries again, so no line repeats it.
+    // The key row says Enter tries again, and no other line says so.
     assert!(text.contains("enter try again"), "{text}");
-    assert!(!text.contains("Press enter to connect again."), "{text}");
+    assert_eq!(text.matches("again").count(), 1, "{text}");
     let (_, host) = opened(&app.update(key(KeyCode::Enter))).ok_or("no connect")?;
     assert_eq!(host, "acme");
     Ok(())

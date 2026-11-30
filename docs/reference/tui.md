@@ -80,7 +80,7 @@ The boxes this machine connects to, and the machines connected to this one.
 |---|---|
 | `n` | Connect to a new box |
 | `Enter` | Connect, sign in or pair the selected box |
-| `d` | Disconnect the selected box, and forget it when it was paired as throwaway |
+| `d` | Disconnect the selected box. A throwaway box is also forgotten. |
 | `f` | Forget the selected box paired peer to peer |
-| `p` | Show a pairing code for another machine, then `s` for a short pairing code |
+| `p` | Show a pairing code for another machine. In the dialog, `y` copies it, `s` adds a short pairing code and `c` copies that. |
 | `x` | Revoke the selected machine |
