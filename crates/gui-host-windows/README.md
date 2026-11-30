@@ -37,6 +37,10 @@ The clipboard is the machine's too. Text from a viewer replaces what the person 
 
 The signed-in user's interactive session (not a service, not an SSH session) and a process that is not elevated; otherwise the backend does not start and says which. While a viewer watches, the host holds a 1 ms timer resolution for its own process so frames keep their pace.
 
+## Measuring
+
+The examples `frame_rate` (the frames a viewer gets from a window that redraws all the time) and `encoder_timing` (each H.264 encoder on captured pictures at 1080p, 1440p and 4K) open a fixture window without the focus and send no input; their doc comments have the commands.
+
 ## License
 
 Apache-2.0

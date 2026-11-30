@@ -762,19 +762,16 @@ impl Host {
             Some((index, bounds))
         });
         if let Some((index, bounds)) = target {
-            let mut x = bounds.left + pointer.position.x;
-            let mut y = bounds.top + pointer.position.y;
-            if !before.is_empty() {
-                // A drag: past the window's edge lies another program.
-                x = x.clamp(bounds.left, bounds.right - 1);
-                y = y.clamp(bounds.top, bounds.bottom - 1);
-            } else if pressed.is_empty()
-                && !desktop::window_at(x, y).is_some_and(|w| self.belongs(w))
-            {
-                // Plain motion over a window that is covered here would
-                // move the person's pointer over another program.
+            let ours_at = |x, y| desktop::window_at(x, y).is_some_and(|w| self.belongs(w));
+            let Some((x, y)) = aim(
+                bounds,
+                pointer.position,
+                before,
+                !pressed.is_empty(),
+                ours_at,
+            ) else {
                 return;
-            }
+            };
             inputs.push(Input::MoveTo { x, y });
             let mut accepted = pressed;
             if !pressed.is_empty() {
@@ -895,16 +892,11 @@ impl Host {
     /// keyboard.
     fn repeat(&mut self, code: KeyCode) {
         let ours = desktop::foreground().is_some_and(|w| self.belongs(w));
-        let Some(scan) = keys::scan(code).filter(|_| ours && !self.frozen) else {
+        let Some(press) = repeat_press(code, ours, self.frozen) else {
             self.repeater.stop();
             return;
         };
-        let press = [Input::Scan {
-            code: scan.code,
-            extended: scan.extended,
-            down: true,
-        }];
-        if input::send(&press).is_err() {
+        if input::send(&[press]).is_err() {
             self.repeater.stop();
         }
     }
@@ -998,6 +990,42 @@ fn buttons(held: Buttons, down: bool) -> impl Iterator<Item = Input> {
     .map(move |(_, button)| Input::Button { button, down })
 }
 
+/// Where the pointer goes for `position` in a window whose visible frame is
+/// `bounds`, with `held` the buttons held before and `pressing` whether a
+/// button goes down now: a drag (buttons held) stays inside the window,
+/// since past its edge lies another program; plain motion over a spot where
+/// `ours_at` says another program covers the window goes nowhere (`None`),
+/// so the person's pointer is not moved over that program. A press goes
+/// where it is aimed; the caller brings the window forward first.
+fn aim(
+    bounds: Rect,
+    position: Point,
+    held: Buttons,
+    pressing: bool,
+    ours_at: impl FnOnce(i32, i32) -> bool,
+) -> Option<(i32, i32)> {
+    let (x, y) = (bounds.left + position.x, bounds.top + position.y);
+    if !held.is_empty() {
+        return Some((
+            x.clamp(bounds.left, bounds.right - 1),
+            y.clamp(bounds.top, bounds.bottom - 1),
+        ));
+    }
+    (pressing || ours_at(x, y)).then_some((x, y))
+}
+
+/// The repeat of the held key `code`, or `None` when it stops: the unit's
+/// window lost the foreground (`ours` false), so a repeat would type into
+/// another program, or the lane is frozen.
+fn repeat_press(code: KeyCode, ours: bool, frozen: bool) -> Option<Input> {
+    let scan = keys::scan(code).filter(|_| ours && !frozen)?;
+    Some(Input::Scan {
+        code: scan.code,
+        extended: scan.extended,
+        down: true,
+    })
+}
+
 /// The protocol's shape for a system cursor; a cursor a program drew
 /// itself goes as the arrow.
 fn shape_of(cursor: Option<SystemCursor>) -> CursorShape {
@@ -1015,5 +1043,63 @@ fn shape_of(cursor: Option<SystemCursor>) -> CursorShape {
         Some(SystemCursor::SizeNwse) => CursorShape::NwseResize,
         Some(SystemCursor::SizeNesw) => CursorShape::NeswResize,
         _ => CursorShape::Default,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use devlanes_gui_proto::keys;
+
+    use super::*;
+
+    /// A drag that leaves the window is held at its last pixel on each
+    /// side; plain motion over a spot another program covers moves nothing,
+    /// over the window's own spot it moves; a press is aimed whatever covers
+    /// it, since the window is brought forward first.
+    #[test]
+    fn the_pointer_stays_on_the_units_window() {
+        // A window at 100,50 of 200x100 on a second monitor's coordinates.
+        let bounds = Rect {
+            left: 100,
+            top: 50,
+            right: 300,
+            bottom: 150,
+        };
+        let point = Point::new;
+        let cases = [
+            // (position, held, pressing, covered, expected)
+            (point(-40, 10), Buttons::LEFT, false, true, Some((100, 60))),
+            (
+                point(250, 130),
+                Buttons::LEFT,
+                false,
+                false,
+                Some((299, 149)),
+            ),
+            (point(20, 20), Buttons::NONE, false, true, None),
+            (point(20, 20), Buttons::NONE, false, false, Some((120, 70))),
+            (point(20, 20), Buttons::NONE, true, true, Some((120, 70))),
+        ];
+        for (position, held, pressing, covered, expected) in cases {
+            let got = aim(bounds, position, held, pressing, |_, _| !covered);
+            assert_eq!(got, expected, "{position:?} held {held:?}");
+        }
+    }
+
+    /// A held key repeats while the unit's window has the keyboard, and
+    /// stops once another window is in front or the lane froze.
+    #[test]
+    fn key_repeat_stops_when_the_app_loses_the_foreground() {
+        let a = keys::letter(b'a').expect("A");
+        assert!(matches!(
+            repeat_press(a, true, false),
+            Some(Input::Scan {
+                code: 0x1e,
+                down: true,
+                ..
+            })
+        ));
+        assert_eq!(repeat_press(a, false, false), None);
+        assert_eq!(repeat_press(a, true, true), None);
     }
 }
