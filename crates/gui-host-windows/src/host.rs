@@ -10,7 +10,7 @@
 //! than sent to another program. A drag that leaves the window is held at
 //! its edge, since past it lies another program.
 
-use std::collections::HashSet;
+use std::collections::{HashSet, VecDeque};
 use std::io;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, TryRecvError};
@@ -41,6 +41,12 @@ use crate::unit::Unit;
 /// How often the unit's processes and windows are read again, for what the
 /// event hook missed.
 const RESCAN: Duration = Duration::from_secs(1);
+
+/// How long the input after a button press waits: toolkits such as egui
+/// move focus to a text field one frame after the click and drop keys that
+/// come in that frame, and this host cannot see when the app drew. The same
+/// bound as the Linux host's wait for the app's next commit.
+const PRESS_SETTLE: Duration = Duration::from_millis(150);
 
 /// The least time between two reads of the unit's processes for a window
 /// of a process not known yet.
@@ -215,6 +221,10 @@ struct Host {
     integrity: u32,
     /// Problems already logged, so each is logged once per window.
     warned: HashSet<(isize, &'static str)>,
+    /// Until when input waits after a press ([`PRESS_SETTLE`]).
+    settle: Option<Instant>,
+    /// Commands waiting, in order, for the settle to end.
+    deferred: VecDeque<Command>,
 }
 
 impl Host {
@@ -249,6 +259,8 @@ impl Host {
                 .map(|facts| facts.integrity)
                 .unwrap_or(token::MEDIUM_INTEGRITY),
             warned: HashSet::new(),
+            settle: None,
+            deferred: VecDeque::new(),
         }
     }
 
@@ -311,6 +323,9 @@ impl Host {
         if let Some(at) = self.repeater.deadline() {
             next = next.min(at);
         }
+        if let Some(at) = self.settle {
+            next = next.min(at);
+        }
         if self.windows.iter().any(|w| w.watched) {
             next = next.min(self.next_cursor);
         }
@@ -319,6 +334,17 @@ impl Host {
 
     /// Does what is due at `now`.
     fn tick(&mut self, now: Instant) {
+        if self.settle.is_some_and(|until| now >= until) {
+            self.settle = None;
+        }
+        // What waited for a press goes out, until another press makes the
+        // rest wait again.
+        while self.settle.is_none() {
+            let Some(command) = self.deferred.pop_front() else {
+                break;
+            };
+            self.dispatch(command);
+        }
         if now >= self.next_scan {
             self.rescan();
             self.renew_device();
@@ -575,8 +601,23 @@ impl Host {
         }
     }
 
-    /// Applies one command of the host core.
+    /// Takes one command of the host core: state changes at once, the rest
+    /// in order behind a settling press.
     fn command(&mut self, command: Command) {
+        match command {
+            Command::Watch { .. }
+            | Command::UnitIdentity { .. }
+            | Command::Frozen
+            | Command::Thawed => self.dispatch(command),
+            _ if self.settle.is_some() || !self.deferred.is_empty() => {
+                self.deferred.push_back(command);
+            }
+            _ => self.dispatch(command),
+        }
+    }
+
+    /// Applies one command of the host core.
+    fn dispatch(&mut self, command: Command) {
         match command {
             Command::Watch { window, watched } => self.watch(window, watched),
             Command::Pointer(pointer) => self.pointer(pointer),
@@ -853,6 +894,9 @@ impl Host {
             }
             if before.is_empty() && !accepted.is_empty() {
                 self.pressed_at = Some(bounds);
+            }
+            if !accepted.is_empty() {
+                self.settle = Some(Instant::now() + PRESS_SETTLE);
             }
             inputs.extend(buttons(released, false));
             inputs.extend(buttons(accepted, true));
