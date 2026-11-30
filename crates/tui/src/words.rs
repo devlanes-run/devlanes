@@ -553,6 +553,28 @@ pub fn rpc(error: &RpcError) -> Worded {
                 None,
             )
         }
+        // Folders synced from an earlier box of the name: the daemon's first
+        // sentence names the folder, and its way out names `--name`, which is
+        // the Name row here. With `p2p_code_used` the box spent the pairing
+        // code, so a new one is needed first.
+        "box_name_taken" if field(data, "taken_by") == "synced_folder" && !message.is_empty() => {
+            let message = message.replace('`', "");
+            let folder = match message.split_once(". ") {
+                Some((folder, _)) => folder.to_owned(),
+                None => message.trim_end_matches('.').to_owned(),
+            };
+            let mut detail = rest;
+            if data.get("p2p_code_used").and_then(Value::as_bool) == Some(true) {
+                detail.push("The box used up the pairing code.".into());
+                detail.push("Press p in the box's Boxes view for a new pairing code.".into());
+                detail.push(
+                    "Then move the folders, or pair with another name in the Name row.".into(),
+                );
+            } else {
+                detail.push("Move the folders, or type another name in the Name row.".into());
+            }
+            (folder, detail, None)
+        }
         // Pairing with a pairing code and boxes paired peer to peer: each
         // text says what to run, so none gets a hint.
         "bad_p2p_code"
@@ -569,7 +591,7 @@ pub fn rpc(error: &RpcError) -> Worded {
         "not_supported_yet" => (
             match field(data, "feature") {
                 feature if feature.is_empty() => "this is not supported yet".to_owned(),
-                feature => format!("{feature} is not supported yet"),
+                feature => format!("this devlanes does not support {feature} yet"),
             },
             Vec::new(),
             None,
@@ -941,6 +963,47 @@ mod tests {
                 "Otherwise pair again with a new pairing code and another name.",
             ]
         );
+        // Folders of an earlier box hold the name: the folder stays named,
+        // and the way out is the Name row, not `--name`.
+        let folders = worded(
+            "box_name_taken",
+            json!({"name": "acme", "taken_by": "synced_folder",
+                   "message": "folders synced from an earlier box named acme are in /home/me/.devlanes/sync/acme. Move them, or choose another name with `--name`."}),
+        );
+        assert_eq!(
+            folders.summary,
+            "folders synced from an earlier box named acme are in /home/me/.devlanes/sync/acme"
+        );
+        assert_eq!(
+            folders.detail,
+            ["Move the folders, or type another name in the Name row."]
+        );
+        let spent_folders = worded(
+            "box_name_taken",
+            json!({"name": "acme", "taken_by": "synced_folder", "p2p_code_used": true,
+                   "message": "folders synced from an earlier box named acme are in /home/me/.devlanes/sync/acme. This machine kept no pairing, and the box used up the pairing code. Get a new pairing code with `devlanes daemon pair` on the box. Then move the folders, or choose another name with `--name`."}),
+        );
+        assert_eq!(
+            spent_folders.detail,
+            [
+                "The box used up the pairing code.",
+                "Press p in the box's Boxes view for a new pairing code.",
+                "Then move the folders, or pair with another name in the Name row.",
+            ]
+        );
+        for (feature, said) in [
+            (
+                "peer-to-peer pairing",
+                "this devlanes does not support peer-to-peer pairing yet",
+            ),
+            (
+                "peer-to-peer boxes",
+                "this devlanes does not support peer-to-peer boxes yet",
+            ),
+        ] {
+            let worded = worded("not_supported_yet", json!({"feature": feature}));
+            assert_eq!(worded.summary, said);
+        }
         let refused = worded(
             "bad_request",
             json!({"name": "dlp1x", "message": "a box name cannot start with dlp1"}),

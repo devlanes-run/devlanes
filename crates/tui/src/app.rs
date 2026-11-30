@@ -2460,6 +2460,14 @@ impl App {
             Msg::Forgotten { host, result } => {
                 let host = text::clean(&host);
                 match result {
+                    // A throwaway box's answer says what happened to its
+                    // synced folders, as `disconnect`'s does.
+                    Ok(answer)
+                        if answer.get("removed_synced").is_some()
+                            || answer.get("kept_synced").is_some() =>
+                    {
+                        self.set_notice(disconnected_notice(&host, &answer));
+                    }
                     Ok(_) => self.set_notice(format!(
                         "forgot {host}. Connecting to it again needs a new pairing code."
                     )),
@@ -3018,6 +3026,20 @@ impl App {
                 effects.push(Effect::Refresh);
             }
             events::START_ENDED => self.start_ended(&event.data, effects),
+            // A forgotten box's last state: a throwaway box the daemon gave
+            // up on leaves the list, and the notice says so.
+            devlanes_proto::remote::STATE_EVENT
+                if event.data.get("forgotten").and_then(Value::as_bool) == Some(true) =>
+            {
+                let field = |key: &str| event.data.get(key).and_then(Value::as_str);
+                let host = text::clean(field("host").unwrap_or_default());
+                let removed = event.data.get("removed_synced").and_then(Value::as_bool);
+                self.set_notice(forgotten_notice(
+                    &host,
+                    removed == Some(true),
+                    field("kept_synced"),
+                ));
+            }
             // A local lane that starts takes its hostnames back from the box
             // chosen for it, which deletes that choice.
             devlanes_proto::remote::WARNING_EVENT
@@ -8722,9 +8744,6 @@ fn disconnected_notice(host: &str, answer: &Value) -> String {
     if !names("forgotten") {
         return format!("disconnected {host}");
     }
-    if names("removed_synced") {
-        return format!("forgot {host} and deleted the folders synced from it");
-    }
     let kept = answer
         .get("kept_synced")
         .and_then(Value::as_array)
@@ -8737,6 +8756,15 @@ fn disconnected_notice(host: &str, answer: &Value) -> String {
                 .and_then(Value::as_str)
                 .unwrap_or_default()
         });
+    forgotten_notice(host, names("removed_synced"), kept)
+}
+
+/// The notice once box `host` is forgotten: its synced folders were
+/// deleted (`removed`), kept for `kept`'s reason, or there were none.
+fn forgotten_notice(host: &str, removed: bool, kept: Option<&str>) -> String {
+    if removed {
+        return format!("forgot {host} and deleted the folders synced from it");
+    }
     match kept {
         Some("name_held") => {
             format!("forgot {host}. Its synced folders stay: another box has that name.")
