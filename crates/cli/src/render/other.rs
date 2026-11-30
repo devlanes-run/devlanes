@@ -2597,8 +2597,8 @@ pub(super) fn daemon_pair(data: &Value, cx: &Ctx<'_>) -> Vec<String> {
                  <pairing-code>` on the user's other machine pairs it with this one. If the user \
                  asked you to connect that machine, run it there yourself. Otherwise give the \
                  user the pairing code whole, on a line of its own. Never post it where others \
-                 could use it first. For a box reached over SSH or remote.boxes, run `devlanes \
-                 daemon pair --short` instead."
+                 could use it first. For a machine that reaches this one over SSH or through a \
+                 command, run `devlanes daemon pair --short` instead."
             );
             if not_at_login {
                 line.push_str(

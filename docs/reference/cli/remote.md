@@ -36,7 +36,7 @@ devlanes remote disconnect [OPTIONS] [BOX]
 ```
 
 - `[BOX]`: Box to disconnect [default: every box].
-- `--forget`: Also delete this machine's pairing with a box it reaches peer to peer, so connecting it again needs a new pairing code. The box keeps accepting this machine until devlanes daemon revoke there. Folders synced from an ordinary box stay on disk.
+- `--forget`: Also delete this machine's pairing with a box it reaches peer to peer, so connecting it again needs a new pairing code. The box keeps accepting this machine until devlanes daemon revoke there. Folders synced from a box that is not throwaway stay on disk.
 
 ## devlanes remote ls
 

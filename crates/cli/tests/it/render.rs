@@ -2806,8 +2806,8 @@ fn daemon_pair_prints_one_code_in_every_mode() {
              <pairing-code>` on the user's other machine pairs it with this one. If the user \
              asked you to connect that machine, run it there yourself. Otherwise give the user \
              the pairing code whole, on a line of its own. Never post it where others could use \
-             it first. For a box reached over SSH or remote.boxes, run `devlanes daemon pair \
-             --short` instead.\n"
+             it first. For a machine that reaches this one over SSH or through a command, run \
+             `devlanes daemon pair --short` instead.\n"
         )
     );
     let json: Value = serde_json::from_str(&render(OutputMode::Json, &data)).expect("json output");

@@ -50,7 +50,7 @@ Two boxes made from one image run the same lane with the same hostnames and port
 
 ## devlanes runs two relays
 
-By default, [`remote.relays`](/docs/reference/config/user/remote/#remote-relays) lists the two relays devlanes runs: `relay1.devlanes.run` in Nuremberg, Germany, and `relay2.devlanes.run` in Helsinki, Finland. Both run n0's open-source iroh relay, unmodified. They help two machines find a direct path. devlanes does not keep a session going through them. [Security](security.md#a-relay-sees-who-connects) says what a relay sees.
+By default, [`remote.relays`](/docs/reference/config/user/remote/#remote-relays) lists the two relays devlanes runs: `relay1.devlanes.run` in Nuremberg, Germany, and `relay2.devlanes.run` in Helsinki, Finland. Both run n0's open-source iroh relay, unmodified. [Security](security.md#a-relay-sees-who-connects) says what a relay sees.
 
 To run your own relay, follow the [devlanes relay](https://github.com/devlanes-run/relay) repository. List it in `remote.relays` on the box and on each machine that connects to it.
 

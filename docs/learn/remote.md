@@ -28,7 +28,7 @@ The box serves only machines it has paired with. It prints a pairing code, which
 $ devlanes remote connect dlp1... --name my-vps --background
 ```
 
-Your daemon pairs with the box under the name my-vps and connects to it peer to peer, encrypted end to end. It keeps the connection. Later connects take the name alone.
+Your daemon pairs with the box under the name my-vps and connects to it peer to peer, encrypted end to end. It reconnects on its own after sleep or a restart. Later connects take the name alone.
 
 ## You choose the box's lane
 
