@@ -2441,7 +2441,12 @@ fn gui_command_error(code: &str, data: &Value) -> (String, Option<Hint>) {
                     }),
                 ),
                 ("waiting", _) => ("its app is opening it again".to_owned(), None),
-                ("resizing", _) => ("it is resizing".to_owned(), None),
+                // The command waited as long as the host keeps the lock.
+                ("resizing", Some(seconds)) => (
+                    format!("it was still resizing {seconds} seconds after the command asked"),
+                    Some(Hint("run the command again".to_owned())),
+                ),
+                ("resizing", None) => ("it is resizing".to_owned(), None),
                 _ => ("it takes no input now".to_owned(), Some(ls())),
             };
             (format!("{name} of {unit} is {lock}: {why}"), hint)
