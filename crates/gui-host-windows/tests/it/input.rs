@@ -1,0 +1,92 @@
+//! The conformance suite with input: these tests move the desktop's real
+//! pointer and type into the fixture, so they run where nobody uses the
+//! desktop, or with the user's consent.
+
+use devlanes_gui_host::conformance::fixture::FixtureApp;
+use devlanes_gui_host::conformance::{self, AppDriver};
+use devlanes_gui_proto::{Role, WindowKind};
+use devlanes_sys_windows::power::{PowerAccess, PowerHandle};
+
+use crate::{Host, fixture};
+
+/// Suspends (`true`) or resumes the process `pid`, as the daemon freezes and
+/// thaws a lane's job.
+fn freeze(process: &mut Option<PowerHandle>, pid: u32, stop: bool) {
+    if stop {
+        let start = devlanes_sys_windows::proc::start_time(pid)
+            .expect("reads the process table")
+            .expect("the app runs");
+        let mut handle = PowerHandle::open(pid, start, PowerAccess::Suspend)
+            .expect("opens the app")
+            .expect("the app runs");
+        handle.suspend().expect("suspends the app");
+        *process = Some(handle);
+    } else if let Some(mut handle) = process.take() {
+        handle.resume().expect("resumes the app");
+    }
+}
+
+/// Everything the suite has that a Windows desktop does: a window, the
+/// grid, a click on the spot, text, a resize, physical keys with Shift,
+/// text exactly as given whatever the viewer holds (Control and right Alt
+/// for AltGr included), text right after the focusing click, a second
+/// window and its close, the clipboard both ways, freeze and thaw with the
+/// app suspended, and a restart that takes over the window's id. No move
+/// notices (this host reports none) and no popups (they are part of their
+/// window's picture).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs a desktop session; moves the real pointer and types"]
+async fn the_fixture_passes_the_suite() {
+    let host = Host::start().await;
+    let mut app = FixtureApp::start(fixture(), &["--focus-delay"], &[])
+        .await
+        .expect("the fixture starts");
+    let (tool, mut events) = host.connect(Role::Tool).await;
+    conformance::run(&tool, &mut events, &mut app)
+        .await
+        .expect("the basic checks pass");
+    let main = host.titled(&app.first_title()).await;
+    assert_eq!(main.kind, WindowKind::Toplevel);
+    assert!(!main.reports_moves, "{main:?}");
+
+    conformance::check_keys(&tool, &main, &mut app)
+        .await
+        .expect("keys arrive");
+    conformance::check_text_as_given(&tool, &main, &mut app)
+        .await
+        .expect("text arrives as given");
+    conformance::check_text_right_after_click(&tool, &main, &mut app)
+        .await
+        .expect("text right after a click arrives");
+    let (viewer, mut viewer_events) = host.connect(Role::Viewer).await;
+    // The fixture is in front after the clicks, so its clipboard changes
+    // count as the unit's.
+    conformance::check_clipboard(&viewer, &mut viewer_events, &mut app)
+        .await
+        .expect("the clipboard goes both ways");
+    let second = conformance::check_second_window(&tool, &mut events, &mut app)
+        .await
+        .expect("a second window");
+    conformance::check_close(&tool, &mut events, &mut app, &second)
+        .await
+        .expect("the second window closes");
+
+    let pid = app.pid().expect("the app runs");
+    let mut suspended = None;
+    conformance::check_freeze_and_thaw(
+        &host.control,
+        &viewer,
+        &mut viewer_events,
+        &mut app,
+        &main,
+        |stop| freeze(&mut suspended, pid, stop),
+    )
+    .await
+    .expect("freeze and thaw");
+
+    conformance::check_restart(&tool, &mut events, &mut app, &main)
+        .await
+        .expect("the restarted app takes over its window");
+    app.stop().await;
+    host.stop().await;
+}

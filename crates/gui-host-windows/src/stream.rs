@@ -19,10 +19,51 @@ use devlanes_gui_proto::{Size, WindowInfo};
 /// ignores the request, keeps its size or is hung shows no change.
 pub(crate) const RESIZE_WAIT: Duration = Duration::from_secs(1);
 
-/// How long a frame request waits for a new picture before the last one
-/// answers it. Input sent before the request usually makes the app draw
-/// within a frame or two; an app that does not change sends nothing.
+/// How long a frame request waits before the newest picture answers it.
+/// Input sent before the request usually makes the app draw within a frame
+/// or two, and the first picture of a capture that just started may show
+/// the window before its app drew it at its current size; an app that does
+/// not change sends nothing, so the last picture answers.
 pub(crate) const REQUEST_WAIT: Duration = Duration::from_millis(100);
+
+/// How long the pictures of a window that just appeared are held back at
+/// least. A window is shown before its app draws into it, and
+/// Windows.Graphics.Capture pictures it either way, fully transparent until
+/// the app drew; viewers and screenshots would get that blank picture, and
+/// the host core keeps a watched window's last picture as current.
+pub(crate) const SETTLE: Duration = Duration::from_millis(150);
+
+/// How long a new window's pictures are held back at most while they stay
+/// blank: an app that never draws is shown as it is after that.
+pub(crate) const SETTLE_MAX: Duration = Duration::from_secs(2);
+
+/// While a window that just appeared holds its pictures back.
+#[derive(Debug, Clone, Copy)]
+struct Settling {
+    /// The earliest end.
+    until: Instant,
+    /// The end even when nothing was drawn.
+    at_most: Instant,
+    /// A picture the app drew came.
+    drawn: bool,
+}
+
+impl Settling {
+    /// When it ends, as far as is known at the moment.
+    fn end(self) -> Instant {
+        if self.drawn { self.until } else { self.at_most }
+    }
+}
+
+/// Whether `frame` is fully transparent, which is how a window looks before
+/// its app drew into it.
+fn blank(frame: &Frame) -> bool {
+    (0..frame.height()).all(|y| {
+        frame
+            .row(y)
+            .is_some_and(|row| row.as_chunks::<4>().0.iter().all(|pixel| pixel[3] == 0))
+    })
+}
 
 /// What one window's thread-shared state holds.
 #[derive(Debug)]
@@ -36,18 +77,25 @@ pub(crate) struct Stream {
     /// Frame requests not answered yet, with the time the last picture may
     /// answer them.
     requests: Vec<(u64, Instant)>,
+    /// Pictures are held back, a window that just appeared.
+    settling: Option<Settling>,
     /// The window went; nothing more is sent for it.
     gone: bool,
 }
 
 impl Stream {
-    /// The state of a window just announced as `info`.
-    pub(crate) fn new(info: WindowInfo) -> Self {
+    /// The state of a window announced as `info` at `now`.
+    pub(crate) fn new(info: WindowInfo, now: Instant) -> Self {
         Self {
             info,
             last: None,
             resizes: Vec::new(),
             requests: Vec::new(),
+            settling: Some(Settling {
+                until: now + SETTLE,
+                at_most: now + SETTLE_MAX,
+                drawn: false,
+            }),
             gone: false,
         }
     }
@@ -62,13 +110,38 @@ impl Stream {
         !self.requests.is_empty()
     }
 
-    /// A picture arrived while the window's frame measures `bounds`.
-    pub(crate) fn picture(&mut self, frame: Frame, bounds: Size, out: &mut Vec<Event>) {
+    /// A picture arrived at `now` while the window's frame measures
+    /// `bounds`. It answers the frame requests whose wait is over; younger
+    /// ones wait for what the app draws next. A window that just appeared
+    /// keeps it until [`SETTLE`] passed and its app drew, at most
+    /// [`SETTLE_MAX`]. Returns whether it was taken.
+    pub(crate) fn picture(
+        &mut self,
+        frame: Frame,
+        bounds: Size,
+        now: Instant,
+        out: &mut Vec<Event>,
+    ) -> bool {
         let size = Size::new(frame.width(), frame.height());
         if self.gone || size != bounds {
-            return;
+            return false;
         }
         self.sized(size, out);
+        if let Some(settling) = &mut self.settling {
+            settling.drawn |= !blank(&frame);
+            if now < settling.end() {
+                self.last = Some(frame);
+                return true;
+            }
+            self.settling = None;
+        }
+        self.send(frame, now, out);
+        true
+    }
+
+    /// Sends `frame`, answering the frame requests whose wait is over, and
+    /// keeps it as the last picture.
+    fn send(&mut self, frame: Frame, now: Instant, out: &mut Vec<Event>) {
         let id = self.info.id;
         let send = |answers| {
             Event::Frame(CapturedFrame {
@@ -78,14 +151,15 @@ impl Stream {
                 answers,
             })
         };
-        if self.requests.is_empty() {
+        let (due, waiting): (Vec<_>, Vec<_>) = self
+            .requests
+            .drain(..)
+            .partition(|(_, deadline)| *deadline <= now);
+        self.requests = waiting;
+        if due.is_empty() {
             out.push(send(None));
         }
-        out.extend(
-            self.requests
-                .drain(..)
-                .map(|(request, _)| send(Some(request))),
-        );
+        out.extend(due.into_iter().map(|(request, _)| send(Some(request))));
         self.last = Some(frame);
     }
 
@@ -158,8 +232,8 @@ impl Stream {
         });
     }
 
-    /// A viewer asked for a frame at `now`: the next picture answers it, or
-    /// the last one once [`REQUEST_WAIT`] passed.
+    /// A viewer asked for a frame at `now`: the newest picture answers it
+    /// once [`REQUEST_WAIT`] passed, or the first one after that.
     pub(crate) fn request(&mut self, request: u64, now: Instant) {
         self.requests.push((request, now + REQUEST_WAIT));
     }
@@ -178,6 +252,16 @@ impl Stream {
             window: id,
             answers: Some(request),
         }));
+        match self.settling {
+            Some(settling) if now < settling.end() => return,
+            Some(_) => {
+                self.settling = None;
+                if let Some(last) = self.last.clone() {
+                    self.send(last, now, out);
+                }
+            }
+            None => {}
+        }
         let Some(last) = self.last.clone() else {
             return;
         };
@@ -198,11 +282,19 @@ impl Stream {
 
     /// The next time [`Stream::expire`] has something to do.
     pub(crate) fn deadline(&self) -> Option<Instant> {
-        let requests = self
-            .last
-            .as_ref()
-            .and_then(|_| self.requests.iter().map(|(_, at)| *at).min());
-        self.resizes.iter().map(|(_, at)| *at).chain(requests).min()
+        let settled = self.settling.map(Settling::end);
+        let requests = self.last.as_ref().and_then(|_| {
+            self.requests
+                .iter()
+                .map(|(_, at)| (*at).max(settled.unwrap_or(*at)))
+                .min()
+        });
+        self.resizes
+            .iter()
+            .map(|(_, at)| *at)
+            .chain(requests)
+            .chain(settled)
+            .min()
     }
 
     /// The window went: the resizes it owes are answered, then it is removed.
@@ -251,22 +343,73 @@ mod tests {
             .collect()
     }
 
-    /// A window of 400x300 announced to viewers.
-    fn stream() -> Stream {
-        Stream::new(WindowInfo {
-            id: WindowId(1),
-            title: "acme".into(),
-            app_id: String::new(),
-            size: Size::new(400, 300),
-            min_size: None,
-            max_size: None,
-            draws_own_frame: true,
-            reports_moves: false,
-            parent: None,
-            offset: devlanes_gui_proto::Point::default(),
-            lock: devlanes_gui_proto::LockState::Unlocked,
-            kind: devlanes_gui_proto::WindowKind::Toplevel,
-        })
+    /// A window of 400x300 announced to viewers at `at`.
+    fn stream_at(at: Instant) -> Stream {
+        Stream::new(
+            WindowInfo {
+                id: WindowId(1),
+                title: "acme".into(),
+                app_id: String::new(),
+                size: Size::new(400, 300),
+                min_size: None,
+                max_size: None,
+                draws_own_frame: true,
+                reports_moves: false,
+                parent: None,
+                offset: devlanes_gui_proto::Point::default(),
+                lock: devlanes_gui_proto::LockState::Unlocked,
+                kind: devlanes_gui_proto::WindowKind::Toplevel,
+            },
+            at,
+        )
+    }
+
+    /// A window that appeared [`SETTLE`] before `now`, so its pictures go out.
+    fn stream(now: Instant) -> Stream {
+        stream_at(now - SETTLE)
+    }
+
+    /// A window that just appeared sends no picture until it settled, then
+    /// the newest one, which also answers a request made meanwhile: the
+    /// first picture of a new window shows it before its app drew.
+    #[test]
+    fn a_new_window_sends_its_newest_picture_once_settled() {
+        let start = Instant::now();
+        let mut stream = stream_at(start);
+        let mut out = Vec::new();
+        let blank = Frame::packed(400, 300, vec![0; 400 * 300 * 4]).expect("a picture");
+        stream.picture(blank, Size::new(400, 300), start, &mut out);
+        stream.request(1, start);
+        stream.picture(
+            picture(400, 300),
+            Size::new(400, 300),
+            start + REQUEST_WAIT,
+            &mut out,
+        );
+        stream.expire(start + REQUEST_WAIT, &mut out);
+        assert!(out.is_empty(), "{:?}", words(&out));
+        assert_eq!(stream.deadline(), Some(start + SETTLE));
+        stream.expire(start + SETTLE, &mut out);
+        assert_eq!(words(&out), ["frame 400x300 Some(1)"]);
+        let Event::Frame(sent) = &out[0] else {
+            unreachable!()
+        };
+        assert_eq!(
+            sent.frame.data()[0],
+            0xff,
+            "the app's picture, not the blank one"
+        );
+
+        // An app that has not drawn keeps its window blank: held back
+        // longer, then shown as it is.
+        let mut slow = stream_at(start);
+        let mut out = Vec::new();
+        let blank = Frame::packed(400, 300, vec![0; 400 * 300 * 4]).expect("a picture");
+        slow.picture(blank, Size::new(400, 300), start, &mut out);
+        slow.expire(start + SETTLE, &mut out);
+        assert!(out.is_empty(), "{:?}", words(&out));
+        slow.expire(start + SETTLE_MAX, &mut out);
+        assert_eq!(words(&out), ["frame 400x300 None"]);
     }
 
     /// A resize is answered once, after the size change and before the
@@ -276,14 +419,14 @@ mod tests {
     #[test]
     fn a_resize_is_answered_once_before_pictures_of_its_size() {
         let now = Instant::now();
-        let mut stream = stream();
+        let mut stream = stream(now);
         let mut out = Vec::new();
         assert!(stream.resize(7, Size::new(200, 100), now, &mut out));
         // Still the old size on screen, then the new one.
-        stream.picture(picture(400, 300), Size::new(200, 100), &mut out);
+        stream.picture(picture(400, 300), Size::new(200, 100), now, &mut out);
         stream.bounds(Size::new(200, 100), &mut out);
-        stream.picture(picture(400, 300), Size::new(200, 100), &mut out);
-        stream.picture(picture(200, 100), Size::new(200, 100), &mut out);
+        stream.picture(picture(400, 300), Size::new(200, 100), now, &mut out);
+        stream.picture(picture(200, 100), Size::new(200, 100), now, &mut out);
         stream.expire(now + RESIZE_WAIT * 2, &mut out);
         stream.bounds(Size::new(220, 100), &mut out);
         assert_eq!(
@@ -304,7 +447,7 @@ mod tests {
     #[test]
     fn resizes_without_a_change_are_answered_anyway() {
         let now = Instant::now();
-        let mut stream = stream();
+        let mut stream = stream(now);
         let mut out = Vec::new();
         assert!(!stream.resize(1, Size::new(400, 300), now, &mut out));
         assert!(stream.resize(2, Size::new(10, 10), now, &mut out));
@@ -322,24 +465,42 @@ mod tests {
         );
     }
 
-    /// A window that does not change sends one picture; a frame request is
-    /// answered by the next picture, or by the cached one once its wait is
-    /// over, and waits for the first picture when there is none yet.
+    /// A frame request is answered by the newest picture once its wait is
+    /// over, not by the first picture of a capture that just started (the
+    /// app may not have drawn yet); with no picture at all it waits for the
+    /// first, and a window that does not change answers from its last.
     #[test]
-    fn frame_requests_are_answered_from_the_last_picture() {
+    fn frame_requests_are_answered_by_the_newest_picture() {
         let now = Instant::now();
-        let mut stream = stream();
+        let mut stream = stream(now);
         let mut out = Vec::new();
         stream.request(1, now);
         stream.expire(now + REQUEST_WAIT, &mut out);
         assert!(out.is_empty(), "no picture yet: {:?}", words(&out));
-        stream.picture(picture(400, 300), Size::new(400, 300), &mut out);
-        stream.request(2, now);
-        assert_eq!(stream.deadline(), Some(now + REQUEST_WAIT));
-        stream.expire(now + REQUEST_WAIT, &mut out);
+        stream.request(2, now + REQUEST_WAIT);
+        // A blank first picture, then the app's own; request 1 waited long
+        // enough for the first, request 2 gets the newest at its deadline.
+        stream.picture(
+            picture(400, 300),
+            Size::new(400, 300),
+            now + REQUEST_WAIT,
+            &mut out,
+        );
+        stream.picture(
+            picture(400, 300),
+            Size::new(400, 300),
+            now + REQUEST_WAIT,
+            &mut out,
+        );
+        assert_eq!(stream.deadline(), Some(now + REQUEST_WAIT * 2));
+        stream.expire(now + REQUEST_WAIT * 2, &mut out);
         assert_eq!(
             words(&out),
-            ["frame 400x300 Some(1)", "frame 400x300 Some(2)"]
+            [
+                "frame 400x300 Some(1)",
+                "frame 400x300 None",
+                "frame 400x300 Some(2)"
+            ]
         );
     }
 }

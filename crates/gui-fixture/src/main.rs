@@ -78,6 +78,8 @@ struct App {
     decorations: bool,
     /// `--animate`: windows draw again as soon as the display lets them.
     animate: bool,
+    /// `--inactive`: windows open without taking the focus.
+    inactive: bool,
     context: Option<Context<OwnedDisplayHandle>>,
     windows: HashMap<WindowId, Open>,
     next: usize,
@@ -189,7 +191,8 @@ impl App {
         let mut attributes = WindowAttributes::default()
             .with_title(format!("{} {number}", self.title))
             .with_inner_size(PhysicalSize::new(size.0, size.1))
-            .with_decorations(self.decorations && popup.is_none());
+            .with_decorations(self.decorations && popup.is_none())
+            .with_active(!self.inactive);
         attributes = platform::app_id(attributes);
         if let Some((parent, x, y)) = popup {
             let Some(parent) = self.windows.values().find(|w| w.number == parent) else {
@@ -540,14 +543,16 @@ mod platform {
 
 /// Starts the app: `--size WIDTHxHEIGHT` and `--title TEXT` set the first
 /// window, `--focus-delay` drops keys between a press and the next draw,
-/// `--decorations` asks for the window manager's frame, and `--animate`
-/// draws continuously, for measuring a host.
+/// `--decorations` asks for the window manager's frame, `--animate`
+/// draws continuously, for measuring a host, and `--inactive` opens windows
+/// without taking the focus.
 fn main() -> std::process::ExitCode {
     let mut first_size = DEFAULT_SIZE;
     let mut title = "devlanes fixture".to_owned();
     let mut focus_delay = false;
     let mut decorations = false;
     let mut animate = false;
+    let mut inactive = false;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         if arg == "--focus-delay" {
@@ -562,6 +567,10 @@ fn main() -> std::process::ExitCode {
             animate = true;
             continue;
         }
+        if arg == "--inactive" {
+            inactive = true;
+            continue;
+        }
         match (arg.as_str(), args.next()) {
             ("--size", Some(size)) => match parse_size(&size) {
                 Some(size) => first_size = size,
@@ -573,7 +582,7 @@ fn main() -> std::process::ExitCode {
             ("--title", Some(text)) => title = text,
             _ => {
                 eprintln!(
-                    "devlanes-gui-fixture: usage: devlanes-gui-fixture [--size WIDTHxHEIGHT] [--title TEXT] [--focus-delay] [--decorations] [--animate]"
+                    "devlanes-gui-fixture: usage: devlanes-gui-fixture [--size WIDTHxHEIGHT] [--title TEXT] [--focus-delay] [--decorations] [--animate] [--inactive]"
                 );
                 return std::process::ExitCode::from(2);
             }
@@ -603,6 +612,7 @@ fn main() -> std::process::ExitCode {
         focus_delay,
         decorations,
         animate,
+        inactive,
         context: None,
         windows: HashMap::new(),
         next: 1,

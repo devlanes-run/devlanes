@@ -32,3 +32,5 @@ devlanes-gui-codec = { path = "../gui-codec", features = ["h264"] }
 devlanes-gui-host = { path = "../gui-host", features = ["test-support"] }
 tokio.workspace = true
 tokio-util.workspace = true
+# The backend's log in a failing test's output.
+tracing-subscriber.workspace = true

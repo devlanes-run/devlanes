@@ -112,6 +112,29 @@ fn adopts_a_suspended_process() -> io::Result<()> {
     Ok(())
 }
 
+/// A job shared with a process is a query-only handle there: it lists the
+/// members and tells them from other processes, and a value that is not a
+/// job's handle is refused. Shared with this process itself, which plays
+/// the GUI host.
+#[test]
+fn a_shared_job_tells_members_from_others() -> io::Result<()> {
+    let job = test_job()?;
+    let child = long_child(&job)?;
+    let me = std::process::id();
+    let start = devlanes_sys_windows::proc::start_time(me)?.expect("this process");
+    let value = job.share_with(me, start)?.expect("shared");
+    let shared = job::SharedJob::open(value)?;
+    assert!(shared.contains(child.pid()));
+    assert!(!shared.contains(me));
+    assert!(shared.members()?.contains(&child.pid()));
+    // A PID taken over by another process is not shared with.
+    assert_eq!(job.share_with(me, start + 1)?, None);
+    // The pseudo handle of this process is no job.
+    assert!(job::SharedJob::open(u64::MAX).is_err());
+    job.terminate(1)?;
+    Ok(())
+}
+
 /// A job without limits starts empty; the query about this process's own job
 /// is consistent.
 #[test]

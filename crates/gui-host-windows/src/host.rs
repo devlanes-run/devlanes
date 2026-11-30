@@ -401,17 +401,19 @@ impl Host {
         self.windows.push(Tracked {
             window,
             pid: facts.pid,
-            stream: Arc::new(Mutex::new(Stream::new(info))),
+            stream: Arc::new(Mutex::new(Stream::new(info, Instant::now()))),
             capture: None,
             watched: false,
             elevated: None,
         });
     }
 
-    /// What viewers are told of a window: the picture is the whole visible
-    /// window, its title bar included, so an app with a title bar draws its
-    /// own frame; viewers keep their OS's frame around it all the same,
-    /// since this host reports no moves.
+    /// What viewers are told of a window. The picture is the whole visible
+    /// window as its app shows it, a title bar Windows draws for it
+    /// included, so every window counts as drawing its own frame: a
+    /// viewer's outer close button closes only the viewer's window. Viewers
+    /// keep their OS's frame around the picture all the same, since this
+    /// host reports no moves.
     fn describe(
         &self,
         id: WindowId,
@@ -438,7 +440,7 @@ impl Host {
             size: Size::new(bounds.width(), bounds.height()),
             min_size: None,
             max_size: None,
-            draws_own_frame: facts.style & filter::CAPTION == filter::CAPTION,
+            draws_own_frame: true,
             reports_moves: false,
             parent: parent.map(|(id, _)| id),
             offset: parent.map(|(_, offset)| offset).unwrap_or_default(),
@@ -610,7 +612,14 @@ impl Host {
                 .unwrap_or_default();
             let mut stream = lock(&stream);
             let mut out = Vec::new();
-            stream.picture(frame, bounds, &mut out);
+            if !stream.picture(frame, bounds, Instant::now(), &mut out) {
+                tracing::debug!(
+                    width = image.width,
+                    height = image.height,
+                    ?bounds,
+                    "dropped a picture of another size than the window"
+                );
+            }
             for event in out {
                 let _ = sink.send(event);
             }
