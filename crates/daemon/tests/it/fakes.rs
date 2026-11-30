@@ -578,6 +578,7 @@ impl FakeUnit {
                         Some("devlanes-test".to_owned()),
                     ),
                     ("DISPLAY".to_owned(), None),
+                    ("GDK_BACKEND".to_owned(), None),
                 ];
                 let ready = devlanes_gui_proto::ready::Ready::new(
                     address,

@@ -138,6 +138,7 @@ fn unit_block(unit: &UnitSummary, tail: &[Value], styled: &[Value], cx: &Ctx<'_>
         lines.extend(
             words::gui_codec_notes(gui)
                 .into_iter()
+                .chain(words::gui_x11_note(gui))
                 .map(|note| format!("  {note}")),
         );
     }
@@ -1099,7 +1100,10 @@ fn unit_table(lane: &LaneSummary, cx: &Ctx<'_>) -> Vec<String> {
             extra.push(format!("  {}: {note}", clean(&unit.name)));
         }
         if let Some(gui) = &unit.gui {
-            for note in words::gui_codec_notes(gui) {
+            for note in words::gui_codec_notes(gui)
+                .into_iter()
+                .chain(words::gui_x11_note(gui))
+            {
                 extra.push(format!("  {}: {note}", clean(&unit.name)));
             }
         }

@@ -1,0 +1,45 @@
+[package]
+name = "devlanes-gui-host-linux"
+description = "The Linux GUI backend of devlanes: a headless Wayland compositor per GUI service"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# The tests run the fixture app.
+[package.metadata.ci]
+inputs = ["crates/gui-fixture/"]
+
+[lints]
+workspace = true
+
+# Everything is Linux only; on other OSes the crate is empty, so the workspace
+# still builds there with --all-features.
+[target.'cfg(target_os = "linux")'.dependencies]
+devlanes-gui-codec = { path = "../gui-codec" }
+devlanes-gui-host = { path = "../gui-host" }
+devlanes-gui-proto = { path = "../gui-proto" }
+# The user id for the private socket directory, and whether /tmp/.X11-unix is writable.
+rustix = { version = "1", features = ["fs", "process"] }
+# Headless: the Pixman renderer draws into memory, and Xwayland runs X11 apps.
+# The backends for real outputs (DRM, GBM, EGL, udev, libinput) stay off.
+smithay = { version = "0.7", default-features = false, features = ["desktop", "renderer_pixman", "wayland_frontend", "xwayland"] }
+thiserror.workspace = true
+tracing.workspace = true
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+devlanes-gui-client = { path = "../gui-client" }
+devlanes-gui-codec = { path = "../gui-codec", features = ["h264"] }
+devlanes-gui-host = { path = "../gui-host", features = ["test-support"] }
+rustix = { version = "1", features = ["event", "fs", "process", "time"] }
+tempfile.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+# A small Wayland client of its own, for the protocol paths the fixture app's
+# toolkit does not reach: xdg popups and the clipboard.
+wayland-client = "0.31"
+wayland-protocols = { version = "0.32", features = ["client"] }
+# A small X11 client of its own for the X clipboard, which needs no toolkit
+# and no libxkbcommon-x11, so it runs wherever Xwayland does.
+x11rb = "0.13"

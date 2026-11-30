@@ -58,7 +58,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use devlanes_gui_codec::{EncoderBackend, RawBackend};
-use devlanes_gui_proto::Token;
+use devlanes_gui_proto::{Token, X11Problem};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{Semaphore, mpsc};
@@ -275,9 +275,16 @@ pub struct RunningBackend {
     events: mpsc::UnboundedReceiver<Event>,
     env: Vec<(String, Option<String>)>,
     real_desktop: bool,
+    x11: Option<X11Problem>,
 }
 
 impl RunningBackend {
+    /// Why X11 apps will not start on the display, if they will not; the
+    /// caller reports it on the ready line.
+    pub fn x11(&self) -> Option<&X11Problem> {
+        self.x11.as_ref()
+    }
+
     /// The variables the unit needs to reach the display; `None` removes one.
     /// The caller reports them, such as on the host's ready line, once it
     /// listens.
@@ -292,11 +299,12 @@ impl RunningBackend {
 }
 
 impl std::fmt::Debug for RunningBackend {
-    /// The variables and the flag.
+    /// The variables, the flag and the X11 fact.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("RunningBackend")
             .field("env", &self.env)
             .field("real_desktop", &self.real_desktop)
+            .field("x11", &self.x11)
             .finish_non_exhaustive()
     }
 }
@@ -314,6 +322,7 @@ pub async fn start_backend<B: Backend>(backend: B) -> Result<RunningBackend, Ser
         events,
         env: started.env,
         real_desktop: started.real_desktop,
+        x11: started.x11,
     })
 }
 
@@ -376,13 +385,19 @@ pub async fn serve<L: Listener>(
         }
     };
     // Readers waiting to hand a message over then fail at once instead of
-    // waiting on an inbox nobody reads.
-    drop(hub);
+    // waiting on an inbox nobody reads. The hub owns the backend's control,
+    // whose drop may wait for the backend's thread, so it is dropped on the
+    // blocking pool while the connections drain, and waited for before
+    // serving ends, so the backend is gone when the caller goes on.
+    let stopped = tokio::task::spawn_blocking(move || drop(hub));
     drop(inbox_tx);
     // The host task closed every write queue; writers send what is left and end.
     let drain = async { while connections.join_next().await.is_some() {} };
     let _ = tokio::time::timeout(SHUTDOWN_GRACE, drain).await;
     connections.shutdown().await;
+    if let Err(error) = stopped.await {
+        tracing::warn!(%error, "stopping the GUI backend failed");
+    }
     result
 }
 

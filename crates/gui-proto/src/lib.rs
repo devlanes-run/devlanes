@@ -57,15 +57,15 @@ pub use message::{
     ClientMessage, Cursor, Hello, Holder, HostMessage, Key, MAX_CLIPBOARD, MAX_CODECS, MAX_FEATURE,
     MAX_FEATURES, MAX_FRAME_PAYLOAD, MAX_HELLO, MAX_ID, MAX_MESSAGE, MAX_NAME, MAX_REFUSAL,
     MAX_TEXT, MAX_WINDOWS, MoveResize, Pointer, Refusal, RefusalReason, SYNC_FEATURE, Screenshot,
-    ScreenshotResult, VideoFrame, Welcome, Wheel,
+    ScreenshotResult, VideoFrame, Welcome, Wheel, X11_FEATURE,
 };
 pub use pacer::{
     Encode, MAX_IN_FLIGHT, MAX_REFINE_STEPS, Pacer, STALL_AFTER, Target, quantizer, refine_qp,
 };
 pub use types::{
     Buttons, CodecId, CodecOffer, CursorImage, CursorShape, Edge, KeyCode, LockState, MAX_APP_ID,
-    MAX_CURSOR_SIDE, MAX_DIMENSION, MAX_TITLE, Point, Role, SessionId, Size, Token, WheelUnit,
-    WindowId, WindowInfo, WindowKind,
+    MAX_CURSOR_SIDE, MAX_DETAIL, MAX_DIMENSION, MAX_TITLE, Point, Role, SessionId, Size, Token,
+    WheelUnit, WindowId, WindowInfo, WindowKind, X11Problem, X11Reason,
 };
 pub use wire::{HEADER_LEN, MAX_UNKNOWN_BODY};
 

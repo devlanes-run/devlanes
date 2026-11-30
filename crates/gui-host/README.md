@@ -56,6 +56,7 @@ impl Backend for Acme {
             control: Box::new(AcmeControl(tx)),
             env: vec![("WAYLAND_DISPLAY".into(), Some("devlanes-acme".into()))],
             real_desktop: false,
+            x11: None,
         })
     }
 }
@@ -63,12 +64,12 @@ impl Backend for Acme {
 
 ## API
 
-- `Backend`, `Started`, `BackendControl`, `EventSink`: how a backend starts, what it hands back (its control, the unit's variables, the real-desktop flag), takes commands and reports.
-- `Event`, `Command`: what a backend reports (windows, frames with damage, cursor, moves, clipboard, applied resizes) and what it is asked to do (input, resize, close, focus, clipboard, a frame, whether a window is watched, the unit's identity, exit, freeze, thaw).
+- `Backend`, `Started`, `BackendControl`, `EventSink`: how a backend starts, what it hands back (its control, the unit's variables, the real-desktop flag, and in `x11` why X11 apps cannot start, which goes into the ready line), takes commands and reports.
+- `Event`, `Command`: what a backend reports (windows, frames with damage, cursor, moves, clipboard, applied resizes, X11 lost after the start, which goes to control connections that list the `x11` feature) and what it is asked to do (input, resize, close, focus, clipboard, a frame, whether a window is watched, the unit's identity, exit, freeze, thaw).
 - `start_backend`, `RunningBackend`, `serve`, `ServeOptions`, `Listener`: start the backend, then serve it over a `TcpListener` or a channel of accepted streams.
 - `TestPattern`, `TestPatternHandle`: a backend that draws a colour grid and a counter and records what it received.
 - `pattern`: the grid, for test apps and checks.
-- `conformance` (feature `test-support`): the checks every backend runs against itself.
+- `conformance` (feature `test-support`): the checks every backend runs against itself. `run` covers a window, the grid, a click, text and a resize through any `Probe`; the `check_*` functions (keys, text as given whatever the viewer holds, text right after a click, a second window, a popup, closing, restart, freeze and thaw, the clipboard, the move notice) need an `AppDriver`, which opens windows, restarts, copies and pastes. `conformance::fixture::FixtureApp` is the `AppDriver` of the `devlanes-gui-fixture` app.
 
 ## Threads and timing
 

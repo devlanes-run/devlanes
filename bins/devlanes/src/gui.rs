@@ -8,8 +8,8 @@ use std::path::PathBuf;
 use devlanes_daemon::gui::GuiOptions;
 
 /// Turns GUI services on in a debug build and names the backend, as
-/// `devlanes-gui host --backend` takes it: `test-pattern`, the only one there
-/// is. Release builds never read it.
+/// `devlanes-gui host --backend` takes it: `test-pattern`, or `linux` on
+/// Linux. Release builds never read it.
 pub(crate) const BACKEND_ENV: &str = "DEVLANES_GUI_BACKEND";
 
 /// GUI services for the daemon: on only in a debug build with
@@ -47,9 +47,11 @@ fn requested() -> Option<String> {
 
 /// The backend GUI hosts run on this machine for the `requested` one, or
 /// `None` when this OS has none and GUI services run without a host. The
-/// test pattern runs everywhere; an OS backend is added here when it exists.
+/// test pattern runs everywhere and `linux`, the headless compositor, on
+/// Linux; any other name runs GUI services without a host.
 fn backend(requested: String) -> Option<String> {
-    (requested == "test-pattern").then_some(requested)
+    let os_backend = cfg!(target_os = "linux") && requested == "linux";
+    (requested == "test-pattern" || os_backend).then_some(requested)
 }
 
 /// `devlanes-gui` next to the running `devlanes`, where every install puts

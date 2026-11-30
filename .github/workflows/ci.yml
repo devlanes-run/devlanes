@@ -69,6 +69,15 @@ jobs:
           s3-region: ${{ vars.KACHE_S3_REGION }}
           s3-access-key: ${{ secrets.KACHE_S3_ACCESS_KEY }}
           s3-secret-key: ${{ secrets.KACHE_S3_SECRET_KEY }}
+      # The Linux GUI host's compositor links Pixman and xkbcommon.
+      - name: Install the GUI host's libraries
+        if: runner.os == 'Linux'
+        run: |
+          install() {
+            sudo apt-get update -qq &&
+              sudo apt-get install -y -qq --no-install-recommends libpixman-1-dev libxkbcommon-dev pkg-config
+          }
+          install || { sleep 15; install; }
       # Formatting is the same on every OS; clippy sees each OS's cfg code.
       - if: runner.os == 'Linux'
         run: cargo fmt --all --check
@@ -172,23 +181,38 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           "TMP=$dir" >> $env:GITHUB_ENV
           "TEMP=$dir" >> $env:GITHUB_ENV
-      # The H.264 tests of devlanes-gui-codec load the system's OpenH264, as
-      # devlanes-gui does on a user's Linux machine, and skip with the reason
-      # printed where it is missing. The development package depends on the
-      # release's library, whatever its soname (libopenh264-8, 2.6, on the
-      # 26.04 runners). Nothing links it, so the release builds in build.yml
-      # do not need it. One retry rides out a mirror's hiccup.
-      - name: Install OpenH264
+      # OpenH264: the H.264 tests of devlanes-gui-codec load the system's
+      # library, as devlanes-gui does on a user's Linux machine. Its
+      # development package depends on the release's library, whatever its
+      # soname (libopenh264-8, 2.6, on the 26.04 runners), and nothing links
+      # it, so the release builds in build.yml do without it.
+      # The Linux GUI host links Pixman and xkbcommon and runs X11 apps
+      # through Xwayland. Xwayland aborts without libEGL.so.1 even with no
+      # GPU, and its package does not pull libegl1 in; it compiles keymaps
+      # with xkbcomp (x11-xkb-utils). The fixture app on X11 loads Xlib, its
+      # extensions and libxkbcommon-x11 at run time, as winit does; each is
+      # named here rather than left to the runner image. One retry rides out
+      # a mirror's hiccup.
+      - name: Install OpenH264 and the GUI host's libraries
         if: runner.os == 'Linux'
         run: |
           install() {
             sudo apt-get update -qq &&
-              sudo apt-get install -y -qq --no-install-recommends libopenh264-dev
+              sudo apt-get install -y -qq --no-install-recommends libopenh264-dev \
+                libpixman-1-dev libxkbcommon-dev pkg-config xwayland libegl1 x11-xkb-utils \
+                libxkbcommon-x11-0 libx11-6 libx11-xcb1 libxcursor1 libxrandr2 libxi6
           }
           install || { sleep 15; install; }
       - uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f # v2.90.6
         with:
           tool: nextest
+      # The Linux GUI host's tests run the fixture app; built once here, so the
+      # test processes do not each run cargo for it.
+      - name: Build the GUI fixture app
+        if: runner.os == 'Linux'
+        run: |
+          cargo build -p devlanes-gui-fixture --locked
+          echo "DEVLANES_GUI_FIXTURE=$GITHUB_WORKSPACE/target/debug/devlanes-gui-fixture" >> "$GITHUB_ENV"
       # The default nextest profile leaves out devlanes-e2e; the e2e jobs run it.
       # Every nextest step runs all its tests and repeats failed output at the end, so
       # one failure neither hides the others nor gets buried in the PASS lines.
@@ -199,11 +223,14 @@ jobs:
       # decodes, the Windows runners have Microsoft's software transforms,
       # and every Mac decodes with VideoToolbox. devlanes never ships, bundles
       # or downloads OpenH264 for users, and neither does CI.
+      # DEVLANES_REQUIRE_X11 does the same for the Linux GUI host's tests that
+      # skip without Xwayland or the keymap data, which this runner installs.
       - name: Tests
         shell: bash
         env:
           TESTS: ${{ needs.changes.outputs.tests }}
           DEVLANES_REQUIRE_H264: ${{ runner.os == 'macOS' && 'decode' || 'encode,decode' }}
+          DEVLANES_REQUIRE_X11: ${{ runner.os == 'Linux' && '1' || '' }}
         run: cargo nextest run --workspace --all-features --locked --no-fail-fast --failure-output immediate-final ${TESTS:+--no-tests=pass -E "$TESTS"}
       # Which H.264 this runner has, or why it has none: nextest shows no
       # output of a passing test.
@@ -290,6 +317,70 @@ jobs:
           filter='package(devlanes-gui-codec) | (package(devlanes-sys) & test(/openh264/))'
           cargo nextest run -p devlanes-sys -p devlanes-gui-codec --all-features --locked --no-fail-fast --failure-output immediate-final \
             ${TESTS:+--no-tests=pass} -E "${TESTS:+($TESTS) & }($filter)"
+      - name: kache stats
+        if: ${{ !cancelled() }}
+        run: |
+          kache stats --full
+          kache daemon stop
+  # devlanes-gui as build.yml builds it for release, on the same ubuntu-22.04
+  # runner with the same packages, profile and flags (kache keeps it cheap,
+  # with the entries the release builds of main's push runs upload), which
+  # pull requests otherwise never run: it must link against 22.04's Pixman
+  # and xkbcommon, start, and need no glibc newer than the 2.35 the release
+  # promises. GitHub retires the 22.04 runners on 17 April 2027, with
+  # brownouts in March and April; this job moves with build.yml before then.
+  gui-release-linux:
+    needs: changes
+    # Skipped when no Rust changed, or when the tests that run leave out
+    # devlanes-gui, which every crate it builds from leads to.
+    if: >-
+      needs.changes.outputs.rust == 'true' && (needs.changes.outputs.tests == ''
+      || contains(needs.changes.outputs.tests, 'package(=devlanes-gui)'))
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    env:
+      TARGET: x86_64-unknown-linux-gnu
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install pinned toolchain
+        run: |
+          rustup toolchain install
+          rustup target add "$TARGET"
+      - uses: ./.github/actions/kache
+        with:
+          s3-bucket: ${{ vars.KACHE_S3_BUCKET }}
+          s3-endpoint: ${{ vars.KACHE_S3_ENDPOINT }}
+          s3-region: ${{ vars.KACHE_S3_REGION }}
+          s3-access-key: ${{ secrets.KACHE_S3_ACCESS_KEY }}
+          s3-secret-key: ${{ secrets.KACHE_S3_SECRET_KEY }}
+      # As in build.yml's Linux jobs.
+      - name: Install the GUI host's libraries
+        run: |
+          install() {
+            sudo apt-get update -qq &&
+              sudo apt-get install -y -qq --no-install-recommends libpixman-1-dev libxkbcommon-dev pkg-config
+          }
+          install || { sleep 15; install; }
+      # build.yml's command and profile variables, without the official build ID.
+      - name: Build devlanes-gui for release
+        env:
+          CARGO_PROFILE_RELEASE_DEBUG: line-tables-only
+          CARGO_PROFILE_RELEASE_SPLIT_DEBUGINFO: 'off'
+          CARGO_PROFILE_RELEASE_STRIP: none
+        run: cargo build --release --locked --target "$TARGET" -p devlanes-gui
+      - name: Check what it needs
+        run: |
+          bin=target/$TARGET/release/devlanes-gui
+          "$bin" version | grep -F "build=release"
+          readelf -d "$bin" | grep NEEDED
+          glibc=$(objdump -T "$bin" | grep -o 'GLIBC_[0-9.]*' | sed 's/GLIBC_//' | sort -uV | tail -n 1)
+          echo "highest glibc symbol version: $glibc"
+          if [ "$(printf '%s\n' "$glibc" 2.35 | sort -V | tail -n 1)" != 2.35 ]; then
+            echo "::error::devlanes-gui needs glibc $glibc; releases promise 2.35"
+            exit 1
+          fi
       - name: kache stats
         if: ${{ !cancelled() }}
         run: |
@@ -429,12 +520,26 @@ jobs:
       - uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f # v2.90.6
         with:
           tool: nextest
+      # devlanes-gui links Pixman and xkbcommon on Linux, and the GUI e2e test
+      # runs the fixture app under its compositor, whose Xwayland aborts
+      # without libEGL.so.1 (as in the rust job).
+      - name: Install the GUI host's libraries
+        if: runner.os == 'Linux'
+        run: |
+          install() {
+            sudo apt-get update -qq &&
+              sudo apt-get install -y -qq --no-install-recommends libpixman-1-dev libxkbcommon-dev pkg-config xwayland libegl1 x11-xkb-utils
+          }
+          install || { sleep 15; install; }
       # Built once here; each nextest test process would otherwise run cargo build
       # itself (on Windows tests never build, so the binaries must exist first).
       # devlanes-gui sits next to devlanes, where devlanes finds it; a cargo invocation
-      # of its own, as in build.yml, so its features never reach devlanes.
+      # of its own, as in build.yml, so its features never reach devlanes. The
+      # fixture app is a test's GUI service, never shipped.
       - run: cargo build -p devlanes -p devlanes-testing --locked
       - run: cargo build -p devlanes-gui --locked
+      - if: runner.os == 'Linux'
+        run: cargo build -p devlanes-gui-fixture --locked
       # -p: the e2e profile only runs devlanes-e2e, and without it nextest would build
       # every other package's test binaries too.
       - run: cargo nextest run -p devlanes-e2e --profile e2e --locked --no-fail-fast --failure-output immediate-final
@@ -525,7 +630,7 @@ jobs:
   # can't affect them, and a skipped job passes; a failed or cancelled one fails this.
   ci:
     if: always()
-    needs: [changes, lint, web, rust, openh264, packaging, prose, packaging-windows, e2e, ssh, mcp-ui]
+    needs: [changes, lint, web, rust, openh264, gui-release-linux, packaging, prose, packaging-windows, e2e, ssh, mcp-ui]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

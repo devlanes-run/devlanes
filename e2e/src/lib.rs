@@ -86,11 +86,12 @@ pub fn workspace_root() -> &'static Path {
     manifest.parent().unwrap_or(manifest)
 }
 
-/// Directory holding `devlanes`, `devlanes-gui` and `fixture-server`.
+/// Directory holding `devlanes`, `devlanes-gui` and `fixture-server` (and on
+/// Linux `devlanes-gui-fixture`).
 ///
 /// `DEVLANES_E2E_BIN_DIR` wins. Otherwise, on Unix, the first call runs
-/// `cargo build -p devlanes -p devlanes-testing`, then `cargo build -p devlanes-gui`,
-/// into `$CARGO_TARGET_DIR` (relative to the workspace root) or `target`, and uses
+/// `cargo build -p devlanes -p devlanes-testing`, then `cargo build -p devlanes-gui`
+/// (and on Linux `cargo build -p devlanes-gui-fixture`), into `$CARGO_TARGET_DIR` (relative to the workspace root) or `target`, and uses
 /// its `debug` directory. On Windows tests never
 /// run cargo: the binaries must already be built next to the test binary's `deps`
 /// directory.
@@ -131,8 +132,15 @@ fn locate_bins() -> Result<PathBuf> {
         .map_or_else(|| root.join("target"), |dir| root.join(dir));
     let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
     // devlanes-gui in a cargo invocation of its own, as releases build it, so its
-    // features never reach devlanes.
-    for packages in [&["devlanes", "devlanes-testing"][..], &["devlanes-gui"]] {
+    // features never reach devlanes. On Linux the GUI test runs the fixture app
+    // under the real compositor.
+    let fixture: &[&[&str]] = if cfg!(target_os = "linux") {
+        &[&["devlanes-gui-fixture"]]
+    } else {
+        &[]
+    };
+    let builds = [&["devlanes", "devlanes-testing"][..], &["devlanes-gui"]];
+    for packages in builds.iter().chain(fixture) {
         let status = Command::new(&cargo)
             .current_dir(root)
             .args(["build", "--quiet"])

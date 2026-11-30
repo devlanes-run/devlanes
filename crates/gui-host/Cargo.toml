@@ -12,11 +12,13 @@ workspace = true
 
 [features]
 # `conformance`, the checks every backend runs against itself; it drives the
-# host through the headless client.
-test-support = ["dep:devlanes-gui-client"]
+# host through the headless client, and the fixture app through its lines,
+# whose text is JSON.
+test-support = ["dep:devlanes-gui-client", "dep:serde_json"]
 
 [dependencies]
 devlanes-gui-client = { path = "../gui-client", optional = true }
+serde_json = { workspace = true, optional = true }
 devlanes-gui-codec = { path = "../gui-codec" }
 devlanes-gui-proto = { path = "../gui-proto" }
 bytes.workspace = true

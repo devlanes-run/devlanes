@@ -8,6 +8,8 @@ mod docker_full;
 mod docker_pg_redis;
 mod gui;
 mod gui_commands;
+#[cfg(target_os = "linux")]
+mod gui_linux;
 mod idle;
 mod lanes;
 mod lifecycle;

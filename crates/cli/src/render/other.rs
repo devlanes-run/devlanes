@@ -1220,9 +1220,11 @@ fn wsl_checks(data: &Value) -> Vec<Check> {
 }
 
 /// GUI services (`gui`: `{path, installed, version, expected, error,
-/// backend, fix}`, added by the CLI only while GUI services are on): whether
-/// `devlanes-gui` is next to `devlanes`, runs and is the same release, and
-/// which GUI backend this machine has. `fix` is the install method's own
+/// missing_library, old_library, backend, fix}`, added by the CLI only while
+/// GUI services are on): whether `devlanes-gui` is next to `devlanes`, runs
+/// (or which system library it lacks or finds too old) and is the same
+/// release, and which GUI backend
+/// this machine has. `fix` is the install method's own
 /// command. Another release is a warning: GUI hosts of another release that
 /// speak the same GUI protocol still work.
 fn gui_checks(gui: &Value) -> Vec<Check> {
@@ -1242,6 +1244,28 @@ fn gui_checks(gui: &Value) -> Vec<Check> {
             format!("devlanes-gui is not installed at {path}"),
         )
         .fix(fix)
+    } else if let Some(library) = gui.get("missing_library").and_then(Value::as_str) {
+        let what = match library {
+            "" => "a system library it needs is missing".to_owned(),
+            library => format!("the system library {} is missing", clean(library)),
+        };
+        Check::new(
+            "gui",
+            Outcome::Fail,
+            format!("devlanes-gui at {path} cannot start: {what}, so GUI services cannot run here"),
+        )
+        .fix(words::gui_libraries_install())
+    } else if let Some(old) = gui.get("old_library").filter(|old| old.is_object()) {
+        Check::new(
+            "gui",
+            Outcome::Fail,
+            format!(
+                "devlanes-gui at {path} cannot start: the system's {} is too old (it needs {}), so GUI services cannot run here",
+                clean(&text(old, "library")),
+                clean(&text(old, "version"))
+            ),
+        )
+        .fix(words::GUI_LIBRARIES_UPGRADE)
     } else if let Some(error) = gui.get("error").and_then(Value::as_str) {
         Check::new(
             "gui",

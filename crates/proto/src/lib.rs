@@ -972,6 +972,26 @@ pub struct GuiStatus {
     /// uncompressed `raw` codec. Empty while no host runs.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub codecs: Vec<GuiCodecProblem>,
+    /// Why X11 apps will not start on the running host's display, as its
+    /// ready line said or as it reported later (Xwayland exited and did not
+    /// start again); absent when they start, on hosts without the question,
+    /// and while no host runs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub x11: Option<GuiX11Problem>,
+}
+
+/// Why X11 apps will not start on a GUI host's display, as [`GuiStatus::x11`]
+/// reports it.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct GuiX11Problem {
+    /// `not_installed`, `socket_dir_read_only`, `socket_dir_missing`,
+    /// `timeout`, `exited`, `wm_failed` or `other`, as the host's
+    /// `devlanes_gui_proto::X11Reason` spells it; clients word it.
+    pub reason: String,
+    /// The host's or Xwayland's own words, such as the library a server that
+    /// died at start lacked; empty when there are none.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub detail: String,
 }
 
 /// A codec a GUI host lacks, as [`GuiStatus::codecs`] reports it.

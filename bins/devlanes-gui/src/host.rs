@@ -39,7 +39,8 @@ const IDENTITY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60)
 /// The arguments of `devlanes-gui host`.
 #[derive(Debug, clap::Args)]
 pub struct HostArgs {
-    /// The backend that owns the display: `test-pattern`.
+    /// The backend that owns the display: `test-pattern`, or on Linux `linux`
+    /// (a headless Wayland compositor with Xwayland).
     #[arg(long, value_name = "NAME")]
     backend: String,
     /// The loopback address and port to listen on, such as 127.0.0.1:0 (port 0
@@ -56,11 +57,18 @@ pub struct HostArgs {
 enum BackendKind {
     /// A window with a known colour grid, for tests.
     TestPattern,
+    /// The headless Wayland compositor.
+    #[cfg(target_os = "linux")]
+    Linux,
 }
 
 impl BackendKind {
-    /// Every backend by its `--backend` name.
-    const ALL: [(&'static str, Self); 1] = [("test-pattern", Self::TestPattern)];
+    /// Every backend of this build by its `--backend` name.
+    const ALL: &'static [(&'static str, Self)] = &[
+        ("test-pattern", Self::TestPattern),
+        #[cfg(target_os = "linux")]
+        ("linux", Self::Linux),
+    ];
 
     /// The backend `--backend` names.
     fn parse(name: &str) -> Result<Self, HostError> {
@@ -71,22 +79,37 @@ impl BackendKind {
             .ok_or_else(|| HostError::UnknownBackend(name.to_owned()))
     }
 
-    /// Starts the backend's display.
-    async fn start(self) -> Result<RunningBackend, ServeError> {
+    /// Starts the backend's display for the host listening on `port`.
+    async fn start(self, port: u16) -> Result<RunningBackend, ServeError> {
         match self {
             Self::TestPattern => {
+                let _ = port;
                 let (backend, _handle) = TestPattern::new(TestPatternOptions::default());
                 start_backend(backend).await
             }
+            #[cfg(target_os = "linux")]
+            Self::Linux => {
+                use devlanes_gui_host_linux::{LinuxBackend, LinuxOptions};
+                start_backend(LinuxBackend::new(LinuxOptions::new(port))).await
+            }
         }
     }
+}
+
+/// The `--backend` names of this build, for the error that lists them.
+fn backend_names() -> String {
+    BackendKind::ALL
+        .iter()
+        .map(|(name, _)| *name)
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 /// Why `devlanes-gui host` did not run or stopped with a failure.
 #[derive(Debug, thiserror::Error)]
 pub enum HostError {
     /// `--backend` names no backend of this build.
-    #[error("unknown GUI backend {0:?}; this build has: test-pattern")]
+    #[error("unknown GUI backend {0:?}; this build has: {names}", names = backend_names())]
     UnknownBackend(String),
     /// `--listen` is not a loopback address.
     #[error("{0} is not a loopback address; the GUI host listens on 127.0.0.1 or ::1 only")]
@@ -153,7 +176,7 @@ async fn host(backend: BackendKind, args: HostArgs, token: Option<Token>) -> Res
     // Watched first, so a stop that comes while the backend starts still ends
     // the host cleanly.
     watch_signals(options.shutdown.clone()).map_err(HostError::Signals)?;
-    let running = match backend.start().await {
+    let running = match backend.start(args.listen.port()).await {
         Ok(running) => running,
         Err(ServeError::Backend(BackendError::Unavailable { reason, message })) => {
             let line = Unready::new(devlanes_version::VERSION, unready_reason(reason), &message);
@@ -195,6 +218,7 @@ async fn host(backend: BackendKind, args: HostArgs, token: Option<Token>) -> Res
         running.real_desktop(),
     );
     ready.codecs = problems;
+    ready.x11 = running.x11().cloned();
     let line = ready.to_line();
     print_line(&line)?;
     tracing::info!(%address, backend = ?backend, "GUI host ready");
@@ -237,10 +261,11 @@ fn unready_reason(reason: Unavailable) -> UnavailableReason {
     }
 }
 
-/// Logs to standard error, filtered by `DEVLANES_LOG` (default `info`).
+/// Logs to standard error, filtered by `DEVLANES_LOG` (default `info`, with
+/// Smithay's own messages from `warn` up: it logs every output and keymap).
 pub(crate) fn init_logging() {
     let filter = tracing_subscriber::EnvFilter::try_from_env(LOG_ENV)
-        .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info"));
+        .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info,smithay=warn"));
     let _ = tracing_subscriber::fmt()
         .with_env_filter(filter)
         .with_writer(std::io::stderr)

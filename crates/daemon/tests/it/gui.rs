@@ -20,8 +20,9 @@ use crate::fakes::{GuiHost, SpawnedHost};
 use crate::{FakeProcesses, Harness, LIMIT, Setup, cx, eventually, harness, repo, temp};
 
 /// A GUI service whose command prints the variable its host announces.
-/// Its own `WAYLAND_DISPLAY` loses to the host's.
-const CONFIG: &str = "project: shop\nservices:\n  desktop: { run: printenv WAYLAND_DISPLAY; sleep, gui: true, env: { WAYLAND_DISPLAY: mine } }\n  api: { run: sleep }\n";
+/// Its own `WAYLAND_DISPLAY` loses to the host's; its own `GDK_BACKEND`
+/// stays, though the host removes an inherited one.
+const CONFIG: &str = "project: shop\nservices:\n  desktop: { run: printenv WAYLAND_DISPLAY; sleep, gui: true, env: { WAYLAND_DISPLAY: mine, GDK_BACKEND: x11 } }\n  api: { run: sleep }\n";
 
 /// What the fake runner journals for a GUI host spawn.
 const HOST: &str = " host --backend test-pattern ";
@@ -229,6 +230,7 @@ async fn a_gui_host_starts_before_its_unit_and_stops_after_it() {
                 host: "running".into(),
                 real_desktop: Some(false),
                 codecs: Vec::new(),
+                x11: None,
             })
         );
         assert!(unit(&h, &main, "api").await.gui.is_none());
@@ -244,7 +246,8 @@ async fn a_gui_host_starts_before_its_unit_and_stops_after_it() {
         .await;
 
         // The ready line's variables are the unit's, from the gui layer, and
-        // the one it removes is gone.
+        // the one it removes is gone. Each pair of `env` is a variable and the
+        // layer its value comes from (`gui`, `service`, ...), not its value.
         let (env, notes) = explain(&h, &main, "desktop").await;
         assert!(
             env.contains(&("WAYLAND_DISPLAY".into(), "gui".into())),
@@ -253,6 +256,15 @@ async fn a_gui_host_starts_before_its_unit_and_stops_after_it() {
         assert!(!env.iter().any(|(key, _)| key == "DISPLAY"), "{env:?}");
         assert!(
             notes.iter().any(|note| note.contains("removed DISPLAY")),
+            "{notes:?}"
+        );
+        // Only inherited variables go: the service's own choice stays.
+        assert!(
+            env.contains(&("GDK_BACKEND".into(), "service".into())),
+            "{env:?}"
+        );
+        assert!(
+            !notes.iter().any(|note| note.contains("GDK_BACKEND")),
             "{notes:?}"
         );
         assert!(
