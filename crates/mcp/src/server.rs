@@ -205,16 +205,24 @@ impl Server {
                     let message = if can_ask(context) {
                         consent_message(&runner, &call, &cwd, &question, context).await
                     } else {
-                        question.clone()
+                        // Without a question the agent relays this text, so a
+                        // disconnect still says that folders may be deleted.
+                        match call.disconnect_host() {
+                            Some(host) => {
+                                format!("{question} {}", crate::command::throwaway_unknown(host))
+                            }
+                            None => question.clone(),
+                        }
                     };
-                    match ask(context, message, self.consent_state(&call, "--yes")).await {
+                    match ask(context, message.clone(), self.consent_state(&call, "--yes")).await {
                         Answer::Accepted => call.confirm("--yes"),
                         Answer::Declined => return Ok(declined(&call, false).into()),
                         Answer::Cancelled => return Ok(declined(&call, true).into()),
                         Answer::Unsupported => {
+                            let asked = message.split("\n\n").next().unwrap_or(&message);
                             return Ok(text_result(
                                 format!(
-                                    "{question}\nThis needs the user's consent and this client \
+                                    "{asked}\nThis needs the user's consent and this client \
                                      cannot ask: {}",
                                     rerun("--yes")
                                 ),
@@ -805,15 +813,22 @@ async fn consent_message(
     context: &RequestContext<RoleServer>,
 ) -> String {
     let mut message = question.to_owned();
-    // Disconnecting a throwaway box deletes what was synced from it.
-    if let Some(host) = call.disconnect_host()
-        && let Ok(output) = runner
+    // Disconnecting a throwaway box deletes what was synced from it. A list
+    // that cannot be read gets the warning anyway.
+    if let Some(host) = call.disconnect_host() {
+        let listed = runner
             .json(cwd, &["remote".into(), "ls".into()], false, &context.ct)
-            .await
-        && let Some(note) = crate::command::throwaway_note(&output.data, host)
-    {
-        message.push(' ');
-        message.push_str(&note);
+            .await;
+        let note = match listed {
+            Ok(output) if output.exit_code == 0 => {
+                crate::command::throwaway_note(&output.data, host)
+            }
+            _ => Some(crate::command::throwaway_unknown(host).to_owned()),
+        };
+        if let Some(note) = note {
+            message.push(' ');
+            message.push_str(&note);
+        }
     }
     if let Some(plan) = call.clean_plan()
         && let Ok(output) = runner.run(cwd, &plan, true, &context.ct, None).await

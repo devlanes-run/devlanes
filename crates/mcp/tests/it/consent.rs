@@ -67,6 +67,42 @@ async fn accepted_commands_run_with_yes() {
 }
 
 #[tokio::test]
+/// A disconnect question says that a throwaway box loses its synced folders
+/// also when `remote ls` fails, here because no daemon runs, and when the
+/// client cannot ask and the agent relays the question.
+async fn a_disconnect_question_warns_when_the_boxes_are_unknown() {
+    tokio::time::timeout(LIMIT, async {
+        for (args, note) in [
+            (
+                &["remote", "disconnect", "box"][..],
+                "If it is a throwaway box, this machine forgets it and deletes the folders synced from it.",
+            ),
+            (
+                &["remote", "disconnect"][..],
+                "If any of them is a throwaway box, this machine forgets it and deletes the folders synced from it.",
+            ),
+        ] {
+            let asking = connect(
+                TestClient::new().answering(ElicitationAction::Decline),
+                Lifecycle::Initialize,
+                |config| {
+                    config.env.insert("FAKE_STOPPED".into(), "1".into());
+                },
+            )
+            .await;
+            asking.call("devlanes", args).await;
+            let questions = asking.handler.questions();
+            assert!(questions[0].contains(note), "{}", questions[0]);
+            let unasked = connect(TestClient::new(), Lifecycle::Initialize, |_| {}).await;
+            let result = unasked.call("devlanes", args).await;
+            assert!(text(&result).contains(note), "{}", text(&result));
+        }
+    })
+    .await
+    .expect("in time");
+}
+
+#[tokio::test]
 /// After a no, or without elicitation, nothing runs and the result says why.
 async fn declined_or_unasked_commands_do_not_run() {
     tokio::time::timeout(LIMIT, async {

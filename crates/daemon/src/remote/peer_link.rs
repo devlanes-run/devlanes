@@ -76,7 +76,7 @@ pub(super) enum PeerLinkError {
     /// forgotten. The text says nothing of its synced folders: the forget
     /// decides about them after this text is written.
     #[error(
-        "box {name} has not been reachable {since}. Devlanes stopped trying and forgets this \
+        "box {name} has not been reachable {since}, so devlanes stopped trying and forgets this \
          throwaway box. To use it again, get a new pairing code with `devlanes daemon pair` on \
          the box. Then run `devlanes remote connect <pairing-code>` here."
     )]
@@ -756,6 +756,30 @@ fn pairing_failed(label: &str, message: impl std::fmt::Display) -> RpcError {
     error
 }
 
+/// What [`Inner::forget_pairing`] did.
+pub(super) struct Forgot {
+    /// Both rows of the pairing were deleted, so the box is forgotten.
+    pub(super) deleted: bool,
+    /// For a forgotten throwaway box: what happened to its synced folders.
+    pub(super) synced: Option<Synced>,
+}
+
+/// The last `remote.state` event of box `name`: `stopped`. A box that
+/// `forgot` says was forgotten also gets `forgotten: true` and what
+/// happened to its synced folders.
+pub(super) fn stopped_event(name: &str, forgot: Option<&Forgot>) -> Value {
+    let mut event = json!({"host": name, "state": "stopped"});
+    if let Some(forgot) = forgot.filter(|forgot| forgot.deleted) {
+        event["forgotten"] = json!(true);
+        if let (Some(event), Some(Value::Object(fields))) =
+            (event.as_object_mut(), forgot.synced.map(Synced::fields))
+        {
+            event.extend(fields);
+        }
+    }
+    event
+}
+
 /// What forgetting a throwaway box did with the folders synced from it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Synced {
@@ -1110,24 +1134,21 @@ impl Inner {
             conn.close().await;
             self.remote.wake_others(conn.serial);
         }
-        let synced = self
-            .forget_pairing(name, pairing, true)
-            .await
-            .0
-            .unwrap_or(Synced::Absent);
+        let forgot = self.forget_pairing(name, pairing, true).await;
         drop(connecting);
-        match synced {
-            Synced::Removed => {
+        match (forgot.deleted, forgot.synced) {
+            (false, _) => {}
+            (true, Some(Synced::Removed)) => {
                 tracing::info!(host = %name, "forgot a throwaway box that stayed unreachable and removed the folders synced from it")
             }
-            _ => tracing::info!(host = %name, "forgot a throwaway box that stayed unreachable"),
+            (true, _) => {
+                tracing::info!(host = %name, "forgot a throwaway box that stayed unreachable")
+            }
         }
-        // The last state of the box, with what the forget did.
-        let mut event = json!({"host": name, "state": "stopped", "forgotten": true});
-        if let (Some(event), Value::Object(fields)) = (event.as_object_mut(), synced.fields()) {
-            event.extend(fields);
-        }
-        self.bus.emit(devlanes_proto::remote::STATE_EVENT, event);
+        self.bus.emit(
+            devlanes_proto::remote::STATE_EVENT,
+            stopped_event(name, Some(&forgot)),
+        );
         self.announce_findings();
         self.reconcile_box_ports().await;
         self.reassign();
@@ -1188,29 +1209,36 @@ impl Inner {
             key: row.peer_key,
             paired_at: row.paired_at,
         };
-        let (synced, stored) = self.forget_pairing(name, &pairing, row.ephemeral).await;
+        let forgot = self.forget_pairing(name, &pairing, row.ephemeral).await;
         drop(connecting);
-        // Announced even when a delete failed: the link is gone either way.
-        let mut event = json!({"host": name, "state": "stopped", "forgotten": true});
-        let mut answer = json!({"disconnected": [name], "forgotten": [name]});
-        if let Some(synced) = synced {
-            if let (Some(event), Value::Object(fields)) = (event.as_object_mut(), synced.fields()) {
-                event.extend(fields);
-            }
-            match synced {
-                Synced::Removed => answer["removed_synced"] = json!([name]),
-                Synced::Kept(reason) => {
-                    answer["kept_synced"] = json!([{"host": name, "reason": reason}]);
-                }
-                Synced::Absent => {}
-            }
-        }
-        self.bus.emit(devlanes_proto::remote::STATE_EVENT, event);
+        // The link is gone either way, so `stopped` is announced. It says
+        // `forgotten` only when the store deleted the pairing: otherwise the
+        // pairing is still listed, its folders stay, and the request fails.
+        self.bus.emit(
+            devlanes_proto::remote::STATE_EVENT,
+            stopped_event(name, Some(&forgot)),
+        );
         self.announce_findings();
         self.reconcile_box_ports().await;
         self.reassign();
         self.publish_routes();
-        stored?;
+        if !forgot.deleted {
+            return Err(crate::registry::internal(
+                "state_error",
+                format!(
+                    "deleting the pairing of {name} failed. It stays paired, so `devlanes remote \
+                     disconnect {name} --forget` can try again."
+                ),
+            ));
+        }
+        let mut answer = json!({"disconnected": [name], "forgotten": [name]});
+        match forgot.synced {
+            Some(Synced::Removed) => answer["removed_synced"] = json!([name]),
+            Some(Synced::Kept(reason)) => {
+                answer["kept_synced"] = json!([{"host": name, "reason": reason}]);
+            }
+            Some(Synced::Absent) | None => {}
+        }
         tracing::info!(host = %name, "forgot a box paired peer to peer, as asked");
         Ok(answer)
     }
@@ -1219,15 +1247,14 @@ impl Inner {
     /// with the connect lock held and the box's link already closed: its
     /// `p2p` row in `remote_hosts`, its lane choices and that pairing's
     /// `p2p_boxes` row. For an `ephemeral` box it also removes the folders
-    /// synced from it, and returns what it did with them. A failure is
-    /// logged and stops nothing after it. The second value is the first
-    /// store failure, for a caller that answers a request.
+    /// synced from it, once both rows are gone. A failure is logged and
+    /// stops nothing after it, but a box whose rows stay is not forgotten.
     pub(super) async fn forget_pairing(
         &self,
         name: &str,
         pairing: &super::PeerPairing,
         ephemeral: bool,
-    ) -> (Option<Synced>, Result<(), RpcError>) {
+    ) -> Forgot {
         // `remote_hosts` first, so a daemon that stops halfway never
         // restores a box whose pairing is gone, and `p2p_boxes` last, so
         // what is left is a pairing `remote ls` lists and that can be
@@ -1240,22 +1267,22 @@ impl Inner {
             tracing::warn!(%error, host = %name, "cannot forget the box's connection record");
         }
         self.forget_choices_of(name).await;
-        let deleted = self
+        let row = self
             .store
             .delete_p2p_pairing(name.to_owned(), pairing.key.clone(), pairing.paired_at)
             .await;
-        if let Err(error) = &deleted {
+        if let Err(error) = &row {
             tracing::warn!(%error, host = %name, "cannot forget the pairing with the box");
         }
         lock(&self.remote.restore_errors).remove(name);
-        let stored = record
-            .and(deleted)
-            .map(|_| ())
-            .map_err(crate::registry::store_error);
-        if !ephemeral {
-            return (None, stored);
-        }
-        (Some(self.remove_synced(name, &pairing.key).await), stored)
+        let deleted = record.is_ok() && row.is_ok();
+        // Folders of a box that is still paired stay with it.
+        let synced = if ephemeral && deleted {
+            Some(self.remove_synced(name, &pairing.key).await)
+        } else {
+            None
+        };
+        Forgot { deleted, synced }
     }
 
     /// Removes `sync/<name>` under the devlanes home, where the syncs of the
@@ -1706,7 +1733,7 @@ mod tests {
                 hour,
                 fails,
                 Ends::Stopped(
-                    "for an hour. Devlanes stopped trying and forgets this throwaway box",
+                    "for an hour, so devlanes stopped trying and forgets this throwaway box",
                     true,
                 ),
             ),
@@ -1765,7 +1792,7 @@ mod tests {
                 RESTORE_GRACE,
                 fails,
                 Ends::Stopped(
-                    "since it was paired 2 hours ago. Devlanes stopped trying and forgets",
+                    "since it was paired 2 hours ago, so devlanes stopped trying and forgets",
                     true,
                 ),
             ),
@@ -1870,7 +1897,7 @@ mod tests {
         assert!(
             error
                 .to_string()
-                .contains("for an hour. Devlanes stopped trying and forgets"),
+                .contains("for an hour, so devlanes stopped trying and forgets"),
             "{error}"
         );
         assert!(attempts.gave_up().load(Ordering::SeqCst));
@@ -2304,15 +2331,71 @@ mod tests {
             assert_eq!(answer.get("kept_synced").cloned(), held, "{answer}");
             assert_eq!(kept(&inner, name).await, stays, "{name}");
         }
-        // Without a name, every box: a linked throwaway one is forgotten.
+        // Without a name, every box: a linked throwaway one is forgotten, and
+        // its last event says so. An ordinary one only stops.
         pair(&inner, "every", 'e', true).await;
         connect(&inner, "every").await;
+        pair(&inner, "plain", '9', false).await;
+        connect(&inner, "plain").await;
+        let mut bus = engine.subscribe();
         let answer = inner
             .disconnect_method(json!({}))
             .await
             .expect("disconnect all");
         assert_eq!(answer["forgotten"], json!(["every"]), "{answer}");
         assert_eq!(kept(&inner, "every").await, [false; 4]);
+        let mut last = std::collections::BTreeMap::new();
+        while let Ok(event) = bus.try_recv() {
+            if event.event == devlanes_proto::remote::STATE_EVENT {
+                last.insert(event.data["host"].to_string(), event.data);
+            }
+        }
+        let every =
+            json!({"host": "every", "state": "stopped", "forgotten": true, "removed_synced": true});
+        assert_eq!(last.get("\"every\""), Some(&every));
+        let plain = json!({"host": "plain", "state": "stopped"});
+        assert_eq!(last.get("\"plain\""), Some(&plain));
+    }
+
+    /// `disconnect --forget` whose store delete fails answers the error,
+    /// keeps the throwaway box's folders and announces a plain `stopped`,
+    /// never `forgotten`, since the pairing is still listed.
+    #[tokio::test]
+    async fn a_failed_forget_is_not_announced_as_forgotten() {
+        use diesel::{Connection, RunQueryDsl};
+        let home = tempfile::tempdir().expect("home");
+        let engine = engine(home.path(), NO_GIVE_UP).await;
+        let inner = engine.inner.clone();
+        pair(&inner, "acme", 'e', true).await;
+        let db = home.path().join("state.db");
+        let mut c = diesel::SqliteConnection::establish(db.to_str().expect("path")).expect("db");
+        diesel::sql_query(
+            "CREATE TRIGGER keep_p2p_boxes BEFORE DELETE ON p2p_boxes \
+             BEGIN SELECT RAISE(ABORT, 'kept for the test'); END",
+        )
+        .execute(&mut c)
+        .expect("trigger");
+        drop(c);
+        let mut bus = engine.subscribe();
+        let failed = inner
+            .disconnect_method(json!({"host": "acme", "forget": true}))
+            .await
+            .expect_err("the delete fails");
+        assert_eq!(failed.code, "state_error", "{failed:?}");
+        // Still paired, with the folders synced from it.
+        let [paired, _, _, folder] = kept(&inner, "acme").await;
+        assert!(paired && folder);
+        let mut states = Vec::new();
+        loop {
+            match bus.try_recv() {
+                Ok(event) if event.event == devlanes_proto::remote::STATE_EVENT => {
+                    states.push(event.data);
+                }
+                Ok(_) | Err(tokio::sync::broadcast::error::TryRecvError::Lagged(_)) => {}
+                Err(_) => break,
+            }
+        }
+        assert_eq!(states, [json!({"host": "acme", "state": "stopped"})]);
     }
 
     /// `connect` with `once` to a throwaway box paired peer to peer that is

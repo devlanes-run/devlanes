@@ -839,7 +839,7 @@ pub enum RemoteCommand {
         /// Box to disconnect [default: every box]
         #[arg(id = "disconnect_host", value_name = "BOX")]
         host: Option<String>,
-        /// Also delete this machine's pairing with a box it reaches peer to peer, so connecting it again needs a new pairing code. The box keeps accepting this machine until devlanes daemon revoke there. Folders synced from an ordinary box stay on disk
+        /// Also delete this machine's pairing with a box it reaches peer to peer, so connecting it again needs a new pairing code. The box keeps accepting this machine until devlanes daemon revoke there. Folders synced from a box that is not throwaway stay on disk
         #[arg(long, requires = "disconnect_host")]
         forget: bool,
     },

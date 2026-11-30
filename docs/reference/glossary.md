@@ -23,7 +23,7 @@ The words the devlanes docs use most, in alphabetical order, each with the page 
 | Lane name | `main` for lane 0 and `lane<N>` for lane N. | [Lanes and projects](../concepts/lanes-and-projects.md) |
 | Local file | `devlanes.local.yaml`: one developer's changes to the project file, kept out of Git. | [Keep personal changes out of Git](../how-to/projects/local-overrides.md) |
 | Pairing | Proving to a box, with a one-time code from `devlanes daemon pair`, that your machine may see its lanes. | [Security](../concepts/security.md) |
-| Pairing code | A one-time `dlp1...` text from `devlanes daemon pair` that pairs your machine with a box and connects to it peer to peer, without SSH. | [Connect to a box](../how-to/remote/connect.md) |
+| Pairing code | A one-time `dlp1...` text from `devlanes daemon pair` that pairs your machine with a box for a peer-to-peer connection, without SSH. | [Connect to a box](../how-to/remote/connect.md) |
 | Port block | The range of consecutive ports each lane gets. | [Ports](../concepts/ports.md) |
 | Preset | A service setting, such as `preset: vite`, that passes a framework its port and other per-lane settings. | [Services that find each other](../learn/connecting-services.md) |
 | Profile | A named set of services, and their settings, that a start can select. | [Share settings and choose which services start](../how-to/projects/templates-and-profiles.md) |
