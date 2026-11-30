@@ -704,6 +704,15 @@ fn name_taken(name: &str, holder: Holder, p2p_code_used: bool, message: String) 
     RpcError::new("box_name_taken", data, 1)
 }
 
+/// `box_name_taken` with `taken_by: "synced_folder"`. Its data also has
+/// `folder`, the path as `message` prints it. A client needs it whole: a
+/// path may hold ". ", which ends a sentence in the message.
+fn synced_taken(name: &str, p2p_code_used: bool, message: String, folder: &str) -> RpcError {
+    let mut error = name_taken(name, Holder::Synced, p2p_code_used, message);
+    error.data["folder"] = json!(folder);
+    error
+}
+
 /// A box [`Inner::pair_p2p`] paired with, and the connect lock it still
 /// holds.
 pub(super) struct Paired {
@@ -886,13 +895,15 @@ impl Inner {
             }
             let throwaway = p2p_code.ephemeral;
             if let Some((holder, spelled)) = self.name_holder(name, &key, throwaway).await? {
-                let message = if holder == Holder::Synced {
-                    format!(
-                        "folders synced from an earlier box named {name} are in {}. Move them, or \
-                         choose another name with `--name`.",
-                        self.synced_dir_text(name)
-                    )
-                } else if holder == Holder::Paired {
+                if holder == Holder::Synced {
+                    let folder = self.synced_dir_text(name);
+                    let message = format!(
+                        "folders synced from an earlier box named {name} are in {folder}. Move \
+                         them, or choose another name with `--name`."
+                    );
+                    return Err(synced_taken(name, false, message, &folder));
+                }
+                let message = if holder == Holder::Paired {
                     // A box whose key file was replaced pairs as a new key,
                     // so its old pairing still holds the name.
                     format!(
@@ -984,18 +995,14 @@ impl Inner {
             (None, Some(name)) => match self.name_holder(&name, &key, folders).await? {
                 None => name,
                 Some((Holder::Synced, _)) => {
-                    return Err(name_taken(
-                        &name,
-                        Holder::Synced,
-                        true,
-                        format!(
-                            "folders synced from an earlier box named {name} are in {}. This \
-                             machine kept no pairing, and the box used up the pairing code. Get a \
-                             new pairing code with `devlanes daemon pair` on the box. Then move \
-                             the folders, or choose another name with `--name`.",
-                            self.synced_dir_text(&name)
-                        ),
-                    ));
+                    let folder = self.synced_dir_text(&name);
+                    let message = format!(
+                        "folders synced from an earlier box named {name} are in {folder}. This \
+                         machine kept no pairing, and the box used up the pairing code. Get a new \
+                         pairing code with `devlanes daemon pair` on the box. Then move the \
+                         folders, or choose another name with `--name`."
+                    );
+                    return Err(synced_taken(&name, true, message, &folder));
                 }
                 Some((holder, spelled)) => {
                     let other = if holder == Holder::Paired {
@@ -2437,7 +2444,12 @@ mod tests {
     /// folders.
     #[tokio::test]
     async fn a_throwaway_pairing_leaves_an_earlier_folder_alone() {
-        let home = tempfile::tempdir().expect("home");
+        // A home whose path holds ". ", which would end a sentence in the
+        // message: `folder` carries the path whole.
+        let home = tempfile::Builder::new()
+            .prefix("j. doe")
+            .tempdir()
+            .expect("home");
         let engine = engine(home.path(), NO_GIVE_UP).await;
         let inner = engine.inner.clone();
         let id = MemoryPeers::new().endpoint().id().await.expect("id");
@@ -2470,8 +2482,10 @@ mod tests {
                     assert_eq!(error.code, code, "{error:?}");
                     assert_eq!(error.data["taken_by"], "synced_folder", "{error:?}");
                     let message = error.data["message"].as_str().unwrap_or_default();
-                    let folder = home.path().join("sync").join("acme");
-                    assert!(message.contains(&folder.display().to_string()), "{message}");
+                    let folder = home.path().join("sync").join("acme").display().to_string();
+                    assert!(folder.contains(". "), "{folder}");
+                    assert_eq!(error.data["folder"], folder.as_str(), "{error:?}");
+                    assert!(message.contains(&folder), "{message}");
                 }
                 (kept, expected) => panic!("{kept:?} where {expected:?} was due"),
             }
