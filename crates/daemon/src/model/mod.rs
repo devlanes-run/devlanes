@@ -763,7 +763,10 @@ impl LaneSt {
 
     /// Moves the records of services that no longer run and that the current
     /// layout does not lay out to [`Self::past`], with their usage. Checked
-    /// against the lane as it is now, so a run spawned meanwhile stays.
+    /// against the lane as it is now, so a run spawned meanwhile stays. A unit
+    /// the applied drift still names stays too: it exited after the pass read
+    /// the lane, and dropping it would leave `config_changed` counting a unit
+    /// status no longer lists. The next pass, which the exit asks for, drops it.
     pub(crate) fn retire_dropped(&mut self) {
         let Some(view) = &self.view else {
             return;
@@ -775,6 +778,7 @@ impl LaneSt {
                 rec.kind == Kind::Service
                     && !rec.host.is_alive()
                     && !view.services.iter().any(|service| service.unit == **name)
+                    && !self.drift.units.contains_key(*name)
             })
             .map(|(name, _)| name.clone())
             .collect();
