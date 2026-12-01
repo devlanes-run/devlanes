@@ -236,13 +236,14 @@ jobs:
     if: needs.changes.outputs.prose == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    env:
+      VALE_VERSION: 3.28.1
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Install Vale
         env:
-          VALE_VERSION: 3.28.1
           VALE_SHA256: 068954ad869ebec24b8dec6ebcd1cbb1fd5f5a83e966a35baedfae8b2cdc093a
         run: |
           set -euo pipefail
@@ -252,7 +253,28 @@ jobs:
           echo "$VALE_SHA256  $archive" | sha256sum -c -
           tar -xzf "$archive" -C "$RUNNER_TEMP" vale
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
-      - run: vale sync
+      # A style package download from GitHub's release assets sometimes fails
+      # (status code 618), so the synced styles are cached and only fetched,
+      # with retries, when the cache misses. The cache keeps the package
+      # versions `latest` named when .vale.ini or Vale last changed.
+      - id: styles
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .vale/styles
+          key: vale-styles-${{ env.VALE_VERSION }}-${{ hashFiles('.vale.ini') }}
+      - name: Sync the style packages
+        if: steps.styles.outputs.cache-hit != 'true'
+        run: |
+          for attempt in 1 2 3 4; do
+            if vale sync; then
+              exit 0
+            fi
+            if [ "$attempt" -eq 4 ]; then
+              exit 1
+            fi
+            echo "::warning::vale sync failed (attempt $attempt)"
+            sleep $((15 * attempt))
+          done
       - run: git ls-files -z '*.md' | xargs -0 vale --output=line
   # install.ps1, package.ps1 and the npm launcher on Windows, against a fake
   # devlanes.exe, so no Rust build is needed.
