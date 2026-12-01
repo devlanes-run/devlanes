@@ -1389,7 +1389,7 @@ struct ConnectParams {
     host: String,
     #[serde(default)]
     background: bool,
-    /// A short pairing code from `devlanes daemon pair` on the box.
+    /// A short pairing code from `devlanes daemon pair --short` on the box.
     #[serde(default)]
     code: Option<String>,
     /// A pairing code from `devlanes daemon pair` on the box. This machine

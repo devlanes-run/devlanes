@@ -884,6 +884,13 @@ fn listener(proxy: &Value, name: &'static str) -> Option<Check> {
                 .fix(format!(
                     "set proxy.{name}_port in ~/.devlanes/config.yaml, or stop the other program"
                 )),
+                None if entry["holder_unknown"] == true => Check::new(
+                    "proxy",
+                    Outcome::Skip,
+                    format!(
+                        "{name} on port {port}; could not find out in time whether another process listens there too"
+                    ),
+                ),
                 None => Check::new("proxy", Outcome::Ok, format!("{name} on port {port}")),
             },
         });

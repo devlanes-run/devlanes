@@ -4,7 +4,7 @@
 │   link      waiting for a new short pairing code, with ports and hostnames   │
 │             kept                                                             │
 │   error     the box no longer accepts this machine's pairing and needs a new │
-│             short pairing code from devlanes daemon pair --short on the box  │
+│             short code from devlanes daemon pair --short on the box          │
 │   fix       run devlanes daemon pair --short on hetzner, then press enter    │
 │             here                                                             │
 │   box       proxy on 443 · ports.range 24000-29999                           │
@@ -30,7 +30,7 @@
 3: 0 bold yellow, 4-13 dim, 14-75 yellow, 79 bold yellow
 4: 0 bold yellow, 4-13 dim, 14-17 yellow, 79 bold yellow
 5: 0 bold yellow, 4-13 dim, 14-77 yellow, 79 bold yellow
-6: 0 bold yellow, 4-13 dim, 14-76 yellow, 79 bold yellow
+6: 0 bold yellow, 4-13 dim, 14-68 yellow, 79 bold yellow
 7: 0 bold yellow, 4-13 dim, 14-74 bold, 79 bold yellow
 8: 0 bold yellow, 4-13 dim, 14-17 bold, 79 bold yellow
 9: 0 bold yellow, 4-13 dim, 79 bold yellow

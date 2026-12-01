@@ -1982,6 +1982,45 @@ fn start_of_a_running_lane_says_already_running() {
 }
 
 #[test]
+/// A lookup of a port's holder the daemon gave up (`holder_unknown`) is worded
+/// as unknown in every text mode, never as no other process or no holder.
+fn a_holder_lookup_given_up_is_worded_as_unknown() {
+    let why = json!({"lane": "acme@2", "unit": "admin", "state": "idle", "reasons": [
+        {"code": "port_in_use", "data": {"port": 20102, "pid": null, "holder_unknown": true}},
+    ]});
+    let errors = json!({"items": [
+        {"lane": "acme@2", "unit": "admin", "state": "failed", "exit_code": 1, "crashes": 1,
+         "reason": null, "error_lines": [],
+         "port_conflicts": [{"port": 20102, "pid": null, "holder_unknown": true}]},
+    ], "truncated": false, "next_cursor": null});
+    let doctor = json!({"proxy": {"http": {
+        "bound": true, "port": 80, "fallback_reason": null, "serving": true, "holder_unknown": true,
+    }}});
+    for (method, data, says) in [
+        (
+            Method::Why,
+            why,
+            "port 20102 is taken; could not find out in time which process holds it",
+        ),
+        (
+            Method::Errors,
+            errors,
+            "port 20102 is held; could not find out in time which process holds it",
+        ),
+        (
+            Method::Doctor,
+            doctor,
+            "http on port 80; could not find out in time whether another process listens there too",
+        ),
+    ] {
+        let text = render_text(method, &data);
+        for mode in modes(&text) {
+            assert!(mode.contains(says), "{method:?}: {text}");
+        }
+    }
+}
+
+#[test]
 fn doctor_says_how_to_recreate_an_unconstrained_ca() {
     let data = json!({
         "ca": {

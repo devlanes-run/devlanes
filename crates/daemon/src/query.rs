@@ -225,6 +225,18 @@ fn step_units(
     out
 }
 
+/// `data` of a port another process may hold, with `holder_unknown: true`
+/// when the lookup was given up, so its `pid: null` does not read as no holder.
+fn holder_json(
+    mut data: Value,
+    lookup: Result<Option<u32>, crate::integrations::HolderUnknown>,
+) -> Value {
+    if lookup.is_err() {
+        data["holder_unknown"] = json!(true);
+    }
+    data
+}
+
 /// The program name of `pid`, read off the executor; `None` when it is gone or hidden.
 async fn process_name(pid: u32) -> Option<String> {
     tokio::task::spawn_blocking(move || {
@@ -675,9 +687,12 @@ impl Inner {
         };
         let reference = lane.st().reference(&project.name());
         let stream = args.events.then(|| {
-            let mut summary = lane_summary(&project.name(), &lane.st());
-            self.fill_queued(&mut summary);
-            LaneEvents::lane(project.clone(), lane.clone(), unit.clone()).with_snapshot(summary)
+            let (engine, name, read) = (self.clone(), project.name(), lane.clone());
+            LaneEvents::lane(project.clone(), lane.clone(), unit.clone()).with_snapshot(move || {
+                let mut summary = lane_summary(&name, &read.st());
+                engine.fill_queued(&mut summary);
+                summary
+            })
         });
         let disconnected = session.disconnected();
         let wait = async {
@@ -846,11 +861,13 @@ impl Inner {
                 if failed {
                     for port in ports.values() {
                         if crate::ready::tcp_open(*port).await {
-                            let pid = self.integ.ports.holder(*port).await;
+                            let lookup = self.holders.holder_within(*port).await;
+                            let pid = lookup.ok().flatten();
                             if pid.is_some_and(|pid| Some(pid) != host.identity().map(|i| i.pid))
                                 || !host.is_alive()
                             {
-                                conflicts.push(json!({"port": port, "pid": pid}));
+                                conflicts
+                                    .push(holder_json(json!({"port": port, "pid": pid}), lookup));
                             }
                         }
                     }
@@ -996,11 +1013,12 @@ impl Inner {
                 }
             }
             if crate::ready::tcp_open(service.port).await {
-                let pid = self.integ.ports.holder(service.port).await;
+                let lookup = self.holders.holder_within(service.port).await;
+                let pid = lookup.ok().flatten();
                 push(
                     &mut reasons,
                     "port_in_use",
-                    json!({"port": service.port, "pid": pid}),
+                    holder_json(json!({"port": service.port, "pid": pid}), lookup),
                 );
             }
         }
@@ -1473,6 +1491,7 @@ impl Inner {
     /// configured port (`requested_port`) names what holds that port now as
     /// `requested_holder: {pid, command}`, and one on its configured port names
     /// the other processes listening there too as `shared_with: [{pid, command}]`.
+    /// `holder_unknown: true` says the lookup was given up, so neither is known.
     async fn proxy_doctor(&self) -> Value {
         let mut status = self.integ.routes.status();
         for listener in ["http", "https"] {
@@ -1488,9 +1507,13 @@ impl Inner {
                 .and_then(Value::as_u64)
                 .and_then(|port| u16::try_from(port).ok());
             if let Some(requested) = requested.filter(|requested| Some(*requested) != bound) {
-                if let Some(pid) = self.integ.ports.holder(requested).await {
-                    entry["requested_holder"] =
-                        json!({"pid": pid, "command": process_name(pid).await});
+                match self.holders.holder_within(requested).await {
+                    Ok(Some(pid)) => {
+                        entry["requested_holder"] =
+                            json!({"pid": pid, "command": process_name(pid).await});
+                    }
+                    Ok(None) => {}
+                    Err(_) => entry["holder_unknown"] = json!(true),
                 }
                 continue;
             }
@@ -1502,7 +1525,11 @@ impl Inner {
             };
             let own = std::process::id();
             let mut shared = Vec::new();
-            for pid in self.integ.ports.holders(port).await {
+            let Ok(holders) = self.holders.holders_within(port).await else {
+                entry["holder_unknown"] = json!(true);
+                continue;
+            };
+            for pid in holders {
                 if pid != own {
                     shared.push(json!({"pid": pid, "command": process_name(pid).await}));
                 }

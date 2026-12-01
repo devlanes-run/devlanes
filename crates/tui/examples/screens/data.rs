@@ -872,7 +872,7 @@ pub fn boxes_pairing() -> Value {
     if let Some(hetzner) = hetzner {
         hetzner["state"] = json!("needs_pairing");
         hetzner["error"] = json!(
-            "the box no longer accepts this machine's pairing and needs a new short pairing code from `devlanes daemon pair --short` on the box"
+            "the box no longer accepts this machine's pairing and needs a new short code from `devlanes daemon pair --short` on the box"
         );
         hetzner["fix"] = json!(
             "devlanes daemon pair --short on hetzner, then devlanes remote connect hetzner --code <code>"
