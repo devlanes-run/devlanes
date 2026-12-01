@@ -2041,6 +2041,10 @@ pub(crate) fn reason(code: &str, data: &Value, lane: &str, unit: &str) -> (Strin
                     field(data, "port"),
                     display_value(pid)
                 ),
+                None if data["holder_unknown"] == true => format!(
+                    "port {} is taken; could not find out in time which process holds it",
+                    field(data, "port")
+                ),
                 None => format!("port {} is taken by another process", field(data, "port")),
             },
             Some(Hint::command(["debug", "errors"])),

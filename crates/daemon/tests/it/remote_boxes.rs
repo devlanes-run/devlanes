@@ -2,7 +2,10 @@
 //! port than the client's. A child of `remote`, whose box and client harness it
 //! reuses.
 
-use std::{sync::Arc, time::Duration};
+use std::{
+    sync::{Arc, atomic::Ordering},
+    time::Duration,
+};
 
 use devlanes_daemon::{Handler, Session};
 use devlanes_ipc::Frame;
@@ -16,7 +19,7 @@ use tokio::{
     task::JoinHandle,
 };
 
-use super::{BOX, BoxSide, ClientSide, SOON, box_port, http_get, ipv6_loopback};
+use super::{BOX, BoxSide, ClientSide, Controls, SOON, box_port, http_get, ipv6_loopback};
 use crate::{LIMIT, cx, eventually, repo, temp};
 
 /// A project with one service that takes the literal `port` and binds
@@ -80,8 +83,8 @@ fn warns(host: &Value, text: &str) -> bool {
 
 // Port ranges: every test in this binary that binds real ports takes its own
 // fixed range, so concurrent tests never hand out the same number. The ones
-// here use 15800-15999, 21000-21499, 22000-22999, 27500-27999 and
-// 30000-32767, and
+// here use 15260-15339, 15800-15999, 21000-21499, 22000-22999, 27500-27999
+// and 30000-32767, and
 // `remote_choice.rs` uses 13000-14999 and 26000-26999.
 
 #[tokio::test(flavor = "multi_thread")]
@@ -733,6 +736,62 @@ async fn box_https_port_is_served_here() {
         side.stop().await;
         twin.stop().await;
         busy.stop().await;
+    })
+    .await
+    .expect("timeout");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+/// `connect` tries a box HTTPS port another process holds again and names
+/// the holder in its warning. A lookup of the holder that never answers, as
+/// `lsof` can on macOS, leaves the holder unnamed and the `connect` answered.
+async fn a_stuck_holder_lookup_holds_no_connect() {
+    tokio::time::timeout(LIMIT, async {
+        let tmp = temp();
+        let path = tmp.path.join("ca");
+        let ca = Arc::new(
+            tokio::task::spawn_blocking(move || CertificateAuthority::load_or_create(&path))
+                .await
+                .expect("ca task")
+                .expect("ca"),
+        );
+        let busy_https = 15290;
+        let _squatter = std::net::TcpListener::bind(("127.0.0.1", busy_https)).expect("squatter");
+        let side = BoxSide::start_on_https(&tmp, "box", "15260-15299", busy_https).await;
+        let controls = Arc::new(Controls::default());
+        let client = ClientSide::start_full(
+            &tmp,
+            "client",
+            "15300-15339",
+            &[("box", &side)],
+            Some((CLIENT_HTTPS, ca)),
+            controls.clone(),
+            None,
+        )
+        .await;
+        client.connect("box").await;
+        let held = format!("cannot use the box's HTTPS port {busy_https}");
+        let warned = eventually(SOON, || async {
+            warns(&client.host().await, &held).then_some(())
+        })
+        .await;
+        assert!(warned.is_some(), "{}", client.host().await);
+
+        controls.stuck_lookups.store(true, Ordering::SeqCst);
+        let again = tokio::time::timeout(
+            SOON,
+            client.h.call(
+                Method::Connect,
+                json!({"host": "box", "background": true}),
+                Context::default(),
+            ),
+        )
+        .await
+        .expect("connect answers while the lookup hangs")
+        .expect("connect");
+        assert_eq!(again["state"], "connected", "{again}");
+        client.stop().await;
+        side.stop().await;
     })
     .await
     .expect("timeout");
