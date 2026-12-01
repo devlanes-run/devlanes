@@ -797,6 +797,34 @@ pub trait PortInspector: Send + Sync {
     }
 }
 
+/// How long a lookup waits for the process holding a port. Every lookup only
+/// names the process in an answer or a warning, some run while a request,
+/// a lane's `op` or a box's mirror waits for them, and on macOS the lookup
+/// runs `lsof`, which can hang.
+const HOLDER_WAIT: Duration = Duration::from_secs(2);
+
+/// The engine's [`PortInspector`]: the wrapped one's lookups, given up after
+/// [`HOLDER_WAIT`] as if they found no holder.
+pub(crate) struct BoundedPorts(pub(crate) Arc<dyn PortInspector>);
+
+#[async_trait]
+impl PortInspector for BoundedPorts {
+    /// The holder, or `None` once [`HOLDER_WAIT`] passed.
+    async fn holder(&self, port: u16) -> Option<u32> {
+        tokio::time::timeout(HOLDER_WAIT, self.0.holder(port))
+            .await
+            .ok()
+            .flatten()
+    }
+
+    /// The holders, or none once [`HOLDER_WAIT`] passed.
+    async fn holders(&self, port: u16) -> Vec<u32> {
+        tokio::time::timeout(HOLDER_WAIT, self.0.holders(port))
+            .await
+            .unwrap_or_default()
+    }
+}
+
 /// Inspector that never identifies a holder.
 pub struct NoPortInspector;
 

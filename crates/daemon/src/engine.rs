@@ -185,9 +185,10 @@ impl Engine {
     pub fn new(
         mut opts: EngineOptions,
         store: Store,
-        integ: Integrations,
+        mut integ: Integrations,
         shutdown: CancellationToken,
     ) -> Self {
+        integ.ports = Arc::new(crate::integrations::BoundedPorts(integ.ports));
         let resume = opts.resume.take();
         // The listener bound before the engine was built, so its port is fixed.
         let https_port = integ.routes.https_port();
