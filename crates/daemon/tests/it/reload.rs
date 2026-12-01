@@ -646,18 +646,25 @@ async fn a_removed_service_that_exits_during_a_pass_keeps_its_unit_until_the_nex
             .await
             .expect("the pass plans keeper");
         h.runner.release();
-        let exited = h
-            .call(
-                Method::Wait,
-                json!({"target": "gone", "timeout_ms": 5000}),
-                cx(&main),
-            )
-            .await
-            .expect("gone exits");
-        assert!(
-            matches!(exited["state"].as_str(), Some("exited" | "stopped")),
-            "{exited}"
-        );
+        // `wait` answers `ready` for a ready unit at once, so the exit is read
+        // from the unit's own event, which follows the recorded state.
+        tokio::time::timeout(SETTLE, async {
+            loop {
+                let event = events.recv().await.expect("event");
+                let unit = &event.data["unit"];
+                if event.event == devlanes_proto::events::UNIT_CHANGED
+                    && unit["name"] == "gone"
+                    && matches!(
+                        unit["state"].as_str(),
+                        Some("exited" | "stopped" | "failed")
+                    )
+                {
+                    return;
+                }
+            }
+        })
+        .await
+        .expect("gone exits");
         held.released.notify_one();
 
         // The held pass's lane: the first with keeper's drift.
