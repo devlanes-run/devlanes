@@ -1563,6 +1563,10 @@ pub(super) fn errors(data: &Value, cx: &Ctx<'_>) -> Vec<String> {
                     display_value(&conflict["port"]),
                     display_value(pid)
                 ),
+                None if conflict["holder_unknown"] == true => format!(
+                    "  port {} is held; could not find out in time which process holds it",
+                    display_value(&conflict["port"])
+                ),
                 None => format!(
                     "  port {} is held by another process",
                     display_value(&conflict["port"])

@@ -344,7 +344,7 @@ fn refused(refusal: Refusal) -> RpcError {
     let (message, retry_after_ms) = match refusal {
         Refusal::Wrong => (
             "the short pairing code is wrong, expired or already used. Get a new one with \
-             `devlanes daemon pair --short` on the box"
+             `devlanes daemon pair` on the box"
                 .to_owned(),
             None,
         ),
@@ -983,11 +983,9 @@ impl PairingClient for HostPairing {
             None => {}
         }
         let prompt = match reason {
-            PairingReason::Missing => {
-                "short pairing code from `devlanes daemon pair --short` on the box:"
-            }
+            PairingReason::Missing => "short pairing code from `devlanes daemon pair` on the box:",
             PairingReason::Invalid => {
-                "new short pairing code from `devlanes daemon pair --short` on the box:"
+                "new short pairing code from `devlanes daemon pair` on the box:"
             }
         };
         self.prompter
