@@ -2021,6 +2021,66 @@ fn a_holder_lookup_given_up_is_worded_as_unknown() {
 }
 
 #[test]
+/// A proxy line whose holder lookup was given up and the peer-to-peer group
+/// stand side by side: the proxy group comes first, the skipped proxy line never
+/// fails doctor, a box fault in the `p2p` group still does, and `--json`
+/// keeps both.
+fn a_given_up_holder_lookup_and_the_p2p_group_stay_apart() {
+    let proxy = json!({"http": {
+        "bound": true, "port": 80, "fallback_reason": null, "serving": true, "holder_unknown": true,
+    }});
+    let report = json!({
+        "relays": 2, "checked": true, "relays_answered": 2, "udp_v4": true, "udp_v6": false,
+        "varies_by_destination_v4": false, "varies_by_destination_v6": null,
+        "port_mapping": false, "relay_connected": true, "relay": "relay1.devlanes.run",
+        "relay_latency_ms": 20, "captive_portal": false,
+    });
+    let likely = json!({"checked_now": true, "outlook": "likely", "reason": null,
+        "ports_unknown": null, "report": report, "clients": 0, "listening": false,
+        "listen_error": null, "load_failed": false});
+    let mut not_listening = likely.clone();
+    not_listening["clients"] = json!(2);
+    not_listening["listen_error"] = json!("peer-to-peer key: denied");
+    let proxy_line =
+        "http on port 80; could not find out in time whether another process listens there too";
+    for (name, p2p, p2p_line, exit) in [
+        (
+            "likely",
+            likely,
+            "nothing on this machine's network blocks direct connections",
+            0,
+        ),
+        (
+            "not listening",
+            not_listening,
+            "this box is not listening: peer-to-peer key: denied",
+            1,
+        ),
+    ] {
+        let data = json!({"running": false, "proxy": proxy, "p2p": p2p});
+        // Human output keeps the groups in order; agent output sorts by
+        // severity, so a failing `p2p` line comes before the skipped proxy.
+        for mode in [OutputMode::Human, OutputMode::Agent] {
+            let text = doctor_in(mode, &data);
+            let (Some(proxy_at), Some(p2p_at)) = (text.find(proxy_line), text.find(p2p_line))
+            else {
+                panic!("{name}: {text}");
+            };
+            let proxy_first = mode == OutputMode::Human || exit == 0;
+            assert_eq!(proxy_at < p2p_at, proxy_first, "{name}: {text}");
+        }
+        let rendered = runtime(OutputMode::Json)
+            .reporter()
+            .result(&Report::new(Method::Doctor, &data))
+            .expect("render");
+        assert_eq!(rendered.exit_code, exit, "{name}");
+        let json: Value = serde_json::from_str(&rendered.stdout).expect("json");
+        assert_eq!(json["proxy"]["http"]["holder_unknown"], true, "{name}");
+        assert_eq!(json["p2p"]["outlook"], "likely", "{name}");
+    }
+}
+
+#[test]
 fn doctor_says_how_to_recreate_an_unconstrained_ca() {
     let data = json!({
         "ca": {
