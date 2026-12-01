@@ -399,12 +399,19 @@ pub fn rpc(error: &RpcError) -> Worded {
             Vec::new(),
             None,
         ),
+        // As `devlanes debug why` words it: the daemon gives up looking for
+        // the holder after a while and says so with `holder_unknown`.
         "port_in_use" => (
-            format!(
-                "port {} is taken by pid {}",
-                known(data, "port"),
-                known(data, "pid")
-            ),
+            match field(data, "pid") {
+                pid if !pid.is_empty() => {
+                    format!("port {} is taken by pid {pid}", known(data, "port"))
+                }
+                _ if data.get("holder_unknown").and_then(Value::as_bool) == Some(true) => format!(
+                    "port {} is taken; could not find out in time which process holds it",
+                    known(data, "port")
+                ),
+                _ => format!("port {} is taken by another process", known(data, "port")),
+            },
             Vec::new(),
             None,
         ),
@@ -776,6 +783,29 @@ mod tests {
             worded.one_line(),
             "docker compose failed (exit status 1); open /work/acme/compose.yaml: no such file; retry later"
         );
+    }
+
+    /// A port's holder by pid, a lookup the daemon gave up, or no holder
+    /// found: a given-up lookup never reads as "another process".
+    #[test]
+    fn a_taken_port_says_whether_its_holder_is_known() {
+        for (data, said) in [
+            (
+                json!({"port": 3000, "pid": 812}),
+                "port 3000 is taken by pid 812",
+            ),
+            (
+                json!({"port": 3000, "pid": null, "holder_unknown": true}),
+                "port 3000 is taken; could not find out in time which process holds it",
+            ),
+            (
+                json!({"port": 3000, "pid": null}),
+                "port 3000 is taken by another process",
+            ),
+        ] {
+            let worded = rpc(&RpcError::new("port_in_use", data, 1));
+            assert_eq!(worded.summary, said);
+        }
     }
 
     /// An http check that saw a non-2xx answer without `status` set says what it
