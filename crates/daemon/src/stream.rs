@@ -21,9 +21,13 @@ use tokio::sync::{
 
 use crate::{
     Session,
+    bus::EventBus,
     engine::Inner,
     model::{LaneRt, ProjectRt},
 };
+
+/// Reads the lane a stream starts with.
+type ReadLane = Box<dyn FnOnce() -> LaneSummary + Send>;
 
 /// The events one request streams.
 pub(crate) struct LaneEvents {
@@ -36,8 +40,8 @@ pub(crate) struct LaneEvents {
     /// Per lane reference, the units whose `unit.changed` is forwarded: the units
     /// `wait` names, or those the own start's `services:started` planned.
     units: BTreeMap<String, BTreeSet<String>>,
-    /// Sent first, before any bus event.
-    snapshot: Vec<Event>,
+    /// Read once the stream is subscribed, and sent first, before any bus event.
+    snapshot: Option<ReadLane>,
 }
 
 impl LaneEvents {
@@ -48,7 +52,7 @@ impl LaneEvents {
             references: BTreeSet::new(),
             starts: Some(starts.into_iter().collect()),
             units: BTreeMap::new(),
-            snapshot: Vec::new(),
+            snapshot: None,
         }
     }
 
@@ -64,15 +68,30 @@ impl LaneEvents {
             references: BTreeSet::new(),
             starts: None,
             units,
-            snapshot: Vec::new(),
+            snapshot: None,
         }
     }
 
-    /// Starts the stream with the lane as it is now: a `lane.changed`, or one
-    /// `unit.changed` per unit when only some are followed. A start that began
-    /// earlier then shows its share at once.
-    pub(crate) fn with_snapshot(mut self, lane: LaneSummary) -> Self {
-        self.snapshot = match self.units.get(&lane.reference) {
+    /// Starts the stream with the lane as `read` returns it: a `lane.changed`,
+    /// or one `unit.changed` per unit when only some are followed. A start
+    /// that began earlier then shows its share at once. `read` runs once the
+    /// stream is subscribed, so a change either shows in it or follows it as
+    /// an event.
+    pub(crate) fn with_snapshot(
+        mut self,
+        read: impl FnOnce() -> LaneSummary + Send + 'static,
+    ) -> Self {
+        self.snapshot = Some(Box::new(read));
+        self
+    }
+
+    /// The events the stream starts with, read now.
+    fn snapshot_events(&mut self) -> Vec<Event> {
+        let Some(read) = self.snapshot.take() else {
+            return Vec::new();
+        };
+        let lane = read();
+        match self.units.get(&lane.reference) {
             Some(names) => lane
                 .units
                 .iter()
@@ -80,8 +99,7 @@ impl LaneEvents {
                 .map(|unit| event(events::UNIT_CHANGED, json!({ "unit": unit })))
                 .collect(),
             None => vec![event(events::LANE_CHANGED, json!({ "lane": lane }))],
-        };
-        self
+        }
     }
 
     /// Whether `event` belongs to the request; learns the planned units of its
@@ -151,27 +169,42 @@ impl Inner {
         stream: Option<LaneEvents>,
         work: impl Future<Output = T>,
     ) -> T {
-        let Some(filter) = stream else {
-            return work.await;
-        };
-        let receiver = self.bus.subscribe();
-        let (end, ended) = oneshot::channel();
-        let forwarder = tokio::spawn(forward(receiver, session.clone(), filter, ended));
-        let result = work.await;
-        let _ = end.send(());
-        let _ = forwarder.await;
-        result
+        stream_events(&self.bus, session, stream, work).await
     }
 }
 
-/// Forwards wanted events until `ended`, then the ones already queued.
+/// [`Inner::with_lane_events`] on `bus`.
+async fn stream_events<T>(
+    bus: &EventBus,
+    session: &Session,
+    stream: Option<LaneEvents>,
+    work: impl Future<Output = T>,
+) -> T {
+    let Some(mut filter) = stream else {
+        return work.await;
+    };
+    let receiver = bus.subscribe();
+    // After the subscription: a change emitted before the read shows in the
+    // snapshot, one emitted after it arrives as an event.
+    let snapshot = filter.snapshot_events();
+    let (end, ended) = oneshot::channel();
+    let forwarder = tokio::spawn(forward(receiver, session.clone(), filter, snapshot, ended));
+    let result = work.await;
+    let _ = end.send(());
+    let _ = forwarder.await;
+    result
+}
+
+/// Sends `snapshot`, then forwards wanted events until `ended`, then the ones
+/// already queued.
 async fn forward(
     mut receiver: broadcast::Receiver<Event>,
     session: Session,
     mut filter: LaneEvents,
+    snapshot: Vec<Event>,
     mut ended: oneshot::Receiver<()>,
 ) {
-    for event in std::mem::take(&mut filter.snapshot) {
+    for event in snapshot {
         if session.event(event).await.is_err() {
             return;
         }
@@ -219,5 +252,45 @@ fn event(name: &str, data: Value) -> Event {
         seq: 0,
         event: name.into(),
         data,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A change that lands right after a `wait` read its lane still reaches
+    /// the stream, after the snapshot, so the client ends on the lane's
+    /// current state.
+    #[tokio::test]
+    async fn a_change_right_after_the_snapshot_reaches_the_stream() {
+        let bus = Arc::new(EventBus::default());
+        let lane = |state: &str| LaneSummary {
+            reference: "acme@0".into(),
+            state: state.into(),
+            ..LaneSummary::default()
+        };
+        let changes = bus.clone();
+        let filter = LaneEvents {
+            lanes: Vec::new(),
+            references: BTreeSet::from(["acme@0".to_owned()]),
+            starts: None,
+            units: BTreeMap::new(),
+            snapshot: None,
+        }
+        .with_snapshot(move || {
+            let read = lane("starting");
+            changes.emit(events::LANE_CHANGED, json!({ "lane": lane("running") }));
+            read
+        });
+        let (session, mut frames) = Session::local(1);
+        stream_events(&bus, &session, Some(filter), async {}).await;
+        let mut states = Vec::new();
+        while let Ok(devlanes_ipc::Frame::Control(devlanes_proto::Control::Event(event))) =
+            frames.try_recv()
+        {
+            states.push(event.data["lane"]["state"].to_string());
+        }
+        assert_eq!(states, [r#""starting""#, r#""running""#]);
     }
 }
