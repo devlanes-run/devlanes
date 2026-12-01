@@ -2,8 +2,8 @@
 ┌ boxes ───────────────────────────────────────────────────────────────────────────────────────────── 0 of 4 connected ┐
 │ ! hetzner                                                                       needs pairing · ssh · devlanes 0.9.2 │
 │   link      waiting for a new short pairing code, with ports and hostnames kept                                      │
-│   error     the box no longer accepts this machine's pairing and needs a new short pairing code from devlanes daemon │
-│             pair --short on the box                                                                                  │
+│   error     the box no longer accepts this machine's pairing and needs a new short code from devlanes daemon pair    │
+│             --short on the box                                                                                       │
 │   fix       run devlanes daemon pair --short on hetzner, then press enter here                                       │
 │   box       proxy on 443 · ports.range 24000-29999                                                                   │
 │   mirror    1 lane · 4 of 5 ports bound here · 3 hostnames routed                                                    │
@@ -44,8 +44,8 @@
 1: 0 bold yellow, 1-7 bold, 8-100 bold yellow, 101-118 bold dim, 119 bold yellow
 2: 0 bold yellow, 2-3 reversed, 4-10 bold reversed, 11-117 reversed, 119 bold yellow
 3: 0 bold yellow, 4-13 dim, 14-80 yellow, 119 bold yellow
-4: 0 bold yellow, 4-13 dim, 14-117 yellow, 119 bold yellow
-5: 0 bold yellow, 4-13 dim, 14-36 yellow, 119 bold yellow
+4: 0 bold yellow, 4-13 dim, 14-114 yellow, 119 bold yellow
+5: 0 bold yellow, 4-13 dim, 14-31 yellow, 119 bold yellow
 6: 0 bold yellow, 4-13 dim, 14-79 bold, 119 bold yellow
 7: 0 bold yellow, 4-13 dim, 119 bold yellow
 8: 0 bold yellow, 4-13 dim, 119 bold yellow
