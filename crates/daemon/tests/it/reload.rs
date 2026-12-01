@@ -1,10 +1,17 @@
 //! Drift between a running lane and its edited project file, `reload`, which applies
 //! only the difference, and `restart` without units, which restarts the whole lane.
 
-use std::time::Duration;
+use std::{
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
+};
 
 use devlanes_proto::{LaneSummary, Method, Page, StartResult, UnitDrift};
 use serde_json::json;
+use tokio::sync::Notify;
 
 use crate::{LIMIT, Setup, cx, eventually, harness, repo, temp};
 
@@ -568,6 +575,138 @@ async fn a_removed_service_comes_and_goes_with_its_runs() {
         )
         .expect("result");
         assert_eq!(back.started, ["demo@0:api"], "{back:?}");
+        h.close().await;
+    })
+    .await
+    .expect("timeout");
+}
+
+/// How long a test waits for a step the daemon takes on its own.
+const SETTLE: Duration = Duration::from_secs(20);
+
+/// Holds the first plan while armed, until the test releases it.
+#[derive(Default)]
+struct HeldPlan {
+    armed: AtomicBool,
+    reached: Notify,
+    released: Notify,
+}
+
+#[async_trait::async_trait]
+impl devlanes_core::contrib::Contributor for HeldPlan {
+    fn id(&self) -> &'static str {
+        "held-plan"
+    }
+
+    /// Waits for the test once armed, disarming itself.
+    async fn apply(
+        &self,
+        _: &mut devlanes_core::contrib::LaunchDraft,
+        _: &devlanes_core::contrib::ContribCx<'_>,
+    ) -> Result<(), devlanes_core::Error> {
+        if self.armed.swap(false, Ordering::SeqCst) {
+            self.reached.notify_one();
+            self.released.notified().await;
+        }
+        Ok(())
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+/// A service dropped from the file that exits while a drift pass plans the lane
+/// keeps its unit, with its `removed` drift, until a pass that saw it exit: no
+/// lane counts a changed unit that it does not list.
+async fn a_removed_service_that_exits_during_a_pass_keeps_its_unit_until_the_next() {
+    tokio::time::timeout(LIMIT, async {
+        let tmp = temp();
+        let before = "project: demo\nservices:\n  keeper: { run: sleep, ready: started }\n  gone: { run: \"echo gone; hold\", ready: started }\n";
+        // `keeper` changed, so the pass plans it, which the test holds.
+        let edited = "project: demo\nservices:\n  keeper: { run: \"echo two; sleep\", ready: started }\n";
+        let main = repo(&tmp.path, "r", before);
+        let held = Arc::new(HeldPlan::default());
+        let h = harness(
+            &tmp.path.join("home"),
+            Setup {
+                contributors: vec![held.clone()],
+                ..Setup::default()
+            },
+        )
+        .await;
+        h.call(Method::Start, json!({}), cx(&main))
+            .await
+            .expect("start");
+        let mut events = h.engine.subscribe();
+        held.armed.store(true, Ordering::SeqCst);
+        std::fs::write(main.join("devlanes.yaml"), edited).expect("drop gone");
+        // Reloads the file, which asks for a pass; it reads `gone` running.
+        h.call(Method::ConfigShow, json!({}), cx(&main))
+            .await
+            .expect("config show");
+        tokio::time::timeout(SETTLE, held.reached.notified())
+            .await
+            .expect("the pass plans keeper");
+        h.runner.release();
+        // `wait` answers `ready` for a ready unit at once, so the exit is read
+        // from the unit's own event, which follows the recorded state.
+        tokio::time::timeout(SETTLE, async {
+            loop {
+                let event = events.recv().await.expect("event");
+                let unit = &event.data["unit"];
+                if event.event == devlanes_proto::events::UNIT_CHANGED
+                    && unit["name"] == "gone"
+                    && matches!(
+                        unit["state"].as_str(),
+                        Some("exited" | "stopped" | "failed")
+                    )
+                {
+                    return;
+                }
+            }
+        })
+        .await
+        .expect("gone exits");
+        held.released.notify_one();
+
+        // The held pass's lane: the first with keeper's drift.
+        let applied = tokio::time::timeout(SETTLE, async {
+            loop {
+                let event = events.recv().await.expect("event");
+                if event.event != devlanes_proto::events::LANE_CHANGED {
+                    continue;
+                }
+                let lane: LaneSummary =
+                    serde_json::from_value(event.data["lane"].clone()).expect("lane");
+                if drift(&lane).iter().any(|(unit, _)| unit == "keeper") {
+                    return lane;
+                }
+            }
+        })
+        .await
+        .expect("the held pass applies");
+        let kinds: Vec<(String, String)> = drift(&applied)
+            .into_iter()
+            .map(|(unit, drift)| (unit, drift.kind))
+            .collect();
+        assert_eq!(
+            kinds,
+            [
+                ("gone".to_owned(), "removed".to_owned()),
+                ("keeper".to_owned(), "changed".to_owned())
+            ],
+            "{applied:?}"
+        );
+
+        let next = eventually(Duration::from_secs(5), || async {
+            let lane = lane(&h, &main).await;
+            lane.units
+                .iter()
+                .all(|unit| unit.name != "gone")
+                .then_some(lane)
+        })
+        .await
+        .expect("the next pass drops gone");
+        let kinds: Vec<String> = drift(&next).into_iter().map(|(unit, _)| unit).collect();
+        assert_eq!(kinds, ["keeper"], "{next:?}");
         h.close().await;
     })
     .await
