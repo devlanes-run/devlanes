@@ -1,6 +1,6 @@
 # devlanes-mcp
 
-## 0.5.0 — 2026-11-23
+## 0.5.0 ... 0.5.1 — 2026-12-01
 
 Version bump only, to follow other packages.
 

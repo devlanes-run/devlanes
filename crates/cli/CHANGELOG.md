@@ -1,5 +1,13 @@
 # devlanes-cli
 
+## 0.15.1 — 2026-12-01
+
+### Patch changes
+
+- [6347994c](https://github.com/devlanes-run/devlanes/commit/6347994c4c087a04cba9ef7bb5f81957422d2bb5) Fixed `remote connect` and other commands that name a port's holder sometimes hanging on macOS.
+  
+  `doctor`, `debug why` and `debug errors` say when they could not find out in time which process holds a port.
+
 ## 0.15.0 — 2026-11-23
 
 ### Minor changes

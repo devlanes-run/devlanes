@@ -1,5 +1,9 @@
 # devlanes-tui
 
+## 0.17.1 — 2026-12-01
+
+Version bump only, to follow other packages.
+
 ## 0.17.0 — 2026-11-28
 
 ### Patch changes
