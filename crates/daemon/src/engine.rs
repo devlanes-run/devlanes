@@ -132,6 +132,8 @@ pub(crate) struct Inner {
     pub opts: EngineOptions,
     pub store: Store,
     pub integ: Integrations,
+    /// `integ.ports`, for diagnostics that tell a lookup given up from no holder.
+    pub(crate) holders: Arc<crate::integrations::BoundedPorts>,
     pub bus: EventBus,
     pub projects: Mutex<BTreeMap<ProjectId, Arc<ProjectRt>>>,
     /// Held while a project file is matched to a project by name, so two first
@@ -185,9 +187,11 @@ impl Engine {
     pub fn new(
         mut opts: EngineOptions,
         store: Store,
-        integ: Integrations,
+        mut integ: Integrations,
         shutdown: CancellationToken,
     ) -> Self {
+        let holders = Arc::new(crate::integrations::BoundedPorts(integ.ports));
+        integ.ports = holders.clone();
         let resume = opts.resume.take();
         // The listener bound before the engine was built, so its port is fixed.
         let https_port = integ.routes.https_port();
@@ -199,6 +203,7 @@ impl Engine {
                 opts,
                 store,
                 integ,
+                holders,
                 bus: EventBus::default(),
                 projects: Mutex::new(BTreeMap::new()),
                 registering: tokio::sync::Mutex::new(()),

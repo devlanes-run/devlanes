@@ -797,6 +797,64 @@ pub trait PortInspector: Send + Sync {
     }
 }
 
+/// How long a lookup waits for the process holding a port. Every lookup only
+/// names the process in an answer or a warning, some run while a request,
+/// a lane's `op` or a box's mirror waits for them, and on macOS the lookup
+/// runs `lsof`, which can hang.
+const HOLDER_WAIT: Duration = Duration::from_secs(2);
+
+/// The engine's [`PortInspector`]: the wrapped one's lookups, given up after
+/// [`HOLDER_WAIT`]. Through the trait a lookup given up finds no holder;
+/// diagnostics that must not say so use [`Self::holder_within`] and
+/// [`Self::holders_within`].
+pub(crate) struct BoundedPorts(pub(crate) Arc<dyn PortInspector>);
+
+/// A lookup of a port's holder that [`HOLDER_WAIT`] cut short.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct HolderUnknown;
+
+impl BoundedPorts {
+    /// The holder of `port`, or [`HolderUnknown`] once [`HOLDER_WAIT`] passed.
+    pub(crate) async fn holder_within(&self, port: u16) -> Result<Option<u32>, HolderUnknown> {
+        within(port, self.0.holder(port)).await
+    }
+
+    /// The holders of `port`, or [`HolderUnknown`] once [`HOLDER_WAIT`] passed.
+    pub(crate) async fn holders_within(&self, port: u16) -> Result<Vec<u32>, HolderUnknown> {
+        within(port, self.0.holders(port)).await
+    }
+}
+
+/// `lookup` of `port`'s holders, given up after [`HOLDER_WAIT`] with a warning.
+async fn within<T>(
+    port: u16,
+    lookup: impl std::future::Future<Output = T>,
+) -> Result<T, HolderUnknown> {
+    tokio::time::timeout(HOLDER_WAIT, lookup)
+        .await
+        .map_err(|_| {
+            tracing::warn!(
+                port,
+                wait_ms = HOLDER_WAIT.as_millis() as u64,
+                "gave up looking for the process that holds a port"
+            );
+            HolderUnknown
+        })
+}
+
+#[async_trait]
+impl PortInspector for BoundedPorts {
+    /// The holder, or `None` once [`HOLDER_WAIT`] passed.
+    async fn holder(&self, port: u16) -> Option<u32> {
+        self.holder_within(port).await.ok().flatten()
+    }
+
+    /// The holders, or none once [`HOLDER_WAIT`] passed.
+    async fn holders(&self, port: u16) -> Vec<u32> {
+        self.holders_within(port).await.unwrap_or_default()
+    }
+}
+
 /// Inspector that never identifies a holder.
 pub struct NoPortInspector;
 

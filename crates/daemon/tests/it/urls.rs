@@ -235,6 +235,57 @@ async fn doctor_names_other_listeners_on_a_proxy_port() {
     .expect("timeout");
 }
 
+/// Never answers which process holds a port, as `lsof` can hang on macOS.
+struct NeverAnswers;
+
+#[async_trait::async_trait]
+impl devlanes_daemon::integrations::PortInspector for NeverAnswers {
+    async fn holder(&self, _: u16) -> Option<u32> {
+        std::future::pending().await
+    }
+
+    async fn holders(&self, _: u16) -> Vec<u32> {
+        std::future::pending().await
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+/// A lookup of a proxy port's holder that never answers is given up: `doctor`
+/// answers with `holder_unknown` instead of naming no holder or no other
+/// listener, for a listener that fell back and for one on its own port.
+async fn doctor_says_when_the_holder_lookup_was_given_up() {
+    tokio::time::timeout(LIMIT, async {
+        let tmp = temp();
+        let main = repo(&tmp.path, "r", CONFIG);
+        let fell_back: Arc<dyn RouteSink> = Arc::new(FellBack(80));
+        let on_requested: Arc<dyn RouteSink> = Arc::new(OnRequested(80));
+        for (name, routes, missing) in [
+            ("fell back", fell_back, "requested_holder"),
+            ("on its port", on_requested, "shared_with"),
+        ] {
+            let h = harness(
+                &tmp.path.join(format!("home-{}", missing)),
+                Setup {
+                    routes: Some(routes),
+                    ports: Some(Arc::new(NeverAnswers)),
+                    ..Setup::default()
+                },
+            )
+            .await;
+            let doctor = h
+                .call(Method::Doctor, json!({}), cx(&main))
+                .await
+                .expect("doctor");
+            let http = &doctor["proxy"]["http"];
+            assert_eq!(http["holder_unknown"], true, "{name}: {doctor}");
+            assert!(http.get(missing).is_none(), "{name}: {doctor}");
+            h.close().await;
+        }
+    })
+    .await
+    .expect("timeout");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 /// A routed host outside the devlanes CA's names keeps its route but is named in
 /// the start result, `doctor` and `config check` with a name under the lane's
