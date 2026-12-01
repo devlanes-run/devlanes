@@ -186,6 +186,10 @@ pub(crate) struct Remotes {
 /// How often box HTTPS ports that could not be opened are tried again: nothing
 /// tells the daemon when another process frees one.
 const BOX_PORT_RETRY: Duration = Duration::from_secs(30);
+/// How long a box port warning waits to name the process holding the port.
+/// `connect` waits for the warning, and on macOS the lookup runs `lsof`,
+/// which can hang.
+const HOLDER_WAIT: Duration = Duration::from_secs(2);
 
 /// The box HTTPS ports the proxy serves or failed to serve.
 #[derive(Default)]
@@ -2027,7 +2031,10 @@ impl Inner {
                 pid: None,
             };
         }
-        let pid = self.integ.ports.holder(port).await;
+        let pid = tokio::time::timeout(HOLDER_WAIT, self.integ.ports.holder(port))
+            .await
+            .ok()
+            .flatten();
         let holder = match pid {
             // In parentheses in the warning, so without its own.
             Some(pid) => format!("in use by {}, pid {pid}", mirror::process_name(pid).await),
