@@ -38,8 +38,8 @@ use std::{
 use devlanes_daemon::{
     Engine, EngineOptions, Handler, Options, Server, Session,
     integrations::{
-        BoxServing, Integrations, RemoteConnector, RemotePrompt, RemotePrompter, RemoteTransport,
-        RouteEntry, RouteSink, RouteStatus,
+        BoxServing, Integrations, PortInspector, RemoteConnector, RemotePrompt, RemotePrompter,
+        RemoteTransport, RouteEntry, RouteSink, RouteStatus,
     },
 };
 use devlanes_ipc::Frame;
@@ -98,7 +98,7 @@ async fn engine_with(
     remote: Option<Arc<dyn RemoteConnector>>,
     routes: Option<Arc<dyn RouteSink>>,
 ) -> Harness {
-    engine_with_peer(home, ports, remote, routes, None).await
+    engine_full(home, ports, remote, routes, None, None).await
 }
 
 /// [`engine_with`], serving clients paired peer to peer over `peer` when set.
@@ -108,6 +108,19 @@ async fn engine_with_peer(
     remote: Option<Arc<dyn RemoteConnector>>,
     routes: Option<Arc<dyn RouteSink>>,
     peer: Option<(Arc<dyn PeerEndpoint>, Arc<dyn BoxServing>)>,
+) -> Harness {
+    engine_full(home, ports, remote, routes, peer, None).await
+}
+
+/// [`engine_with`], serving clients paired peer to peer over `peer` when
+/// set, with `inspector` for port holder lookups when set.
+async fn engine_full(
+    home: &Path,
+    ports: &str,
+    remote: Option<Arc<dyn RemoteConnector>>,
+    routes: Option<Arc<dyn RouteSink>>,
+    peer: Option<(Arc<dyn PeerEndpoint>, Arc<dyn BoxServing>)>,
+    inspector: Option<Arc<dyn PortInspector>>,
 ) -> Harness {
     let runner = FakeRunner::default();
     let processes = FakeProcesses::default();
@@ -125,6 +138,9 @@ async fn engine_with_peer(
     if let Some((peer, serving)) = peer {
         integ.peer = Some(peer);
         integ.box_serving = Some(serving);
+    }
+    if let Some(inspector) = inspector {
+        integ.ports = inspector;
     }
     std::fs::create_dir_all(home).expect("home");
     let store = Store::open(home.join("state.db")).await.expect("store");
@@ -421,6 +437,23 @@ struct Controls {
     both_loopbacks: AtomicBool,
     /// What the client writes on its newest link.
     writes: WriteMeter,
+    /// While set, asking which process holds a port never answers, as `lsof`
+    /// can hang on macOS.
+    stuck_lookups: AtomicBool,
+}
+
+/// The client's port holder lookups, which [`Controls::stuck_lookups`] holds.
+struct Lookups(Arc<Controls>);
+
+#[async_trait::async_trait]
+impl PortInspector for Lookups {
+    /// Unknown, or never when the lookups are stuck.
+    async fn holder(&self, _: u16) -> Option<u32> {
+        if self.0.stuck_lookups.load(Ordering::SeqCst) {
+            std::future::pending::<()>().await;
+        }
+        None
+    }
 }
 
 /// Counts the bytes a client writes on its newest link, and can hold them at
@@ -820,7 +853,7 @@ impl ClientSide {
         });
         let published = Published::default();
         let pool_keys = PoolKeys::default();
-        let h = engine_with(
+        let h = engine_full(
             &tmp.path.join(name),
             ports,
             Some(connector),
@@ -831,6 +864,8 @@ impl ClientSide {
                 published.clone(),
                 pool_keys.clone(),
             ))),
+            None,
+            Some(Arc::new(Lookups(controls.clone()))),
         )
         .await;
         Self {
