@@ -1,5 +1,15 @@
 # devlanes
 
+## 0.17.2 — 2026-12-01
+
+### Patch changes
+
+- [6347994c](https://github.com/devlanes-run/devlanes/commit/6347994c4c087a04cba9ef7bb5f81957422d2bb5) Fixed `remote connect` and other commands that name a port's holder sometimes hanging on macOS.
+  
+  `doctor`, `debug why` and `debug errors` say when they could not find out in time which process holds a port.
+- [45c0bec8](https://github.com/devlanes-run/devlanes/commit/45c0bec8cc764343aee90644f01af07d34e53e54) Fixed `status` briefly marking a lane's config as changed, with no unit to show why, after a removed service exited.
+- [e2727c62](https://github.com/devlanes-run/devlanes/commit/e2727c62c34b113491eeb1bfc0f5c77cec8e529d) Fixed the terminal progress bar of `devlanes wait` sometimes missing a change made just as the wait began.
+
 ## 0.17.1 — 2026-11-30
 
 ### Patch changes

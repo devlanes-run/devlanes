@@ -1,6 +1,6 @@
 # devlanes-tui-web
 
-## 0.5.2 ... 0.9.0 — 2026-11-28
+## 0.5.2 ... 0.9.1 — 2026-12-01
 
 Version bump only, to follow other packages.
 
