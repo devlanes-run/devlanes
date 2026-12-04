@@ -141,6 +141,248 @@ pub struct PeerIncoming {
     pub connection: BoxServerConnection,
 }
 
+/// What this machine's network allows for direct connections, as the
+/// endpoint measured it since it last bound: QUIC probes to the relays, the
+/// relays' view of this machine's address, and a probe of the router's port
+/// mapping. Holds no address, so it can go into `devlanes doctor` output.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize)]
+pub struct NetworkReport {
+    /// Relays the endpoint uses. With none, only `port_mapping` is measured.
+    pub relays: usize,
+    /// Whether the first check since the bind finished: the relay probes
+    /// (with relays) and the router probe (with port mapping on).
+    pub checked: bool,
+    /// Relays whose web endpoint or QUIC probe answered. A web answer can
+    /// come from a server that is no relay, so it proves nothing alone.
+    /// This and the `discovery_` counts come from the fullest check of the
+    /// last few minutes: later checks ask fewer relays while every relay is
+    /// as reachable.
+    pub relays_answered: usize,
+    /// A relay answered a QUIC probe over IPv4.
+    pub udp_v4: bool,
+    /// A relay answered a QUIC probe over IPv6.
+    pub udp_v6: bool,
+    /// Relays that answered address discovery (a QUIC probe that reports
+    /// the address it saw) over IPv4. Whether ports change per destination
+    /// takes two of them over one IP version.
+    pub discovery_v4: usize,
+    /// The same over IPv6.
+    pub discovery_v6: usize,
+    /// Relays that answered address discovery over either IP version, so a
+    /// report can tell one relay that answered both from two that answered
+    /// one each.
+    pub discovery_relays: usize,
+    /// Whether two relays saw this machine on different IPv4 ports, as
+    /// behind a router that changes the port for each destination. `None`
+    /// until two relays answered over IPv4.
+    pub varies_by_destination_v4: Option<bool>,
+    /// The same over IPv6.
+    pub varies_by_destination_v6: Option<bool>,
+    /// Whether ports change per destination over IPv4, by the separate
+    /// check of `devlanes doctor --p2p`, which asks every relay from one
+    /// new socket; `None` until it ran on this network with two answers.
+    /// When `varies_by_destination_v4` has an answer too, that one counts:
+    /// it is about the socket connections use.
+    pub probed_v4: Option<bool>,
+    /// How many relays answered that check; `None` until it finished on
+    /// this network.
+    pub probed_relays: Option<usize>,
+    /// Whether that check finished: `Some(false)` when it ran out of time
+    /// or could not open its socket.
+    /// `None` until it ran on this network, while it runs, and again an
+    /// hour after.
+    pub probe_finished: Option<bool>,
+    /// Whether that check is running now.
+    pub probe_running: bool,
+    /// Whether the router offers a port mapping (UPnP, NAT-PMP or PCP);
+    /// `None` with port mapping off or when the probe failed.
+    pub port_mapping: Option<bool>,
+    /// Whether the endpoint holds a connection to a relay, the proof that a
+    /// real relay answered; `None` without relays.
+    pub relay_connected: Option<bool>,
+    /// The host (and port, when not the default) of the relay the endpoint
+    /// is connected to, its home relay, cleaned of control characters;
+    /// `None` while it is connected to none.
+    pub relay: Option<String>,
+    /// The round trip to the home relay, or to the nearest relay that
+    /// answered while there is no home relay.
+    pub relay_latency_ms: Option<u64>,
+    /// Whether web requests to a relay were answered by something else, as
+    /// on a network with a sign-in page.
+    pub captive_portal: Option<bool>,
+}
+
+/// Whether direct connections are likely to form from this machine, as a
+/// [`NetworkReport`] tells.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Outlook {
+    /// Nothing measured stands in the way.
+    Likely,
+    /// Something measured stops direct connections unless the box's side
+    /// makes up for it.
+    Limited(Obstacle),
+    /// Something measured stops direct connections.
+    Blocked(Obstacle),
+    /// The network could not be checked.
+    Unknown(Unchecked),
+}
+
+/// What stands in the way of direct connections on this machine's network.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Obstacle {
+    /// A relay is connected, but no UDP probe came back. Blocks.
+    NoUdp,
+    /// The router changes the port for each destination, and no IP version
+    /// with UDP has stable ports. Limits: a box with a public address, or
+    /// whose router forwards a port to it, is still reached.
+    VariesByDestination,
+}
+
+/// Why the network could not be checked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Unchecked {
+    /// The check has not finished.
+    NotFinished,
+    /// No relay is configured, so there is nothing to probe.
+    NoRelays,
+    /// No relay answered, so nothing was measured.
+    NoRelayAnswered,
+}
+
+impl NetworkReport {
+    /// What the report says about direct connections. Only a connected
+    /// relay counts as an answer: a web answer may come from a server that
+    /// is no relay, and then no UDP probe can come back either. A sign-in
+    /// page (`captive_portal`) decides nothing, since iroh reports one
+    /// whenever a relay's host gives its web request another answer.
+    pub fn outlook(&self) -> Outlook {
+        if !self.checked {
+            return Outlook::Unknown(Unchecked::NotFinished);
+        }
+        if self.relays == 0 {
+            return Outlook::Unknown(Unchecked::NoRelays);
+        }
+        if self.relay_connected != Some(true) {
+            return Outlook::Unknown(Unchecked::NoRelayAnswered);
+        }
+        if !self.udp_v4 && !self.udp_v6 {
+            return Outlook::Blocked(Obstacle::NoUdp);
+        }
+        // One IP version with stable ports is enough for a direct path. A
+        // router that offers a port mapping does not lift the limit, whichever
+        // check saw the ports change: the router probe learns only that the
+        // router answered once, in a short window, not that a mapping was made
+        // or that nothing, such as an internet provider's NAT, sits in front.
+        let (v4, v6) = self.ports();
+        let stable = v4 == Some(false) || v6 == Some(false);
+        let varies = v4 == Some(true) || v6 == Some(true);
+        if varies && !stable {
+            return Outlook::Limited(Obstacle::VariesByDestination);
+        }
+        Outlook::Likely
+    }
+
+    /// Whether ports change per destination over IPv4 and over IPv6, for
+    /// the versions with UDP. Over IPv4 iroh's answer counts before the
+    /// doctor's own check: it is about the socket connections use, while
+    /// the check's socket is a new one.
+    pub fn ports(&self) -> (Option<bool>, Option<bool>) {
+        let v4 = self.varies_by_destination_v4.or(self.probed_v4);
+        (
+            v4.filter(|_| self.udp_v4),
+            self.varies_by_destination_v6.filter(|_| self.udp_v6),
+        )
+    }
+
+    /// Why it is unknown whether the router changes ports per destination,
+    /// or `None` when a relay is connected and an IP version with UDP has
+    /// an answer (or no version has UDP, which the outlook already says).
+    /// iroh asks two relays for an IP version only when it needs a second
+    /// answer: on a network with IPv4 and IPv6 the first answer over each
+    /// is enough for it, so the nearest relay usually answers both and the
+    /// other relay's probes are cancelled. `devlanes doctor --p2p` then
+    /// compares the relays itself.
+    pub fn ports_unknown(&self) -> Option<PortsUnknown> {
+        if self.relay_connected != Some(true) || (!self.udp_v4 && !self.udp_v6) {
+            return None;
+        }
+        if self.ports() != (None, None) {
+            return None;
+        }
+        Some(if self.relays < 2 {
+            PortsUnknown::OneRelayConfigured
+        } else if !self.udp_v4 {
+            PortsUnknown::NeedsIpv4
+        } else if self.probe_running {
+            PortsUnknown::Comparing
+        } else {
+            match self.probe_finished {
+                None => PortsUnknown::NotComparedYet,
+                Some(false) => PortsUnknown::DidNotFinish,
+                Some(true) => PortsUnknown::FewerThanTwoAnswered,
+            }
+        })
+    }
+}
+
+/// Why a [`NetworkReport`] cannot tell whether the router changes ports per
+/// destination.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PortsUnknown {
+    /// `remote.relays` has one relay, and the comparison takes two.
+    OneRelayConfigured,
+    /// Only IPv6 has UDP, and the doctor's comparison runs over IPv4.
+    NeedsIpv4,
+    /// iroh's report did not compare two relays, and `devlanes doctor
+    /// --p2p` has not compared them on this network in the last hour.
+    NotComparedYet,
+    /// The doctor's comparison is running.
+    Comparing,
+    /// The doctor's comparison ran out of time or could not open its socket.
+    DidNotFinish,
+    /// Fewer than two relays answered the doctor's comparison.
+    FewerThanTwoAnswered,
+}
+
+impl PortsUnknown {
+    /// The reason's name in `devlanes doctor`'s JSON.
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::OneRelayConfigured => "one_relay_configured",
+            Self::NeedsIpv4 => "needs_ipv4",
+            Self::NotComparedYet => "not_compared_yet",
+            Self::Comparing => "comparing",
+            Self::DidNotFinish => "did_not_finish",
+            Self::FewerThanTwoAnswered => "fewer_than_two_answered",
+        }
+    }
+}
+
+impl Outlook {
+    /// The outlook's name in `devlanes doctor`'s JSON.
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Likely => "likely",
+            Self::Limited(_) => "limited",
+            Self::Blocked(_) => "blocked",
+            Self::Unknown(_) => "unknown",
+        }
+    }
+
+    /// The obstacle or the reason it is unknown, in `devlanes doctor`'s JSON.
+    pub fn reason(self) -> Option<&'static str> {
+        match self {
+            Self::Likely => None,
+            Self::Limited(Obstacle::NoUdp) | Self::Blocked(Obstacle::NoUdp) => Some("no_udp"),
+            Self::Limited(Obstacle::VariesByDestination)
+            | Self::Blocked(Obstacle::VariesByDestination) => Some("varies_by_destination"),
+            Self::Unknown(Unchecked::NotFinished) => Some("not_finished"),
+            Self::Unknown(Unchecked::NoRelays) => Some("no_relays"),
+            Self::Unknown(Unchecked::NoRelayAnswered) => Some("no_relay_answered"),
+        }
+    }
+}
+
 /// This machine's peer-to-peer endpoint, one per daemon, for dialing and
 /// listening. Nothing binds a socket or contacts a relay until `addr`,
 /// `connect` or `listen(Some(..))` needs it.
@@ -189,6 +431,22 @@ pub trait PeerEndpoint: Send + Sync {
     /// error, and a connection in the middle of its handshake is closed too.
     fn close_peer(&self, peer: &PeerId);
 
+    /// What the endpoint found out about the network since it last bound;
+    /// `None` while it is not bound, also after an idle release. Never
+    /// binds, contacts anything or counts as a use that keeps the endpoint
+    /// bound, so it may be polled.
+    async fn report(&self) -> Option<NetworkReport>;
+
+    /// For `devlanes doctor --p2p` only: asks every relay of a bound
+    /// endpoint, over IPv4 and from one new socket, which address and port
+    /// it sees, within `wait`, and keeps the comparison for `report` until
+    /// the endpoint's public address changes or the endpoint is released.
+    /// Contacts nothing on an endpoint that is not bound or has fewer than
+    /// two relays. An endpoint without such a check does nothing.
+    async fn compare_ports(&self, wait: Duration) {
+        let _ = wait;
+    }
+
     /// Closes the endpoint and its connections gracefully, for daemon
     /// shutdown: clients see a clean close, with no failure reason.
     async fn close(&self);
@@ -198,15 +456,22 @@ pub trait PeerEndpoint: Send + Sync {
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum PeerError {
-    /// Connected, but no direct path was selected within the wait.
+    /// Connected, but no direct path was selected within the wait. Built
+    /// with [`PeerError::no_direct_path`], which names what this machine's
+    /// network blocks when its last check found it.
     #[error(
-        "no direct connection to the box formed within {} seconds, and devlanes does not \
-         relay data; connect over SSH or Tailscale instead",
-        .waited.as_secs()
+        "no direct connection to the box formed within {} seconds{}, and devlanes does not \
+         keep a connection going through a relay; connect over SSH or Tailscale instead",
+        .waited.as_secs(),
+        explained(.obstacle)
     )]
     NoDirectPath {
         /// How long the dial waited for a direct path.
         waited: Duration,
+        /// What the dialing machine's network blocks, as its last check of
+        /// the network found; `None` when nothing was found or it was not
+        /// checked, which leaves the box's network as the likely cause.
+        obstacle: Option<Obstacle>,
     },
     /// The box could not be reached at all: offline, or no relay or address works.
     #[error("the box is not reachable ({0}); check that its devlanes daemon is running")]
@@ -234,6 +499,33 @@ pub enum PeerError {
     /// The endpoint was closed.
     #[error("peer-to-peer networking was stopped")]
     Closed,
+}
+
+impl PeerError {
+    /// [`PeerError::NoDirectPath`] after waiting `waited`, naming the
+    /// obstacle `report`, the dialing endpoint's last check, found.
+    pub fn no_direct_path(waited: Duration, report: Option<&NetworkReport>) -> Self {
+        let obstacle = match report.map(NetworkReport::outlook) {
+            Some(Outlook::Blocked(obstacle) | Outlook::Limited(obstacle)) => Some(obstacle),
+            _ => None,
+        };
+        Self::NoDirectPath { waited, obstacle }
+    }
+}
+
+/// What [`PeerError::NoDirectPath`]'s message says about `obstacle`, in
+/// parentheses after the wait; nothing without one.
+fn explained(obstacle: &Option<Obstacle>) -> &'static str {
+    match obstacle {
+        None => "",
+        Some(Obstacle::NoUdp) => {
+            " (this machine's network seems to block UDP, which a direct connection needs)"
+        }
+        Some(Obstacle::VariesByDestination) => {
+            " (this machine's router gives each destination a different port, which may be \
+             the reason)"
+        }
+    }
 }
 
 /// The secret a pairing code carries: 16 random bytes. The box keeps them
@@ -493,6 +785,359 @@ mod tests {
         ];
         for bad in &wrong {
             assert_eq!(bad.parse::<PeerId>(), Err(PeerIdError), "{bad}");
+        }
+    }
+
+    /// Each report gets the outlook its findings call for: an unchecked
+    /// network, or one where only a server that is no relay answered, is
+    /// never read as working or blocked; UDP that never came back blocks;
+    /// changing ports only limit, and only when no IP version with UDP has
+    /// stable ports, whatever the router offers.
+    #[test]
+    fn reports_give_the_outlook_their_findings_call_for() {
+        let working = NetworkReport {
+            relays: 2,
+            checked: true,
+            relays_answered: 2,
+            udp_v4: true,
+            udp_v6: false,
+            discovery_v4: 2,
+            discovery_v6: 0,
+            discovery_relays: 2,
+            varies_by_destination_v4: Some(false),
+            varies_by_destination_v6: None,
+            probed_v4: None,
+            probed_relays: None,
+            probe_finished: None,
+            probe_running: false,
+            port_mapping: Some(false),
+            relay_connected: Some(true),
+            relay: Some("relay1.devlanes.run".into()),
+            relay_latency_ms: Some(20),
+            captive_portal: Some(false),
+        };
+        let limited = Outlook::Limited(Obstacle::VariesByDestination);
+        let with = |change: fn(&mut NetworkReport)| {
+            let mut report = working.clone();
+            change(&mut report);
+            report
+        };
+        let cases = [
+            ("working", working.clone(), Outlook::Likely),
+            (
+                "not finished",
+                with(|r| r.checked = false),
+                Outlook::Unknown(Unchecked::NotFinished),
+            ),
+            (
+                "no relays",
+                NetworkReport {
+                    checked: true,
+                    port_mapping: Some(true),
+                    ..NetworkReport::default()
+                },
+                Outlook::Unknown(Unchecked::NoRelays),
+            ),
+            (
+                "nothing answered",
+                with(|r| {
+                    r.relays_answered = 0;
+                    r.udp_v4 = false;
+                    r.varies_by_destination_v4 = None;
+                    r.relay_connected = Some(false);
+                }),
+                Outlook::Unknown(Unchecked::NoRelayAnswered),
+            ),
+            (
+                "a web answer from a server that is no relay",
+                with(|r| {
+                    r.relays_answered = 1;
+                    r.udp_v4 = false;
+                    r.varies_by_destination_v4 = None;
+                    r.relay_connected = Some(false);
+                    r.captive_portal = Some(true);
+                }),
+                Outlook::Unknown(Unchecked::NoRelayAnswered),
+            ),
+            (
+                "relay connected, no UDP",
+                with(|r| {
+                    r.udp_v4 = false;
+                    r.varies_by_destination_v4 = None;
+                }),
+                Outlook::Blocked(Obstacle::NoUdp),
+            ),
+            (
+                "IPv6 only, stable",
+                with(|r| {
+                    r.udp_v4 = false;
+                    r.udp_v6 = true;
+                    r.varies_by_destination_v4 = None;
+                    r.varies_by_destination_v6 = Some(false);
+                }),
+                Outlook::Likely,
+            ),
+            (
+                "IPv4 varies",
+                with(|r| r.varies_by_destination_v4 = Some(true)),
+                limited,
+            ),
+            (
+                "IPv4 varies, port mapping unknown",
+                with(|r| {
+                    r.varies_by_destination_v4 = Some(true);
+                    r.port_mapping = None;
+                }),
+                limited,
+            ),
+            (
+                "IPv4 varies, the router offers a mapping",
+                with(|r| {
+                    r.varies_by_destination_v4 = Some(true);
+                    r.port_mapping = Some(true);
+                }),
+                limited,
+            ),
+            (
+                "IPv4 varies, IPv6 stable",
+                with(|r| {
+                    r.varies_by_destination_v4 = Some(true);
+                    r.udp_v6 = true;
+                    r.varies_by_destination_v6 = Some(false);
+                }),
+                Outlook::Likely,
+            ),
+            (
+                "IPv4 varies, IPv6 with UDP but unknown",
+                with(|r| {
+                    r.varies_by_destination_v4 = Some(true);
+                    r.udp_v6 = true;
+                }),
+                limited,
+            ),
+            (
+                "IPv4 stable, IPv6 varies",
+                with(|r| {
+                    r.udp_v6 = true;
+                    r.varies_by_destination_v6 = Some(true);
+                }),
+                Outlook::Likely,
+            ),
+            (
+                "IPv6 varies, no UDP over IPv4",
+                with(|r| {
+                    r.udp_v4 = false;
+                    r.varies_by_destination_v4 = None;
+                    r.udp_v6 = true;
+                    r.varies_by_destination_v6 = Some(true);
+                }),
+                limited,
+            ),
+            (
+                "IPv4 varies but its UDP is gone, IPv6 stable",
+                with(|r| {
+                    r.udp_v4 = false;
+                    r.varies_by_destination_v4 = Some(true);
+                    r.udp_v6 = true;
+                    r.varies_by_destination_v6 = Some(false);
+                }),
+                Outlook::Likely,
+            ),
+            (
+                "one relay answered",
+                with(|r| {
+                    r.relays_answered = 1;
+                    r.varies_by_destination_v4 = None;
+                }),
+                Outlook::Likely,
+            ),
+            (
+                "the doctor's check saw IPv4 ports change, IPv6 not compared",
+                with(|r| {
+                    r.varies_by_destination_v4 = None;
+                    r.udp_v6 = true;
+                    r.probed_v4 = Some(true);
+                    r.probed_relays = Some(2);
+                    r.probe_finished = Some(true);
+                }),
+                limited,
+            ),
+            (
+                "the doctor's check saw IPv4 ports change, the router offers a mapping",
+                with(|r| {
+                    r.varies_by_destination_v4 = None;
+                    r.udp_v6 = true;
+                    r.probed_v4 = Some(true);
+                    r.probed_relays = Some(2);
+                    r.probe_finished = Some(true);
+                    r.port_mapping = Some(true);
+                }),
+                limited,
+            ),
+            (
+                "the doctor's check disagrees with iroh's answer, which counts",
+                with(|r| {
+                    r.probed_v4 = Some(true);
+                    r.probed_relays = Some(2);
+                    r.probe_finished = Some(true);
+                }),
+                Outlook::Likely,
+            ),
+        ];
+        for (name, report, outlook) in cases {
+            assert_eq!(report.outlook(), outlook, "{name}");
+            // The error keeps the words the docs and the skill match on, and
+            // explains itself only with what blocks or limits this machine's
+            // network.
+            let error = PeerError::no_direct_path(Duration::from_secs(15), Some(&report));
+            let text = error.to_string();
+            assert!(
+                text.starts_with("no direct connection to the box formed within 15 seconds"),
+                "{name}: {text}"
+            );
+            let blames = text.contains("this machine's");
+            assert_eq!(
+                blames,
+                matches!(outlook, Outlook::Blocked(_) | Outlook::Limited(_)),
+                "{name}: {text}"
+            );
+        }
+        let unchecked = PeerError::no_direct_path(Duration::from_secs(15), None).to_string();
+        assert!(!unchecked.contains("this machine's"), "{unchecked}");
+    }
+
+    /// The reason a report cannot tell whether ports change per destination
+    /// names what happened, and never asks for a comparison that just ran.
+    /// The first two rows are reports real runs gave on a network with IPv4
+    /// and IPv6 against relay1 and relay2 (before `--p2p` compared them)
+    /// and with relay1 alone; the others are cases that network cannot
+    /// produce.
+    #[test]
+    fn reports_say_why_changing_ports_are_unknown() {
+        let both = NetworkReport {
+            relays: 2,
+            checked: true,
+            relays_answered: 2,
+            udp_v4: true,
+            udp_v6: true,
+            discovery_v4: 1,
+            discovery_v6: 1,
+            discovery_relays: 1,
+            varies_by_destination_v4: None,
+            varies_by_destination_v6: None,
+            probed_v4: None,
+            probed_relays: None,
+            probe_finished: None,
+            probe_running: false,
+            port_mapping: Some(false),
+            relay_connected: Some(true),
+            relay: Some("relay1.devlanes.run".into()),
+            relay_latency_ms: Some(211),
+            captive_portal: Some(false),
+        };
+        let with = |change: fn(&mut NetworkReport)| {
+            let mut report = both.clone();
+            change(&mut report);
+            report
+        };
+        let cases = [
+            (
+                "two relays, not compared yet",
+                both.clone(),
+                Some(PortsUnknown::NotComparedYet),
+            ),
+            (
+                "one relay configured",
+                with(|r| {
+                    r.relays = 1;
+                    r.relays_answered = 1;
+                }),
+                Some(PortsUnknown::OneRelayConfigured),
+            ),
+            (
+                "UDP over IPv6 only",
+                with(|r| r.udp_v4 = false),
+                Some(PortsUnknown::NeedsIpv4),
+            ),
+            (
+                "iroh compared IPv4",
+                with(|r| {
+                    r.discovery_v4 = 2;
+                    r.discovery_relays = 2;
+                    r.varies_by_destination_v4 = Some(false);
+                }),
+                None,
+            ),
+            (
+                "an answer only over a version without UDP still leaves it unknown",
+                with(|r| {
+                    r.udp_v6 = false;
+                    r.discovery_v6 = 0;
+                    r.varies_by_destination_v6 = Some(false);
+                }),
+                Some(PortsUnknown::NotComparedYet),
+            ),
+            (
+                "the doctor's check compared the relays",
+                with(|r| {
+                    r.probed_v4 = Some(false);
+                    r.probed_relays = Some(2);
+                    r.probe_finished = Some(true);
+                }),
+                None,
+            ),
+            (
+                "the doctor's check heard one relay",
+                with(|r| {
+                    r.probed_relays = Some(1);
+                    r.probe_finished = Some(true);
+                }),
+                Some(PortsUnknown::FewerThanTwoAnswered),
+            ),
+            (
+                "the doctor's check heard none",
+                with(|r| {
+                    r.probed_relays = Some(0);
+                    r.probe_finished = Some(true);
+                }),
+                Some(PortsUnknown::FewerThanTwoAnswered),
+            ),
+            (
+                "the doctor's check ran out of time",
+                with(|r| r.probe_finished = Some(false)),
+                Some(PortsUnknown::DidNotFinish),
+            ),
+            (
+                "the doctor's check is running",
+                with(|r| r.probe_running = true),
+                Some(PortsUnknown::Comparing),
+            ),
+            (
+                "the check's new socket changed ports, the router offers a mapping",
+                with(|r| {
+                    r.probed_v4 = Some(true);
+                    r.probed_relays = Some(2);
+                    r.probe_finished = Some(true);
+                    r.port_mapping = Some(true);
+                }),
+                None,
+            ),
+            (
+                "no relay connected",
+                with(|r| r.relay_connected = Some(false)),
+                None,
+            ),
+            (
+                "no UDP",
+                with(|r| {
+                    r.udp_v4 = false;
+                    r.udp_v6 = false;
+                }),
+                None,
+            ),
+        ];
+        for (name, report, why) in cases {
+            assert_eq!(report.ports_unknown(), why, "{name}");
         }
     }
 

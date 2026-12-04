@@ -1315,6 +1315,331 @@ fn doctor_in(mode: OutputMode, data: &Value) -> String {
 }
 
 #[test]
+/// Each state of the peer-to-peer section gets its mark, its opening words
+/// and its fix in human and agent output (a router that offers a mapping
+/// gets no advice to turn one on), and only a box whose paired
+/// machines cannot connect fails doctor. A network nobody checked, or one
+/// without relays, reads as a plain statement, never a fault.
+fn doctor_words_each_p2p_state() {
+    let idle =
+        json!({"clients": 0, "listening": false, "listen_error": null, "load_failed": false});
+    let with = |extra: Value| {
+        let mut p2p = idle.clone();
+        for (key, value) in extra.as_object().expect("object") {
+            p2p[key] = value.clone();
+        }
+        p2p
+    };
+    let report = |outlook: &str, reason: Value, extra: Value| {
+        let mut report = json!({
+            "relays": 2, "checked": true, "relays_answered": 2, "udp_v4": true, "udp_v6": false,
+            "varies_by_destination_v4": false, "varies_by_destination_v6": null,
+            "port_mapping": false, "relay_connected": true, "relay": "relay1.devlanes.run",
+            "relay_latency_ms": 20,
+            "captive_portal": false,
+        });
+        for (key, value) in extra.as_object().expect("object") {
+            report[key] = value.clone();
+        }
+        with(json!({"outlook": outlook, "reason": reason, "report": report}))
+    };
+    // (state, p2p, mark, opening words, fix)
+    let rows = [
+        (
+            "no daemon",
+            json!({"no_daemon": true}),
+            "warn",
+            "network not checked: the daemon is not running",
+            Some("devlanes daemon start, then devlanes doctor --p2p"),
+        ),
+        (
+            "not bound",
+            idle.clone(),
+            "ok",
+            "not checked yet: devlanes doctor --p2p checks",
+            None,
+        ),
+        (
+            "not finished",
+            report("unknown", json!("not_finished"), json!({"checked": false})),
+            "ok",
+            "checking the network",
+            None,
+        ),
+        (
+            "not finished within 10 s",
+            {
+                let mut p2p = report("unknown", json!("not_finished"), json!({"checked": false}));
+                p2p["checked_now"] = json!(true);
+                p2p
+            },
+            "warn",
+            "the network check did not finish within 10 seconds",
+            Some("devlanes doctor --p2p"),
+        ),
+        (
+            "no relays",
+            report(
+                "unknown",
+                json!("no_relays"),
+                json!({"relays": 0, "relay_connected": null}),
+            ),
+            "ok",
+            "not checked: remote.relays is empty",
+            None,
+        ),
+        (
+            "no relay answered",
+            report(
+                "unknown",
+                json!("no_relay_answered"),
+                json!({"relays_answered": 0, "udp_v4": false, "relay_connected": false, "captive_portal": true}),
+            ),
+            "warn",
+            "no relay answered: whether direct connections work across networks is unknown",
+            Some(
+                "check this machine's internet connection and that the relays in remote.relays \
+                 are up, or connect over SSH or Tailscale",
+            ),
+        ),
+        (
+            "nothing found",
+            report("likely", Value::Null, json!({})),
+            "ok",
+            "nothing on this machine's network blocks direct connections",
+            None,
+        ),
+        (
+            "no UDP",
+            report("blocked", json!("no_udp"), json!({"udp_v4": false})),
+            "warn",
+            "direct connections are unlikely: this network blocks UDP",
+            Some(
+                "ask whoever runs this network to allow outgoing UDP, or connect over SSH or Tailscale",
+            ),
+        ),
+        (
+            "changing ports",
+            report(
+                "limited",
+                json!("varies_by_destination"),
+                json!({"varies_by_destination_v4": true}),
+            ),
+            "warn",
+            "direct connections may fail: the router changes the port for each destination",
+            Some(
+                "if the box has no public address or forwarded port, turn on UPnP or NAT-PMP on \
+                 the router, or connect over SSH or Tailscale",
+            ),
+        ),
+        (
+            "changing ports behind a router that offers a mapping",
+            report(
+                "limited",
+                json!("varies_by_destination"),
+                json!({"varies_by_destination_v4": true, "port_mapping": true}),
+            ),
+            "warn",
+            "direct connections may fail: the router changes the port for each destination",
+            Some(
+                "if the box has no public address or forwarded port and connecting fails, connect \
+                 over SSH or Tailscale",
+            ),
+        ),
+        (
+            "changing ports on the test socket behind a router that offers a mapping",
+            report(
+                "limited",
+                json!("varies_by_destination"),
+                json!({"varies_by_destination_v4": null, "probed_v4": true, "probed_relays": 2,
+                       "probe_finished": true, "port_mapping": true}),
+            ),
+            "warn",
+            "direct connections may fail: the router changes the port for each destination",
+            Some(
+                "if the box has no public address or forwarded port and connecting fails, connect \
+                 over SSH or Tailscale",
+            ),
+        ),
+        (
+            "listener failure",
+            with(
+                json!({"clients": 2, "listen_error": "peer-to-peer key /u/.devlanes/p2p-key: denied"}),
+            ),
+            "fail",
+            "this box is not listening: peer-to-peer key /u/.devlanes/p2p-key: denied",
+            Some("fix what the error names, then devlanes daemon restart"),
+        ),
+        (
+            "failed load",
+            with(json!({"load_failed": true})),
+            "fail",
+            "cannot read the clients paired peer to peer",
+            Some("devlanes daemon restart once the state database is readable"),
+        ),
+        (
+            "bind error",
+            with(
+                json!({"checked_now": true, "check_error": "starting peer-to-peer networking: denied"}),
+            ),
+            "warn",
+            "cannot start peer-to-peer networking: starting peer-to-peer networking: denied",
+            Some("devlanes daemon logs"),
+        ),
+    ];
+    for (state, p2p, mark, opening, fix) in rows {
+        let data = json!({"running": false, "p2p": p2p});
+        let agent = doctor_in(OutputMode::Agent, &data);
+        let human = doctor_in(OutputMode::Human, &data);
+        let symbol = match mark {
+            "ok" => "✓",
+            "warn" => "!",
+            _ => "✗",
+        };
+        assert!(
+            agent.contains(&format!("{mark} p2p: {opening}")),
+            "{state}: {agent}"
+        );
+        assert!(
+            human.contains(&format!("  {symbol} {opening}")),
+            "{state}: {human}"
+        );
+        // The check's own detail and fix lines are indented under it.
+        for (text, under) in [(&agent, "  "), (&human, "    ")] {
+            let fixes: Vec<&str> = text
+                .lines()
+                .skip_while(|line| !line.contains(opening))
+                .skip(1)
+                .take_while(|line| line.starts_with(under))
+                .filter_map(|line| line.trim_start().strip_prefix("fix: "))
+                .collect();
+            assert_eq!(
+                fixes,
+                fix.into_iter().collect::<Vec<_>>(),
+                "{state}: {text}"
+            );
+        }
+        let exit = runtime(OutputMode::Plain)
+            .reporter()
+            .result(&Report::new(Method::Doctor, &data))
+            .expect("render")
+            .exit_code;
+        assert_eq!(exit, u8::from(mark == "fail"), "{state}");
+    }
+    // The detail line in full for each way the ports came out. The first
+    // two rows are what real runs on a network with IPv4 and IPv6 gave
+    // against relay1 and relay2: before `--p2p` compared them, and after.
+    let head = "last check: connected to relay1.devlanes.run, 20 ms; UDP over IPv4 and IPv6; ";
+    let dual = json!({"udp_v6": true, "varies_by_destination_v4": null});
+    let with = |extra: Value, unknown: Value| {
+        let mut changes = dual.clone();
+        for (key, value) in extra.as_object().into_iter().flatten() {
+            changes[key] = value.clone();
+        }
+        let mut p2p = report("likely", Value::Null, changes);
+        p2p["ports_unknown"] = unknown;
+        p2p
+    };
+    let rows = [
+        (
+            "not compared yet",
+            with(json!({}), json!("not_compared_yet")),
+            "ports not compared yet: devlanes doctor --p2p compares them",
+        ),
+        (
+            "compared by the doctor",
+            with(
+                json!({"probed_v4": false, "probed_relays": 2, "probe_finished": true}),
+                Value::Null,
+            ),
+            "one port for all destinations over IPv4 (IPv6 not compared)",
+        ),
+        (
+            "one relay configured",
+            with(json!({}), json!("one_relay_configured")),
+            "ports not compared: remote.relays has one relay",
+        ),
+        (
+            "no relay answered the comparison",
+            with(
+                json!({"probed_relays": 0, "probe_finished": true}),
+                json!("fewer_than_two_answered"),
+            ),
+            "ports not compared: fewer than two relays answered",
+        ),
+        (
+            "the comparison is running",
+            with(json!({"probe_running": true}), json!("comparing")),
+            "ports not compared yet: the comparison is running",
+        ),
+        (
+            "the comparison was cut off",
+            with(json!({"probe_finished": false}), json!("did_not_finish")),
+            "ports not compared: the comparison did not finish",
+        ),
+        (
+            "the test socket's ports changed, the router offers a mapping",
+            with(
+                json!({"probed_v4": true, "probed_relays": 2, "probe_finished": true,
+                       "port_mapping": true}),
+                Value::Null,
+            ),
+            "a test socket got a new port per destination; the router's mapping may avoid that",
+        ),
+        (
+            "iroh's answer and the doctor's disagree",
+            with(
+                json!({"varies_by_destination_v4": true, "probed_v4": false}),
+                Value::Null,
+            ),
+            "a new port per destination over IPv4 (checks disagreed; IPv6 not compared)",
+        ),
+        (
+            "IPv6 alone",
+            with(
+                json!({"udp_v4": false, "varies_by_destination_v6": false}),
+                Value::Null,
+            ),
+            "one port for all destinations over IPv6; the box needs IPv6 too",
+        ),
+        (
+            "IPv6 alone, not compared",
+            with(json!({"udp_v4": false}), json!("needs_ipv4")),
+            "ports not compared: the comparison needs IPv4",
+        ),
+    ];
+    for (name, p2p, ports) in rows {
+        let text = doctor_in(OutputMode::Agent, &json!({"running": false, "p2p": p2p}));
+        let head = if name.starts_with("IPv6 alone") {
+            head.replace("IPv4 and IPv6", "IPv6")
+        } else {
+            head.to_owned()
+        };
+        let line = format!("{head}{ports}");
+        assert!(text.contains(&format!("  {line}\n")), "{name}: {text}");
+        assert!(line.len() <= 160, "{name}: {} characters", line.len());
+    }
+    // The router's three answers: yes, no, and none (a probe that failed or
+    // timed out, or port mapping off), which says nothing about the router.
+    for (port_mapping, said) in [
+        (json!(true), Some("the router offered a port mapping")),
+        (json!(false), Some("the router offered no port mapping")),
+        (Value::Null, None),
+    ] {
+        let p2p = report("likely", Value::Null, json!({"port_mapping": port_mapping}));
+        let text = doctor_in(OutputMode::Agent, &json!({"running": false, "p2p": p2p}));
+        match said {
+            Some(said) => assert!(text.contains(said), "{port_mapping}: {text}"),
+            None => assert!(
+                text.contains("last check: connected to relay1.devlanes.run")
+                    && !text.contains("router offered"),
+                "{port_mapping}: {text}"
+            ),
+        }
+    }
+}
+
+#[test]
 /// A check's detail is its own line between the text and the fix, indented like
 /// the fix in every mode; checks without a detail print no extra line.
 fn doctor_prints_the_detail_line_before_the_fix() {
@@ -1692,6 +2017,66 @@ fn a_holder_lookup_given_up_is_worded_as_unknown() {
         for mode in modes(&text) {
             assert!(mode.contains(says), "{method:?}: {text}");
         }
+    }
+}
+
+#[test]
+/// A proxy line whose holder lookup was given up and the peer-to-peer group
+/// stand side by side: the proxy group comes first, the skipped proxy line never
+/// fails doctor, a box fault in the `p2p` group still does, and `--json`
+/// keeps both.
+fn a_given_up_holder_lookup_and_the_p2p_group_stay_apart() {
+    let proxy = json!({"http": {
+        "bound": true, "port": 80, "fallback_reason": null, "serving": true, "holder_unknown": true,
+    }});
+    let report = json!({
+        "relays": 2, "checked": true, "relays_answered": 2, "udp_v4": true, "udp_v6": false,
+        "varies_by_destination_v4": false, "varies_by_destination_v6": null,
+        "port_mapping": false, "relay_connected": true, "relay": "relay1.devlanes.run",
+        "relay_latency_ms": 20, "captive_portal": false,
+    });
+    let likely = json!({"checked_now": true, "outlook": "likely", "reason": null,
+        "ports_unknown": null, "report": report, "clients": 0, "listening": false,
+        "listen_error": null, "load_failed": false});
+    let mut not_listening = likely.clone();
+    not_listening["clients"] = json!(2);
+    not_listening["listen_error"] = json!("peer-to-peer key: denied");
+    let proxy_line =
+        "http on port 80; could not find out in time whether another process listens there too";
+    for (name, p2p, p2p_line, exit) in [
+        (
+            "likely",
+            likely,
+            "nothing on this machine's network blocks direct connections",
+            0,
+        ),
+        (
+            "not listening",
+            not_listening,
+            "this box is not listening: peer-to-peer key: denied",
+            1,
+        ),
+    ] {
+        let data = json!({"running": false, "proxy": proxy, "p2p": p2p});
+        // Human output keeps the groups in order; agent output sorts by
+        // severity, so a failing `p2p` line comes before the skipped proxy.
+        for mode in [OutputMode::Human, OutputMode::Agent] {
+            let text = doctor_in(mode, &data);
+            let (Some(proxy_at), Some(p2p_at)) = (text.find(proxy_line), text.find(p2p_line))
+            else {
+                panic!("{name}: {text}");
+            };
+            let proxy_first = mode == OutputMode::Human || exit == 0;
+            assert_eq!(proxy_at < p2p_at, proxy_first, "{name}: {text}");
+        }
+        let rendered = runtime(OutputMode::Json)
+            .reporter()
+            .result(&Report::new(Method::Doctor, &data))
+            .expect("render");
+        assert_eq!(rendered.exit_code, exit, "{name}");
+        let json: Value = serde_json::from_str(&rendered.stdout).expect("json");
+        assert_eq!(json["proxy"]["http"]["holder_unknown"], true, "{name}");
+        assert_eq!(json["p2p"]["outlook"], "likely", "{name}");
     }
 }
 
@@ -3195,7 +3580,7 @@ fn p2p_connects_show_the_daemons_text_as_it_is() {
     let direct = error(
         "remote_failed",
         json!({"host": "p2p:1a2b3c4d",
-               "message": "no direct connection to the box formed within 15 seconds, and devlanes does not relay data; connect over SSH or Tailscale instead"}),
+               "message": "no direct connection to the box formed within 15 seconds, and devlanes does not keep a connection going through a relay; connect over SSH or Tailscale instead"}),
     );
     assert!(direct.contains("connect over SSH or Tailscale"), "{direct}");
     assert!(!direct.contains("remote ls"), "{direct}");
@@ -3249,7 +3634,7 @@ fn p2p_connects_show_the_daemons_text_as_it_is() {
     let named = error(
         "remote_failed",
         json!({"host": "acme", "pairing": true,
-               "message": "no direct connection to the box formed within 15 seconds, and devlanes does not relay data; connect over SSH or Tailscale instead"}),
+               "message": "no direct connection to the box formed within 15 seconds, and devlanes does not keep a connection going through a relay; connect over SSH or Tailscale instead"}),
     );
     assert!(
         named.starts_with("error: no direct connection to the box formed"),

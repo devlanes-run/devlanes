@@ -317,6 +317,21 @@ fn daemon_pair_asks_for_a_p2p_code_unless_short() {
     assert!(Cli::try_parse_from(["devlanes", "daemon", "pair", "--short", "--ephemeral"]).is_err());
 }
 
+/// Only `doctor --p2p` asks the daemon to check the network, which contacts
+/// the relays and the router; a plain `doctor` asks for nothing of the kind.
+#[test]
+fn only_doctor_p2p_asks_for_the_network_check() {
+    let params = |args: &[&str]| {
+        let cli = Cli::try_parse_from(args).expect("parses");
+        request(action(&cli, &runtime(&cli, OutputMode::Agent))).params
+    };
+    assert_eq!(
+        params(&["devlanes", "doctor", "--p2p"]),
+        json!({"p2p": true})
+    );
+    assert_eq!(params(&["devlanes", "doctor"]), json!({}));
+}
+
 /// `remote connect` sends a pairing code as `p2p_code`, never as an SSH
 /// destination, also with quotes, backticks or whitespace around it, and
 /// anything else as `host`. A short code with a pairing code, a pairing code

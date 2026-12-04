@@ -2,7 +2,7 @@
 //! daemon asks it to, and dialing boxes over direct paths only.
 
 use std::collections::HashMap;
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV4};
 use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
@@ -11,8 +11,8 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use devlanes_transport::{
-    Admission, Alpn, BoxConnection, PAIR_ALPN, PeerAddr, PeerEndpoint, PeerError, PeerId,
-    PeerIncoming, TUNNEL_ALPN, TransportError,
+    Admission, Alpn, BoxConnection, NetworkReport, PAIR_ALPN, PeerAddr, PeerEndpoint, PeerError,
+    PeerId, PeerIncoming, TUNNEL_ALPN, TransportError,
 };
 use futures_util::{FutureExt, Stream, StreamExt};
 use iroh::address_lookup::{
@@ -23,11 +23,13 @@ use iroh::endpoint::{
     self, AfterHandshakeOutcome, EndpointHooks, PortmapperConfig, QuicTransportConfig, Side,
     VarInt, WeakConnectionHandle, presets,
 };
+use iroh::unstable_net_report::{NetReport, Probe};
 use iroh::{
     Endpoint, EndpointAddr, PublicKey, RelayMode, RelayUrl, SecretKey, TransportAddr, Watcher,
 };
 use tokio::sync::{OnceCell, mpsc};
 
+use crate::compare::{Compared, Target, compare};
 use crate::connection::{IrohConnection, IrohServerConnection, NO_DIRECT_PATH, REFUSED};
 use crate::key;
 use crate::ports;
@@ -198,6 +200,248 @@ struct Bound {
     /// Set when the bind made it, and after that written only under
     /// `Inner::phase`.
     last_use: Mutex<tokio::time::Instant>,
+    /// What the network checks of this bind found, for `report`.
+    network: Arc<Network>,
+    /// The tasks that fill `network`, which go with the bind.
+    checking: Vec<tokio::task::JoinHandle<()>>,
+}
+
+/// What the checks of one bind found beyond iroh's latest net report.
+#[derive(Default)]
+struct Network {
+    /// Whether two relays saw this machine on different ports, over IPv4 and
+    /// over IPv6, from the last report that could tell. iroh's later
+    /// reports are mostly incremental: they ask one relay per IP version,
+    /// which cannot tell, and would turn a finding back into "unknown".
+    /// A report without UDP over a version clears that version's answer,
+    /// since the network it came from may be gone.
+    varies: Mutex<(Option<bool>, Option<bool>)>,
+    /// Whether the router offers a port mapping, once its probe ended:
+    /// `None` inside when the probe failed.
+    port_mapping: std::sync::OnceLock<Option<bool>>,
+    /// Who answered each net report of the last [`REACH_KEPT`], with when
+    /// it came, for [`fullest`].
+    seen: Mutex<Vec<(tokio::time::Instant, Reach)>>,
+    /// The last port check of `devlanes doctor --p2p` on this bind.
+    compared: Mutex<Option<PortCheck>>,
+}
+
+/// A port check of `devlanes doctor --p2p`: when it started or ended, the
+/// end of its time limit, and what it found. `found` is `None` while it
+/// runs or when it was cut off before the end.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct PortCheck {
+    at: tokio::time::Instant,
+    until: tokio::time::Instant,
+    found: Option<Compared>,
+}
+
+impl PortCheck {
+    /// Whether the check is still running `now`: it found nothing yet and
+    /// its time limit has not passed. Past the limit it was cut off.
+    fn running(&self, now: tokio::time::Instant) -> bool {
+        self.found.is_none() && now < self.until
+    }
+}
+
+/// How long a port check counts. A router can be replaced or reset while
+/// the public address stays the same, and a box that keeps listening never
+/// binds again, so after an hour the doctor says the ports were not
+/// compared rather than show a result from another day; an hour still
+/// covers one session of looking into a connection.
+const PORT_CHECK_KEPT: Duration = Duration::from_secs(60 * 60);
+
+/// `check` if it still counts `now`: not older than [`PORT_CHECK_KEPT`],
+/// and made from the public IPv4 address the endpoint has now, `public`,
+/// when both are known.
+fn still_counts(
+    check: Option<PortCheck>,
+    now: tokio::time::Instant,
+    public: Option<Ipv4Addr>,
+) -> Option<PortCheck> {
+    let check = check?;
+    if now.saturating_duration_since(check.at) > PORT_CHECK_KEPT {
+        return None;
+    }
+    let made_on = check.found.and_then(|found| found.public);
+    if made_on.is_some_and(|made_on| public.is_some_and(|public| public != made_on)) {
+        return None;
+    }
+    Some(check)
+}
+
+/// How long the relays a net report heard from count: iroh runs a full
+/// report, which asks every relay, when its periodic report (every 20 to
+/// 26 s) finds the last full one more than 5 minutes old, so a window of 6
+/// minutes always holds one. A relay that stopped answering drops out once
+/// the full report that last heard from it is older than that.
+const REACH_KEPT: Duration = Duration::from_secs(6 * 60);
+
+/// Who answered one net report. iroh's later reports are mostly
+/// incremental: they skip the web probes and stop at the first address
+/// discovery answer over each IP version, so they hear from fewer relays
+/// than the full report before them, while the relays are as reachable.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct Reach {
+    relays_answered: usize,
+    discovery_v4: usize,
+    discovery_v6: usize,
+    discovery_relays: usize,
+    /// Asked only by a full report.
+    captive_portal: Option<bool>,
+}
+
+impl Reach {
+    /// How much this report heard, to pick the fullest.
+    fn heard(&self) -> (usize, usize, usize) {
+        (
+            self.relays_answered,
+            self.discovery_v4 + self.discovery_v6,
+            self.discovery_relays,
+        )
+    }
+}
+
+/// Who answered `report`, by kind of probe.
+fn reach_of(report: &NetReport) -> Reach {
+    let mut answered: Vec<&RelayUrl> = Vec::new();
+    let (mut v4, mut v6, mut discovery): (Vec<&RelayUrl>, Vec<&RelayUrl>, Vec<&RelayUrl>) =
+        Default::default();
+    for (probe, url, _) in report.relay_latency.iter() {
+        let lists = match probe {
+            Probe::QadIpv4 => vec![&mut answered, &mut v4, &mut discovery],
+            Probe::QadIpv6 => vec![&mut answered, &mut v6, &mut discovery],
+            // HTTPS, and whatever a later iroh adds: no address seen.
+            _ => vec![&mut answered],
+        };
+        for list in lists {
+            if !list.contains(&url) {
+                list.push(url);
+            }
+        }
+    }
+    Reach {
+        relays_answered: answered.len(),
+        discovery_v4: v4.len(),
+        discovery_v6: v6.len(),
+        discovery_relays: discovery.len(),
+        captive_portal: report.captive_portal,
+    }
+}
+
+/// The fullest of `seen` within [`REACH_KEPT`] of `now` and `current`, the
+/// latest report; the later one on a tie, so what a full report finds
+/// replaces what an earlier one found.
+fn fullest(
+    seen: &[(tokio::time::Instant, Reach)],
+    current: Reach,
+    now: tokio::time::Instant,
+) -> Reach {
+    seen.iter()
+        .filter(|(at, _)| now.saturating_duration_since(*at) <= REACH_KEPT)
+        .map(|(_, reach)| *reach)
+        .chain([current])
+        .fold(None::<Reach>, |best, reach| match best {
+            Some(best) if best.heard() > reach.heard() => Some(best),
+            _ => Some(reach),
+        })
+        .unwrap_or(current)
+}
+
+impl Network {
+    /// Keeps what `report` could tell about changing ports.
+    fn note(&self, report: &NetReport) {
+        let mut varies = self.varies.lock().unwrap_or_else(PoisonError::into_inner);
+        *varies = noted(*varies, report);
+    }
+
+    /// Records who answered `report`, which came now, and forgets reports
+    /// older than [`REACH_KEPT`].
+    fn heard(&self, report: &NetReport) {
+        let now = tokio::time::Instant::now();
+        let mut seen = self.seen.lock().unwrap_or_else(PoisonError::into_inner);
+        seen.retain(|(at, _)| now.saturating_duration_since(*at) <= REACH_KEPT);
+        seen.push((now, reach_of(report)));
+    }
+
+    /// The recorded reports.
+    fn seen(&self) -> Vec<(tokio::time::Instant, Reach)> {
+        self.seen
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    /// Whether ports change per destination over IPv4 and over IPv6, as far
+    /// as the reports could tell.
+    fn varies(&self) -> (Option<bool>, Option<bool>) {
+        *self.varies.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// `kept`, the answers on changing ports over IPv4 and IPv6, after
+/// `report`: a new answer replaces the kept one, a report without one keeps
+/// it, and a report without UDP over a version drops that version's.
+fn noted(kept: (Option<bool>, Option<bool>), report: &NetReport) -> (Option<bool>, Option<bool>) {
+    let one = |kept: Option<bool>, udp: bool, new: Option<bool>| {
+        if udp { new.or(kept) } else { None }
+    };
+    (
+        one(kept.0, report.udp_v4, report.mapping_varies_by_dest_ipv4),
+        one(kept.1, report.udp_v6, report.mapping_varies_by_dest_ipv6),
+    )
+}
+
+/// How long the router's port mapping probe may take; UPnP's own search
+/// gives up after 1 s and NAT-PMP and PCP after 500 ms.
+const PORT_MAPPING_PROBE_WAIT: Duration = Duration::from_secs(5);
+
+/// Follows `endpoint`'s net reports into `network` until the bind is gone.
+async fn follow_reports(endpoint: Endpoint, network: Arc<Network>) {
+    let mut reports = endpoint.net_report();
+    loop {
+        if let Some(report) = reports.get() {
+            network.note(&report);
+            network.heard(&report);
+        }
+        if reports.updated().await.is_err() {
+            return;
+        }
+    }
+}
+
+/// Asks the router once per bind whether it offers a port mapping, over
+/// UPnP, NAT-PMP and PCP. iroh's own port mapper does not say, so this
+/// client asks the same router the bind already asked for a mapping.
+///
+/// A probe that fails, times out or loses its client stores `None`: the
+/// check counts as done, so `devlanes doctor --p2p` does not wait out its
+/// bound for a router that never answers, and the doctor shows no router
+/// line instead of claiming the router offers no mapping.
+async fn probe_port_mapping(network: Arc<Network>) {
+    let client = portmapper::Client::default();
+    let found = match tokio::time::timeout(PORT_MAPPING_PROBE_WAIT, client.probe()).await {
+        Ok(Ok(Ok(found))) => Some(found.upnp || found.nat_pmp || found.pcp),
+        Ok(Ok(Err(error))) => {
+            tracing::debug!(%error, "the router's port mapping could not be probed");
+            None
+        }
+        Ok(Err(_)) => {
+            tracing::debug!("the router's port mapping probe ended without an answer");
+            None
+        }
+        // At info: a router that holds every probe this long is worth one
+        // line per bind to someone debugging connectivity.
+        Err(_) => {
+            tracing::info!(
+                "the router did not answer the port mapping probe within {} seconds; it is not \
+                 asked again until peer-to-peer networking starts again",
+                PORT_MAPPING_PROBE_WAIT.as_secs()
+            );
+            None
+        }
+    };
+    let _ = network.port_mapping.set(found);
 }
 
 impl Bound {
@@ -359,9 +603,13 @@ impl SharedBindError {
 }
 
 impl Drop for Bound {
-    /// Stops the accept task, which holds a clone of the endpoint.
+    /// Stops the accept task and the network checks, which hold a clone of
+    /// the endpoint or ask the router.
     fn drop(&mut self) {
         self.accepting.abort();
+        for task in &self.checking {
+            task.abort();
+        }
     }
 }
 
@@ -898,12 +1146,23 @@ impl Inner {
             return Err(PeerError::Closed);
         };
         let accepting = tokio::spawn(accept_loop(endpoint.clone(), self.shared.clone(), queues));
+        let network = Arc::new(Network::default());
+        let mut checking = vec![tokio::spawn(follow_reports(
+            endpoint.clone(),
+            network.clone(),
+        ))];
+        // Only where the bind itself already asks the router for a mapping.
+        if self.options.port_mapping {
+            checking.push(tokio::spawn(probe_port_mapping(network.clone())));
+        }
         Ok(Bound {
             endpoint,
             accepting,
             settled_by: tokio::time::Instant::now() + ONLINE_WAIT,
             ports_unread,
             last_use: Mutex::new(tokio::time::Instant::now()),
+            network,
+            checking,
         })
     }
 
@@ -1355,6 +1614,18 @@ impl PeerEndpoint for IrohEndpoint {
         self.inner.close_peer(peer);
     }
 
+    /// The findings of the bound endpoint's net report and router probe;
+    /// `None` while not bound.
+    async fn report(&self) -> Option<NetworkReport> {
+        self.inner.report()
+    }
+
+    /// Asks every relay, over IPv4 from a new socket, which address it
+    /// sees, and keeps the comparison for `report`.
+    async fn compare_ports(&self, wait: Duration) {
+        self.inner.compare_ports(wait).await;
+    }
+
     /// Closes the endpoint and its connections, after a bind in progress.
     async fn close(&self) {
         self.inner.close().await;
@@ -1477,10 +1748,8 @@ impl Inner {
             .into()),
             Err(_) => {
                 connection.close(VarInt::from_u32(NO_DIRECT_PATH), b"no direct path");
-                Err(PeerError::NoDirectPath {
-                    waited: DIRECT_PATH_WAIT,
-                }
-                .into())
+                let report = self.report_of(&bound);
+                Err(PeerError::no_direct_path(DIRECT_PATH_WAIT, Some(&report)).into())
             }
         }
     }
@@ -1566,6 +1835,182 @@ impl Inner {
         for connection in sessions.values().filter_map(WeakConnectionHandle::upgrade) {
             connection.close(VarInt::from_u32(REFUSED), b"refused");
         }
+    }
+
+    /// Asks every relay of the bound endpoint, over IPv4 from one new socket,
+    /// which address and port it sees, and keeps the comparison in this
+    /// bind's findings. Only the relays in `IrohOptions::relays`, resolved
+    /// with the endpoint's resolver and checked with its TLS configuration,
+    /// so nothing a peer sent can point it elsewhere. Binds nothing: on an
+    /// endpoint that is not bound, or with fewer than two relays, it does
+    /// nothing. The name lookups get at most a third of `wait`, so a relay
+    /// that does not resolve still leaves time for the exchanges, which run
+    /// at once and each end by `wait`.
+    async fn compare_ports(self: &Arc<Self>, wait: Duration) {
+        let deadline = tokio::time::Instant::now() + wait;
+        let (bound, _in_use) = {
+            let phase = self.phase();
+            let Phase::Bound(bound) = &*phase else {
+                return;
+            };
+            bound.touch();
+            (bound.clone(), InUse::start(self))
+        };
+        if self.own_relays.len() < 2 {
+            return;
+        }
+        let Ok(resolver) = bound.endpoint.dns_resolver().cloned() else {
+            return;
+        };
+        // Recorded before it runs, so a caller that gives up on it leaves a
+        // check that did not finish rather than none at all.
+        let record = |found: Option<Compared>, until: tokio::time::Instant| {
+            *bound
+                .network
+                .compared
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner) = Some(PortCheck {
+                at: tokio::time::Instant::now(),
+                until,
+                found,
+            });
+        };
+        record(None, deadline);
+        let lookup = wait / 3;
+        let targets = futures_util::future::join_all(self.own_relays.iter().map(|url| {
+            let resolver = resolver.clone();
+            async move {
+                let host = url.host_str()?.to_owned();
+                let ip =
+                    match host.parse::<Ipv4Addr>() {
+                        Ok(ip) => ip,
+                        Err(_) => resolver.lookup_ipv4(&host, lookup).await.ok()?.find_map(
+                            |ip| match ip.to_canonical() {
+                                IpAddr::V4(ip) => Some(ip),
+                                IpAddr::V6(_) => None,
+                            },
+                        )?,
+                    };
+                // The relays come from URLs, which get iroh's default
+                // address discovery port.
+                Some(Target {
+                    host,
+                    addr: SocketAddrV4::new(ip, iroh_relay::defaults::DEFAULT_RELAY_QUIC_PORT),
+                })
+            }
+        }))
+        .await;
+        let targets: Vec<Target> = targets.into_iter().flatten().collect();
+        let left = deadline.saturating_duration_since(tokio::time::Instant::now());
+        match compare(&targets, bound.endpoint.tls_config().clone(), left).await {
+            Ok(compared) => {
+                tracing::debug!(
+                    relays = targets.len(),
+                    answers = compared.answers,
+                    varies = ?compared.varies,
+                    "compared the ports the relays saw"
+                );
+                record(Some(compared), deadline);
+            }
+            Err(error) => {
+                // No relay was asked, so it reads as a check that did not
+                // finish, ended now rather than at its deadline.
+                tracing::debug!(%error, "the port check could not open its socket");
+                record(None, tokio::time::Instant::now());
+            }
+        }
+    }
+
+    /// The bound endpoint's findings so far, `None` while not bound. Reads
+    /// the phase without marking a use, so polling it never keeps the
+    /// endpoint from an idle release.
+    fn report(&self) -> Option<NetworkReport> {
+        let bound = match &*self.phase() {
+            Phase::Bound(bound) => bound.clone(),
+            _ => return None,
+        };
+        Some(self.report_of(&bound))
+    }
+
+    /// What `bound`'s checks found. Without relays iroh runs no net report,
+    /// so only the router probe is waited for.
+    fn report_of(&self, bound: &Bound) -> NetworkReport {
+        let relays = self.options.relays.len();
+        let port_mapping = bound.network.port_mapping.get().copied();
+        let net = bound.endpoint.net_report().get();
+        // The follower may not have seen this report yet.
+        if let Some(net) = &net {
+            bound.network.note(net);
+        }
+        let checked = (relays == 0 || net.is_some())
+            && (!self.options.port_mapping || port_mapping.is_some());
+        let home = bound
+            .endpoint
+            .home_relay_status()
+            .get()
+            .into_iter()
+            .find(|relay| relay.is_connected())
+            .map(|relay| relay.url().clone());
+        let mut report = NetworkReport {
+            relays,
+            checked,
+            port_mapping: port_mapping.flatten(),
+            relay_connected: (relays > 0).then_some(home.is_some()),
+            relay: home.as_ref().map(|url| relay_host(url.as_str())),
+            ..NetworkReport::default()
+        };
+        (
+            report.varies_by_destination_v4,
+            report.varies_by_destination_v6,
+        ) = bound.network.varies();
+        if let Some(net) = net {
+            // The home relay's own round trip; the nearest one before it has one.
+            let latencies = || net.relay_latency.iter();
+            let latency = home
+                .as_ref()
+                .and_then(|home| {
+                    latencies()
+                        .filter(|(_, url, _)| *url == home)
+                        .map(|(_, _, latency)| latency)
+                        .min()
+                })
+                .or_else(|| latencies().map(|(_, _, latency)| latency).min());
+            report.relay_latency_ms =
+                latency.map(|latency| u64::try_from(latency.as_millis()).unwrap_or(u64::MAX));
+            report.udp_v4 = net.udp_v4;
+            report.udp_v6 = net.udp_v6;
+            // Who answered comes from the fullest recent report: the later,
+            // incremental ones ask fewer relays.
+            let reach = fullest(
+                &bound.network.seen(),
+                reach_of(&net),
+                tokio::time::Instant::now(),
+            );
+            // The doctor's port check counts only on the network it was made
+            // on and for an hour; once it stops counting it is gone for good.
+            let mut compared = bound
+                .network
+                .compared
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            let now = tokio::time::Instant::now();
+            *compared = still_counts(*compared, now, net.global_v4.map(|now| *now.ip()));
+            if let Some(check) = *compared {
+                report.probe_running = check.running(now);
+                report.probe_finished = (!report.probe_running).then_some(check.found.is_some());
+                if let Some(found) = check.found {
+                    report.probed_v4 = found.varies;
+                    report.probed_relays = Some(found.answers);
+                }
+            }
+            drop(compared);
+            report.relays_answered = reach.relays_answered;
+            report.discovery_v4 = reach.discovery_v4;
+            report.discovery_v6 = reach.discovery_v6;
+            report.discovery_relays = reach.discovery_relays;
+            report.captive_portal = reach.captive_portal;
+        }
+        report
     }
 
     /// Closes the iroh endpoint for good, unlike an idle release: it closes
@@ -1685,6 +2130,223 @@ mod tests {
                 step,
                 "{name}"
             );
+        }
+    }
+
+    /// An answer on changing ports survives iroh's incremental reports,
+    /// which cannot tell, gives way to a newer answer, and goes once a
+    /// report has no UDP over its IP version, as after a move to a network
+    /// without IPv6.
+    #[test]
+    fn answers_on_changing_ports_last_while_their_ip_version_works() {
+        let report = |udp: (bool, bool), varies: (Option<bool>, Option<bool>)| {
+            let mut report = NetReport::default();
+            (report.udp_v4, report.udp_v6) = udp;
+            (
+                report.mapping_varies_by_dest_ipv4,
+                report.mapping_varies_by_dest_ipv6,
+            ) = varies;
+            report
+        };
+        // (report, answers kept after it), in order.
+        let steps = [
+            (
+                report((true, true), (Some(false), Some(true))),
+                (Some(false), Some(true)),
+            ),
+            (
+                report((true, true), (None, None)),
+                (Some(false), Some(true)),
+            ),
+            (
+                report((true, true), (Some(true), None)),
+                (Some(true), Some(true)),
+            ),
+            (report((true, false), (None, None)), (Some(true), None)),
+            (report((false, false), (None, None)), (None, None)),
+        ];
+        let mut kept = (None, None);
+        for (index, (report, after)) in steps.iter().enumerate() {
+            kept = noted(kept, report);
+            assert_eq!(kept, *after, "step {index}");
+        }
+    }
+
+    /// A port check of `devlanes doctor --p2p` counts for an hour on the
+    /// public address it was made from, and a check that was cut off counts
+    /// too, as one that did not finish; a public address not known now or
+    /// then drops nothing.
+    #[test]
+    fn port_checks_count_for_an_hour_on_their_network() {
+        let start = tokio::time::Instant::now();
+        let home = Ipv4Addr::new(203, 0, 113, 7);
+        let elsewhere = Ipv4Addr::new(198, 51, 100, 9);
+        let found = Compared {
+            varies: Some(false),
+            answers: 2,
+            public: Some(home),
+        };
+        let check = |found| PortCheck {
+            at: start,
+            until: start + Duration::from_secs(3),
+            found,
+        };
+        let minutes = |n: u64| start + Duration::from_secs(n * 60);
+        // (check, now, public address now) and whether it still counts.
+        let cases = [
+            ("fresh", check(Some(found)), minutes(1), Some(home), true),
+            (
+                "59 minutes",
+                check(Some(found)),
+                minutes(59),
+                Some(home),
+                true,
+            ),
+            (
+                "61 minutes",
+                check(Some(found)),
+                minutes(61),
+                Some(home),
+                false,
+            ),
+            (
+                "another address",
+                check(Some(found)),
+                minutes(1),
+                Some(elsewhere),
+                false,
+            ),
+            (
+                "address unknown now",
+                check(Some(found)),
+                minutes(1),
+                None,
+                true,
+            ),
+            ("cut off", check(None), minutes(1), Some(elsewhere), true),
+            (
+                "cut off an hour ago",
+                check(None),
+                minutes(61),
+                Some(home),
+                false,
+            ),
+        ];
+        for (name, check, now, public, counts) in cases {
+            assert_eq!(
+                still_counts(Some(check), now, public),
+                counts.then_some(check),
+                "{name}"
+            );
+        }
+    }
+
+    /// A port check that found nothing yet is running until its time limit
+    /// and cut off after it. A check that found something is not running,
+    /// and neither is one whose socket did not open.
+    #[test]
+    fn a_port_check_runs_until_its_limit() {
+        let start = tokio::time::Instant::now();
+        let check = |found| PortCheck {
+            at: start,
+            until: start + Duration::from_secs(3),
+            found,
+        };
+        let found = Compared {
+            varies: Some(false),
+            answers: 2,
+            public: None,
+        };
+        let seconds = |n: u64| start + Duration::from_secs(n);
+        // (check, now) and whether it is running.
+        let cases = [
+            ("started, within its limit", check(None), seconds(1), true),
+            ("started, past its limit", check(None), seconds(4), false),
+            ("finished", check(Some(found)), seconds(1), false),
+            (
+                "its socket did not open, so it ended at once",
+                PortCheck {
+                    at: start,
+                    until: start,
+                    found: None,
+                },
+                start,
+                false,
+            ),
+        ];
+        for (name, check, now, running) in cases {
+            assert_eq!(check.running(now), running, "{name}");
+        }
+    }
+
+    /// Who answered comes from the fullest report of the last 6 minutes, so
+    /// an incremental report that heard only the home relay does not read as
+    /// the other relay being down; a newer report that hears as much
+    /// replaces an older one, and a report older than the window no longer
+    /// counts. The first two reaches are what a real run against relay1
+    /// and relay2 gave: the full report at the start and an incremental
+    /// one 20 s later.
+    #[test]
+    fn who_answered_comes_from_the_fullest_recent_report() {
+        let full = Reach {
+            relays_answered: 2,
+            discovery_v4: 1,
+            discovery_v6: 1,
+            discovery_relays: 1,
+            captive_portal: Some(false),
+        };
+        let incremental = Reach {
+            relays_answered: 1,
+            captive_portal: None,
+            ..full
+        };
+        let later_full = Reach {
+            discovery_v4: 2,
+            discovery_relays: 2,
+            ..full
+        };
+        let start = tokio::time::Instant::now();
+        let at = |secs: u64| start + Duration::from_secs(secs);
+        // (earlier reports, the current one, now) and the reach reported.
+        let cases = [
+            ("the first report alone", vec![], full, at(0), full),
+            (
+                "an incremental report after a full one",
+                vec![(at(0), full)],
+                incremental,
+                at(20),
+                full,
+            ),
+            (
+                "a later full report that heard more",
+                vec![(at(0), full), (at(20), incremental)],
+                later_full,
+                at(300),
+                later_full,
+            ),
+            (
+                "a later full report that heard as much",
+                vec![(at(0), later_full)],
+                Reach {
+                    captive_portal: Some(true),
+                    ..later_full
+                },
+                at(300),
+                Reach {
+                    captive_portal: Some(true),
+                    ..later_full
+                },
+            ),
+            (
+                "the full report is out of the window",
+                vec![(at(0), full)],
+                incremental,
+                at(6 * 60 + 1),
+                incremental,
+            ),
+        ];
+        for (name, seen, current, now, reported) in cases {
+            assert_eq!(fullest(&seen, current, now), reported, "{name}");
         }
     }
 
@@ -1838,14 +2500,21 @@ mod tests {
 
     /// An endpoint that only dialed is released once unused: its socket can
     /// be bound by another program again, and the next call binds a new one
-    /// that works.
+    /// that works. Reading its report all along, as the TUI's polls of
+    /// `devlanes doctor` do, does not keep it bound, and the report goes
+    /// with the release.
     #[tokio::test]
     async fn an_unused_endpoint_is_released_and_binds_again() -> TestResult {
         bounded(async {
             let home = tempfile::tempdir()?;
             let inner = short_lived(&home, "client");
             let port = v4_port(&inner).await?;
-            until("the release", || released(&inner) && port_free(port)).await?;
+            let report = inner.report().ok_or("no report while bound")?;
+            assert!(report.checked && report.relays == 0, "{report:?}");
+            until("the release", || {
+                inner.report().is_none() && released(&inner) && port_free(port)
+            })
+            .await?;
             v4_port(&inner).await?;
             assert!(matches!(*inner.phase(), Phase::Bound(_)));
             inner.close().await;

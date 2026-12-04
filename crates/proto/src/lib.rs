@@ -139,6 +139,19 @@ pub enum Method {
     DaemonShutdown,
     #[serde(rename = "daemon.reset-state")]
     DaemonResetState,
+    /// The daemon's facts for `devlanes doctor`. Params: `{p2p}` (default
+    /// false). The answer's `p2p` is present on a daemon that pairs peer to
+    /// peer. It holds `report` and its `outlook`, `reason` and
+    /// `ports_unknown` (why changing ports could not be told, or null) while
+    /// the endpoint is bound, so they are absent after an idle release. It
+    /// also holds `clients` (the number of paired clients), `listening`,
+    /// `listen_error` and `load_failed`. With `p2p: true` the daemon first
+    /// binds the endpoint and waits for its first check of the network,
+    /// which contacts the relays and the router. Then it compares what the
+    /// relays see of a new IPv4 socket (`report.probed_v4`,
+    /// `report.probed_relays`, `report.probe_finished` and
+    /// `report.probe_running`). Both steps take 10 s at most. The answer
+    /// then adds `checked_now`, and `check_error` when binding failed.
     #[serde(rename = "doctor")]
     Doctor,
     #[serde(rename = "config.check")]
