@@ -71,6 +71,11 @@ pub struct EngineOptions {
     /// other moves onto it, so a job's lane numbers never shift under it.
     /// Off in [`EngineOptions::new`] so tests behave the same in and out of CI.
     pub ci: bool,
+    /// How long a throwaway box may stay unreachable before its link stops
+    /// trying and the box is forgotten. A throwaway box is one paired with
+    /// `--ephemeral`. The engine reads this once, at start. A value under 10
+    /// minutes counts as 10 minutes.
+    pub ephemeral_window: Duration,
 }
 
 impl std::fmt::Debug for EngineOptions {
@@ -91,6 +96,7 @@ impl std::fmt::Debug for EngineOptions {
             .field("round_trips", &self.round_trips)
             .field("resume", &self.resume.as_ref().map(|plan| plan.lanes.len()))
             .field("ci", &self.ci)
+            .field("ephemeral_window", &self.ephemeral_window)
             .finish()
     }
 }
@@ -114,6 +120,7 @@ impl EngineOptions {
             round_trips: Arc::default(),
             resume: None,
             ci: false,
+            ephemeral_window: crate::remote::EPHEMERAL_RETRY_FOR,
         }
     }
 }

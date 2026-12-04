@@ -1084,8 +1084,9 @@ pub struct Integrations {
     pub launch_checks: Vec<Arc<dyn LaunchCheck>>,
     /// Transports to boxes for `connect`.
     pub remote: Arc<dyn RemoteConnector>,
-    /// This machine's peer-to-peer endpoint. `None` turns peer-to-peer
-    /// pairing and serving clients paired that way off.
+    /// This machine's peer-to-peer endpoint. It dials boxes paired peer to
+    /// peer. With `box_serving`, it also serves clients paired that way.
+    /// `None` turns peer-to-peer pairing off both ways.
     pub peer: Option<Arc<dyn devlanes_transport::PeerEndpoint>>,
     /// What the box serves clients paired peer to peer with; needed with `peer`.
     pub box_serving: Option<Arc<dyn BoxServing>>,

@@ -766,6 +766,7 @@ async fn a_stuck_holder_lookup_holds_no_connect() {
             &[("box", &side)],
             Some((CLIENT_HTTPS, ca)),
             controls.clone(),
+            None,
         )
         .await;
         client.connect("box").await;

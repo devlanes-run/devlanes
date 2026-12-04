@@ -17,6 +17,8 @@ mod large_sync;
 mod lifecycle;
 #[path = "remote_pairing.rs"]
 mod pairing;
+#[path = "remote_peer.rs"]
+mod peer;
 #[path = "remote_ssh.rs"]
 mod real_ssh;
 #[path = "remote_report.rs"]
@@ -98,28 +100,31 @@ async fn engine_with(
     remote: Option<Arc<dyn RemoteConnector>>,
     routes: Option<Arc<dyn RouteSink>>,
 ) -> Harness {
-    engine_full(home, ports, remote, routes, None, None).await
+    engine_full(home, ports, remote, routes, None, None, None).await
 }
 
-/// [`engine_with`], serving clients paired peer to peer over `peer` when set.
+/// [`engine_with`] with this machine's peer-to-peer endpoint `peer`, which
+/// dials paired boxes. With `serving`, it also serves paired clients over it.
 async fn engine_with_peer(
     home: &Path,
     ports: &str,
     remote: Option<Arc<dyn RemoteConnector>>,
     routes: Option<Arc<dyn RouteSink>>,
-    peer: Option<(Arc<dyn PeerEndpoint>, Arc<dyn BoxServing>)>,
+    peer: Option<Arc<dyn PeerEndpoint>>,
+    serving: Option<Arc<dyn BoxServing>>,
 ) -> Harness {
-    engine_full(home, ports, remote, routes, peer, None).await
+    engine_full(home, ports, remote, routes, peer, serving, None).await
 }
 
-/// [`engine_with`], serving clients paired peer to peer over `peer` when
-/// set, with `inspector` for port holder lookups when set.
+/// [`engine_with_peer`], with `inspector` for port holder lookups when set.
+#[allow(clippy::too_many_arguments)]
 async fn engine_full(
     home: &Path,
     ports: &str,
     remote: Option<Arc<dyn RemoteConnector>>,
     routes: Option<Arc<dyn RouteSink>>,
-    peer: Option<(Arc<dyn PeerEndpoint>, Arc<dyn BoxServing>)>,
+    peer: Option<Arc<dyn PeerEndpoint>>,
+    serving: Option<Arc<dyn BoxServing>>,
     inspector: Option<Arc<dyn PortInspector>>,
 ) -> Harness {
     let runner = FakeRunner::default();
@@ -135,10 +140,8 @@ async fn engine_full(
     if let Some(routes) = routes {
         integ.routes = routes;
     }
-    if let Some((peer, serving)) = peer {
-        integ.peer = Some(peer);
-        integ.box_serving = Some(serving);
-    }
+    integ.peer = peer;
+    integ.box_serving = serving;
     if let Some(inspector) = inspector {
         integ.ports = inspector;
     }
@@ -266,9 +269,10 @@ impl BoxSide {
             logs: home.join("logs"),
             home,
         };
-        let serving: Arc<dyn BoxServing> = Arc::new(TunnelServing(paths.clone()));
-        let peer = peer.map(|peer| (peer, serving));
-        let h = engine_with_peer(&tmp.path.join(name), ports, None, None, peer).await;
+        let serving = peer
+            .is_some()
+            .then(|| Arc::new(TunnelServing(paths.clone())) as Arc<dyn BoxServing>);
+        let h = engine_with_peer(&tmp.path.join(name), ports, None, None, peer, serving).await;
         let server = Server::bind(options).await.expect("bind");
         let token = server.shutdown_token();
         let handler: Arc<dyn Handler> = Arc::new(h.engine.clone());
@@ -806,7 +810,19 @@ impl ClientSide {
         side: &BoxSide,
         controls: Arc<Controls>,
     ) -> Self {
-        Self::start_full(tmp, name, ports, &[("box", side)], None, controls).await
+        Self::start_full(tmp, name, ports, &[("box", side)], None, controls, None).await
+    }
+
+    /// A client engine that dials paired boxes through `peer`. It reaches
+    /// each of `boxes` by name as [`ClientSide::start_with`] does.
+    async fn start_peer(
+        tmp: &Temp,
+        name: &str,
+        ports: &str,
+        boxes: &[(&str, &BoxSide)],
+        peer: Arc<dyn PeerEndpoint>,
+    ) -> Self {
+        Self::start_full(tmp, name, ports, boxes, None, Arc::default(), Some(peer)).await
     }
 
     /// A client engine whose `connect <name>` reaches each named box, with
@@ -818,10 +834,11 @@ impl ClientSide {
         boxes: &[(&str, &BoxSide)],
         tls: Option<(u16, Arc<CertificateAuthority>)>,
     ) -> Self {
-        Self::start_full(tmp, name, ports, boxes, tls, Arc::default()).await
+        Self::start_full(tmp, name, ports, boxes, tls, Arc::default(), None).await
     }
 
-    /// [`ClientSide::start_with`] with `controls` set up by the test.
+    /// [`ClientSide::start_with`] with `controls` set up by the test. With
+    /// `peer`, it dials paired boxes through it.
     async fn start_full(
         tmp: &Temp,
         name: &str,
@@ -829,6 +846,7 @@ impl ClientSide {
         boxes: &[(&str, &BoxSide)],
         tls: Option<(u16, Arc<CertificateAuthority>)>,
         controls: Arc<Controls>,
+        peer: Option<Arc<dyn PeerEndpoint>>,
     ) -> Self {
         let proxy = devlanes_proxy::Proxy::new(
             devlanes_proxy::ProxyConfig::default(),
@@ -864,6 +882,7 @@ impl ClientSide {
                 published.clone(),
                 pool_keys.clone(),
             ))),
+            peer,
             None,
             Some(Arc::new(Lookups(controls.clone()))),
         )

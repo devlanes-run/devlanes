@@ -297,8 +297,68 @@ pub enum Method {
     Subscribe,
     #[serde(rename = "sync.status")]
     SyncStatus,
+    /// Client side, for `devlanes remote connect`: keeps a reconnecting link
+    /// to a box and mirrors it, streaming `remote.state` events until the
+    /// client detaches, or with `background` answering once the first
+    /// attempt settled. Any of the params below may add `once?`. With
+    /// `once: true`, a link the request opens makes one attempt. If that
+    /// attempt fails, the link ends `failed` with the attempt's error. A
+    /// sign-in or pairing prompt still waits for an answer. After one
+    /// connection the link retries as usual. `once: true` never changes a
+    /// link that already exists. A request without `once` turns retrying
+    /// back on for a link still on its one attempt.
+    ///
+    /// Params are `{host, background?, code?}`. To pair with a box peer to
+    /// peer first, they are `{p2p_code, name?, background?}`, with a pairing
+    /// code ([`remote::P2P_CODE_PREFIX`]). A box paired before keeps the name
+    /// it has here, and `name` is ignored. Otherwise the box is kept under
+    /// `name`, or under its own host name made safe. A taken host name gets
+    /// `-2` to `-9`. The answer has `host` and `paired: {name, kept,
+    /// held_by_pairing}`. `kept` is true when an earlier pairing's name was
+    /// kept. `held_by_pairing` is the name the box would have had when
+    /// another paired box holds it and this one got a suffix, spelled as
+    /// that pairing stores it. It may be this box before its key changed.
+    /// Otherwise it is `null`.
+    ///
+    /// Pairing fails with these errors:
+    /// - `bad_p2p_code` (`{message}`): the text is not a usable pairing code.
+    /// - `box_name_taken` (`{name, taken_by, message, p2p_code_used?}`): the
+    ///   name asked for is taken, compared without case. `taken_by` is one
+    ///   of `p2p`, `ssh_or_command`, `user_config` and `synced_folder`.
+    ///   `p2p_code_used: true` means the box used the pairing code up, so
+    ///   pairing again needs a new one. With `synced_folder`, `folder` is
+    ///   the path of the folders an earlier box left, as the message prints
+    ///   it.
+    /// - `pairing_refused` (`{message, retry_after_ms}`): the box refused,
+    ///   with its own reason. The wait is at most a day.
+    /// - `remote_failed` (`{host, message}`): the box cannot be reached.
+    ///   `host` is the name, or `p2p:` and the first 8 hex digits of the
+    ///   box's key.
+    /// - `not_supported_yet` (`{feature: "peer-to-peer pairing"}`): this
+    ///   machine has no peer-to-peer endpoint.
+    /// - `bad_request`: `p2p_code` came with `host` or `code`, `name` came
+    ///   without `p2p_code`, or `name` is not 1 to 63 letters, digits, `-`
+    ///   and `_`, starts with `-` or starts with the pairing code prefix.
+    ///
+    /// Connecting a box paired peer to peer fails with these errors:
+    /// - `box_name_ambiguous` (`{name, paired_name, message}`): `remote.boxes`
+    ///   has an entry of that name too, or `host` differs from a paired
+    ///   box's name only in case. `name` is the name asked for and
+    ///   `paired_name` the paired box's. Such a name is never dialed over
+    ///   SSH, with or without a `code`.
+    /// - `box_pairing_missing` (`{host, message}`): its pairing is gone.
+    /// - `not_supported_yet` (`{feature: "peer-to-peer boxes"}`): this
+    ///   machine has no peer-to-peer endpoint.
+    /// - `bad_request`: the request has a `code`.
+    ///
+    /// Its `remote_needs_pairing` has `transport: "p2p"`.
     #[serde(rename = "connect")]
     Connect,
+    /// Client side: `{host?}`, one box or every box, answering
+    /// `{disconnected: [host]}`. A throwaway box (paired with `--ephemeral`)
+    /// is also forgotten, whether it has a link or is only listed. Its name
+    /// goes in `forgotten: [host]`. A box whose synced folders were deleted
+    /// goes in `removed_synced: [host]`. Both lists are absent when empty.
     #[serde(rename = "disconnect")]
     Disconnect,
     /// Client side, for `devlanes remote ls` and the TUI: every known box with
@@ -1574,6 +1634,18 @@ pub mod remote {
     }
 
     /// `{host, state, ...}` whenever a connection changes state.
+    ///
+    /// The last event of a throwaway box that was forgotten, after its link
+    /// gave up or on `disconnect`, is `stopped` with more fields:
+    /// - `forgotten: true`.
+    /// - `removed_synced: bool`: its synced folders were deleted.
+    /// - `kept_synced: "<reason>"`, only when the folders stayed: `name_held`
+    ///   (another box holds the name, so the folders may be its own) or
+    ///   `removal_failed` (the deletion failed, and the log has why).
+    ///
+    /// The `disconnect` answer carries lists under the same names:
+    /// `forgotten: [host]`, `removed_synced: [host]` and `kept_synced:
+    /// [{host, reason}]`.
     pub const STATE_EVENT: &str = "remote.state";
     /// `{host, code, ...}` for mirroring problems such as a skipped lane or a
     /// busy port. `lane_skipped` carries `lane`, `hosts`, `box`, `local_lanes`
