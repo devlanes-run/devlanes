@@ -221,31 +221,67 @@ fn c_name(raw: &[libc::c_char]) -> String {
     String::from_utf8_lossy(&bytes).into_owned()
 }
 
-/// Runs lsof restricted to the pid set. libproc socket structures are not exposed by
-/// the libc crate, and this path is diagnostics-only.
+/// How long one lsof run may take before it is killed: a diagnostics lookup
+/// must not stall what waits for it.
+const LSOF_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// PIDs per lsof run, so its argument stays short on a machine with
+/// thousands of processes.
+const LSOF_PIDS: usize = 400;
+
+/// Runs lsof restricted to the pid set, a chunk of [`LSOF_PIDS`] at a time.
+/// libproc socket structures are not exposed by the libc crate, and this
+/// path is diagnostics-only.
 pub(crate) fn listening_tcp(pids: &[u32]) -> Result<Vec<ListeningSocket>, Error> {
+    let mut sockets = Vec::new();
+    for chunk in pids.chunks(LSOF_PIDS) {
+        sockets.extend(lsof_listeners(chunk)?);
+    }
+    Ok(sockets)
+}
+
+/// One lsof run for `pids`, killed after [`LSOF_TIMEOUT`].
+fn lsof_listeners(pids: &[u32]) -> Result<Vec<ListeningSocket>, Error> {
+    let tool = |detail: String| Error::Tool {
+        tool: "lsof",
+        detail,
+    };
     let list = pids
         .iter()
         .map(u32::to_string)
         .collect::<Vec<_>>()
         .join(",");
-    let output = Command::new("/usr/sbin/lsof")
+    let child = Command::new("/usr/sbin/lsof")
         .args(["-nP", "-a", "-p", &list, "-iTCP", "-sTCP:LISTEN", "-Fptn"])
         .stdin(Stdio::null())
-        .output()
-        .map_err(|error| Error::Tool {
-            tool: "lsof",
-            detail: error.to_string(),
-        })?;
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    // lsof exits 1 when nothing matched, which is a normal empty result.
-    if !output.status.success() && !stdout.trim().is_empty() {
-        return Err(Error::Tool {
-            tool: "lsof",
-            detail: String::from_utf8_lossy(&output.stderr).into_owned(),
-        });
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|error| tool(error.to_string()))?;
+    let pid = child.id();
+    // The output is read whole on a thread of its own, so the wait can end
+    // at the timeout.
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = sender.send(child.wait_with_output());
+    });
+    match receiver.recv_timeout(LSOF_TIMEOUT) {
+        Ok(Ok(output)) => lsof::listeners(
+            output.status.code(),
+            &String::from_utf8_lossy(&output.stdout),
+            &String::from_utf8_lossy(&output.stderr),
+        ),
+        Ok(Err(error)) => Err(tool(error.to_string())),
+        Err(_) => {
+            if let Some(pid) = raw_pid(pid) {
+                let _ = rustix::process::kill_process(pid, rustix::process::Signal::KILL);
+            }
+            Err(tool(format!(
+                "no answer within {} s",
+                LSOF_TIMEOUT.as_secs()
+            )))
+        }
     }
-    Ok(lsof::parse(&stdout))
 }
 
 /// `PROC_PIDFDVNODEINFO` and `PROC_PIDFDPIPEINFO` from `<sys/proc_info.h>`.
