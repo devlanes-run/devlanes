@@ -54,7 +54,7 @@ Pairing pins both keys. The box serves only the keys it paired with, and your ma
 
 ## Peer-to-peer connections bring in a relay, n0's DNS and your router
 
-Nothing is contacted for peer-to-peer connections until this machine makes a pairing code or connects with one. `devlanes daemon pair` makes a pairing code and starts the networking below. `devlanes daemon pair --short` makes only a short pairing code and contacts nothing.
+Nothing is contacted for peer-to-peer connections until this machine makes a pairing code or connects with one. `devlanes daemon pair` makes a pairing code and starts the networking below. `devlanes daemon pair --short` makes only a short pairing code and contacts nothing. In the TUI, `p` in the Boxes view makes a pairing code, and `s` in its dialog makes a short one. The TUI never makes either on its own.
 
 The networking runs while this machine has a valid pairing code, a machine paired with it peer to peer, or a box it reaches peer to peer and is connected to or trying to reach. It stops within a few minutes of the last of those ending, and starts again by itself when one of them returns. On a box it stays up as long as any machine stays paired with it, until `devlanes daemon revoke` ends the last pairing. While it runs, the daemon keeps a connection to one relay, checks the network with every relay in `remote.relays`, by default `relay1.devlanes.run` and `relay2.devlanes.run`, and, with port mapping on, asks your router over UPnP, NAT-PMP or PCP to forward a port to this machine. A box that a machine is paired with peer to peer keeps the same UDP ports across restarts; any other machine gets new ones.
 

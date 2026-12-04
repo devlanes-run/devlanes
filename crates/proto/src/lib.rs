@@ -1548,6 +1548,89 @@ pub mod remote {
         !text.is_empty() && text.chars().all(|c| c.is_ascii_alphanumeric()) && holds(text)
     }
 
+    /// Characters of the longest pairing code: the prefix and the base32 of
+    /// the largest one (the longest relay URL and 8 IPv6 addresses).
+    /// `devlanes-transport` checks it against the pairing code layout.
+    pub const P2P_CODE_TEXT_MAX: usize = 656;
+    /// Bytes of the SHA-256 checksum that ends every pairing code.
+    pub const P2P_CODE_CHECKSUM_LEN: usize = 4;
+
+    /// Why text is not a whole pairing code, before its fields are read.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum P2pCodeTextError {
+        /// It does not start with [`P2P_CODE_PREFIX`].
+        Prefix,
+        /// It is longer than [`P2P_CODE_TEXT_MAX`], so it is not decoded.
+        TooLong,
+        /// It has a character outside the base32 alphabet.
+        Base32,
+        /// It is too short to hold a checksum.
+        Layout,
+        /// It is damaged: cut short, so it does not decode to whole bytes,
+        /// or mistyped, so its checksum does not match.
+        Checksum,
+    }
+
+    /// The bytes of a pairing code's fields, once its prefix, base32 and
+    /// checksum are right: the one check of whether a pairing code is
+    /// whole, shared by `devlanes-transport`, which reads the fields, and
+    /// clients, which send a pasted pairing code only once it is whole.
+    /// Surrounding whitespace is ignored.
+    pub fn p2p_code_fields(text: &str) -> Result<Vec<u8>, P2pCodeTextError> {
+        use sha2::{Digest, Sha256};
+        let text = text.trim();
+        if text.len() > P2P_CODE_TEXT_MAX {
+            return Err(P2pCodeTextError::TooLong);
+        }
+        let body = text
+            .get(..P2P_CODE_PREFIX.len())
+            .filter(|prefix| prefix.eq_ignore_ascii_case(P2P_CODE_PREFIX))
+            .and_then(|_| text.get(P2P_CODE_PREFIX.len()..))
+            .ok_or(P2pCodeTextError::Prefix)?;
+        // A pairing code cut short decodes to a wrong length or stray
+        // trailing bits, which is damage like a failed checksum. Only a
+        // symbol outside the alphabet is a character it cannot have.
+        let mut bytes = data_encoding::BASE32_NOPAD_NOCASE
+            .decode(body.as_bytes())
+            .map_err(|error| match error.kind {
+                data_encoding::DecodeKind::Symbol => P2pCodeTextError::Base32,
+                _ => P2pCodeTextError::Checksum,
+            })?;
+        let split = bytes
+            .len()
+            .checked_sub(P2P_CODE_CHECKSUM_LEN)
+            .ok_or(P2pCodeTextError::Layout)?;
+        let checksum = bytes.split_off(split);
+        // Not secret: a checksum against typing mistakes needs no constant time.
+        if Sha256::digest(&bytes)[..P2P_CODE_CHECKSUM_LEN] != *checksum {
+            return Err(P2pCodeTextError::Checksum);
+        }
+        Ok(bytes)
+    }
+
+    /// Whether `text` is a whole pairing code: [`p2p_code_fields`] accepts
+    /// it.
+    pub fn is_whole_p2p_code(text: &str) -> bool {
+        p2p_code_fields(text).is_ok()
+    }
+
+    /// Which box a whole pairing code names, for a question to a person:
+    /// `p2p:` and the first 8 hex digits of its key, the form the daemon
+    /// lists a box by before it has a name. The key is what the pairing
+    /// pins. The addresses are left out, since whoever wrote the code chose
+    /// them. `None` for text that is not a whole pairing code.
+    pub fn p2p_code_box(text: &str) -> Option<String> {
+        let fields = p2p_code_fields(text).ok()?;
+        // A flags byte, then the key.
+        let key = fields.get(1..5)?;
+        Some(format!(
+            "p2p:{}",
+            key.iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect::<String>()
+        ))
+    }
+
     /// [`holds_p2p_code`].
     fn holds(text: &str) -> bool {
         let base32 = |c: char| matches!(c.to_ascii_lowercase(), 'a'..='z' | '2'..='7');

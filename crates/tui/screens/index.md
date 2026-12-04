@@ -306,6 +306,30 @@ the boxes view while hetzner waits for this machine to pair again: the box's rea
 - 120x40: [txt](boxes-pairing-120x40.txt) · [png](boxes-pairing-120x40.png) · [ansi](boxes-pairing-120x40.ansi)
 - 80x24: [txt](boxes-pairing-80x24.txt) · [png](boxes-pairing-80x24.png) · [ansi](boxes-pairing-80x24.ansi)
 
+## boxes-p2p-pairing
+
+the boxes view on studio, paired peer to peer, which no longer accepts this machine's pairing: the daemon's reason, what to do on the box and here, and enter pairs again
+
+- 200x60: [txt](boxes-p2p-pairing-200x60.txt) · [png](boxes-p2p-pairing-200x60.png) · [ansi](boxes-p2p-pairing-200x60.ansi)
+- 120x40: [txt](boxes-p2p-pairing-120x40.txt) · [png](boxes-p2p-pairing-120x40.png) · [ansi](boxes-p2p-pairing-120x40.ansi)
+- 80x24: [txt](boxes-p2p-pairing-80x24.txt) · [png](boxes-p2p-pairing-80x24.png) · [ansi](boxes-p2p-pairing-80x24.ansi)
+
+## boxes-long-name
+
+the boxes view with a box paired peer to peer under the longest name it can have, 63 characters
+
+- 200x60: [txt](boxes-long-name-200x60.txt) · [png](boxes-long-name-200x60.png) · [ansi](boxes-long-name-200x60.ansi)
+- 120x40: [txt](boxes-long-name-120x40.txt) · [png](boxes-long-name-120x40.png) · [ansi](boxes-long-name-120x40.ansi)
+- 80x24: [txt](boxes-long-name-80x24.txt) · [png](boxes-long-name-80x24.png) · [ansi](boxes-long-name-80x24.ansi)
+
+## dialog-forget
+
+f on studio, paired peer to peer: asks before forgetting it
+
+- 200x60: [txt](dialog-forget-200x60.txt) · [png](dialog-forget-200x60.png) · [ansi](dialog-forget-200x60.ansi)
+- 120x40: [txt](dialog-forget-120x40.txt) · [png](dialog-forget-120x40.png) · [ansi](dialog-forget-120x40.ansi)
+- 80x24: [txt](dialog-forget-80x24.txt) · [png](dialog-forget-80x24.png) · [ansi](dialog-forget-80x24.ansi)
+
 ## box-pairing
 
 a service of a box that waits for pairing: the last known state, and what to run on the box and here
@@ -324,15 +348,31 @@ the boxes view before any box connected or any client paired: n connects a box, 
 
 ## dialog-connect
 
-a new connection (n): a box reached by its SSH name
+a new connection (n, then over SSH at Reach): a box reached by its SSH name
 
 - 200x60: [txt](dialog-connect-200x60.txt) · [png](dialog-connect-200x60.png) · [ansi](dialog-connect-200x60.ansi)
 - 120x40: [txt](dialog-connect-120x40.txt) · [png](dialog-connect-120x40.png) · [ansi](dialog-connect-120x40.ansi)
 - 80x24: [txt](dialog-connect-80x24.txt) · [png](dialog-connect-80x24.png) · [ansi](dialog-connect-80x24.ansi)
 
+## dialog-connect-p2p
+
+a new connection (n) with a pairing code pasted, shown by its start and length only, and a name typed
+
+- 200x60: [txt](dialog-connect-p2p-200x60.txt) · [png](dialog-connect-p2p-200x60.png) · [ansi](dialog-connect-p2p-200x60.ansi)
+- 120x40: [txt](dialog-connect-p2p-120x40.txt) · [png](dialog-connect-p2p-120x40.png) · [ansi](dialog-connect-p2p-120x40.ansi)
+- 80x24: [txt](dialog-connect-p2p-80x24.txt) · [png](dialog-connect-p2p-80x24.png) · [ansi](dialog-connect-p2p-80x24.ansi)
+
+## dialog-connect-paired
+
+enter on a pasted pairing code of studio, listed already: it was paired before, so it keeps its name and the typed one is ignored; the pairing code is gone from the screen
+
+- 200x60: [txt](dialog-connect-paired-200x60.txt) · [png](dialog-connect-paired-200x60.png) · [ansi](dialog-connect-paired-200x60.ansi)
+- 120x40: [txt](dialog-connect-paired-120x40.txt) · [png](dialog-connect-paired-120x40.png) · [ansi](dialog-connect-paired-120x40.ansi)
+- 80x24: [txt](dialog-connect-paired-80x24.txt) · [png](dialog-connect-paired-80x24.png) · [ansi](dialog-connect-paired-80x24.ansi)
+
 ## dialog-connect-empty
 
-the new connection form before anything is typed, with the keys on how the box is reached (shift+tab): the name's placeholder
+the new connection form before anything is typed, with the keys on how the box is reached (shift+tab): the pairing code and name placeholders
 
 - 200x60: [txt](dialog-connect-empty-200x60.txt) · [png](dialog-connect-empty-200x60.png) · [ansi](dialog-connect-empty-200x60.ansi)
 - 120x40: [txt](dialog-connect-empty-120x40.txt) · [png](dialog-connect-empty-120x40.png) · [ansi](dialog-connect-empty-120x40.ansi)
@@ -340,7 +380,7 @@ the new connection form before anything is typed, with the keys on how the box i
 
 ## dialog-connect-command
 
-a new connection reached by a command (shift+tab, space, tab, tab): saved as remote.boxes.acme.command
+a new connection reached by a command (shift+tab, left, tab, then tab to the command): saved as remote.boxes.acme.command
 
 - 200x60: [txt](dialog-connect-command-200x60.txt) · [png](dialog-connect-command-200x60.png) · [ansi](dialog-connect-command-200x60.ansi)
 - 120x40: [txt](dialog-connect-command-120x40.txt) · [png](dialog-connect-command-120x40.png) · [ansi](dialog-connect-command-120x40.ansi)
@@ -348,7 +388,7 @@ a new connection reached by a command (shift+tab, space, tab, tab): saved as rem
 
 ## dialog-connect-code
 
-connecting to a box that asks for a pairing code: the code typed so far
+connecting to a box that asks for a short pairing code: the code typed so far
 
 - 200x60: [txt](dialog-connect-code-200x60.txt) · [png](dialog-connect-code-200x60.png) · [ansi](dialog-connect-code-200x60.ansi)
 - 120x40: [txt](dialog-connect-code-120x40.txt) · [png](dialog-connect-code-120x40.png) · [ansi](dialog-connect-code-120x40.ansi)
@@ -378,6 +418,22 @@ connecting to a box with remote.allow_connections false: the box's reason, enter
 - 120x40: [txt](dialog-connect-refused-120x40.txt) · [png](dialog-connect-refused-120x40.png) · [ansi](dialog-connect-refused-120x40.ansi)
 - 80x24: [txt](dialog-connect-refused-80x24.txt) · [png](dialog-connect-refused-80x24.png) · [ansi](dialog-connect-refused-80x24.ansi)
 
+## dialog-connect-failed
+
+enter on devbox, whose one attempt failed: the error, and enter tries again; nothing retries meanwhile
+
+- 200x60: [txt](dialog-connect-failed-200x60.txt) · [png](dialog-connect-failed-200x60.png) · [ansi](dialog-connect-failed-200x60.ansi)
+- 120x40: [txt](dialog-connect-failed-120x40.txt) · [png](dialog-connect-failed-120x40.png) · [ansi](dialog-connect-failed-120x40.ansi)
+- 80x24: [txt](dialog-connect-failed-80x24.txt) · [png](dialog-connect-failed-80x24.png) · [ansi](dialog-connect-failed-80x24.ansi)
+
+## dialog-disconnect-throwaway
+
+d on studio, paired as throwaway and not connected: asks before forgetting it and deleting the folders synced from it
+
+- 200x60: [txt](dialog-disconnect-throwaway-200x60.txt) · [png](dialog-disconnect-throwaway-200x60.png) · [ansi](dialog-disconnect-throwaway-200x60.ansi)
+- 120x40: [txt](dialog-disconnect-throwaway-120x40.txt) · [png](dialog-disconnect-throwaway-120x40.png) · [ansi](dialog-disconnect-throwaway-120x40.ansi)
+- 80x24: [txt](dialog-disconnect-throwaway-80x24.txt) · [png](dialog-disconnect-throwaway-80x24.png) · [ansi](dialog-disconnect-throwaway-80x24.ansi)
+
 ## dialog-disconnect
 
 enter on a connected box: asks before disconnecting it
@@ -388,27 +444,51 @@ enter on a connected box: asks before disconnecting it
 
 ## dialog-pair
 
-a pairing code for another machine (p): the code, its countdown and what to run there
+pairing another machine (p): the pairing code with its countdown and what to do there, and s for a short pairing code
 
 - 200x60: [txt](dialog-pair-200x60.txt) · [png](dialog-pair-200x60.png) · [ansi](dialog-pair-200x60.ansi)
 - 120x40: [txt](dialog-pair-120x40.txt) · [png](dialog-pair-120x40.png) · [ansi](dialog-pair-120x40.ansi)
 - 80x24: [txt](dialog-pair-80x24.txt) · [png](dialog-pair-80x24.png) · [ansi](dialog-pair-80x24.ansi)
 
+## dialog-pair-long
+
+pairing another machine with a 250-character pairing code, as a box with more addresses gives: the keys stay on the modal
+
+- 200x60: [txt](dialog-pair-long-200x60.txt) · [png](dialog-pair-long-200x60.png) · [ansi](dialog-pair-long-200x60.ansi)
+- 120x40: [txt](dialog-pair-long-120x40.txt) · [png](dialog-pair-long-120x40.png) · [ansi](dialog-pair-long-120x40.ansi)
+- 80x24: [txt](dialog-pair-long-80x24.txt) · [png](dialog-pair-long-80x24.png) · [ansi](dialog-pair-long-80x24.ansi)
+
+## dialog-pair-short
+
+s in the pairing modal: the short pairing code below the pairing code, with its own countdown and the command for a box reached over SSH or through a command
+
+- 200x60: [txt](dialog-pair-short-200x60.txt) · [png](dialog-pair-short-200x60.png) · [ansi](dialog-pair-short-200x60.ansi)
+- 120x40: [txt](dialog-pair-short-120x40.txt) · [png](dialog-pair-short-120x40.png) · [ansi](dialog-pair-short-120x40.ansi)
+- 80x24: [txt](dialog-pair-short-80x24.txt) · [png](dialog-pair-short-80x24.png) · [ansi](dialog-pair-short-80x24.ansi)
+
+## dialog-pair-short-paused
+
+s while 5 wrong short codes keep them paused: the pairing code stays, and how long the short ones stay paused
+
+- 200x60: [txt](dialog-pair-short-paused-200x60.txt) · [png](dialog-pair-short-paused-200x60.png) · [ansi](dialog-pair-short-paused-200x60.ansi)
+- 120x40: [txt](dialog-pair-short-paused-120x40.txt) · [png](dialog-pair-short-paused-120x40.png) · [ansi](dialog-pair-short-paused-120x40.ansi)
+- 80x24: [txt](dialog-pair-short-paused-80x24.txt) · [png](dialog-pair-short-paused-80x24.png) · [ansi](dialog-pair-short-paused-80x24.ansi)
+
+## dialog-pair-old-daemon
+
+p with a daemon older than this devlanes, which answers a short code: no pairing code, how to start this release's daemon, and the short code it made
+
+- 200x60: [txt](dialog-pair-old-daemon-200x60.txt) · [png](dialog-pair-old-daemon-200x60.png) · [ansi](dialog-pair-old-daemon-200x60.ansi)
+- 120x40: [txt](dialog-pair-old-daemon-120x40.txt) · [png](dialog-pair-old-daemon-120x40.png) · [ansi](dialog-pair-old-daemon-120x40.ansi)
+- 80x24: [txt](dialog-pair-old-daemon-80x24.txt) · [png](dialog-pair-old-daemon-80x24.png) · [ansi](dialog-pair-old-daemon-80x24.ansi)
+
 ## dialog-pair-expired
 
-the pairing code modal once its code expired: p gets a new one
+the pairing modal once its pairing code expired: p gets a new one
 
 - 200x60: [txt](dialog-pair-expired-200x60.txt) · [png](dialog-pair-expired-200x60.png) · [ansi](dialog-pair-expired-200x60.ansi)
 - 120x40: [txt](dialog-pair-expired-120x40.txt) · [png](dialog-pair-expired-120x40.png) · [ansi](dialog-pair-expired-120x40.ansi)
 - 80x24: [txt](dialog-pair-expired-80x24.txt) · [png](dialog-pair-expired-80x24.png) · [ansi](dialog-pair-expired-80x24.ansi)
-
-## dialog-pair-paused
-
-p while 5 wrong codes keep pairing paused: how long it stays paused
-
-- 200x60: [txt](dialog-pair-paused-200x60.txt) · [png](dialog-pair-paused-200x60.png) · [ansi](dialog-pair-paused-200x60.ansi)
-- 120x40: [txt](dialog-pair-paused-120x40.txt) · [png](dialog-pair-paused-120x40.png) · [ansi](dialog-pair-paused-120x40.ansi)
-- 80x24: [txt](dialog-pair-paused-80x24.txt) · [png](dialog-pair-paused-80x24.png) · [ansi](dialog-pair-paused-80x24.ansi)
 
 ## dialog-pair-off
 
@@ -634,6 +714,14 @@ revoking laptop (x on a client in the boxes view): asks first, y revokes
 - 120x40: [txt](dialog-revoke-120x40.txt) · [png](dialog-revoke-120x40.png) · [ansi](dialog-revoke-120x40.ansi)
 - 80x24: [txt](dialog-revoke-80x24.txt) · [png](dialog-revoke-80x24.png) · [ansi](dialog-revoke-80x24.ansi)
 
+## dialog-revoke-p2p
+
+revoking laptop, paired peer to peer: it needs a new pairing code to connect again
+
+- 200x60: [txt](dialog-revoke-p2p-200x60.txt) · [png](dialog-revoke-p2p-200x60.png) · [ansi](dialog-revoke-p2p-200x60.ansi)
+- 120x40: [txt](dialog-revoke-p2p-120x40.txt) · [png](dialog-revoke-p2p-120x40.png) · [ansi](dialog-revoke-p2p-120x40.ansi)
+- 80x24: [txt](dialog-revoke-p2p-80x24.txt) · [png](dialog-revoke-p2p-80x24.png) · [ansi](dialog-revoke-p2p-80x24.ansi)
+
 ## dialog-revoke-unpaired
 
 revoking laptop with remote.require_pairing false: it can reconnect without a code
@@ -761,6 +849,14 @@ a typed value the config refuses: proxy.https_port equal to http_port
 - 200x60: [txt](options-error-200x60.txt) · [png](options-error-200x60.png) · [ansi](options-error-200x60.ansi)
 - 120x40: [txt](options-error-120x40.txt) · [png](options-error-120x40.png) · [ansi](options-error-120x40.ansi)
 - 80x24: [txt](options-error-80x24.txt) · [png](options-error-80x24.png) · [ansi](options-error-80x24.ansi)
+
+## options-relays
+
+remote.relays typed as a list the config refuses: the relay that is not an http or https URL, in the config's words
+
+- 200x60: [txt](options-relays-200x60.txt) · [png](options-relays-200x60.png) · [ansi](options-relays-200x60.ansi)
+- 120x40: [txt](options-relays-120x40.txt) · [png](options-relays-120x40.png) · [ansi](options-relays-120x40.ansi)
+- 80x24: [txt](options-relays-80x24.txt) · [png](options-relays-80x24.png) · [ansi](options-relays-80x24.ansi)
 
 ## options-preview
 

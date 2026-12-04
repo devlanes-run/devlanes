@@ -9,6 +9,7 @@ cargo/devlanes-transport: minor
 cargo/devlanes-transport-iroh: minor
 cargo/devlanes-state: minor
 cargo/devlanes-mcp: minor
+cargo/devlanes-tui: minor
 ---
 
 Added `devlanes remote connect <pairing-code>`, which pairs with a box and connects to it peer to peer, without SSH.
@@ -23,5 +24,5 @@ A `remote.boxes` name longer than 63 characters now fails the config. An older d
 
 <!-- highlight
 title: Connect to a box without SSH
-body: Run `devlanes daemon pair` on the box, then `devlanes remote connect <pairing-code>` here with the code it prints. The two machines connect peer to peer, with no SSH account on the box.
+body: On the box, run `devlanes daemon pair` or press p in the Boxes view. Here, run `devlanes remote connect <pairing-code>`, or press n in the Boxes view and paste the code. The two machines connect peer to peer, with no SSH account on the box.
 -->

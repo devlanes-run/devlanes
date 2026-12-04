@@ -28,6 +28,8 @@ rustix = { version = "1", features = ["fs", "process"] }
 devlanes-sys-windows = { path = "../sys-windows" }
 
 [dev-dependencies]
+# Real pairing codes for the consent question's tests.
+devlanes-transport = { path = "../transport" }
 insta = { version = "1", features = ["json"] }
 is-ai-agent.workspace = true
 rmcp = { workspace = true, features = ["client"] }

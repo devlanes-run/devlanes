@@ -276,6 +276,18 @@ impl Tui {
         Ok(())
     }
 
+    /// Whether `text` shows on the screen within `limit`.
+    fn shows_within(&self, text: &str, limit: Duration) -> bool {
+        let start = Instant::now();
+        while !self.dump().contains(text) {
+            if start.elapsed() > limit {
+                return false;
+            }
+            thread::sleep(Duration::from_millis(50));
+        }
+        true
+    }
+
     /// Waits until `text` is nowhere on the screen.
     fn wait_for_gone(&self, text: &str) -> Result<()> {
         let start = Instant::now();
@@ -481,8 +493,24 @@ fn tui_shows_the_steps_through_restarts() -> Result<()> {
     tui.keys(b"R")?;
     tui.wait_for_text("Restart the daemon?")?;
     let before = lab.daemon_pid()?;
-    tui.keys(b"y")?;
-    tui.wait_for_text("devlanes is restarting")?;
+    // On Windows a question takes no answer in its first third of a second,
+    // nor one within a third of a second of the key before, and drops it.
+    // So `y` goes again until the restart shows. Nothing else is open, and
+    // `y` in the Daemon view does nothing, so a repeat answers no other
+    // question.
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        tui.keys(b"y")?;
+        if tui.shows_within("devlanes is restarting", Duration::from_secs(1)) {
+            break;
+        }
+        if Instant::now() > deadline {
+            return Err(Error::Unexpected(format!(
+                "y never confirmed the restart\n{}",
+                tui.dump()
+            )));
+        }
+    }
     tui.wait_for_gone("devlanes is restarting")?;
     api_ready_again(&lab)?;
     assert_ne!(lab.daemon_pid()?, before, "a new daemon answers");
@@ -580,6 +608,7 @@ fn tui_scrollback_joins_the_screen_and_the_log() -> Result<()> {
     let mut tui = Tui::open(&lab)?;
     tui.wait_for_text("ttyloop")?;
     select(&mut tui, "ttyloop", 'P')?;
+    let split = tui.wait_for_pane()?;
     let mut problems = Vec::new();
     // Typing takes the unit's size where its stream is; Ctrl+] goes back.
     tui.keys(b"\r")?;
@@ -588,11 +617,20 @@ fn tui_scrollback_joins_the_screen_and_the_log() -> Result<()> {
     problems.extend(tui.unfilled("typing", 'P', |_| true));
     problems.extend(tui.repeated("typing", 'P'));
     tui.keys(b"\x1d")?;
+    tui.wait_for_gone("TYPING into ttyloop")?;
+    // Each check waits for the width the key gives, so it never samples the
+    // pane from before the TUI handled the key.
     for round in 1..=2 {
-        for stage in ["zoom", "unzoom"] {
+        for (stage, zoomed) in [("zoom", true), ("unzoom", false)] {
             tui.keys(b"z")?;
             let stage = format!("{stage} {round}");
-            problems.extend(tui.unfilled(&stage, 'P', |_| true));
+            problems.extend(tui.unfilled(&stage, 'P', |width| {
+                if zoomed {
+                    width == ZOOMED
+                } else {
+                    width == split
+                }
+            }));
             problems.extend(tui.repeated(&stage, 'P'));
         }
     }
@@ -676,4 +714,148 @@ fn attach_draws_at_the_terminal_size_and_takes_input() -> Result<()> {
     // Keys typed before the stream opens wait in the terminal for the client.
     attached.keys(b"acme\r")?;
     attached.wait_for_text("got acme")
+}
+
+/// The box's entry in `lab`'s `remote ls`, or `None` when it lists none.
+#[cfg(windows)]
+fn listed(lab: &Lab, name: &str) -> Result<Option<serde_json::Value>> {
+    let list = lab.json(lab.repo(), &["remote", "ls", "--json"])?;
+    Ok(list["items"]
+        .as_array()
+        .and_then(|items| items.iter().find(|item| item["host"] == name))
+        .cloned())
+}
+
+/// On Windows a paste reaches the TUI as key presses, which ConPTY makes
+/// from the bytes written here. A pairing code pasted into the Boxes view,
+/// with a connected box paired peer to peer selected, and pasted again into
+/// the question its `d` opens, and `dy` written at once, must leave the box
+/// connected and paired on both sides and must not make the client's daemon
+/// issue a pairing code, as a pasted `p` would. What runs depends on how
+/// ConPTY and the TUI split the paste into reads, so this runs by hand,
+/// before a release or after a change to how the TUI reads keys.
+#[cfg(windows)]
+#[test]
+#[ignore = "needs a Windows console; timing-dependent; see CONTRIBUTING.md, End-to-end tests"]
+fn a_pasted_p2p_code_answers_no_question() -> Result<()> {
+    const NO_RELAYS: &str = "remote:\n  relays: []\n  port_mapping: false\n";
+    let with_no_relays = |lab: &Lab| -> Result<()> {
+        let config = lab.home().join("config.yaml");
+        let mut text = std::fs::read_to_string(&config)?;
+        text.push_str(NO_RELAYS);
+        std::fs::write(&config, text)?;
+        Ok(())
+    };
+    let boxed = Lab::new("two-services", BUDGET)?;
+    with_no_relays(&boxed)?;
+    let client = Lab::new("two-services", BUDGET)?;
+    with_no_relays(&client)?;
+    let p2p_code = |lab: &Lab| -> Result<String> {
+        let pair = lab.json(lab.repo(), &["daemon", "pair"])?;
+        pair["p2p_code"]
+            .as_str()
+            .map(str::to_owned)
+            .ok_or_else(|| Error::Unexpected(format!("no pairing code: {pair}")))
+    };
+    let first = p2p_code(&boxed)?;
+    let connected = client.json(
+        client.repo(),
+        &["remote", "connect", &first, "--background"],
+    )?;
+    let name = connected["paired"]["name"]
+        .as_str()
+        .map(str::to_owned)
+        .ok_or_else(|| Error::Unexpected(format!("not paired: {connected}")))?;
+    // The welcome and the offer to set up HTTPS (this lab's CA is not
+    // trusted) would take the keys instead.
+    std::fs::write(
+        client.home().join("notices.json"),
+        r#"{"dismissed":["tui-first-run","setup:ca"]}"#,
+    )
+    .map_err(setup)?;
+    let mut tui = Tui::run(&client, &["ui"], (COLUMNS, ROWS))?;
+    tui.wait_for_text("api")?;
+    tui.keys(b"B")?;
+    // Only the Boxes view has this panel; the box's name may show before.
+    tui.wait_for_text("┌ this machine")?;
+    tui.wait_for_text(&name)?;
+    // What a user pastes: a fresh pairing code, which the box keeps valid
+    // meanwhile, as `y` copies it, with no line break.
+    let pasted = p2p_code(&boxed)?;
+    // A pasted `p` asks the client's daemon for a pairing code, and a `s`
+    // after it for a short one. A later letter may close the modal again,
+    // so the daemon's log tells, not the screen. The daemon logs "issued a
+    // pairing code for peer-to-peer pairing" and "issued a short pairing
+    // code".
+    let daemon_log = client.home().join("logs").join("daemon.log");
+    let asked_for_a_p2p_code = || {
+        let log = std::fs::read_to_string(&daemon_log).unwrap_or_default();
+        log.contains("issued a pairing code") || log.contains("issued a short pairing code")
+    };
+    // Six pastes of a pairing code, every other one into an open question, then
+    // `dy` in one write: the question `d` opens and the `y` that answers it,
+    // which confirms it whenever the guards are off.
+    let question = format!("Disconnect {name}?");
+    let told = "Pasted text goes only into a text field.";
+    for round in 1..=7 {
+        let bytes: &[u8] = if round == 7 { b"dy" } else { pasted.as_bytes() };
+        // The notice of the last paste goes first, so the next one is new.
+        tui.wait_for_gone(told)?;
+        if round % 2 == 0 {
+            // The question is open before the paste arrives, and past the
+            // third of a second in which it takes no answer. The question
+            // showed after its clock started, so this sleep is a lower
+            // bound on its age, never too short.
+            tui.keys(b"d")?;
+            tui.wait_for_text(&question)?;
+            thread::sleep(Duration::from_millis(500));
+        }
+        tui.keys(bytes)?;
+        // What the write does on screen: a paste says where pasted text
+        // goes. `dy` read as one paste closes the question its `d` opened
+        // and says so too; read as two keys it leaves the question open.
+        let shown = Instant::now() + Duration::from_secs(20);
+        while !(tui.dump().contains(told) || round == 7 && tui.dump().contains(&question)) {
+            if Instant::now() > shown {
+                return Err(Error::Unexpected(format!(
+                    "round {round}: the write showed nothing\n{}",
+                    tui.dump()
+                )));
+            }
+            thread::sleep(Duration::from_millis(100));
+        }
+        // The assertion that nothing more happens, such as a pairing code
+        // made or the box disconnected: a bounded wait, then the state.
+        thread::sleep(Duration::from_secs(2));
+        let screen = tui.dump();
+        let entry = listed(&client, &name)?
+            .ok_or_else(|| Error::Unexpected(format!("round {round}: {name} is gone\n{screen}")))?;
+        if entry["state"] != "connected" || entry["transport"] != "p2p" {
+            return Err(Error::Unexpected(format!(
+                "round {round}: {name} is {entry}\n{screen}"
+            )));
+        }
+        let clients = boxed.json(boxed.repo(), &["daemon", "clients"])?;
+        let paired = clients["items"]
+            .as_array()
+            .is_some_and(|items| items.iter().any(|item| item["paired"] == true));
+        if !paired {
+            return Err(Error::Unexpected(format!(
+                "round {round}: the box has no paired client: {clients}\n{screen}"
+            )));
+        }
+        if asked_for_a_p2p_code() {
+            return Err(Error::Unexpected(format!(
+                "round {round}: the paste asked the daemon for a pairing code\n{screen}"
+            )));
+        }
+        // A question still open is declined with a typed `n`, which comes
+        // seconds after the last key, past its guard. A lone Esc reaches
+        // ConPTY's input parser as the start of a sequence.
+        if screen.contains(&question) {
+            tui.keys(b"n")?;
+            tui.wait_for_gone(&question)?;
+        }
+    }
+    Ok(())
 }
