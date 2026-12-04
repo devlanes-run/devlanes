@@ -3,7 +3,9 @@
 //!
 //! The daemon reaches boxes through [`PeerEndpoint`] without knowing the
 //! network library behind it; `devlanes-transport-iroh` implements it over
-//! iroh, and [`crate::memory::MemoryPeers`] in memory for tests.
+//! iroh, and [`crate::memory::MemoryPeers`] in memory for tests. A
+//! [`P2pCode`] carries a box's address and a one-time secret to the client
+//! that pairs with it.
 
 use std::fmt;
 use std::net::SocketAddr;
@@ -13,6 +15,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
+use sha2::{Digest, Sha256};
+use zeroize::Zeroize;
 
 use crate::transport::{BoxConnection, BoxServerConnection, TransportError};
 
@@ -232,6 +236,232 @@ pub enum PeerError {
     Closed,
 }
 
+/// The secret a pairing code carries: 16 random bytes. The box keeps them
+/// in memory until the code is used or expires. `Debug` leaves them out.
+///
+/// Zeroed on drop, like the secrets the box keeps for its valid pairing
+/// codes. Not zeroed: the hex text of a pairing request, short-lived copies
+/// on the stack while a code is minted or checked, and the encoded code in
+/// the box's reply and on the client. This narrows how long a secret stays
+/// in memory. It is not a guarantee.
+#[derive(Clone, PartialEq, Eq)]
+pub struct P2pCodeSecret(pub [u8; 16]);
+
+impl fmt::Debug for P2pCodeSecret {
+    /// A placeholder, so a logged pairing code never shows its secret.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("P2pCodeSecret(<redacted>)")
+    }
+}
+
+impl Drop for P2pCodeSecret {
+    /// Zeroes the secret, so it does not stay in freed memory.
+    fn drop(&mut self) {
+        self.0.zeroize();
+    }
+}
+
+/// A pairing code: what a client needs to pair with a box once. It holds
+/// where the box is and the secret the box hands out with `devlanes daemon
+/// pair`. The expiry is not in it. The box keeps that with the secret.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct P2pCode {
+    /// The box's key and where it may be reached.
+    pub addr: PeerAddr,
+    /// What the box takes once, as proof that the client holds the code.
+    pub secret: P2pCodeSecret,
+    /// The client forgets the box once it stays unreachable for an hour.
+    pub ephemeral: bool,
+}
+
+/// Why text is not a pairing code.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
+pub enum P2pCodeError {
+    /// It does not start with the prefix.
+    #[error(
+        "a pairing code starts with `{P2P_CODE_PREFIX}`; copy it again from `devlanes daemon \
+         pair` on the box"
+    )]
+    Prefix,
+    /// It is longer than the largest pairing code, so it is not decoded.
+    #[error("the pairing code is too long; copy it again from `devlanes daemon pair` on the box")]
+    TooLong,
+    /// It has characters a pairing code cannot have.
+    #[error(
+        "the pairing code has characters it cannot have; copy it again from `devlanes daemon \
+         pair` on the box"
+    )]
+    Base32,
+    /// Its checksum does not match, as after a typing mistake.
+    #[error("the pairing code is damaged; copy it again from `devlanes daemon pair` on the box")]
+    Checksum,
+    /// The checksum matches, but the fields do not fit together.
+    #[error("the pairing code is malformed; copy it again from `devlanes daemon pair` on the box")]
+    Layout,
+    /// It sets flags this devlanes does not know, as a newer one would.
+    /// Copying it again would not help, so the action differs.
+    #[error("the pairing code comes from a newer devlanes; update devlanes on this machine")]
+    Flags,
+}
+
+/// How every pairing code starts. It comes from `devlanes-proto`, so the
+/// CLI tells a pairing code from a box name without this crate.
+const P2P_CODE_PREFIX: &str = devlanes_proto::remote::P2P_CODE_PREFIX;
+/// Flag bit of [`P2pCode::ephemeral`]; the other bits must be 0.
+const EPHEMERAL: u8 = 1;
+/// Longest relay URL a pairing code holds, in bytes.
+const MAX_P2P_CODE_RELAY: usize = 200;
+/// Most addresses a pairing code holds.
+const MAX_P2P_CODE_ADDRS: usize = 8;
+/// Bytes of the SHA-256 checksum at the end.
+const CHECKSUM_LEN: usize = 4;
+/// Bytes of the largest pairing code. It holds flags, id, secret, the
+/// longest relay URL with its length, the most IPv6 addresses with their
+/// count, and the checksum.
+const MAX_P2P_CODE_BYTES: usize =
+    1 + 32 + 16 + 1 + MAX_P2P_CODE_RELAY + 1 + MAX_P2P_CODE_ADDRS * (1 + 16 + 2) + CHECKSUM_LEN;
+/// Characters of the largest pairing code's text, with its prefix.
+/// Unpadded base32 takes 8 characters per 5 bytes, rounded up.
+const MAX_P2P_CODE_TEXT: usize = P2P_CODE_PREFIX.len() + (MAX_P2P_CODE_BYTES * 8).div_ceil(5);
+
+impl P2pCode {
+    /// Longest relay URL a pairing code holds, in bytes.
+    pub const MAX_RELAY: usize = MAX_P2P_CODE_RELAY;
+
+    /// The pairing code as text: the prefix, then its bytes in lowercase
+    /// base32. Keeps the first 8 addresses. Leaves out a relay URL longer
+    /// than [`P2pCode::MAX_RELAY`]; the box checks that before it mints one.
+    pub fn encode(&self) -> String {
+        let mut bytes = Vec::with_capacity(128);
+        bytes.push(if self.ephemeral { EPHEMERAL } else { 0 });
+        bytes.extend_from_slice(&self.addr.id.0);
+        bytes.extend_from_slice(&self.secret.0);
+        let relay = self
+            .addr
+            .relay
+            .as_deref()
+            .filter(|relay| relay.len() <= MAX_P2P_CODE_RELAY)
+            .unwrap_or_default();
+        // At most 200, so the length fits in one byte.
+        bytes.push(u8::try_from(relay.len()).unwrap_or(0));
+        bytes.extend_from_slice(relay.as_bytes());
+        let addrs: Vec<&SocketAddr> = self.addr.direct.iter().take(MAX_P2P_CODE_ADDRS).collect();
+        bytes.push(u8::try_from(addrs.len()).unwrap_or(0));
+        for addr in addrs {
+            match addr.ip() {
+                std::net::IpAddr::V4(ip) => {
+                    bytes.push(4);
+                    bytes.extend_from_slice(&ip.octets());
+                }
+                std::net::IpAddr::V6(ip) => {
+                    bytes.push(6);
+                    bytes.extend_from_slice(&ip.octets());
+                }
+            }
+            bytes.extend_from_slice(&addr.port().to_be_bytes());
+        }
+        let checksum = Sha256::digest(&bytes);
+        bytes.extend_from_slice(&checksum[..CHECKSUM_LEN]);
+        let text = data_encoding::BASE32_NOPAD
+            .encode(&bytes)
+            .to_ascii_lowercase();
+        format!("{P2P_CODE_PREFIX}{text}")
+    }
+
+    /// Reads a pairing code in either case, with whitespace around it. The
+    /// checksum is checked before the fields, so a mistyped code fails here
+    /// and never reaches the box. Text longer than the largest pairing code
+    /// is refused before it is decoded.
+    pub fn parse(text: &str) -> Result<Self, P2pCodeError> {
+        let text = text.trim();
+        if text.len() > MAX_P2P_CODE_TEXT {
+            return Err(P2pCodeError::TooLong);
+        }
+        let body = text
+            .get(..P2P_CODE_PREFIX.len())
+            .filter(|prefix| prefix.eq_ignore_ascii_case(P2P_CODE_PREFIX))
+            .and_then(|_| text.get(P2P_CODE_PREFIX.len()..))
+            .ok_or(P2pCodeError::Prefix)?;
+        let bytes = data_encoding::BASE32_NOPAD_NOCASE
+            .decode(body.as_bytes())
+            .map_err(|_| P2pCodeError::Base32)?;
+        let split = bytes
+            .len()
+            .checked_sub(CHECKSUM_LEN)
+            .ok_or(P2pCodeError::Layout)?;
+        let (fields, checksum) = bytes.split_at(split);
+        // Not secret: a checksum against typing mistakes needs no constant time.
+        if Sha256::digest(fields)[..CHECKSUM_LEN] != *checksum {
+            return Err(P2pCodeError::Checksum);
+        }
+        let mut reader = Fields(fields);
+        let flags = reader.byte()?;
+        if flags & !EPHEMERAL != 0 {
+            return Err(P2pCodeError::Flags);
+        }
+        let id = PeerId(reader.array()?);
+        let secret = P2pCodeSecret(reader.array()?);
+        let relay_len = usize::from(reader.byte()?);
+        if relay_len > MAX_P2P_CODE_RELAY {
+            return Err(P2pCodeError::Layout);
+        }
+        let relay = match reader.take(relay_len)? {
+            [] => None,
+            relay => Some(
+                std::str::from_utf8(relay)
+                    .map_err(|_| P2pCodeError::Layout)?
+                    .to_owned(),
+            ),
+        };
+        let count = usize::from(reader.byte()?);
+        if count > MAX_P2P_CODE_ADDRS {
+            return Err(P2pCodeError::Layout);
+        }
+        let mut direct = Vec::with_capacity(count);
+        for _ in 0..count {
+            let ip: std::net::IpAddr = match reader.byte()? {
+                4 => std::net::Ipv4Addr::from(reader.array::<4>()?).into(),
+                6 => std::net::Ipv6Addr::from(reader.array::<16>()?).into(),
+                _ => return Err(P2pCodeError::Layout),
+            };
+            let port = u16::from_be_bytes(reader.array()?);
+            direct.push(SocketAddr::new(ip, port));
+        }
+        if !reader.0.is_empty() {
+            return Err(P2pCodeError::Layout);
+        }
+        Ok(Self {
+            addr: PeerAddr { id, relay, direct },
+            secret,
+            ephemeral: flags & EPHEMERAL != 0,
+        })
+    }
+}
+
+/// The unread fields of a pairing code; every read fails with
+/// [`P2pCodeError::Layout`] when the bytes run out.
+struct Fields<'a>(&'a [u8]);
+
+impl<'a> Fields<'a> {
+    /// The next `len` bytes.
+    fn take(&mut self, len: usize) -> Result<&'a [u8], P2pCodeError> {
+        let (taken, rest) = self.0.split_at_checked(len).ok_or(P2pCodeError::Layout)?;
+        self.0 = rest;
+        Ok(taken)
+    }
+
+    /// The next byte.
+    fn byte(&mut self) -> Result<u8, P2pCodeError> {
+        Ok(self.take(1)?[0])
+    }
+
+    /// The next `N` bytes as an array.
+    fn array<const N: usize>(&mut self) -> Result<[u8; N], P2pCodeError> {
+        self.take(N)?.try_into().map_err(|_| P2pCodeError::Layout)
+    }
+}
+
 impl From<PeerError> for TransportError {
     /// Classifies a peer failure for reconnect decisions: only a refused key,
     /// an invalid box id and an unusable key file need a person before
@@ -270,6 +500,97 @@ mod tests {
         ];
         for bad in &wrong {
             assert_eq!(bad.parse::<PeerId>(), Err(PeerIdError), "{bad}");
+        }
+    }
+
+    /// A pairing code with the given relay, addresses and flag.
+    fn p2p_code(relay: Option<&str>, direct: &[&str], ephemeral: bool) -> P2pCode {
+        P2pCode {
+            addr: PeerAddr {
+                id: PeerId(std::array::from_fn(|index| (index * 3 + 1) as u8)),
+                relay: relay.map(str::to_owned),
+                direct: direct
+                    .iter()
+                    .map(|addr| addr.parse().expect("socket address"))
+                    .collect(),
+            },
+            secret: P2pCodeSecret(std::array::from_fn(|index| (index * 11) as u8)),
+            ephemeral,
+        }
+    }
+
+    /// Every pairing code reads back as itself from its text. Uppercase and
+    /// the whitespace a paste brings change nothing.
+    #[test]
+    fn p2p_codes_read_back_from_their_text() {
+        let longest = format!("https://{}", "r".repeat(MAX_P2P_CODE_RELAY - 8));
+        let eight: Vec<String> = (0..8)
+            .map(|n| format!("[2001:db8::{n}]:{}", 40_000 + n))
+            .collect();
+        let eight: Vec<&str> = eight.iter().map(String::as_str).collect();
+        let p2p_codes = [
+            p2p_code(None, &[], false),
+            p2p_code(Some("https://relay1.devlanes.run"), &[], false),
+            p2p_code(None, &["192.0.2.7:4433", "[2001:db8::1]:1"], true),
+            p2p_code(Some(&longest), &eight, true),
+        ];
+        for code in &p2p_codes {
+            let text = code.encode();
+            assert!(text.starts_with("dlp1"), "{text}");
+            assert_eq!(P2pCode::parse(&text).as_ref(), Ok(code), "{text}");
+            let pasted = format!("  {}\n", text.to_uppercase());
+            assert_eq!(P2pCode::parse(&pasted).as_ref(), Ok(code), "{pasted}");
+        }
+        // The sizes the CLI's detection of a pairing code and the docs rely on.
+        assert_eq!(p2p_codes[1].encode().len(), 136);
+        assert_eq!(p2p_codes[3].encode().len(), 656);
+        assert!(
+            !format!("{p2p_codes:?}").contains("11, 22"),
+            "the secret is not in Debug"
+        );
+    }
+
+    /// Text that is not a pairing code fails with the reason. The checksum
+    /// catches a typing mistake.
+    #[test]
+    fn damaged_p2p_codes_are_refused() {
+        let text = p2p_code(
+            Some("https://relay1.devlanes.run"),
+            &["192.0.2.7:4433"],
+            false,
+        )
+        .encode();
+        let mut typo = text.clone().into_bytes();
+        let middle = typo.len() / 2;
+        typo[middle] = if typo[middle] == b'a' { b'b' } else { b'a' };
+        let typo = String::from_utf8(typo).expect("ascii");
+        // Valid checksums around fields a box would never write.
+        let with_checksum = |fields: &[u8]| {
+            let mut bytes = fields.to_vec();
+            bytes.extend_from_slice(&Sha256::digest(fields)[..CHECKSUM_LEN]);
+            format!("dlp1{}", data_encoding::BASE32_NOPAD.encode(&bytes))
+        };
+        let mut flagged = vec![2u8];
+        flagged.extend_from_slice(&[0; 48]);
+        flagged.extend_from_slice(&[0, 0]);
+        let mut truncated = vec![0u8];
+        truncated.extend_from_slice(&[0; 40]);
+        let cases = [
+            ("ssh-box".to_owned(), P2pCodeError::Prefix),
+            (text.replacen("dlp1", "dlp2", 1), P2pCodeError::Prefix),
+            (format!("{text}!"), P2pCodeError::Base32),
+            (typo, P2pCodeError::Checksum),
+            (with_checksum(&flagged), P2pCodeError::Flags),
+            (with_checksum(&truncated), P2pCodeError::Layout),
+            ("dlp1".to_owned(), P2pCodeError::Layout),
+            // Longer than any pairing code: refused before it is decoded.
+            (
+                format!("dlp1{}", "a".repeat(MAX_P2P_CODE_TEXT)),
+                P2pCodeError::TooLong,
+            ),
+        ];
+        for (text, error) in cases {
+            assert_eq!(P2pCode::parse(&text), Err(error), "{text}");
         }
     }
 }
