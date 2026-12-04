@@ -807,22 +807,41 @@ pub enum SetupAction {
 #[derive(Debug, Subcommand)]
 pub enum RemoteCommand {
     /// Connect to a box and mirror its lanes, ports and hostnames here
+    ///
+    /// With a pairing code from `devlanes daemon pair` on the box, this machine
+    /// pairs with the box and connects to it peer to peer, encrypted end to end,
+    /// without SSH. It keeps the box under a name and prints it. Later,
+    /// `devlanes remote connect NAME` connects again. A box reached over SSH or
+    /// through a remote.boxes command is named by its SSH destination or
+    /// remote.boxes name. It pairs once with --code and a short pairing code
+    /// from `devlanes daemon pair --short` on the box.
     Connect {
-        /// Box name from remote.boxes in the user config, or an SSH destination
-        #[arg(id = "connect_host", value_name = "HOST")]
+        /// A pairing code from devlanes daemon pair on the box, the name of a box this machine paired with or one from remote.boxes in the user config, or an SSH destination
+        #[arg(id = "connect_host", value_name = "BOX")]
         host: String,
         /// Return once connected instead of staying attached for prompts
         #[arg(long)]
         background: bool,
-        /// One-time pairing code from devlanes daemon pair on the box
+        /// Short pairing code from devlanes daemon pair --short on the box, for a box reached over SSH or through a command from remote.boxes
         #[arg(long, value_name = "CODE")]
         code: Option<String>,
+        /// Name to keep the box under when the argument is a pairing code [default: the box's own host name]
+        #[arg(long, value_name = "NAME")]
+        name: Option<String>,
     },
     /// Disconnect from a box and remove its mirrored ports and hostnames
+    ///
+    /// A throwaway box, paired from devlanes daemon pair --ephemeral, is
+    /// forgotten when you disconnect it. The folders synced from it are
+    /// deleted. This also holds when no box is named and every box is
+    /// disconnected.
     Disconnect {
         /// Box to disconnect [default: every box]
-        #[arg(id = "disconnect_host", value_name = "HOST")]
+        #[arg(id = "disconnect_host", value_name = "BOX")]
         host: Option<String>,
+        /// Also delete this machine's pairing with a box it reaches peer to peer, so connecting it again needs a new pairing code. The box keeps accepting this machine until devlanes daemon revoke there. Folders synced from a box that is not throwaway stay on disk
+        #[arg(long, requires = "disconnect_host")]
+        forget: bool,
     },
     /// List known boxes and their connection state
     Ls,
@@ -1014,12 +1033,27 @@ pub enum DaemonCommand {
     Uninstall,
     /// Stop everything and empty the state database; lanes get new numbers and ports (needs --yes)
     ResetState,
-    /// Print a one-time code that pairs another machine with this one
+    /// Print a one-time pairing code that pairs another machine with this one
     ///
-    /// On a terminal it also prints how long the code is valid and the command
-    /// to run on the other machine. Without a terminal, as in
-    /// `ssh box devlanes daemon pair`, it prints only the code, for scripts.
-    Pair,
+    /// The other machine runs `devlanes remote connect <pairing-code>` to reach
+    /// this one peer to peer, without SSH. The pairing code works once, within
+    /// 10 minutes. Every output mode prints it.
+    ///
+    /// While the pairing code is valid, this machine's daemon listens for the
+    /// other machine. Afterwards it listens only for the machines it paired
+    /// with, and only while it runs, so install it with `devlanes daemon install`.
+    ///
+    /// A machine that reaches this one over SSH or through a command from
+    /// remote.boxes needs the short pairing code from `--short` instead. It runs
+    /// `devlanes remote connect <box> --code CODE`.
+    Pair {
+        /// Print the short pairing code, for a machine that reaches this one over SSH or through a command
+        #[arg(long, conflicts_with = "ephemeral")]
+        short: bool,
+        /// Make a pairing code for a throwaway box. The other machine forgets the box, with the folders synced from it, once it is unreachable for remote.forget_throwaway_after there (an hour by default), or at once on devlanes remote disconnect
+        #[arg(long)]
+        ephemeral: bool,
+    },
     /// List the machines paired or connected to this one
     Clients,
     /// Disconnect a client and delete its pairing
@@ -1573,7 +1607,15 @@ impl Cli {
                 DaemonCommand::Status => (Method::DaemonStatus, json!({})),
                 DaemonCommand::Stop => (Method::DaemonShutdown, json!({})),
                 DaemonCommand::ResetState => (Method::DaemonResetState, json!({})),
-                DaemonCommand::Pair => (Method::RemotePair, json!({})),
+                // One code per request. The short one opens no listener.
+                DaemonCommand::Pair { short, ephemeral } => (
+                    Method::RemotePair,
+                    if *short {
+                        json!({})
+                    } else {
+                        json!({"p2p_code": true, "ephemeral": ephemeral})
+                    },
+                ),
                 DaemonCommand::Clients => (Method::RemoteClients, json!({})),
                 DaemonCommand::Revoke { client } => {
                     (Method::RemoteRevoke, json!({"client": client}))
@@ -1594,15 +1636,68 @@ impl Cli {
                 DaemonCommand::Run => return Ok(Action::DaemonRun),
             },
             Some(Command::Remote { command }) => match command {
+                RemoteCommand::Connect { host, .. } if is_cut_p2p_code(pasted(host)) => {
+                    return Err(Error::Usage(
+                        "this looks like a pairing code cut short. Copy the whole pairing code \
+                         again from `devlanes daemon pair` on the box."
+                            .into(),
+                    ));
+                }
+                // A pairing code given where the short one goes would reach
+                // the box as a wrong short code.
+                RemoteCommand::Connect {
+                    code: Some(code), ..
+                } if devlanes_proto::remote::holds_p2p_code(pasted(code)) => {
+                    return Err(Error::Usage(
+                        "this is a pairing code. Run `devlanes remote connect <pairing-code>` \
+                         without a box name or --code."
+                            .into(),
+                    ));
+                }
                 RemoteCommand::Connect {
                     host,
                     background,
                     code,
+                    name,
                 } => (
                     Method::Connect,
-                    json!({"host": host, "background": background, "code": code}),
+                    // A pairing code pasted from an agent's Markdown keeps its
+                    // quotes or backticks, which would make it an SSH host.
+                    match (is_p2p_code(pasted(host)), code, name) {
+                        (true, Some(_), _) => {
+                            return Err(Error::Usage(
+                                "--code is for boxes reached over SSH or through a command. A \
+                                 pairing code pairs without it."
+                                    .into(),
+                            ));
+                        }
+                        (true, None, name) => json!({
+                            "p2p_code": pasted(host),
+                            "name": name,
+                            "background": background,
+                        }),
+                        (false, _, Some(_)) => {
+                            return Err(Error::Usage(
+                                "--name applies only when the argument is a pairing code. Pass \
+                                 it with the pairing code from `devlanes daemon pair` on the box."
+                                    .into(),
+                            ));
+                        }
+                        (false, code, None) => json!({
+                            "host": pasted(host),
+                            "background": background,
+                            "code": code,
+                        }),
+                    },
                 ),
-                RemoteCommand::Disconnect { host } => (Method::Disconnect, json!({"host": host})),
+                RemoteCommand::Disconnect { host, forget } => (
+                    Method::Disconnect,
+                    if *forget {
+                        json!({"host": host, "forget": true})
+                    } else {
+                        json!({"host": host})
+                    },
+                ),
                 RemoteCommand::Ls => (Method::HostList, json!({})),
                 RemoteCommand::Sync => (Method::SyncStatus, json!({})),
                 RemoteCommand::Use { host, lane, local } => (
@@ -1924,7 +2019,7 @@ impl Cli {
                 | DaemonCommand::Install
                 | DaemonCommand::Uninstall
                 | DaemonCommand::ResetState
-                | DaemonCommand::Pair
+                | DaemonCommand::Pair { .. }
                 | DaemonCommand::Clients
                 | DaemonCommand::Revoke { .. } => None,
             },
@@ -2028,12 +2123,47 @@ impl Command {
                 | DaemonCommand::Install
                 | DaemonCommand::Uninstall
                 | DaemonCommand::ResetState
-                | DaemonCommand::Pair
+                | DaemonCommand::Pair { .. }
                 | DaemonCommand::Revoke { .. }
                 | DaemonCommand::Run => false,
             },
         }
     }
+}
+
+/// Whether a `remote connect` argument is a pairing code rather than a box
+/// name: it starts with the pairing code prefix, in any case, and holds what
+/// the daemon takes for a pairing code
+/// ([`devlanes_proto::remote::holds_p2p_code`]). Text that holds one without
+/// the prefix is sent as a host, which the daemon refuses without echoing it.
+pub fn is_p2p_code(host: &str) -> bool {
+    let prefix = devlanes_proto::remote::P2P_CODE_PREFIX;
+    host.get(..prefix.len())
+        .is_some_and(|start| start.eq_ignore_ascii_case(prefix))
+        && devlanes_proto::remote::holds_p2p_code(host)
+}
+
+/// Whether a `remote connect` argument is the start of a pairing code cut
+/// short: the prefix, then 40 or more base32 characters and nothing else,
+/// and not a whole pairing code. Sent as a host, it would reach `ssh` and
+/// `remote ls` with the box's key in it. Names that start like one, such as
+/// SSH aliases like `dlp1productionbox`, are far shorter and stay names.
+fn is_cut_p2p_code(host: &str) -> bool {
+    let prefix = devlanes_proto::remote::P2P_CODE_PREFIX;
+    host.len() >= prefix.len() + 40
+        && !is_p2p_code(host)
+        && host
+            .get(..prefix.len())
+            .is_some_and(|start| start.eq_ignore_ascii_case(prefix))
+        && host[prefix.len()..]
+            .chars()
+            .all(|c| matches!(c.to_ascii_lowercase(), 'a'..='z' | '2'..='7'))
+}
+
+/// A `remote connect` argument without the whitespace, quotes and backticks
+/// a copy from a terminal or from Markdown can bring along.
+pub fn pasted(host: &str) -> &str {
+    host.trim_matches(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '`'))
 }
 
 /// The subcommand path named by `args` (the command line without the program),
@@ -2079,6 +2209,18 @@ pub fn usage_error(message: &str, args: &[String]) -> String {
     let names: Vec<&str> = path.iter().map(String::as_str).collect();
     let about = about(&names);
     let mut text = message.trim_end().to_owned();
+    // A pairing code split by a paste is two arguments, and clap quotes the
+    // one it did not expect. This text reaches the terminal and, through
+    // `devlanes mcp`, the model. Only `remote` commands take pairing codes.
+    // Any other command's error shows its arguments as they are.
+    if names.first() == Some(&"remote") {
+        for arg in args {
+            let arg = pasted(arg);
+            if devlanes_proto::remote::is_p2p_code_text(arg) {
+                text = text.replace(arg, "<pairing-code>");
+            }
+        }
+    }
     if !path.is_empty() && !about.is_empty() {
         text.push_str(&format!("\n\ndevlanes {}: {about}\n", names.join(" ")));
     } else {

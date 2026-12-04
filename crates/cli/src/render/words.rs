@@ -487,6 +487,16 @@ pub(crate) fn error_message(error: &RpcError) -> (String, Option<Hint>) {
                 _ => Hint::command(["status"]),
             }),
         ),
+        // From `daemon pair` on a box, or from a connect on the other
+        // machine, so the hint names the box rather than "this one".
+        "not_supported_yet" if text(data, "feature") == "peer-to-peer pairing" => (
+            "peer-to-peer pairing is not supported yet".into(),
+            Some(Hint(NOT_P2P_HERE.into())),
+        ),
+        "not_supported_yet" if text(data, "feature") == "peer-to-peer boxes" => (
+            "peer-to-peer boxes are not supported yet".into(),
+            Some(Hint(NOT_P2P_HERE.into())),
+        ),
         "not_supported_yet" => {
             let feature = data
                 .get("feature")
@@ -929,6 +939,15 @@ pub(crate) fn error_message(error: &RpcError) -> (String, Option<Hint>) {
     }
 }
 
+/// The way to a short pairing code when no pairing code can be made.
+const SHORT_INSTEAD: &str = "for a machine that reaches this one over SSH or through a command, \
+     run devlanes daemon pair --short";
+
+/// The way left when a devlanes, on either machine, has no peer-to-peer
+/// connections.
+const NOT_P2P_HERE: &str = "for a box reached over SSH or through a command, run devlanes daemon \
+     pair --short on the box";
+
 /// Where to find a minimal `devlanes.yaml` to start from.
 pub(crate) const EXAMPLE_CONFIG: &str = devlanes_version::MINIMAL_CONFIG_URL;
 
@@ -1252,16 +1271,25 @@ fn more_errors(code: &str, data: &Value) -> Option<(String, Option<Hint>)> {
         // no hint.
         "remote_failed" => {
             let host = text(data, "host");
-            let message = data
-                .get("message")
-                .and_then(Value::as_str)
-                .map(super::clean)
-                .and_then(|message| {
-                    message
-                        .strip_prefix("the box ")
-                        .map(|rest| format!("box {host} {rest}"))
-                });
-            match message {
+            let message = message.clone();
+            // A peer-to-peer pairing that failed (`pairing`, or before the box
+            // had a name here, as `p2p:` and its key's start). Its text is
+            // about "the box" in the pairing code, which `remote ls` may not
+            // list.
+            let pairing = data.get("pairing").and_then(Value::as_bool) == Some(true);
+            if (pairing || host.starts_with("p2p:"))
+                && let Some(message) = &message
+            {
+                return Some((message.clone(), None));
+            }
+            let named = message.and_then(|message| {
+                match message.strip_prefix("the box ") {
+                    Some(rest) => Some(format!("box {host} {rest}")),
+                    // A link's own text for a box paired peer to peer names it.
+                    None => message.starts_with("box ").then_some(message),
+                }
+            });
+            match named {
                 Some(message) => (message, None),
                 None => (
                     with_message(format!("remote {host}")),
@@ -1269,6 +1297,30 @@ fn more_errors(code: &str, data: &Value) -> Option<(String, Option<Hint>)> {
                 ),
             }
         }
+        // Peer-to-peer pairing: each text says what to run, so none gets a hint.
+        "bad_p2p_code"
+        | "box_name_taken"
+        | "box_name_ambiguous"
+        | "box_pairing_missing"
+        | "box_not_p2p" => (message.unwrap_or_else(|| code.replace('_', " ")), None),
+        // No pairing code, so the short one is the way left for a machine
+        // that reaches this one over SSH or through a command.
+        "p2p_unavailable" => (
+            format!("no pairing code: {}", message.unwrap_or_default()),
+            Some(Hint(SHORT_INSTEAD.into())),
+        ),
+        // An old daemon ignored the request and made a short code nobody saw.
+        "p2p_code_unsupported" => (
+            "the devlanes daemon running here is older than this devlanes and cannot make a \
+             pairing code. It made a short pairing code instead, which was not printed and \
+             expires in 10 minutes"
+                .into(),
+            Some(Hint(
+                "devlanes daemon restart starts this release's daemon. devlanes daemon pair \
+                 --short prints a short pairing code"
+                    .into(),
+            )),
+        ),
         "connections_off" => {
             let invalid = data.get("invalid").and_then(Value::as_bool) == Some(true);
             (
@@ -1283,10 +1335,6 @@ fn more_errors(code: &str, data: &Value) -> Option<(String, Option<Hint>)> {
         // A restored box whose command left the user config; the message
         // says what to do.
         "box_command_missing" => (text(data, "message"), Some(Hint::command(["remote", "ls"]))),
-        // Peer-to-peer pairing and connecting. Each message says what to run.
-        "bad_p2p_code" | "box_name_taken" | "box_name_ambiguous" | "box_pairing_missing" => {
-            (text(data, "message"), None)
-        }
         "remote_needs_auth" => {
             let host = text(data, "host");
             (
@@ -1294,6 +1342,14 @@ fn more_errors(code: &str, data: &Value) -> Option<(String, Option<Hint>)> {
                 Some(Hint::command(["remote", "connect", host.as_str()])),
             )
         }
+        // A box paired peer to peer pairs again with a pairing code, which
+        // its own text and `fix` say. No short code would help.
+        "remote_needs_pairing" if text(data, "transport") == "p2p" => (
+            message
+                .clone()
+                .unwrap_or_else(|| format!("box {} needs pairing again", text(data, "host"))),
+            Some(Hint(text(data, "fix"))).filter(|hint| !hint.0.is_empty()),
+        ),
         "remote_needs_pairing" => {
             let host = text(data, "host");
             // The box's reasons mostly start with "the box", which this names.
@@ -1306,7 +1362,7 @@ fn more_errors(code: &str, data: &Value) -> Option<(String, Option<Hint>)> {
                     Some(rest) => format!("box {host} {rest}"),
                     None => format!("box {host}: {message}"),
                 },
-                None => format!("box {host} needs a new pairing code"),
+                None => format!("box {host} needs a new short pairing code"),
             };
             // A time, so the wait is right when this is shown.
             if let Some(wait) = data.get("retry_at_ms").and_then(super::other::until) {
@@ -1343,8 +1399,11 @@ fn more_errors(code: &str, data: &Value) -> Option<(String, Option<Hint>)> {
             "the client's pairing was revoked on this box".to_owned(),
             Some(Hint::command(["daemon", "clients"])),
         ),
+        // A refusal of a pairing code says what to do, and some leave the
+        // pairing code usable, so no hint sends the user for a new one.
+        "pairing_refused" if data.get("message").is_some() => (message.unwrap_or_default(), None),
         "pairing_refused" => (
-            message.unwrap_or_else(|| "the box refused the pairing code".into()),
+            "the box refused the pairing code".into(),
             Some(Hint::command(["daemon", "pair"])),
         ),
         "random_failed" => (
@@ -1460,6 +1519,15 @@ fn more_errors(code: &str, data: &Value) -> Option<(String, Option<Hint>)> {
         ),
         "log_unavailable" => ("the unit's log cannot be read now; retry".into(), None),
         "unknown_stream" => ("the attached terminal is gone; attach again".into(), None),
+        // A `--name` the daemon read and refused; its text says what a name holds.
+        "bad_request" if data.get("name").is_some() && message.is_some() => (
+            format!(
+                "{} cannot be a box name: {}",
+                field(data, "name"),
+                message.clone().unwrap_or_default()
+            ),
+            None,
+        ),
         "bad_request" => (
             with_message("the daemon could not read the request".into()),
             Some(Hint::command(["daemon", "status"])),

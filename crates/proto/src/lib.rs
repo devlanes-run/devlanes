@@ -314,11 +314,13 @@ pub enum Method {
     /// it has here, and `name` is ignored. Otherwise the box is kept under
     /// `name`, or under its own host name made safe. A taken host name gets
     /// `-2` to `-9`. The answer has `host` and `paired: {name, kept,
-    /// held_by_pairing}`. `kept` is true when an earlier pairing's name was
-    /// kept. `held_by_pairing` is the name the box would have had when
+    /// name_ignored, held_by_pairing}`. `kept` is true when an earlier
+    /// pairing's name was kept. `name_ignored` is true when a `name` was
+    /// given then. `held_by_pairing` is the name the box would have had when
     /// another paired box holds it and this one got a suffix, spelled as
     /// that pairing stores it. It may be this box before its key changed.
-    /// Otherwise it is `null`.
+    /// Otherwise it is `null`. Without `background`, the first
+    /// `remote.state` event has `paired` too.
     ///
     /// Pairing fails with these errors:
     /// - `bad_p2p_code` (`{message}`): the text is not a usable pairing code.
@@ -331,9 +333,9 @@ pub enum Method {
     ///   it.
     /// - `pairing_refused` (`{message, retry_after_ms}`): the box refused,
     ///   with its own reason. The wait is at most a day.
-    /// - `remote_failed` (`{host, message}`): the box cannot be reached.
-    ///   `host` is the name, or `p2p:` and the first 8 hex digits of the
-    ///   box's key.
+    /// - `remote_failed` (`{host, message, pairing: true}`): the box cannot
+    ///   be reached. `host` is the name, or `p2p:` and the first 8 hex
+    ///   digits of the box's key.
     /// - `not_supported_yet` (`{feature: "peer-to-peer pairing"}`): this
     ///   machine has no peer-to-peer endpoint.
     /// - `bad_request`: `p2p_code` came with `host` or `code`, `name` came
@@ -352,13 +354,27 @@ pub enum Method {
     /// - `bad_request`: the request has a `code`.
     ///
     /// Its `remote_needs_pairing` has `transport: "p2p"`.
+    ///
+    /// A `host` that holds a pairing code or most of one (the prefix and 60
+    /// base32 characters, or 64 base32 characters in a row), or is longer
+    /// than 253 bytes, fails with `bad_p2p_code` before it is dialed or
+    /// echoed.
     #[serde(rename = "connect")]
     Connect,
-    /// Client side: `{host?}`, one box or every box, answering
+    /// Client side: `{host?, forget?}`, one box or every box, answering
     /// `{disconnected: [host]}`. A throwaway box (paired with `--ephemeral`)
     /// is also forgotten, whether it has a link or is only listed. Its name
     /// goes in `forgotten: [host]`. A box whose synced folders were deleted
-    /// goes in `removed_synced: [host]`. Both lists are absent when empty.
+    /// goes in `removed_synced: [host]`. A box whose folders were kept goes
+    /// in `kept_synced: [{host, reason}]`, `reason` being `name_held` or
+    /// `removal_failed`. Each list is absent when empty.
+    ///
+    /// With `forget: true`, `host` must be a box paired peer to peer, and
+    /// its pairing is deleted. Connecting it again then needs a new pairing
+    /// code. An ordinary box keeps its synced folders. A `host` that differs
+    /// only in case from such a box fails with `box_name_ambiguous`
+    /// (`{name, paired_name, message}`). Any other `host` fails with
+    /// `box_not_p2p` (`{host, message}`).
     #[serde(rename = "disconnect")]
     Disconnect,
     /// Client side, for `devlanes remote ls` and the TUI: every known box with
@@ -451,8 +467,9 @@ pub enum Method {
     /// not stop it. `ephemeral` marks the pairing code for a client that
     /// forgets the box once it stays away. Error `p2p_unavailable`
     /// (`{message}`) when the box cannot listen for peers, tell its address
-    /// or fit its relay URL in a pairing code. Error `not_supported_yet`
-    /// (`{feature}`) from a daemon built without a peer-to-peer endpoint.
+    /// or fit its relay URL in a pairing code, or has no network address.
+    /// Error `not_supported_yet` (`{feature}`) from a daemon built without a
+    /// peer-to-peer endpoint.
     #[serde(rename = "remote.pair")]
     RemotePair,
     /// Box side, for `devlanes tunnel`: whether a client's remote token is
@@ -1511,6 +1528,39 @@ pub mod remote {
     /// How a pairing code starts, in either case. Base32 follows, so a
     /// pairing code is always longer than 64 characters.
     pub const P2P_CODE_PREFIX: &str = "dlp1";
+
+    /// Whether `text` holds a pairing code or most of one, a secret that
+    /// must not be shown, logged or used as a host: [`P2P_CODE_PREFIX`] in
+    /// any case and 60 or more base32 characters (a pairing code, or one cut
+    /// or changed on the way), or 64 base32 characters in a row anywhere
+    /// (one whose prefix was mistyped). No host name label, box name or user
+    /// name in use is that long.
+    pub fn holds_p2p_code(text: &str) -> bool {
+        holds(text)
+    }
+
+    /// Whether `text` is nothing but pairing code text, letters and digits
+    /// that [`holds_p2p_code`]: what may be hidden from a person as
+    /// `<pairing-code>`. Text with anything else in it, such as a URL or
+    /// `KEY=VALUE`, is never pairing code text, so hiding it cannot hide
+    /// what a command does.
+    pub fn is_p2p_code_text(text: &str) -> bool {
+        !text.is_empty() && text.chars().all(|c| c.is_ascii_alphanumeric()) && holds(text)
+    }
+
+    /// [`holds_p2p_code`].
+    fn holds(text: &str) -> bool {
+        let base32 = |c: char| matches!(c.to_ascii_lowercase(), 'a'..='z' | '2'..='7');
+        let prefixed = text
+            .get(..P2P_CODE_PREFIX.len())
+            .is_some_and(|start| start.eq_ignore_ascii_case(P2P_CODE_PREFIX))
+            && text[P2P_CODE_PREFIX.len()..]
+                .chars()
+                .take_while(|c| base32(*c))
+                .count()
+                >= 60;
+        prefixed || text.split(|c: char| !base32(c)).any(|run| run.len() >= 64)
+    }
 
     /// Whether `text` is `prefix` followed by 64 lowercase hex digits, the
     /// shape of client ids and remote tokens.

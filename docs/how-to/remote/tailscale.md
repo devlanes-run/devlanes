@@ -30,7 +30,7 @@ The default policy already allows traffic between your devices. With a policy of
 }
 ```
 
-Keep your key in an SSH agent, then pair and connect as [Connect to a box](connect.md) describes.
+Keep your key in an SSH agent, then pair and connect as [Connect to a box over SSH](connect-over-ssh.md) describes.
 
 ## If the box uses Tailscale SSH
 
@@ -64,6 +64,7 @@ $ devlanes remote connect my-vps
 
 ## Related
 
+- [Connect to a box over SSH](connect-over-ssh.md)
 - [Connect to a box](connect.md)
 - [Prepare a box](prepare-a-box.md)
 - [Security](../../concepts/security.md)

@@ -184,6 +184,9 @@ export interface TopPage {
 
 /** `devlanes daemon pair --json`. */
 export interface Pairing {
+  /** The pairing code, for a machine that connects peer to peer. */
+  p2p_code?: string;
+  /** The short pairing code, from `daemon pair --short`. */
   code?: string;
   valid_ms?: number;
 }

@@ -25,6 +25,8 @@ Each home has its own daemon, lanes and port pool, and is private to your accoun
 | `ca/` | The CA. |
 | `data/<project>/<lane id>/` | The lane data folders. |
 | `sync/` | Folders synced from boxes. |
+| `p2p-key` | This machine's key for peer-to-peer connections, readable by your account only. Do not share it. Deleting or replacing it gives this machine a new identity, so every box and machine paired with it peer to peer refuses it until you pair again. Created the first time this machine makes a pairing code or connects with one. |
+| `p2p-port` | The UDP ports of a box that a machine is paired with peer to peer, or that has a valid pairing code, kept so they stay the same across restarts. Removed once no machine is paired and no pairing code is valid. Deleting it lets the ports change, and machines that reach this one without a relay then need a new pairing code. |
 
 ## Logs
 

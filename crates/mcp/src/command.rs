@@ -190,6 +190,61 @@ impl Call {
             .splice(end..end, flags.iter().map(|flag| (*flag).to_owned()));
     }
 
+    /// The arguments as shown to the user and the client, with
+    /// `<pairing-code>` for the box of `remote connect`, `remote disconnect`
+    /// or `remote use` when it is a pairing code and nothing else: a secret,
+    /// and too long to read in a question. Every other argument, of these
+    /// commands and of all others, stays whole, so a question never hides a
+    /// lane, a program or a file behind the word.
+    pub fn shown_args(&self) -> Vec<&str> {
+        let p2p_code = self
+            .p2p_code_host()
+            .filter(|host| devlanes_proto::remote::is_p2p_code_text(devlanes_cli::pasted(host)));
+        self.args
+            .iter()
+            .map(|arg| match p2p_code {
+                Some(host) if arg == host => "<pairing-code>",
+                _ => arg.as_str(),
+            })
+            .collect()
+    }
+
+    /// The box `remote disconnect` without `--forget` names, `Some(None)`
+    /// for every box. Disconnecting a throwaway box forgets it, which the
+    /// question says ([`throwaway_note`]).
+    pub fn disconnect_host(&self) -> Option<Option<&str>> {
+        match self.cli.command.as_ref()? {
+            Command::Remote {
+                command:
+                    RemoteCommand::Disconnect {
+                        host,
+                        forget: false,
+                    },
+            } => Some(host.as_deref()),
+            _ => None,
+        }
+    }
+
+    /// The box positional of `remote connect`, `remote disconnect` and
+    /// `remote use`, the only arguments that may be a pairing code.
+    fn p2p_code_host(&self) -> Option<&str> {
+        match self.cli.command.as_ref()? {
+            Command::Remote { command } => match command {
+                RemoteCommand::Connect { host, .. } => Some(host),
+                RemoteCommand::Disconnect { host, .. } | RemoteCommand::Use { host, .. } => {
+                    host.as_deref()
+                }
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    /// [`Call::shown_args`] as one line.
+    pub fn shown(&self) -> String {
+        self.shown_args().join(" ")
+    }
+
     /// The index of the first `--`, or the length.
     fn end(&self) -> usize {
         self.args
@@ -257,9 +312,13 @@ impl Call {
                 command: LaneCommand::Gc,
             } => "Clean every lane whose worktree or project file is gone, with its data?".into(),
             Command::Daemon { command } => match command {
-                DaemonCommand::Pair => {
-                    "Print a one-time code that lets another machine pair with this one?".into()
-                }
+                DaemonCommand::Pair { short: true, .. } => "Print a one-time short pairing code \
+                     that lets another machine connect to this one over SSH or through a command?"
+                    .into(),
+                DaemonCommand::Pair { .. } => "Print a one-time pairing code that lets another \
+                     machine connect to this one? While it is valid, for up to 10 minutes, this \
+                     machine takes pairing requests from any machine that reaches it."
+                    .into(),
                 DaemonCommand::Stop => "Stop the daemon and every process it manages?".into(),
                 DaemonCommand::Restart => {
                     "Restart the daemon? Running services stop and start again.".into()
@@ -273,11 +332,26 @@ impl Call {
                 _ => return None,
             },
             Command::Remote { command } => match command {
+                // The pairing code is a secret, and too long to read in a
+                // question.
+                RemoteCommand::Connect { host, .. }
+                    if devlanes_proto::remote::is_p2p_code_text(devlanes_cli::pasted(host)) =>
+                {
+                    "Pair with the box in this pairing code and mirror its lanes here?".into()
+                }
                 RemoteCommand::Connect { host, .. } => {
                     format!("Connect to {host} and mirror its lanes here?")
                 }
-                RemoteCommand::Disconnect { host } => match host {
-                    Some(host) => format!("Disconnect from {host}?"),
+                RemoteCommand::Disconnect {
+                    host: Some(host),
+                    forget: true,
+                } => format!(
+                    "Disconnect from {} and forget its pairing? Connecting it again needs a new \
+                     pairing code from the box.",
+                    shown_host(host)
+                ),
+                RemoteCommand::Disconnect { host, .. } => match host {
+                    Some(host) => format!("Disconnect from {}?", shown_host(host)),
                     None => "Disconnect from every box?".into(),
                 },
                 _ => return None,
@@ -312,6 +386,58 @@ impl Call {
         let mut plan = self.args.clone();
         plan.push("--dry-run".into());
         Some(plan)
+    }
+}
+
+/// A box name for a question to the user, `<pairing-code>` when it is a
+/// pairing code and nothing else.
+fn shown_host(host: &str) -> &str {
+    if devlanes_proto::remote::is_p2p_code_text(devlanes_cli::pasted(host)) {
+        "<pairing-code>"
+    } else {
+        host
+    }
+}
+
+/// What the consent question for `remote disconnect` adds when a box it
+/// affects is a throwaway one, read from `list`, the `remote ls --json`
+/// answer: disconnecting forgets such a box and deletes its synced folders.
+/// `host` is the box named, `None` for every box.
+pub fn throwaway_note(list: &serde_json::Value, host: Option<&str>) -> Option<String> {
+    let throwaway: Vec<&str> = list
+        .get("items")?
+        .as_array()?
+        .iter()
+        .filter(|item| item.get("ephemeral").and_then(serde_json::Value::as_bool) == Some(true))
+        .filter_map(|item| item.get("host").and_then(serde_json::Value::as_str))
+        .filter(|name| host.is_none_or(|host| host == *name))
+        .collect();
+    match (host, throwaway.as_slice()) {
+        (_, []) => None,
+        (Some(host), _) => Some(format!(
+            "{host} is a throwaway box, so this machine forgets it and deletes the folders \
+             synced from it."
+        )),
+        (None, names) => Some(format!(
+            "Throwaway boxes are forgotten and the folders synced from them are deleted: {}.",
+            names.join(", ")
+        )),
+    }
+}
+
+/// What the consent question for `remote disconnect` adds when the list of
+/// boxes cannot be read, so the question never leaves out that folders may
+/// be deleted. `host` is the box named, `None` for every box.
+pub fn throwaway_unknown(host: Option<&str>) -> &'static str {
+    match host {
+        Some(_) => {
+            "If it is a throwaway box, this machine forgets it and deletes the folders synced \
+             from it."
+        }
+        None => {
+            "If any of them is a throwaway box, this machine forgets it and deletes the folders \
+             synced from it."
+        }
     }
 }
 
@@ -477,6 +603,44 @@ mod tests {
             Call::parse(&args(&["logs", "--help"]), Tool::ReadOnly),
             Err(Rejected::Help(text)) if text.contains("--cursor")
         ));
+    }
+
+    /// Disconnecting a throwaway box deletes its synced folders, so the
+    /// question names the throwaway boxes it affects, from `remote ls`.
+    /// `--forget` asks its own question.
+    #[test]
+    fn a_disconnect_question_names_the_throwaway_boxes() {
+        let listed = serde_json::json!({"items": [
+            {"host": "preview", "ephemeral": true},
+            {"host": "my-vps"},
+        ]});
+        assert_eq!(
+            call(&["remote", "disconnect", "preview"]).disconnect_host(),
+            Some(Some("preview"))
+        );
+        assert_eq!(
+            call(&["remote", "disconnect"]).disconnect_host(),
+            Some(None)
+        );
+        assert_eq!(
+            call(&["remote", "disconnect", "preview", "--forget"]).disconnect_host(),
+            None
+        );
+        assert_eq!(
+            throwaway_note(&listed, Some("preview")).as_deref(),
+            Some(
+                "preview is a throwaway box, so this machine forgets it and deletes the folders \
+                 synced from it."
+            )
+        );
+        assert_eq!(throwaway_note(&listed, Some("my-vps")), None);
+        assert_eq!(
+            throwaway_note(&listed, None).as_deref(),
+            Some(
+                "Throwaway boxes are forgotten and the folders synced from them are deleted: preview."
+            )
+        );
+        assert_eq!(throwaway_note(&serde_json::Value::Null, None), None);
     }
 
     /// The consent list asks; `--yes` from the agent means it asked already.

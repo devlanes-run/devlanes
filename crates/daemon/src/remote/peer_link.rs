@@ -616,6 +616,30 @@ fn derived_name(answered: &str) -> String {
     }
 }
 
+/// The most a `host` may hold: the longest DNS name, longer than any box
+/// name or SSH destination in use.
+const MAX_HOST: usize = 253;
+
+/// `bad_p2p_code` for a `host` that holds a pairing code or most of one
+/// ([`devlanes_proto::remote::holds_p2p_code`]), or any text longer than
+/// [`MAX_HOST`]. Such text holds a secret, so it is never passed to `ssh`,
+/// listed as a box, echoed or logged as a host.
+pub(super) fn p2p_code_as_host(host: &str) -> Option<RpcError> {
+    if devlanes_proto::remote::holds_p2p_code(host) {
+        return Some(bad_p2p_code(
+            "this looks like a pairing code or part of one, not a box name. To pair, copy the \
+             whole pairing code from `devlanes daemon pair` on the box and run `devlanes remote \
+             connect <pairing-code>`.",
+        ));
+    }
+    (host.len() > MAX_HOST).then(|| {
+        bad_p2p_code(
+            "this is longer than any box name or SSH destination. Give the box's name or SSH \
+             host.",
+        )
+    })
+}
+
 /// `bad_p2p_code`: text that is not a usable pairing code.
 fn bad_p2p_code(message: impl std::fmt::Display) -> RpcError {
     RpcError::new("bad_p2p_code", json!({"message": message.to_string()}), 2)
@@ -717,7 +741,7 @@ fn pairing_dial_failed(label: &str, error: &TransportError) -> RpcError {
     match error.downcast_ref::<PeerError>() {
         Some(PeerError::InvalidId(_)) => bad_p2p_code(reason),
         Some(PeerError::Refused) => pairing_refused(NO_P2P_CODE_OPEN, None),
-        Some(PeerError::Unreachable(cause)) => super::remote_failed(
+        Some(PeerError::Unreachable(cause)) => pairing_failed(
             label,
             format!(
                 "the box is not reachable ({}). Check that its devlanes daemon is running and \
@@ -726,8 +750,19 @@ fn pairing_dial_failed(label: &str, error: &TransportError) -> RpcError {
                 PAIRING_CODE_TTL_MS / 60_000
             ),
         ),
-        _ => super::remote_failed(label, reason),
+        _ => pairing_failed(label, reason),
     }
+}
+
+/// `remote_failed` for a pairing that failed before the box was kept, with
+/// `pairing: true`. Its text is about the box in the pairing code, which
+/// `remote ls` may not list, so clients show it as it is.
+fn pairing_failed(label: &str, message: impl std::fmt::Display) -> RpcError {
+    let mut error = super::remote_failed(label, message);
+    if let Some(data) = error.data.as_object_mut() {
+        data.insert("pairing".into(), Value::Bool(true));
+    }
+    error
 }
 
 /// What [`Inner::forget_pairing`] did.
@@ -908,7 +943,7 @@ impl Inner {
             .await
             .map_err(|error| {
                 let reason = clean_reason(&error.to_string());
-                super::remote_failed(&label, format!("pairing with the box failed: {reason}"))
+                pairing_failed(&label, format!("pairing with the box failed: {reason}"))
             })?;
         let answered = match answer {
             PairAnswer::Paired { name, .. } => name,
@@ -1125,6 +1160,94 @@ impl Inner {
         self.reconcile_box_ports().await;
         self.reassign();
         self.publish_routes();
+    }
+
+    /// `disconnect` with `forget`: closes the link of `name` whatever it is
+    /// doing and forgets the box paired peer to peer under that name. A
+    /// throwaway box loses its synced folders too, as on a plain disconnect.
+    /// Fails with `box_not_p2p` for any other name: a box reached over SSH or
+    /// through a command keeps only a token, which the box revokes.
+    pub(super) async fn forget_method(self: &Arc<Self>, name: &str) -> Result<Value, RpcError> {
+        let connecting = self.remote.connecting.lock().await;
+        let Some(row) = self
+            .store
+            .p2p_box(name.to_owned())
+            .await
+            .map_err(crate::registry::store_error)?
+        else {
+            // As `connect` does: a name in another case is refused with the
+            // stored spelling, never matched silently.
+            if let Some(paired) = self.peer_box_spelled(name).await? {
+                return Err(RpcError::new(
+                    "box_name_ambiguous",
+                    json!({
+                        "name": name,
+                        "paired_name": paired,
+                        "message": format!(
+                            "{name} differs only in case from {paired}, a box paired peer to \
+                             peer here. To forget it, run `devlanes remote disconnect {paired} \
+                             --forget`."
+                        ),
+                    }),
+                    1,
+                ));
+            }
+            return Err(RpcError::new(
+                "box_not_p2p",
+                json!({
+                    "host": name,
+                    "message": format!(
+                        "{name} is not a box paired peer to peer here, so there is no pairing \
+                         to forget. `devlanes remote disconnect {name}` stops connecting to it. \
+                         `devlanes daemon revoke` on the box ends its pairing."
+                    ),
+                }),
+                2,
+            ));
+        };
+        let conn = lock(&self.remote.hosts).remove(name);
+        if let Some(conn) = conn {
+            // Waits for the link and its sync tasks, so nothing writes into
+            // the folders the forget removes.
+            conn.close().await;
+            self.remote.wake_others(conn.serial);
+        }
+        let pairing = super::PeerPairing {
+            key: row.peer_key,
+            paired_at: row.paired_at,
+        };
+        let forgot = self.forget_pairing(name, &pairing, row.ephemeral).await;
+        drop(connecting);
+        // The link is gone either way, so `stopped` is announced. It says
+        // `forgotten` only when the store deleted the pairing: otherwise the
+        // pairing is still listed, its folders stay, and the request fails.
+        self.bus.emit(
+            devlanes_proto::remote::STATE_EVENT,
+            stopped_event(name, Some(&forgot)),
+        );
+        self.announce_findings();
+        self.reconcile_box_ports().await;
+        self.reassign();
+        self.publish_routes();
+        if !forgot.deleted {
+            return Err(crate::registry::internal(
+                "state_error",
+                format!(
+                    "deleting the pairing of {name} failed. It stays paired, so `devlanes remote \
+                     disconnect {name} --forget` can try again."
+                ),
+            ));
+        }
+        let mut answer = json!({"disconnected": [name], "forgotten": [name]});
+        match forgot.synced {
+            Some(Synced::Removed) => answer["removed_synced"] = json!([name]),
+            Some(Synced::Kept(reason)) => {
+                answer["kept_synced"] = json!([{"host": name, "reason": reason}]);
+            }
+            Some(Synced::Absent) | None => {}
+        }
+        tracing::info!(host = %name, "forgot a box paired peer to peer, as asked");
+        Ok(answer)
     }
 
     /// Deletes what forgetting the pairing `pairing` of box `name` deletes,
@@ -1396,6 +1519,40 @@ mod tests {
         // A given name is held to the same rules.
         for given in ["dlp1desk", "Dlp1", "-acme", "acme box", ""] {
             assert!(!valid_name(given), "{given:?}");
+        }
+    }
+
+    /// A host that is a pairing code, most of one, one with a mistyped
+    /// prefix, or longer than any name, is refused before `ssh` sees it;
+    /// names that only start like one, and SSH destinations, go through.
+    #[test]
+    fn a_p2p_code_is_never_taken_for_a_host() {
+        let cut = format!("DLP1{}", "a2b3".repeat(15));
+        let whole = format!("dlp1{}", "example".repeat(20));
+        let changed = format!("dlp1{}x{}", "a".repeat(60), "!".repeat(5));
+        let long = format!("user@{}example.invalid", "host1.".repeat(45));
+        let mistyped = format!("dpl1{}", "example".repeat(20));
+        for host in [
+            cut.as_str(),
+            whole.as_str(),
+            changed.as_str(),
+            long.as_str(),
+            mistyped.as_str(),
+        ] {
+            assert_eq!(
+                p2p_code_as_host(host).map(|error| error.code),
+                Some("bad_p2p_code".to_owned()),
+                "{host}"
+            );
+        }
+        let short = format!("dlp1{}", "a".repeat(59));
+        for host in [
+            "acme",
+            "dlp1box",
+            "user@acme.example.invalid",
+            short.as_str(),
+        ] {
+            assert!(p2p_code_as_host(host).is_none(), "{host}");
         }
     }
 
@@ -2205,6 +2362,47 @@ mod tests {
         assert_eq!(last.get("\"every\""), Some(&every));
         let plain = json!({"host": "plain", "state": "stopped"});
         assert_eq!(last.get("\"plain\""), Some(&plain));
+    }
+
+    /// `disconnect --forget` whose store delete fails answers the error,
+    /// keeps the throwaway box's folders and announces a plain `stopped`,
+    /// never `forgotten`, since the pairing is still listed.
+    #[tokio::test]
+    async fn a_failed_forget_is_not_announced_as_forgotten() {
+        use diesel::{Connection, RunQueryDsl};
+        let home = tempfile::tempdir().expect("home");
+        let engine = engine(home.path(), NO_GIVE_UP).await;
+        let inner = engine.inner.clone();
+        pair(&inner, "acme", 'e', true).await;
+        let db = home.path().join("state.db");
+        let mut c = diesel::SqliteConnection::establish(db.to_str().expect("path")).expect("db");
+        diesel::sql_query(
+            "CREATE TRIGGER keep_p2p_boxes BEFORE DELETE ON p2p_boxes \
+             BEGIN SELECT RAISE(ABORT, 'kept for the test'); END",
+        )
+        .execute(&mut c)
+        .expect("trigger");
+        drop(c);
+        let mut bus = engine.subscribe();
+        let failed = inner
+            .disconnect_method(json!({"host": "acme", "forget": true}))
+            .await
+            .expect_err("the delete fails");
+        assert_eq!(failed.code, "state_error", "{failed:?}");
+        // Still paired, with the folders synced from it.
+        let [paired, _, _, folder] = kept(&inner, "acme").await;
+        assert!(paired && folder);
+        let mut states = Vec::new();
+        loop {
+            match bus.try_recv() {
+                Ok(event) if event.event == devlanes_proto::remote::STATE_EVENT => {
+                    states.push(event.data);
+                }
+                Ok(_) | Err(tokio::sync::broadcast::error::TryRecvError::Lagged(_)) => {}
+                Err(_) => break,
+            }
+        }
+        assert_eq!(states, [json!({"host": "acme", "state": "stopped"})]);
     }
 
     /// `connect` with `once` to a throwaway box paired peer to peer that is

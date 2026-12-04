@@ -17,16 +17,18 @@ const ASKING: &[&[&str]] = &[
     &["daemon", "revoke", "laptop"],
     &["remote", "connect", "box"],
     &["remote", "disconnect", "box"],
+    &["remote", "disconnect", "box", "--forget"],
     &["config", "set", "remote.require_pairing", "false"],
     &["config", "unset", "remote.require_pairing"],
 ];
 
-/// The command lines the fake ran for `args`, without the dry runs.
+/// The command lines the fake ran for `args`, without the dry runs and the
+/// `remote ls` a disconnect question reads throwaway boxes from.
 fn ran(harness: &crate::Harness) -> Vec<String> {
     harness
         .lines()
         .into_iter()
-        .filter(|line| !line.ends_with("--dry-run"))
+        .filter(|line| !line.ends_with("--dry-run") && !line.ends_with("remote ls"))
         .collect()
 }
 
@@ -58,6 +60,42 @@ async fn accepted_commands_run_with_yes() {
                     questions[0]
                 );
             }
+        }
+    })
+    .await
+    .expect("in time");
+}
+
+#[tokio::test]
+/// A disconnect question says that a throwaway box loses its synced folders
+/// also when `remote ls` fails, here because no daemon runs, and when the
+/// client cannot ask and the agent relays the question.
+async fn a_disconnect_question_warns_when_the_boxes_are_unknown() {
+    tokio::time::timeout(LIMIT, async {
+        for (args, note) in [
+            (
+                &["remote", "disconnect", "box"][..],
+                "If it is a throwaway box, this machine forgets it and deletes the folders synced from it.",
+            ),
+            (
+                &["remote", "disconnect"][..],
+                "If any of them is a throwaway box, this machine forgets it and deletes the folders synced from it.",
+            ),
+        ] {
+            let asking = connect(
+                TestClient::new().answering(ElicitationAction::Decline),
+                Lifecycle::Initialize,
+                |config| {
+                    config.env.insert("FAKE_STOPPED".into(), "1".into());
+                },
+            )
+            .await;
+            asking.call("devlanes", args).await;
+            let questions = asking.handler.questions();
+            assert!(questions[0].contains(note), "{}", questions[0]);
+            let unasked = connect(TestClient::new(), Lifecycle::Initialize, |_| {}).await;
+            let result = unasked.call("devlanes", args).await;
+            assert!(text(&result).contains(note), "{}", text(&result));
         }
     })
     .await
@@ -168,6 +206,157 @@ async fn named_tools_ask_too() {
             assert!(!failed(&result), "{tool}: {}", text(&result));
             assert_eq!(unasked.lines(), [format!("--output agent {line} --yes")]);
         }
+    })
+    .await
+    .expect("in time");
+}
+
+#[tokio::test]
+/// Pairing peer to peer asks about the box in the pairing code without
+/// showing the pairing code, a secret, and runs with it after a yes. Neither
+/// the result's structured content nor a declined answer shows it, nor a
+/// usage error about half of it. Only the box of a remote command is
+/// hidden: a URL with a run like a pairing code, a lane name or a program's
+/// argument of such letters is shown whole.
+async fn a_p2p_code_is_never_shown_in_the_question() {
+    tokio::time::timeout(LIMIT, async {
+        // Made up: right prefix and letters, nothing a box would accept.
+        let p2p_code = format!("dlp1{}", "example".repeat(20));
+        let harness = connect(
+            TestClient::new().answering(ElicitationAction::Accept),
+            Lifecycle::Initialize,
+            |_| {},
+        )
+        .await;
+        let result = harness
+            .call("devlanes", &["remote", "connect", &p2p_code])
+            .await;
+        assert!(!failed(&result), "{}", text(&result));
+        let questions = harness.handler.questions();
+        assert_eq!(questions.len(), 1);
+        assert!(
+            questions[0].contains("Pair with the box in this pairing code")
+                && questions[0].contains("devlanes remote connect <pairing-code>"),
+            "{}",
+            questions[0]
+        );
+        assert!(!questions[0].contains(&p2p_code), "{}", questions[0]);
+        assert_eq!(
+            ran(&harness),
+            [format!("--output agent remote connect {p2p_code} --yes")]
+        );
+        // `data` is the fake's echo of what it ran, which a real connect
+        // does not print; the server's own fields must not hold the pairing
+        // code.
+        let structured = result.structured_content.clone().unwrap_or_default();
+        assert!(
+            !structured["args"].to_string().contains(&p2p_code),
+            "{structured}"
+        );
+        assert!(
+            structured["args"]
+                .as_array()
+                .is_some_and(|args| args.iter().any(|arg| arg == "<pairing-code>")),
+            "{structured}"
+        );
+
+        let declining = connect(
+            TestClient::new().answering(ElicitationAction::Decline),
+            Lifecycle::Initialize,
+            |_| {},
+        )
+        .await;
+        let result = declining
+            .call("devlanes", &["remote", "connect", &p2p_code])
+            .await;
+        assert!(failed(&result));
+        assert!(!text(&result).contains(&p2p_code), "{}", text(&result));
+
+        // A pairing code split in two by a paste is a usage error that does not
+        // quote the second half back to the model.
+        let (first, second) = p2p_code.split_at(70);
+        let result = declining
+            .call("devlanes", &["remote", "connect", first, second])
+            .await;
+        assert!(failed(&result));
+        assert!(!text(&result).contains(second), "{}", text(&result));
+
+        // Text that only contains a run like a pairing code is shown whole: hiding
+        // it would hide what the user agrees to.
+        let url = format!("https://relay.example.invalid/{}", "a".repeat(64));
+        let asking = connect(
+            TestClient::new().answering(ElicitationAction::Accept),
+            Lifecycle::Initialize,
+            |_| {},
+        )
+        .await;
+        asking
+            .call("devlanes", &["config", "set", "remote.relays", &url])
+            .await;
+        let questions = asking.handler.questions();
+        assert!(
+            questions.first().is_some_and(
+                |question| question.contains(&url) && !question.contains("<pairing-code>")
+            ),
+            "{questions:?}"
+        );
+
+        // Text like a pairing code anywhere but a remote command's box is shown
+        // whole: a lane to clean, a program's argument.
+        let lane = "b".repeat(64);
+        let cleaning = connect(
+            TestClient::new().answering(ElicitationAction::Accept),
+            Lifecycle::Initialize,
+            |_| {},
+        )
+        .await;
+        cleaning.call("devlanes", &["lane", "clean", &lane]).await;
+        let questions = cleaning.handler.questions();
+        assert!(
+            questions.first().is_some_and(
+                |question| question.contains(&lane) && !question.contains("<pairing-code>")
+            ),
+            "{questions:?}"
+        );
+        let file = "c".repeat(64);
+        let running = connect(TestClient::new(), Lifecycle::Initialize, |_| {}).await;
+        let result = running
+            .call("devlanes", &["exec", "--name", "x", "--", "rm", &file])
+            .await;
+        let structured = result.structured_content.clone().unwrap_or_default();
+        assert!(
+            structured["args"]
+                .as_array()
+                .is_some_and(|args| args.iter().any(|arg| arg == file.as_str())),
+            "{structured}"
+        );
+
+        // The question asked again for a command's own confirmation.
+        let confirming = connect(
+            TestClient::new().answering(ElicitationAction::Accept),
+            Lifecycle::Initialize,
+            |config| {
+                config.env.insert("FAKE_CONFIRM".into(), "1".into());
+            },
+        )
+        .await;
+        let result = confirming
+            .call("devlanes", &["remote", "use", &p2p_code, "acme@0"])
+            .await;
+        assert!(!failed(&result), "{}", text(&result));
+        let questions = confirming.handler.questions();
+        assert!(
+            questions
+                .iter()
+                .any(|question| question.contains("devlanes remote use <pairing-code> acme@0")),
+            "{questions:?}"
+        );
+        assert!(
+            questions
+                .iter()
+                .all(|question| !question.contains(&p2p_code)),
+            "{questions:?}"
+        );
     })
     .await
     .expect("in time");

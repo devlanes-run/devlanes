@@ -209,7 +209,9 @@ pub(crate) fn result(method: Method, data: &Value, cx: &Ctx<'_>) -> Vec<String> 
         Method::DaemonShutdown => other::daemon_shutdown(data),
         Method::DaemonResetState => other::reset_state(data),
         Method::HostList => other::host_list(data),
+        Method::Connect => other::connect(data, cx),
         Method::RemoteUse => other::remote_use(data, cx),
+        Method::Disconnect => other::remote_disconnect(data, cx),
         Method::RemotePair => other::daemon_pair(data, cx),
         Method::RemoteClients => other::daemon_clients(data, cx),
         Method::RemoteRevoke => other::daemon_revoke(data, cx),
@@ -254,6 +256,22 @@ pub(crate) fn event(method: Method, event: &Event, cx: &Ctx<'_>) -> Vec<String> 
             &event.data,
         ))],
         events::LANE_CHANGED if method == Method::Status => vec![other::watch_line(event)],
+        // The first state of a connect that paired peer to peer names the box.
+        devlanes_proto::remote::STATE_EVENT if event.data.get("paired").is_some() => {
+            let mut lines = other::paired_lines(&event.data["paired"], cx);
+            let mut state = event.clone();
+            if let Some(fields) = state.data.as_object_mut() {
+                fields.remove("paired");
+            }
+            lines.push(other::event_line(&state));
+            lines
+        }
+        // The last state of a forgotten box; plain output keeps the fields.
+        devlanes_proto::remote::STATE_EVENT
+            if event.data["forgotten"] == true && cx.mode != crate::OutputMode::Plain =>
+        {
+            vec![other::forgotten_event(&event.data, cx)]
+        }
         _ => vec![other::event_line(event)],
     }
 }
