@@ -4145,12 +4145,31 @@ fn the_sponsor_note_follows_a_pairing_once() {
                 );
             }
         }
-        // A connect by name, and one that fails before it connects.
+        // A connect by name, one whose result is not connected, and one
+        // that fails before it connects.
         let by_name = json!({"host": "acme", "state": "connected"});
         let out = connect_output(Method::Connect, mode, true, &[], Some(by_name));
         assert!(!out.contains(note), "{mode:?}: {out}");
+        let retrying = json!({"host": "acme", "state": "retrying",
+                              "paired": {"name": "acme", "kept": false, "name_ignored": false}});
+        let out = connect_output(Method::Connect, mode, true, &[], Some(retrying));
+        assert!(!out.contains(note), "{mode:?}: {out}");
         let out = connect_output(Method::Connect, mode, true, &["connecting", "failed"], None);
         assert!(!out.contains(note), "{mode:?}: {out}");
+    }
+    // Attached JSON output stays one document per line, with no human text.
+    let out = connect_output(
+        Method::Connect,
+        OutputMode::Json,
+        true,
+        attached,
+        Some(paired.clone()),
+    );
+    for line in out.lines() {
+        assert!(
+            serde_json::from_str::<Value>(line).is_ok(),
+            "{line:?} in {out}"
+        );
     }
     let note = format!(
         "\n{}\n{}\nSponsor devlanes, or give it a star: {SPONSOR_URL}\n",

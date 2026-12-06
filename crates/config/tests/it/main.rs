@@ -829,6 +829,19 @@ fn the_sponsor_note_needs_the_relays_devlanes_runs() {
         ),
         ("remote: { relays: ['https://relay1.devlanes.run'] }", false),
         ("remote: { relays: [] }", false),
+        // The same two relays as the daemon reads them.
+        (
+            "remote: { relays: ['https://relay1.devlanes.run:443', 'https://RELAY2.devlanes.run'] }",
+            true,
+        ),
+        (
+            "remote: { relays: ['https://relay1.devlanes.run', 'https://relay2.devlanes.run', 'https://relay1.devlanes.run/'] }",
+            true,
+        ),
+        (
+            "remote: { relays: ['https://relay1.devlanes.run/x', 'https://relay2.devlanes.run'] }",
+            false,
+        ),
     ] {
         let config = parse_user(source).expect("valid");
         assert_eq!(config.remote.shows_sponsor_note(), shows, "{source}");
