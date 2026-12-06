@@ -3,6 +3,6 @@ cargo/devlanes: patch
 cargo/devlanes-tui: patch
 ---
 
-Changed the TUI's pairing code dialog to show the code alone, and to say when the other machine has paired.
+Changed the TUI's pairing code dialog to show only the code and to say when the other machine paired.
 
-The remote options have a tab of their own, a project that runs only on boxes is marked `↔` in the top bar, and a box lane says it is read-only in its pane's title.
+Every confirm names its action in its border. The lane clean confirm (`C`) takes `y`, and `enter` no longer confirms it.

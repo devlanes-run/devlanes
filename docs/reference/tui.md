@@ -85,10 +85,12 @@ The boxes this machine connects to, and the machines connected to this one.
 | `p` | Show a pairing code for another machine. In the dialog, `y` copies it, `s` adds a short pairing code and `c` copies that. |
 | `x` | Revoke the selected machine |
 
-The other machine takes the pairing code in its own Boxes view, after `n`, or in a shell as `devlanes remote connect <pairing-code>`. It reaches this machine only while this machine's daemon runs. Once it pairs, the dialog says so. A machine that reaches this one over SSH or through a command needs the short pairing code instead. `y` copies through the terminal, which some terminals block; `devlanes daemon pair` in a shell prints the same pairing code.
+The other machine takes the pairing code in its own Boxes view, after `n`, or in a shell as `devlanes remote connect <pairing-code>`. It reaches this machine only while this machine's daemon runs. Once it pairs, the dialog says so. A machine that reaches this one over SSH or through a command needs the short pairing code instead. It runs `devlanes remote connect <box> --code <short-pairing-code>`, where `<box>` is this machine's SSH name there. `y` copies through the terminal. Some terminals block that copy. `devlanes daemon pair` in a shell prints a pairing code too.
 
-## Box lanes and options
+## Box lanes
 
-A project whose lanes all run on boxes carries `↔` after its name in the top bar, or `@` with ASCII glyphs. A box lane is read-only here: its pane says `read-only` beside the box's name, and a key that would act on it names the command to run on the box instead.
+A project whose lanes all run on boxes carries `⇄` after its name in the top bar, or `@` with ASCII glyphs. A box lane is read-only on your machine. Its pane says `read-only` beside the box's name. A key that would act on it names the command to run on the box.
 
-The options page (`Esc`, then `o`) keeps the `remote.*` keys on a tab of their own.
+## Options
+
+The options page (`Esc`, then `o`) groups the user config in tabs: `general`, `network`, `remote`, `startup` and `storage`.
