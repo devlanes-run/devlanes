@@ -1,6 +1,6 @@
 # Boxes
 
-A box is a machine whose lanes are mirrored to another machine, the user's, where the browser runs. The user's machine listens on the box's ports under the same numbers and serves the box's hostnames through its own proxy, so `https://myapp.localhost` opens on the user's machine while the lane runs on `my-vps`. Read this when a task involves a box: preparing one, pairing, connecting, or acting on its lanes.
+A box is a machine whose lanes are mirrored to another machine, the user's, where the browser runs. The user's machine listens on the box's ports under the same numbers and serves the box's hostnames through its own proxy, so `https://myapp.localhost` opens on the user's machine while the lane runs on `my-vps`. Read this when a task involves a box: preparing one, pairing, connecting, acting on its lanes, or a cloud sandbox whose dev servers the user wants to open.
 
 The box and the user's machine must run matching releases. Releases on another protocol revision do not connect; releases that differ on the same revision connect with a warning to install the same release on both. devlanes does not update a box; `devlanes --version` on each machine shows the release.
 
@@ -86,6 +86,27 @@ On the user's machine:
 
 A lane on the user's machine with the same hostnames keeps them while it runs and while it is stopped. `devlanes remote use my-vps myapp@0` hands them to the box's lane; `devlanes remote use --local myapp@0` gives them back, and so does starting the local lane.
 
+## Cloud sandboxes
+
+A cloud sandbox is a machine a provider creates for an agent and deletes afterwards. It is a throwaway box: pair it with `devlanes daemon pair --ephemeral`. It is not the agent host's sandbox around your shell (`auto-spawn refused in sandbox`), which [setup.md](setup.md) covers.
+
+- Install devlanes in the sandbox as in "Prepare a box". Skip `devlanes daemon install`, also when the output of `daemon pair` suggests it: the next devlanes command that needs the daemon, such as `devlanes start`, starts it. Keep the linger step when the sandbox runs systemd; `the box stops your processes at logout` in `devlanes remote ls` means it is missing.
+- Only lanes are mirrored. Run the dev server in the sandbox as a service of `devlanes.yaml` with `devlanes start`, never with `&`.
+- A cloud sandbox you created for a task counts as a box the user asked you to connect only when the user asked to see its lanes on their machine. Otherwise ask first.
+
+Wherever `ssh my-vps` appears, use the provider's command that runs a command in the sandbox.
+
+| Your commands run | Pairing code from | `remote connect` |
+|---|---|---|
+| On the user's machine, reaching the sandbox with the provider's command | That command: `code=$(ssh my-vps '~/.devlanes/bin/devlanes daemon pair --ephemeral --output plain')` | In the same shell: `devlanes remote connect "$code" --background`. A script that creates sandboxes runs both lines before the agent starts. |
+| Your shell and file tools in the sandbox (a plugin or MCP server moved them there), `devlanes mcp` on the user's machine | Your shell tool: `devlanes daemon pair --ephemeral --output plain` | The MCP `devlanes` tool: `{"args": ["remote", "connect", "<pairing-code>", "--background"]}`. The server asks the user. Never call the `daemon_pair` tool for this: it runs on the user's machine and makes a pairing code for the wrong machine. |
+| Only in the sandbox | `devlanes daemon pair --ephemeral` | The user runs it, as "When you work on the box and the user's browser is elsewhere" says. |
+| A container on the user's machine | Not peer to peer | A `remote.boxes` command, under "Over SSH or through a command". |
+
+When the connect fails with `no direct connection to the box formed`, run `devlanes doctor --p2p` in the sandbox (in your shell tool when `devlanes mcp` is on the user's machine). When it says the network blocks UDP and the user controls the sandbox's network policy, ask them to allow outbound UDP to any address and HTTPS to the relays in `remote.relays` and to `dns.iroh.link`. Otherwise connect over SSH or through a command, with `devlanes daemon pair --short`.
+
+Sandboxes copied from one image each need their own `ports.range`, set before their first devlanes command ([Work with several boxes](https://devlanes.run/docs/how-to/remote/several-boxes.md)). Copies of an image made after `devlanes daemon pair`, `devlanes doctor --p2p` or `devlanes remote connect` ran in it share one key, and the user's machine keeps them as one box.
+
 ## When you work on the box and the user's browser is elsewhere
 
 The URLs devlanes prints on the box are the box's. Before giving the user a URL, run `devlanes url print web --json`. Its `clients` list has one entry per connected machine that reports to this box:
@@ -94,7 +115,7 @@ The URLs devlanes prints on the box are the box's. Before giving the user a URL,
 |---|---|
 | `reachable: true` | Its `url`, to open on that machine. |
 | `reachable: false` | Its `reason`, such as a port in use there or a lane that machine does not mirror. |
-| Empty `clients` | No machine is connected. When `devlanes daemon clients --json` lists the user's machine as paired, ask them to run `devlanes remote connect my-vps` on it. Otherwise run `devlanes daemon pair` and give the user the pairing code with `devlanes remote connect <pairing-code> --name my-vps` to run on their machine. |
+| Empty `clients` | No machine is connected. When `devlanes daemon clients --json` lists the user's machine as paired, ask them to run `devlanes remote connect my-vps` on it. Otherwise run `devlanes daemon pair` (`--ephemeral` in a cloud sandbox) and give the user the pairing code whole, on a line of its own, with `devlanes remote connect <pairing-code> --name my-vps` to run on their machine. For a cloud sandbox, also tell them what forgetting a throwaway box deletes, from the `--ephemeral` paragraph under "Peer to peer". |
 
 A machine that waits in `needs_pairing` (SSH or a command) needs a new short pairing code from `devlanes daemon pair --short`, used with `devlanes remote connect my-vps --code CODE`.
 

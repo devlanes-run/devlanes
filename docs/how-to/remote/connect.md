@@ -77,6 +77,8 @@ Your machine forgets a throwaway box at once when you disconnect it. It also for
 
 Forgetting a throwaway box deletes the folders synced from it on this machine. Copy out what you need first.
 
+[Connect to a cloud sandbox](cloud-sandbox.md) pairs a coding agent's cloud sandbox this way.
+
 ## Turn a machine away
 
 On the box, list the paired machines and revoke one. It needs a new pairing code to connect again.
