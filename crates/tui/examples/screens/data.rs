@@ -885,6 +885,201 @@ pub fn boxes_pairing() -> Value {
     list
 }
 
+/// A connected box `host` reached `transport`, with `ports` ports of lane
+/// `acme@<lane>` from `first` on, all bound here, and `hostnames` routes,
+/// connected for `minutes`.
+fn connected_box(
+    host: &str,
+    transport: &str,
+    lane: u32,
+    first: u16,
+    ports: u16,
+    hostnames: u16,
+    minutes: u64,
+) -> Value {
+    let reference = format!("acme@{lane}");
+    let ports: Vec<Value> = (0..ports)
+        .map(|n| {
+            json!({"port": first + n, "lane": reference, "unit": format!("svc-{n}"),
+                   "kind": "service", "state": "bound", "addresses": ["127.0.0.1", "::1"],
+                   "conflicts": [], "relay": null, "last_error": null})
+        })
+        .collect();
+    let routes: Vec<Value> = (0..hostnames)
+        .map(|n| {
+            let name = format!("svc-{n}.acme{lane}.localhost");
+            json!({"host": name, "port": 0, "lane": reference, "unit": format!("svc-{n}"),
+                   "url": format!("https://{name}:8443"), "state": "ready"})
+        })
+        .collect();
+    let key = json!({"project": "acme", "lane": lane.to_string()});
+    json!({
+        "host": host, "state": "connected", "transport": transport, "address": host,
+        "connected_since_ms": NOW_MS - minutes * 60_000, "last_connected_ms": NOW_MS - minutes * 60_000,
+        "daemon_version": format!("devlanes {VERSION}"),
+        "ports": ports, "routes": routes, "skipped_lanes": [], "skipped_hosts": [], "syncs": [],
+        "warnings": [], "chosen_lanes": [],
+        "registry": {
+            "lanes": [{"key": key, "index": lane, "domain": format!("acme{lane}.localhost")}],
+            "units": [{"key": {"lane": key, "kind": "service", "name": "svc-0"}, "hidden": false,
+                       "state": "ready", "ports": [{"name": "default", "port": first}], "hosts": []}],
+        },
+        "box": {"version": VERSION, "https_port": 8443, "ports_range": format!("{first}-{}", first + 999)},
+        "suffixes": ["localhost"],
+    })
+}
+
+/// A box that is not connected: `state`, with `error` and the fields that
+/// state has.
+fn down_box(host: &str, transport: &str, state: &str, error: Option<&str>) -> Value {
+    json!({
+        "host": host, "state": state, "transport": transport, "address": host,
+        "error": error, "last_connected_ms": NOW_MS - 2 * 86_400_000,
+        "daemon_version": format!("devlanes {VERSION}"),
+        "ports": [], "routes": [], "skipped_lanes": [], "skipped_hosts": [], "syncs": [],
+        "warnings": [], "chosen_lanes": [], "suffixes": ["localhost"],
+    })
+}
+
+/// A direct path to `address` in `scope` with a round trip of `rtt_ms`, as
+/// `host.list` and `remote.clients` give it.
+fn direct(address: &str, scope: &str, rtt_ms: u64) -> Value {
+    json!({"kind": "direct", "address": address, "scope": scope, "relay": null, "rtt_ms": rtt_ms})
+}
+
+/// A relay path, as right after a network change.
+fn relayed() -> Value {
+    json!({"kind": "relay", "address": null, "scope": null, "relay": "relay1.example.invalid", "rtt_ms": null})
+}
+
+/// `host.list` with one box: a Mac under a 25-character name, paired peer
+/// to peer on the local network, mirroring one lane with 73 ports and 56
+/// hostnames.
+pub fn boxes_one_box() -> Value {
+    let mut mac = connected_box("acme-studio-macbook-local", "p2p", 5, 25_000, 73, 56, 14);
+    mac["address"] = json!("p2p:5e6f7a8b");
+    mac["path"] = direct("192.168.1.20:41641", "local_network", 3);
+    mac["ping_ms"] = json!(3);
+    json!({"items": [mac], "yielded_local_lanes": [], "truncated": false, "next_cursor": null})
+}
+
+/// `host.list` with a box of each kind and state, in the daemon's order (by
+/// name): a throwaway box paired peer to peer that is away, a box reached
+/// by a command that failed, an SSH box that needs a sign-in, an SSH box
+/// with a ping, a box on a relay path, and one direct over the internet.
+pub fn boxes_mixed() -> Value {
+    let mut throwaway = down_box("ci-7f3a", "p2p", "reconnecting", None);
+    throwaway["ephemeral"] = json!(true);
+    throwaway["address"] = json!("p2p:0b9e44d1");
+    throwaway["retry_in_ms"] = json!(100_000);
+    throwaway["ports"] = connected_box("ci-7f3a", "p2p", 6, 26_000, 4, 0, 1)["ports"].clone();
+    let devbox = down_box(
+        "devbox",
+        "command",
+        "failed",
+        Some(
+            "the command for devbox exited with status 1: Error response from daemon: container devbox is not running",
+        ),
+    );
+    let mut gpu = down_box(
+        "gpu",
+        "ssh",
+        "needs_auth",
+        Some("ssh to gpu failed (255): Permission denied (publickey)."),
+    );
+    gpu["fix"] = json!("devlanes remote connect gpu");
+    let mut hetzner = connected_box("hetzner", "ssh", 4, 24_000, 5, 3, 134);
+    hetzner["ping_ms"] = json!(12);
+    let mut nas = connected_box("nas", "p2p", 7, 27_000, 2, 2, 40);
+    nas["address"] = json!("p2p:7c41e0a9");
+    nas["path"] = relayed();
+    nas["ping_ms"] = json!(88);
+    let mut studio = connected_box("studio", "p2p", 8, 28_000, 6, 2, 192);
+    studio["address"] = json!("p2p:1a2b3c4d");
+    studio["path"] = direct("203.0.113.9:41641", "public", 41);
+    studio["ping_ms"] = json!(43);
+    json!({"items": [throwaway, devbox, gpu, hetzner, nas, studio],
+           "yielded_local_lanes": [], "truncated": false, "next_cursor": null})
+}
+
+/// [`boxes_mixed`] as a daemon that does not measure connections sends
+/// it: without `path` and `ping_ms`.
+pub fn boxes_no_path_data() -> Value {
+    let mut list = boxes_mixed();
+    for item in list["items"].as_array_mut().into_iter().flatten() {
+        if let Some(item) = item.as_object_mut() {
+            item.remove("path");
+            item.remove("ping_ms");
+        }
+    }
+    list
+}
+
+/// [`boxes`] with a ping for `hetzner` and two of its ports held here by
+/// programs.
+pub fn boxes_port_problem() -> Value {
+    let mut list = boxes();
+    let hetzner = list["items"]
+        .as_array_mut()
+        .and_then(|items| items.iter_mut().find(|item| item["host"] == "hetzner"));
+    if let Some(hetzner) = hetzner {
+        hetzner["ping_ms"] = json!(12);
+        if let Some(ports) = hetzner["ports"].as_array_mut() {
+            ports.push(json!({
+                "port": 24_103, "lane": "acme@4", "unit": "api-admin", "kind": "service",
+                "state": "in_use", "addresses": [], "relay": null, "last_error": null,
+                "conflicts": [{"address": "127.0.0.1", "pid": 812, "box": null,
+                               "holder": "postgres (pid 812)",
+                               "message": "port 24103 is not mirrored because postgres (pid 812) uses it here"}],
+            }));
+        }
+        let warnings = hetzner["warnings"].as_array_mut();
+        if let Some(warnings) = warnings {
+            warnings.push(json!(
+                "port 24101 is not mirrored because node (pid 9131) uses it here"
+            ));
+            warnings.push(json!(
+                "port 24103 is not mirrored because postgres (pid 812) uses it here"
+            ));
+        }
+    }
+    list
+}
+
+/// `remote.clients` with three clients connected here: a laptop peer to
+/// peer on the local network, a phone peer to peer on a relay path and a
+/// desktop over SSH.
+pub fn clients_this_machine() -> Value {
+    let connection = |address: Value, path: Value| {
+        json!({"address": address, "since_ms": NOW_MS - 1_500_000, "version": VERSION,
+               "mirror": {"ports": 6, "bound": 6, "skipped_lanes": 0}, "path": path})
+    };
+    let mut ssh = connection(json!("203.0.113.24"), Value::Null);
+    if let Some(ssh) = ssh.as_object_mut() {
+        ssh.remove("path");
+    }
+    json!({
+        "now_ms": NOW_MS,
+        "require_pairing": true,
+        "allow_connections": true,
+        "items": [
+            {"id": "dl_cid_3f2a9c1e5b7d40a8c6e2f1b9d3a7c5e0b8f4d2a6c1e9b7d5f3a0c8e6b4d2f1a9",
+             "name": "laptop", "paired": true, "pairings": 1, "transport": "p2p", "key": "1a2b3c4d",
+             "paired_at_ms": NOW_MS - 604_800_000, "last_seen_ms": NOW_MS,
+             "connections": [connection(json!("192.168.1.30"),
+                                        direct("192.168.1.30:52011", "local_network", 2))]},
+            {"id": "dl_cid_0b9e44d1c7a35f2e8a6d0c1b9f4e7a2d3c5b8e1f0a9d6c4b2e7f3a1d5c8b0e9f",
+             "name": "phone-hotspot", "paired": true, "pairings": 1, "transport": "p2p", "key": "9f8e7d6c",
+             "paired_at_ms": NOW_MS - 7_200_000, "last_seen_ms": NOW_MS,
+             "connections": [connection(Value::Null, relayed())]},
+            {"id": "dl_cid_7c41e0a9b2d85f3c6e1a4d7b0c9f2e5a8d3b6c1f4e7a0d9c2b5e8f1a4d7c0b3e",
+             "name": "desktop", "paired": true, "pairings": 1,
+             "paired_at_ms": NOW_MS - 1_209_600_000, "last_seen_ms": NOW_MS,
+             "connections": [ssh]},
+        ],
+    })
+}
+
 /// `remote.clients` with nobody paired or connected, pairing required.
 pub fn no_clients() -> Value {
     json!({"items": [], "now_ms": NOW_MS, "require_pairing": true, "allow_connections": true})

@@ -53,7 +53,7 @@ fn screens_are_current() -> Result<(), Box<dyn Error>> {
 /// The dialogs and views the remote work draws: the title in the border of
 /// the scene's dialog when it has one, and text that must show at every
 /// size.
-const SWEPT: [(&str, Option<&str>, Option<&str>); 18] = [
+const SWEPT: [(&str, Option<&str>, Option<&str>); 23] = [
     ("dialog-pair", Some("pairing code"), None),
     ("dialog-pair-short", Some("pairing code"), None),
     ("dialog-pair-long", Some("pairing code"), None),
@@ -73,6 +73,12 @@ const SWEPT: [(&str, Option<&str>, Option<&str>); 18] = [
     ("box-refused", None, None),
     ("lanes-remote-project", None, None),
     ("boxes", None, None),
+    // The selected box's name shows in its row or its detail at any size.
+    ("boxes-one-box", None, Some("acme-studio")),
+    ("boxes-mixed", None, Some("studio")),
+    ("boxes-no-path-data", None, Some("studio")),
+    ("boxes-this-machine", None, Some("laptop")),
+    ("boxes-port-problem", None, Some("hetzner")),
 ];
 
 /// Narrow to very wide, short to tall, from the smallest size the TUI draws.
@@ -152,6 +158,52 @@ fn misplaced(buffer: &Buffer, title: Option<&str>, shows: Option<&str>) -> Optio
         ));
     }
     None
+}
+
+/// At 80 columns a long box name gives up its cells before a path is cut,
+/// so each path keeps the latency at its end: with the longest name a box
+/// can have, with a 25-character name, and with the longest name on a
+/// throwaway box, whose name is cut before its mark.
+#[test]
+fn long_box_names_leave_the_paths_whole_at_80_columns() -> Result<(), Box<dyn Error>> {
+    let paths = [
+        "direct · internet · 41 ms",
+        "relay · finding a direct path",
+        "ping 12 ms",
+    ];
+    let longest = "acme-gpu-builder-eu-west-1-a-very-long-box-name-for-the-screens";
+    for (name, throwaway) in [
+        (longest, false),
+        ("acme-studio-macbook-local", false),
+        (longest, true),
+    ] {
+        let mut boxes = data::boxes_mixed();
+        for item in boxes["items"].as_array_mut().into_iter().flatten() {
+            if item["host"] == "studio" {
+                item["host"] = serde_json::json!(name);
+                item["ephemeral"] = serde_json::json!(throwaway);
+            }
+        }
+        let mut app = scenes::scene_at("boxes-mixed", 80, 24).ok_or("no scene")?;
+        app.update(Msg::Boxes(Ok(boxes)));
+        let buffer = scenes::render(&app)?;
+        let text: Vec<String> = (0..buffer.area.height)
+            .map(|y| cells(&buffer, y).concat())
+            .collect();
+        for path in paths {
+            assert!(
+                text.iter().any(|row| row.contains(path)),
+                "{name}: {path:?} is cut:\n{}",
+                text.join("\n")
+            );
+        }
+        // `ci-7f3a (throwaway)` fits whole; only the long name is cut.
+        let marked = text
+            .iter()
+            .any(|row| row.contains("acme-") && row.contains("… (throwaway)"));
+        assert_eq!(marked, throwaway, "{name}:\n{}", text.join("\n"));
+    }
+    Ok(())
 }
 
 /// Every dialog and view of the remote work is placed from the terminal's

@@ -859,6 +859,50 @@ fn scenes() -> Vec<Scene> {
             },
         },
         Scene {
+            name: "boxes-one-box",
+            what: "the boxes view with one box paired peer to peer on the local network, selected: the path with its address, the latency and what it mirrors",
+            setup: |f| {
+                f.show_boxes(data::boxes_one_box());
+                f.shifted('B');
+            },
+        },
+        Scene {
+            name: "boxes-mixed",
+            what: "the boxes view with a box of each kind and state: a direct path over the internet, a relay path, a throwaway box that is away, SSH with a ping, SSH needing a sign-in, a failed command; studio selected (G)",
+            setup: |f| {
+                f.show_boxes(data::boxes_mixed());
+                f.shifted('B');
+                f.key(KeyCode::Char('G'));
+            },
+        },
+        Scene {
+            name: "boxes-no-path-data",
+            what: "the boxes of boxes-mixed from a daemon that sends no path and no ping: the table has no path column",
+            setup: |f| {
+                f.show_boxes(data::boxes_no_path_data());
+                f.shifted('B');
+                f.key(KeyCode::Char('G'));
+            },
+        },
+        Scene {
+            name: "boxes-this-machine",
+            what: "this machine with three clients connected: peer to peer on the local network, peer to peer on a relay path, over SSH; laptop selected",
+            setup: |f| {
+                f.clients = data::clients_this_machine();
+                f.show_boxes(data::boxes_one_box());
+                f.shifted('B');
+                f.key(KeyCode::Char('j'));
+            },
+        },
+        Scene {
+            name: "boxes-port-problem",
+            what: "hetzner selected with two ports a program here uses: each port and its holder, then the box's proxy port and port range",
+            setup: |f| {
+                f.show_boxes(data::boxes_port_problem());
+                f.shifted('B');
+            },
+        },
+        Scene {
             name: "dialog-forget",
             what: "f on studio, paired peer to peer: asks before forgetting it",
             setup: |f| {

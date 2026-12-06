@@ -1207,7 +1207,7 @@ pub struct BoxesView {
     /// The selected row of that box's `skipped_lanes`, `None` while the box
     /// itself is selected.
     pub lane: Option<usize>,
-    /// Each box's block in the last frame, with its index, for clicks.
+    /// Each box's table row in the last frame, with its index, for clicks.
     pub host_blocks: RefCell<Vec<(Rect, usize)>>,
     /// The boxes' and the clients' boxes in the last frame, borders included.
     pub hosts_box: std::cell::Cell<Rect>,
@@ -4451,8 +4451,8 @@ impl App {
         match key.code {
             KeyCode::Char('j') | KeyCode::Down => self.move_box_selection(1),
             KeyCode::Char('k') | KeyCode::Up => self.move_box_selection(-1),
-            KeyCode::PageDown => self.move_box_selection(self.box_page()),
-            KeyCode::PageUp => self.move_box_selection(-self.box_page()),
+            KeyCode::PageDown => self.move_box_selection(self.box_page(true)),
+            KeyCode::PageUp => self.move_box_selection(-self.box_page(false)),
             KeyCode::Char('g') | KeyCode::Home => self.move_box_selection(isize::MIN),
             KeyCode::Char('G') | KeyCode::End => self.move_box_selection(isize::MAX),
             KeyCode::Enter if self.boxes.selected_skipped().is_some() => self.box_use_lane(effects),
@@ -4487,14 +4487,42 @@ impl App {
         self.use_lane(&reference, effects);
     }
 
-    /// How many rows PageUp and PageDown move: the boxes or the clients the
-    /// last frame showed of the list the selection is in.
-    fn box_page(&self) -> isize {
+    /// How many selection rows PageDown (`down`) or PageUp moves: as many
+    /// boxes as the last frame's table showed, stepping over their skipped
+    /// lanes, or as many clients as it showed.
+    fn box_page(&self, down: bool) -> isize {
         let shown = match self.boxes.part {
             BoxPart::Hosts => self.boxes.host_blocks.borrow().len(),
             BoxPart::Clients => usize::from(self.boxes.clients_rows.get().0.height),
+        }
+        .max(1);
+        let rows = match self.boxes.part {
+            BoxPart::Hosts => {
+                // A box is one row, and each of its skipped lanes one more.
+                let rows_of = |index: usize| {
+                    1 + self
+                        .boxes
+                        .hosts
+                        .get(index)
+                        .map_or(0, |host| host.skipped_lanes.len())
+                };
+                let host = self.boxes.host;
+                let into_box = self.boxes.lane.map_or(0, |lane| lane + 1);
+                if down {
+                    (host..host + shown)
+                        .map(rows_of)
+                        .sum::<usize>()
+                        .saturating_sub(into_box)
+                } else {
+                    into_box
+                        + (host.saturating_sub(shown)..host)
+                            .map(rows_of)
+                            .sum::<usize>()
+                }
+            }
+            BoxPart::Clients => shown,
         };
-        isize::try_from(shown.max(1)).unwrap_or(1)
+        isize::try_from(rows.max(1)).unwrap_or(1)
     }
 
     /// Moves the boxes view's selection by `delta` rows over each box and its

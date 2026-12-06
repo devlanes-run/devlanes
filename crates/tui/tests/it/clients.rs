@@ -159,8 +159,8 @@ async fn this_machine_lists_paired_and_connected_clients() -> TestResult {
         "2 connected · 2 paired",
         "desktop  dl_cid_7c41e0a9",
         "last seen 3d ago",
-        "laptop   dl_cid_3f2a9c1e  203.0.113.24  connected for 2h 14m  2 pairings  mirrors 5 of 6 ports, 1 lane skipped",
-        "tablet   dl_cid_e5d8a1c4  198.51.100.7  connected for 5m      not paired",
+        "laptop   dl_cid_3f2a9c1e  ssh  203.0.113.24  connected for 2h 14m  2 pairings  5 of 6 ports · 1 lane skipped",
+        "tablet   dl_cid_e5d8a1c4  ssh  198.51.100.7  connected for 5m      not paired",
         "no boxes yet",
     ] {
         assert!(text.contains(expected), "missing {expected:?}:\n{text}");
@@ -204,7 +204,8 @@ async fn this_machine_at_80x24() -> TestResult {
 }
 
 /// At 58 columns the pairing and then the id go too, so a client with two
-/// connections still shows its name and how long it has been connected.
+/// connections still shows its name, how it connects and how long it has
+/// been connected.
 #[tokio::test]
 async fn this_machine_at_58_columns_drops_the_pairing_and_the_id() -> TestResult {
     let mut twice = laptop();
@@ -216,11 +217,11 @@ async fn this_machine_at_58_columns_drops_the_pairing_and_the_id() -> TestResult
     assert_clean(&buffer, "clients at 58 columns");
     let text = screen(&buffer);
     assert!(
-        text.contains("laptop   connected for 2h 14m (2 connections)"),
+        text.contains("laptop   ssh  connected for 2h 14m (2 connections)"),
         "{text}"
     );
-    assert!(text.contains("desktop  last seen 3d ago"), "{text}");
-    for gone in ["dl_cid_", "pairings", "not paired", "mirrors"] {
+    assert!(text.contains("desktop       last seen 3d ago"), "{text}");
+    for gone in ["dl_cid_", "pairings", "not paired", "lane skipped"] {
         assert!(!text.contains(gone), "{gone:?} should be dropped:\n{text}");
     }
     Ok(())
@@ -440,14 +441,14 @@ async fn pages_move_through_the_clients() -> TestResult {
 #[tokio::test]
 async fn pages_on_the_boxes_move_by_the_boxes_shown() -> TestResult {
     let mut app = with_clients(120, 40, clients(true)).await?;
-    let hosts: Vec<Value> = (0..12)
+    let hosts: Vec<Value> = (0..40)
         .map(|n| json!({"host": format!("box-{n:02}"), "state": "connected", "transport": "ssh"}))
         .collect();
     app.update(Msg::Boxes(Ok(json!({"items": hosts}))));
     app.update(key(KeyCode::Char('g')));
     render(&app)?;
     let shown = app.boxes.host_blocks.borrow().len();
-    assert!((2..12).contains(&shown), "some boxes in view: {shown}");
+    assert!((2..40).contains(&shown), "some boxes in view: {shown}");
     app.update(key(KeyCode::PageDown));
     assert_eq!(app.boxes.host, shown, "{:?}", app.boxes.part);
     app.update(key(KeyCode::PageUp));
