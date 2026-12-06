@@ -433,7 +433,7 @@ fn unsaved(f: &mut Fake) {
     f.key(KeyCode::Enter);
     f.key(KeyCode::Right);
     f.key(KeyCode::Enter);
-    f.key(KeyCode::Char('4'));
+    f.key(KeyCode::Char('5'));
     option(f, "history.retention");
     f.key(KeyCode::Enter);
     f.send(Msg::Key(KeyEvent::new(
@@ -442,6 +442,16 @@ fn unsaved(f: &mut Fake) {
     )));
     f.type_text("21d");
     f.key(KeyCode::Enter);
+}
+
+/// `remote.clients.changed`, as the daemon sends it once a client paired or
+/// connected.
+fn clients_changed(f: &mut Fake) {
+    f.send(Msg::Event(Event {
+        seq: 1,
+        event: devlanes_proto::remote::CLIENTS_EVENT.into(),
+        data: json!({}),
+    }));
 }
 
 /// The daemon's lanes after a quiet stretch: `acme@0` frozen, `acme@1` throttled.
@@ -770,6 +780,14 @@ fn scenes() -> Vec<Scene> {
             },
         },
         Scene {
+            name: "lanes-remote-project",
+            what: "wiki runs only on hetzner, so its tab carries the remote mark; acme has lanes here and on hetzner and carries none",
+            setup: |f| {
+                f.show_boxes(data::boxes_remote_project());
+                f.lane("wiki@0 @hetzner");
+            },
+        },
+        Scene {
             name: "boxes",
             what: "the boxes view (B): link state, errors and fixes, box info, proxy port, skipped lanes and hostnames, syncs, warnings; this machine's clients below; hetzner selected, so enter disconnects",
             setup: |f| {
@@ -1058,6 +1076,26 @@ fn scenes() -> Vec<Scene> {
                 f.shifted('B');
                 f.key(KeyCode::Char('p'));
                 f.send(Msg::Tick);
+            },
+        },
+        Scene {
+            name: "dialog-pair-paired",
+            what: "the pairing modal once studio paired with its pairing code: it says so, enter closes",
+            setup: |f| {
+                f.shifted('B');
+                f.key(KeyCode::Char('p'));
+                f.clients = data::clients_just_paired(false);
+                clients_changed(f);
+            },
+        },
+        Scene {
+            name: "dialog-pair-connected",
+            what: "the pairing modal once studio paired with its pairing code and connected",
+            setup: |f| {
+                f.shifted('B');
+                f.key(KeyCode::Char('p'));
+                f.clients = data::clients_just_paired(true);
+                clients_changed(f);
             },
         },
         Scene {
@@ -1372,7 +1410,7 @@ fn scenes() -> Vec<Scene> {
         },
         Scene {
             name: "dialog-revoke-unpaired",
-            what: "revoking laptop with remote.require_pairing false: it can reconnect without a code",
+            what: "revoking laptop with remote.require_pairing false: it can connect again without a code",
             setup: |f| {
                 f.clients = data::clients_unpaired();
                 f.shifted('B');
@@ -1569,7 +1607,7 @@ fn scenes() -> Vec<Scene> {
             what: "remote.relays typed as a list the config refuses: the relay that is not an http or https URL, in the config's words",
             setup: |f| {
                 options(f);
-                f.key(KeyCode::Tab);
+                f.key(KeyCode::Char('3'));
                 option(f, "remote.relays");
                 f.key(KeyCode::Enter);
                 f.send(Msg::Key(KeyEvent::new(
@@ -1578,6 +1616,14 @@ fn scenes() -> Vec<Scene> {
                 )));
                 f.type_text("https://relay.example.invalid, ftp://relay.example.invalid");
                 f.key(KeyCode::Enter);
+            },
+        },
+        Scene {
+            name: "options-remote",
+            what: "the remote tab of options (3): the remote.* keys, which connect boxes and pair machines",
+            setup: |f| {
+                options(f);
+                f.key(KeyCode::Char('3'));
             },
         },
         Scene {
@@ -1613,10 +1659,10 @@ fn scenes() -> Vec<Scene> {
         },
         Scene {
             name: "options-editing",
-            what: "typing a duration on the storage tab (4, Enter)",
+            what: "typing a duration on the storage tab (5, Enter)",
             setup: |f| {
                 options(f);
-                f.key(KeyCode::Char('4'));
+                f.key(KeyCode::Char('5'));
                 option(f, "history.retention");
                 f.key(KeyCode::Enter);
                 f.key(KeyCode::Backspace);
@@ -1656,14 +1702,27 @@ impl Shot {
     }
 }
 
+/// Scene `name` reached on a terminal of `width` x `height`; `None` for a
+/// name no scene has.
+pub fn scene_at(name: &str, width: u16, height: u16) -> Option<App> {
+    let scene = scenes().into_iter().find(|scene| scene.name == name)?;
+    let mut fake = Fake::new(width, height);
+    (scene.setup)(&mut fake);
+    Some(fake.app)
+}
+
 /// Every state at every size, in review order.
 pub fn shots() -> Vec<Shot> {
     let mut shots = Vec::new();
     for scene in scenes() {
         for (width, height) in SIZES {
-            let mut fake = Fake::new(width, height);
-            (scene.setup)(&mut fake);
-            shots.push(Shot::new(scene.name, scene.what, fake));
+            let app = scene_at(scene.name, width, height).expect("the scene exists");
+            shots.push(Shot {
+                scene: scene.name,
+                what: scene.what,
+                base: format!("{}-{width}x{height}", scene.name),
+                app,
+            });
         }
     }
     // The Esc menu falls back to the plain word when the banner does not fit.

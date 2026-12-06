@@ -21,7 +21,7 @@
 │   ◉ wrk-billing                              ││ 2026-10-21T10:42:31Z INFO job done queue=default id=job_8133 took=209ms                                                                              │
 │   ◉ wrk-index                                ││                                                                                                                                                      │
 │   ◉ wrk-thumbs                               ││                                                                                                                                                      │
-│   ✕ wrk-export               failed · exit 1 ││                  ┌────────────────────────────────────────────────────────────────┐                                                                  │
+│   ✕ wrk-export               failed · exit 1 ││                  ┌ setup ─────────────────────────────────────────────────────────┐                                                                  │
 │   ◉ wrk-cron                                 ││                  │ Set up HTTPS and hostnames?                                    │                                                                  │
 │   ◉ wrk-webhooks                             ││                  │                                                                │                                                                  │
 │   ◉ wrk-ledger                               ││                  │ HTTPS: the devlanes CA is not trusted, so browsers warn on     │                                                                  │

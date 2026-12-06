@@ -703,16 +703,32 @@ fn project_tabs(app: &App) -> Vec<(String, Vec<Span<'static>>)> {
             } else {
                 String::new()
             };
+            // A project that runs only on boxes; one with a lane here too
+            // gets no mark.
+            let remote =
+                !lanes.is_empty() && lanes.iter().all(|l| app.lane_box(&l.reference).is_some());
+            let mark = if remote {
+                format!(" {}", theme.glyph(Glyph::Remote))
+            } else {
+                String::new()
+            };
             // The active tab is one yellow block; the others' names take the
             // color of their worst lane.
             let spans = if single {
-                vec![Span::styled(
-                    format!(" {}{glyph} ", clean(name)),
-                    Style::new().add_modifier(Modifier::BOLD),
-                )]
+                vec![
+                    Span::styled(
+                        format!(" {}", clean(name)),
+                        Style::new().add_modifier(Modifier::BOLD),
+                    ),
+                    Span::styled(mark, theme.quiet()),
+                    Span::styled(
+                        format!("{glyph} "),
+                        Style::new().add_modifier(Modifier::BOLD),
+                    ),
+                ]
             } else if active {
                 vec![Span::styled(
-                    format!(" {number}{} {glyph}", clean(name)),
+                    format!(" {number}{}{mark} {glyph}", clean(name)),
                     theme.tab(),
                 )]
             } else {
@@ -720,6 +736,7 @@ fn project_tabs(app: &App) -> Vec<(String, Vec<Span<'static>>)> {
                     Span::raw(" "),
                     Span::styled(number, theme.quiet()),
                     Span::styled(clean(name), state_style(theme, tone)),
+                    Span::styled(mark, theme.quiet()),
                     Span::raw(format!(" {glyph}")),
                 ]
             };
@@ -1523,8 +1540,8 @@ fn lane_hints(app: &App, lane: &LaneSummary) -> Vec<Hint> {
     let ch = KeyCode::Char;
     let filter = ("/", "filter", ch('/'));
     let switch = ("[ ]", "switch lane", ch(']'));
-    // A box lane is read-only: what helps here, and the footer's note says
-    // where the rest happens.
+    // A box lane is read-only: what helps here. The pane says where the
+    // rest happens.
     if app.box_lane(&lane.reference).is_some() {
         return match app.selected_id() {
             Some(RowId::Section(_) | RowId::Group(..)) => {
@@ -1741,17 +1758,6 @@ fn render_footer(app: &App, frame: &mut Frame, area: Rect) {
     for hint in shown {
         record(&mut left, &mut x, hint);
     }
-    // On a box lane, where its start, stop and logs are, in what is left.
-    if !typing && !copying && !unavailable {
-        let room = budget.saturating_sub(used);
-        // The longest form that fits with the three spaces hints keep apart.
-        if let Some(note) = box_note(app)
-            .into_iter()
-            .find(|note| text::width(note) + 3 <= room)
-        {
-            left.push(Span::styled(note, theme.quiet()));
-        }
-    }
     let mut right = Vec::new();
     let mut rx = area.right().saturating_sub(fixed_width as u16);
     for hint in fixed.iter().copied() {
@@ -1765,26 +1771,6 @@ fn render_footer(app: &App, frame: &mut Frame, area: Rect) {
         last.content = last.content.trim_end().to_owned().into();
     }
     frame.render_widget(Paragraph::new(spread(left, right, width)), area);
-}
-
-/// The footer's note on a box lane, longest first for the room there is:
-/// `read-only: manage it on hetzner (ssh hetzner)` (the ssh part only over
-/// ssh), `read-only: manage it on hetzner`, `read-only`. Empty elsewhere.
-fn box_note(app: &App) -> Vec<String> {
-    let Some(lane) = app.selected_lane().filter(|_| app.view == View::Project) else {
-        return Vec::new();
-    };
-    let Some((host, _)) = app.box_lane(&lane.reference) else {
-        return Vec::new();
-    };
-    let name = clean(&host.host);
-    let short = format!("read-only: manage it on {name}");
-    let mut notes = Vec::new();
-    if host.over_ssh() {
-        notes.push(format!("{short} (ssh {name})"));
-    }
-    notes.extend([short, "read-only".to_owned()]);
-    notes
 }
 
 /// The failed action on `target`, if any.

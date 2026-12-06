@@ -15,25 +15,25 @@
 │   ● web-app                                  ││ 2026-10-21T10:41:49Z INFO job done queue=default id=job_8127 took=131ms                                                                              │
 │   ● web-admin                                ││ 2026-10-21T10:41:56Z INFO job done queue=default id=job_8128 took=144ms                                                                              │
 │   ● web-docs                              ┌ options ──────────────────────────────────────────────────────────────────────────── ~/.devlanes/config.yaml ┐                                           │
-│   · web-storybook                         │ 1 general   2 network   3 startup   4 storage                                                                │                                           │
+│   · web-storybook                         │ 1 general   2 network   3 remote   4 startup   5 storage                                                     │                                           │
 │   ● web-landing                           │ ──────────────────────────────────────────────────────────────────────────────────────────────────────────── │                                           │
-│   ◉ wrk-email                             │   proxy.https_port                      8443│ ✕ ftp://relay.example.invalid is not an http or https URL,     │                                           │
-│   ◉ wrk-billing                           │   proxy.http_port                       8080│ such as https://relay.example.invalid                          │                                           │
-│   ◉ wrk-index                             │   proxy.lan                            false│                                                                │                                           │
-│   ◉ wrk-thumbs                            │   proxy.via                             true│ remote.relays                                                  │                                           │
-│   ✕ wrk-export               failed · exit│   proxy.server_timing                   true│ Relays for peer-to-peer connections. A relay helps two         │                                           │
-│   ◉ wrk-cron                              │   hostnames.resolver               localhost│ machines find each other and open a direct connection.         │                                           │
-│   ◉ wrk-webhooks                          │   hostnames.hosts_file               default│ devlanes does not keep a connection going through it. Defaults │                                           │
-│   ◉ wrk-ledger                            │   hostnames.tld                      default│ to `https://relay1.devlanes.run` and                           │                                           │
-│   ● stub-stripe                           │   ports.range                    20000-32767│ `https://relay2.devlanes.run`. The daemon contacts only these  │                                           │
-│   ● stub-s3                               │   tls.ca                            devlanes│ relays. A box writes the one it uses into its pairing codes. A │                                           │
-│   ◆ stub-twilio         orphaned · pid 482│   tls.trust                             none│ box on a relay that is not in this list is reached only at the │                                           │
-│   ● stub-sendgrid                         │   remote.allow_connections              true│ addresses in its pairing code, so to reach a box on your own   │                                           │
-│   ● stub-segment                          │   remote.start_daemon                   true│ relay, list that relay here too. Up to 8 entries, each an      │                                           │
-│   ● stub-auth0                            │   remote.require_pairing                true│ `http` or `https` URL of at most 200 bytes with no user name,  │                                           │
-│   ● proxy-edge                            │ ▌ remote.relays              ample.invalid▏ │ password, query or fragment. An empty list turns off relays    │                                           │
-│   ● docs-search                           │   remote.port_mapping                   true│ and the lookup of boxes by key in n0's DNS (`dns.iroh.link`).  │                                           │
-│   ● ml-ranker                             │   remote.forget_throwaway…                1h│ Boxes are then reached only at the addresses in their pairing  │                                           │
+│   ◉ wrk-email                             │   remote.allow_connections              true│ ✕ ftp://relay.example.invalid is not an http or https URL,     │                                           │
+│   ◉ wrk-billing                           │   remote.start_daemon                   true│ such as https://relay.example.invalid                          │                                           │
+│   ◉ wrk-index                             │   remote.require_pairing                true│                                                                │                                           │
+│   ◉ wrk-thumbs                            │ ▌ remote.relays         ay.example.invalid▏ │ remote.relays                                                  │                                           │
+│   ✕ wrk-export               failed · exit│   remote.port_mapping                   true│ Relays for peer-to-peer connections. A relay helps two         │                                           │
+│   ◉ wrk-cron                              │   remote.forget_throwaway_after           1h│ machines find each other and open a direct connection.         │                                           │
+│   ◉ wrk-webhooks                          │                                             │ devlanes does not keep a connection going through it. Defaults │                                           │
+│   ◉ wrk-ledger                            │                                             │ to `https://relay1.devlanes.run` and                           │                                           │
+│   ● stub-stripe                           │                                             │ `https://relay2.devlanes.run`. The daemon contacts only these  │                                           │
+│   ● stub-s3                               │                                             │ relays. A box writes the one it uses into its pairing codes. A │                                           │
+│   ◆ stub-twilio         orphaned · pid 482│                                             │ box on a relay that is not in this list is reached only at the │                                           │
+│   ● stub-sendgrid                         │                                             │ addresses in its pairing code, so to reach a box on your own   │                                           │
+│   ● stub-segment                          │                                             │ relay, list that relay here too. Up to 8 entries, each an      │                                           │
+│   ● stub-auth0                            │                                             │ `http` or `https` URL of at most 200 bytes with no user name,  │                                           │
+│   ● proxy-edge                            │                                             │ password, query or fragment. An empty list turns off relays    │                                           │
+│   ● docs-search                           │                                             │ and the lookup of boxes by key in n0's DNS (`dns.iroh.link`).  │                                           │
+│   ● ml-ranker                             │                                             │ Boxes are then reached only at the addresses in their pairing  │                                           │
 │   ⠋ ml-embed                        starti│                                             │ code, such as on the same network. Applies when the daemon     │                                           │
 │   ● cache-warm                            │                                             │ starts.                                                        │                                           │
 │                                           │                                             │ Separate the relays with commas. Type none for no relay. Boxes │                                           │
@@ -77,25 +77,25 @@
 14: 0 darkgray, 4-12 green, 47-48 darkgray, 50-69 dim, 71-74 color2, 199 darkgray
 15: 0 darkgray, 4-14 green, 47-48 darkgray, 50-69 dim, 71-74 color2, 199 darkgray
 16: 0 darkgray, 4-13 green, 44-129 bold yellow, 130-154 bold dim yellow, 155 bold yellow, 199 darkgray
-17: 0 darkgray, 4-5 dim, 6-18 dim green, 44 bold yellow, 46-47 dim, 58-59 dim, 60-66 bold underlined yellow, 70-71 dim, 82-83 dim, 155 bold yellow, 199 darkgray
+17: 0 darkgray, 4-5 dim, 6-18 dim green, 44 bold yellow, 46-47 dim, 58-59 dim, 70-71 dim, 72-77 bold underlined yellow, 81-82 dim, 93-94 dim, 155 bold yellow, 199 darkgray
 18: 0 darkgray, 4-16 green, 44 bold yellow, 46-153 darkgray, 155 bold yellow, 199 darkgray
-19: 0 darkgray, 4-5 green, 6-14 magenta, 44 bold yellow, 46 bold yellow, 90 darkgray, 92-149 red, 155 bold yellow, 199 darkgray
-20: 0 darkgray, 4-5 green, 6-16 magenta, 44 bold yellow, 46 bold yellow, 90 darkgray, 92-128 red, 155 bold yellow, 199 darkgray
-21: 0 darkgray, 4-5 green, 6-14 magenta, 44 bold yellow, 46 bold yellow, 85-89 dim, 90 darkgray, 155 bold yellow, 199 darkgray
-22: 0 darkgray, 4-5 green, 6-15 magenta, 44 bold yellow, 46 bold yellow, 86-89 dim, 90 darkgray, 92-104 bold, 155 bold yellow, 199 darkgray
+19: 0 darkgray, 4-5 green, 6-14 magenta, 44 bold yellow, 46 bold yellow, 86-89 dim, 90 darkgray, 92-149 red, 155 bold yellow, 199 darkgray
+20: 0 darkgray, 4-5 green, 6-16 magenta, 44 bold yellow, 46 bold yellow, 86-89 dim, 90 darkgray, 92-128 red, 155 bold yellow, 199 darkgray
+21: 0 darkgray, 4-5 green, 6-14 magenta, 44 bold yellow, 46 bold yellow, 86-89 dim, 90 darkgray, 155 bold yellow, 199 darkgray
+22: 0 darkgray, 4-5 green, 6-15 magenta, 44 bold yellow, 46 bold reversed yellow, 47-68 reversed, 69-89 bold yellow, 90 darkgray, 92-104 bold, 155 bold yellow, 199 darkgray
 23: 0 darkgray, 1-43 reversed, 44 bold yellow, 46 bold yellow, 86-89 dim, 90 darkgray, 155 bold yellow, 199 darkgray
-24: 0 darkgray, 4-5 green, 6-13 magenta, 44 bold yellow, 46 bold yellow, 81-89 dim, 90 darkgray, 155 bold yellow, 199 darkgray
-25: 0 darkgray, 4-5 green, 6-17 magenta, 44 bold yellow, 46 bold yellow, 83-89 dim, 90 darkgray, 155 bold yellow, 199 darkgray
-26: 0 darkgray, 4-5 green, 6-15 magenta, 44 bold yellow, 46 bold yellow, 83-89 dim, 90 darkgray, 155 bold yellow, 199 darkgray
-27: 0 darkgray, 4-5 green, 6-16 darkgray, 44 bold yellow, 46 bold yellow, 79-89 dim, 90 darkgray, 155 bold yellow, 199 darkgray
-28: 0 darkgray, 4-5 green, 6-12 darkgray, 44 bold yellow, 46 bold yellow, 82-89 dim, 90 darkgray, 155 bold yellow, 199 darkgray
-29: 0 darkgray, 4-5 yellow, 6-16 darkgray, 26-33 yellow, 34-43 dim, 44 bold yellow, 46 bold yellow, 86-89 dim, 90 darkgray, 155 bold yellow, 199 darkgray
-30: 0 darkgray, 4-5 green, 6-18 darkgray, 44 bold yellow, 46 bold yellow, 86-89 dim, 90 darkgray, 155 bold yellow, 199 darkgray
-31: 0 darkgray, 4-5 green, 6-17 darkgray, 44 bold yellow, 46 bold yellow, 86-89 dim, 90 darkgray, 155 bold yellow, 199 darkgray
-32: 0 darkgray, 4-5 green, 6-15 darkgray, 44 bold yellow, 46 bold yellow, 86-89 dim, 90 darkgray, 155 bold yellow, 199 darkgray
-33: 0 darkgray, 4-5 green, 6-15 cyan, 44 bold yellow, 46 bold reversed yellow, 47-73 reversed, 74-89 bold yellow, 90 darkgray, 155 bold yellow, 199 darkgray
-34: 0 darkgray, 4-5 green, 6-16 cyan, 44 bold yellow, 46 bold yellow, 86-89 dim, 90 darkgray, 155 bold yellow, 199 darkgray
-35: 0 darkgray, 4-14 green, 44 bold yellow, 46 bold yellow, 88-89 dim, 90 darkgray, 155 bold yellow, 199 darkgray
+24: 0 darkgray, 4-5 green, 6-13 magenta, 44 bold yellow, 46 bold yellow, 88-89 dim, 90 darkgray, 155 bold yellow, 199 darkgray
+25: 0 darkgray, 4-5 green, 6-17 magenta, 44 bold yellow, 90 darkgray, 155 bold yellow, 199 darkgray
+26: 0 darkgray, 4-5 green, 6-15 magenta, 44 bold yellow, 90 darkgray, 155 bold yellow, 199 darkgray
+27: 0 darkgray, 4-5 green, 6-16 darkgray, 44 bold yellow, 90 darkgray, 155 bold yellow, 199 darkgray
+28: 0 darkgray, 4-5 green, 6-12 darkgray, 44 bold yellow, 90 darkgray, 155 bold yellow, 199 darkgray
+29: 0 darkgray, 4-5 yellow, 6-16 darkgray, 26-33 yellow, 34-43 dim, 44 bold yellow, 90 darkgray, 155 bold yellow, 199 darkgray
+30: 0 darkgray, 4-5 green, 6-18 darkgray, 44 bold yellow, 90 darkgray, 155 bold yellow, 199 darkgray
+31: 0 darkgray, 4-5 green, 6-17 darkgray, 44 bold yellow, 90 darkgray, 155 bold yellow, 199 darkgray
+32: 0 darkgray, 4-5 green, 6-15 darkgray, 44 bold yellow, 90 darkgray, 155 bold yellow, 199 darkgray
+33: 0 darkgray, 4-5 green, 6-15 cyan, 44 bold yellow, 90 darkgray, 155 bold yellow, 199 darkgray
+34: 0 darkgray, 4-5 green, 6-16 cyan, 44 bold yellow, 90 darkgray, 155 bold yellow, 199 darkgray
+35: 0 darkgray, 4-14 green, 44 bold yellow, 90 darkgray, 155 bold yellow, 199 darkgray
 36: 0 darkgray, 6-13 green, 44 bold yellow, 90 darkgray, 155 bold yellow, 199 darkgray
 37: 0 darkgray, 4-5 green, 6-15 dim blue, 44 bold yellow, 90 darkgray, 155 bold yellow, 199 darkgray
 38: 0 darkgray, 44 bold yellow, 90 darkgray, 92-153 dim, 155 bold yellow, 199 darkgray

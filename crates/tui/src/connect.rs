@@ -1022,6 +1022,8 @@ pub struct Offer {
 pub struct OfferedP2pCode {
     pub text: P2pCodeText,
     pub valid_ms: u64,
+    /// When the daemon issued it, by the daemon's clock.
+    pub issued_at_ms: Option<u64>,
 }
 
 /// Why the modal shows no pairing code.
@@ -1049,6 +1051,8 @@ pub enum Short {
         code: String,
         valid_ms: u64,
         since: u64,
+        /// When the daemon issued it, by the daemon's clock.
+        issued_at_ms: Option<u64>,
     },
     /// Wrong short codes paused them for `wait_ms` from `since`.
     Paused {
@@ -1068,6 +1072,17 @@ pub struct PairDialog {
     pub generation: u64,
     /// When the last answer arrived, for [`PairDialog::too_soon`].
     pub answered_at: Option<web_time::Instant>,
+    /// The machine that paired with a code this modal showed, once
+    /// `remote.clients` lists it.
+    pub paired: Option<PairedClient>,
+}
+
+/// A machine that paired with a code the pairing modal showed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PairedClient {
+    pub name: String,
+    /// Whether a tunnel serves it now.
+    pub connected: bool,
 }
 
 /// How long `p` waits after an answer before it asks again. Each request
@@ -1082,6 +1097,14 @@ fn valid_ms(value: &Value) -> u64 {
         .get("valid_ms")
         .and_then(Value::as_u64)
         .unwrap_or(devlanes_proto::remote::PAIRING_CODE_TTL_MS)
+}
+
+/// When the code in `value` was issued, by the daemon's clock: its
+/// `expires_at_ms` less its `valid_ms`. `None` from a daemon that sends no
+/// expiry.
+fn issued_at_ms(value: &Value) -> Option<u64> {
+    let expires = value.get("expires_at_ms").and_then(Value::as_u64)?;
+    Some(expires.saturating_sub(valid_ms(value)))
 }
 
 /// Why there is no pairing code, from the error of the request.
@@ -1116,6 +1139,41 @@ impl PairDialog {
             age: 0,
             generation: 0,
             answered_at: None,
+            paired: None,
+        }
+    }
+
+    /// Takes `remote.clients`' answer while the modal is open: a client
+    /// paired since the pairing code shown was issued, peer to peer, or
+    /// since the short pairing code was, over SSH or through a command, is
+    /// the machine that used it. The newest such pairing wins.
+    pub fn saw_clients(&mut self, clients: &crate::clients::Clients) {
+        let PairState::Offer(offer) = &self.state else {
+            return;
+        };
+        let p2p_since = offer.p2p_code.as_ref().and_then(|code| code.issued_at_ms);
+        let short_since = match &offer.short {
+            Some(Short::Code { issued_at_ms, .. }) => *issued_at_ms,
+            _ => None,
+        };
+        let found = clients
+            .items
+            .iter()
+            .filter(|client| client.paired)
+            .filter(|client| {
+                let since = if client.transport.as_deref() == Some("p2p") {
+                    p2p_since
+                } else {
+                    short_since
+                };
+                matches!((client.paired_at_ms, since), (Some(at), Some(since)) if at >= since)
+            })
+            .max_by_key(|client| client.paired_at_ms);
+        if let Some(client) = found {
+            self.paired = Some(PairedClient {
+                name: text::clean(&client.name),
+                connected: client.connected(),
+            });
         }
     }
 
@@ -1152,6 +1210,7 @@ impl PairDialog {
                         p2p_code: Some(OfferedP2pCode {
                             text: P2pCodeText(text::clean(text)),
                             valid_ms: valid_ms(&value),
+                            issued_at_ms: issued_at_ms(&value),
                         }),
                         ..Offer::default()
                     },
@@ -1166,6 +1225,7 @@ impl PairDialog {
                                 code: text::clean(code),
                                 valid_ms: valid_ms(&value),
                                 since: 0,
+                                issued_at_ms: issued_at_ms(&value),
                             }),
                         ..Offer::default()
                     },
@@ -1232,6 +1292,7 @@ impl PairDialog {
                         code,
                         valid_ms,
                         since,
+                        ..
                     }),
                 ..
             }) if self.left_since(*valid_ms, *since) > 0 => Some(code),
@@ -1269,6 +1330,7 @@ impl PairDialog {
                     code: text::clean(code),
                     valid_ms: valid_ms(&value),
                     since,
+                    issued_at_ms: issued_at_ms(&value),
                 },
                 None => Short::Failed(Worded::local("the daemon sent no short pairing code")),
             },

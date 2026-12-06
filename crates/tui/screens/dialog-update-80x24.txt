@@ -3,7 +3,7 @@
 ┌ @0 · 34/38 up ───────────────┐┌ web-app  ready ────── watching · enter types ┐
 │   ● api-auth                 ││   VITE v6.0.3  ready in 412 ms               │
 │   ● api-users                ││                                              │
-│   ● ap┌─────────────────────────────────────────────────────────────┐ost/    │
+│   ● ap┌ update ─────────────────────────────────────────────────────┐ost/    │
 │   ● ap│ Update devlanes to 1.1.0?                                   │        │
 │   ● ap│                                                             │s/checko│
 │   ● ap│   Changed lanes.hosts_file to default to auto.              │        │

@@ -11,7 +11,7 @@
 │   ● api-catalog                              ││                                                                      │
 │   ● api-inventory                            ││                                                                      │
 │   ● api-notify                               ││                                                                      │
-│   ● api-reports           ┌─────────────────────────────────────────────────────────────┐                            │
+│   ● api-reports           ┌ update ─────────────────────────────────────────────────────┐                            │
 │   ● web-app               │ Update devlanes to 1.1.0?                                   │                            │
 │   ● web-admin             │                                                             │                            │
 │   ● web-docs              │   Changed lanes.hosts_file to default to auto.              │                            │

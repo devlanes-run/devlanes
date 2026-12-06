@@ -4,7 +4,7 @@ expression: draw(&app)?.backend()
 ---
 " devlanes  1 acme   2 shop   ✕ daemon connection failed: the daem…  M  D  Boxes "
 " lanes  1 main  2 feat/login  3 fix/cache               1-9 or [ ] switch lanes "
-"┌ @1 · 0/1 up ┌──────────────────────────────────────────────────┐─────────────┐"
+"┌ @1 · 0/1 up ┌ clean ───────────────────────────────────────────┐─────────────┐"
 "│ ▾ services  │ Clean feat/login (acme@1)?                       │ith its      │"
 "│   · api     │                                                  │s.           │"
 "│             │ It stops every unit in the lane, then:           │             │"
@@ -13,7 +13,7 @@ expression: draw(&app)?.backend()
 "│             │   frees its ports and setup records              │             │"
 "│             │ Files in /work/acme/feat/login stay as they are. │pped         │"
 "│             │                                                  │             │"
-"│             │ enter clean   esc cancel                         │             │"
+"│             │ y clean   n cancel                               │             │"
 "│             └──────────────────────────────────────────────────┘led · 1 star…│"
 "│                              ││ … z shows the rest                           │"
 "└──────────────────────────────┘└──────────────────────────────────────────────┘"

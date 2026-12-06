@@ -2,11 +2,11 @@
 source: crates/tui/tests/it/daemon.rs
 expression: text
 ---
-" dev┌────────────────────────────────────────┐  B "
+" dev┌ clean ─────────────────────────────────┐  B "
 " lan│ Clean main (acme@0)?                   │nes "
 "┌ @0│                                        │ ──┐"
 "│   │ It stops every unit in the lane, then: │   │"
 "│   │   runs its lane.clean tasks and infra  │   │"
 "│   │ …                                      │   │"
-"└───│ enter clean   esc cancel               │───┘"
+"└───│ y clean   n cancel                     │───┘"
 " r r└────────────────────────────────────────┘t   "

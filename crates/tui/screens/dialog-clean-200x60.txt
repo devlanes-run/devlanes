@@ -22,7 +22,7 @@
 │                                              ││                                                                                                                                                      │
 │                                              ││                                                                                                                                                      │
 │                                              ││                                                                                                                                                      │
-│                                              ││                         ┌─────────────────────────────────────────────────┐                                                                          │
+│                                              ││                         ┌ clean ──────────────────────────────────────────┐                                                                          │
 │                                              ││                         │ Clean fix/cache (acme@2)?                       │                                                                          │
 │                                              ││                         │                                                 │                                                                          │
 │                                              ││                         │ It stops every unit in the lane, then:          │                                                                          │
@@ -31,7 +31,7 @@
 │                                              ││                         │   frees its ports and setup records             │                                                                          │
 │                                              ││                         │ Files in /work/acme-cache stay as they are.     │                                                                          │
 │                                              ││                         │                                                 │                                                                          │
-│                                              ││                         │ enter clean   esc cancel                        │                                                                          │
+│                                              ││                         │ y clean   n cancel                              │                                                                          │
 │                                              ││                         └─────────────────────────────────────────────────┘                                                                          │
 │                                              ││                                                                                                                                                      │
 │                                              ││                                                                                                                                                      │
@@ -93,7 +93,7 @@
 30: 0 darkgray, 47-48 darkgray, 74 bold yellow, 124 bold yellow, 199 darkgray
 31: 0 darkgray, 47-48 darkgray, 74 bold yellow, 124 bold yellow, 199 darkgray
 32: 0 darkgray, 47-48 darkgray, 74 bold yellow, 124 bold yellow, 199 darkgray
-33: 0 darkgray, 47-48 darkgray, 74 bold yellow, 76-80 bold, 81-86 dim, 90-92 bold, 93-99 dim, 124 bold yellow, 199 darkgray
+33: 0 darkgray, 47-48 darkgray, 74 bold yellow, 76 bold, 77-82 dim, 86 bold, 87-93 dim, 124 bold yellow, 199 darkgray
 34: 0 darkgray, 47-48 darkgray, 74-124 bold yellow, 199 darkgray
 35: 0 darkgray, 47-48 darkgray, 199 darkgray
 36: 0 darkgray, 47-48 darkgray, 199 darkgray

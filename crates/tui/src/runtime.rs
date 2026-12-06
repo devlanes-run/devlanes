@@ -351,7 +351,18 @@ where
                     }
                     read.into_iter()
                         .filter_map(|(at, event)| {
-                            let msg = terminal_msg(event)?;
+                            let msg = match terminal_msg(event)? {
+                                // crossterm on Windows reports the console
+                                // buffer's size plus one in each direction,
+                                // while frames are drawn at the window's
+                                // size; the app takes the size frames get.
+                                Msg::Resize(width, height) => terminal
+                                    .size()
+                                    .map_or(Msg::Resize(width, height), |size| {
+                                        Msg::Resize(size.width, size.height)
+                                    }),
+                                msg => msg,
+                            };
                             Some(mark_paste(msg, at, &mut last_key, pastes_are_keys))
                         })
                         .collect()

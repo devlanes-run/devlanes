@@ -504,7 +504,7 @@ async fn a_cleaned_lane_leaves_the_selection_in_its_project() -> TestResult {
         Some("acme@2")
     );
     app.update(shifted('C'));
-    let effects = app.update(key(KeyCode::Enter));
+    let effects = app.update(key(KeyCode::Char('y')));
     assert!(
         effects
             .iter()

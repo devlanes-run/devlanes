@@ -544,6 +544,8 @@ pub struct ErrorsDialog {
 pub enum Dialog {
     /// `y` confirms; `Enter` too unless `strict` (the daemon's stop and restart).
     Confirm {
+        /// The action as a noun, in the border: `clean`, `revoke`.
+        title: &'static str,
         /// The question, in bold at the top: `Clean main (acme@2)?`.
         prompt: String,
         /// What will happen, one sentence per entry.
@@ -2468,9 +2470,7 @@ impl App {
                     {
                         self.set_notice(disconnected_notice(&host, &answer));
                     }
-                    Ok(_) => self.set_notice(format!(
-                        "forgot {host}. Connecting to it again needs a new pairing code."
-                    )),
+                    Ok(_) => self.set_notice(format!("forgot {host}")),
                     Err(error) => {
                         self.api_error(&format!("forget {host}"), None, error, &mut effects);
                     }
@@ -4623,11 +4623,11 @@ impl App {
         let name = text::clean(&host.host);
         if host.ephemeral {
             self.dialog = Some(Dialog::Confirm {
+                title: "forget",
                 prompt: format!("Disconnect and forget {name}?"),
                 detail: vec![
-                    "This is a throwaway box. Disconnecting forgets it.".into(),
+                    "This is a throwaway box.".into(),
                     "Folders synced from it are deleted here.".into(),
-                    "To connect again, you need a new pairing code from the box.".into(),
                 ],
                 action: "forget",
                 strict: true,
@@ -4642,6 +4642,7 @@ impl App {
             return;
         }
         self.dialog = Some(Dialog::Confirm {
+            title: "disconnect",
             prompt: format!("Disconnect {name}?"),
             detail: vec![
                 "Its ports and hostnames stop working here.".into(),
@@ -4664,16 +4665,9 @@ impl App {
             return;
         };
         let name = text::clean(&host.host);
+        // The footer offers `d` for these boxes.
         if !host.is_p2p() {
-            let via = if host.transport.as_deref() == Some("command") {
-                "through a command"
-            } else {
-                "over SSH"
-            };
-            self.set_notice(format!(
-                "f forgets a box paired peer to peer. {name} is reached {via}. Press d to \
-                 disconnect it."
-            ));
+            self.set_notice("f forgets boxes paired peer to peer".into());
             return;
         }
         let synced = if host.ephemeral {
@@ -4682,10 +4676,10 @@ impl App {
             "Folders synced from it stay here."
         };
         self.dialog = Some(Dialog::Confirm {
+            title: "forget",
             prompt: format!("Forget {name}?"),
             detail: vec![
-                "To connect to it again, you need a new pairing code from the box.".into(),
-                "Its lanes keep running on the box.".into(),
+                "To connect again, you need a new pairing code from the box.".into(),
                 synced.into(),
             ],
             action: "forget",
@@ -5020,6 +5014,9 @@ impl App {
                     .and_then(|id| list.items.iter().position(|c| c.id == id))
                     .unwrap_or(clients.selected)
                     .min(list.items.len().saturating_sub(1));
+                if let Some(Dialog::Pair(dialog)) = self.dialog.as_mut() {
+                    dialog.saw_clients(&list);
+                }
                 clients.list = Some(list);
                 clients.age = 0;
             }
@@ -5069,13 +5066,13 @@ impl App {
         }
         let short = crate::clients::short_id(&client.id);
         let pairing = match client.pairings {
-            0 | 1 => "It deletes the machine's pairing".to_owned(),
-            n => format!("It deletes the machine's {n} pairings"),
+            0 | 1 => format!("It deletes {name}'s pairing"),
+            n => format!("It deletes {name}'s {n} pairings"),
         };
         let connections = match client.connections.len() {
             0 => format!("{pairing}."),
-            1 => format!("{pairing} and ends its connection now."),
-            n => format!("{pairing} and ends its {n} connections now."),
+            1 => format!("{pairing} and ends its connection."),
+            n => format!("{pairing} and ends its {n} connections."),
         };
         // Without required pairing the tunnel lets it straight back in.
         let required = self
@@ -5088,15 +5085,18 @@ impl App {
         // A machine paired peer to peer comes back only with a new pairing
         // code, whatever remote.require_pairing says.
         let again = if client.transport.as_deref() == Some("p2p") {
-            "It needs a new pairing code to connect again."
+            format!("{name} needs a new pairing code to connect again.")
         } else if required {
-            "It needs a new short pairing code to connect again."
+            format!("{name} needs a new short pairing code to connect again.")
         } else {
-            "remote.require_pairing is false here, so it can reconnect without a code."
+            format!(
+                "{name} can connect again without a code while remote.require_pairing is false."
+            )
         };
         self.dialog = Some(Dialog::Confirm {
+            title: "revoke",
             prompt: format!("Revoke {name} ({short})?"),
-            detail: vec![connections, again.into()],
+            detail: vec![connections, again],
             action: "revoke",
             strict: true,
             effect: Box::new(Effect::RevokeClient {
@@ -5176,7 +5176,8 @@ impl App {
         };
         if !containers.is_empty() {
             self.dialog = Some(Dialog::Confirm {
-                prompt: format!("{local} runs on this machine. Stop it?"),
+                title: "stop",
+                prompt: format!("Stop {local} on this machine?"),
                 detail: vec![format!(
                     "{local}'s own containers keep its ports. Stop them with {}, then press m again.",
                     containers.join(" and ")
@@ -5190,7 +5191,8 @@ impl App {
             return;
         }
         self.dialog = Some(Dialog::Confirm {
-            prompt: format!("{local} runs on this machine. Stop it and use {host}'s {lane}?"),
+            title: "switch",
+            prompt: format!("Use {host}'s {lane} in place of this machine's {local}?"),
             detail: vec![
                 format!("It stops every unit of {local} here."),
                 format!("Then {host}'s {lane} serves its hostnames and ports."),
@@ -5349,9 +5351,9 @@ impl App {
 
     /// Says why `key` does nothing for a box lane, with the command that does
     /// it on the box: the pane's first line reads `r does not restart it here.
-    /// On hetzner: ssh hetzner, then devlanes restart acme@1:web`, the header
-    /// `on hetzner: devlanes restart acme@1:web`. `verb` is what the key does
-    /// (`start`, `logs`, ...).
+    /// On hetzner: ssh hetzner, then devlanes restart acme@1:web`. The header
+    /// stays as it was, since the pane already says it. `verb` is what the
+    /// key does (`start`, `logs`, ...).
     fn box_refusal(&mut self, key: &str, verb: &str) {
         let Some(selected) = self.selected.clone() else {
             return;
@@ -5398,9 +5400,9 @@ impl App {
             _ => format!("devlanes status {lane}"),
         };
         let banner = format!("{refused} On {}: {}", host.host, host.there(&command));
-        let notice = format!("on {}: {command}", host.host);
-        self.set_notice(notice);
-        // After the notice, which clears an older refusal.
+        // It replaces a notice and goes when one would.
+        self.notice = None;
+        self.notice_ticks = NOTICE_TICKS;
         self.refusal = Some((selected, banner));
     }
 
@@ -5584,6 +5586,7 @@ impl App {
             KeyCode::Char('X') => {
                 if !self.daemon.collecting {
                     self.dialog = Some(Dialog::Confirm {
+                        title: "clean",
                         prompt: "Clean every lane whose worktree is gone?".into(),
                         detail: vec![
                             "For each one it stops the units, runs lane.clean tasks and infra teardown, removes the lane's containers and volumes and frees its ports. It also drops port offsets no config uses.".into(),
@@ -5620,6 +5623,7 @@ impl App {
             None => format!("It stops every process the daemon runs. {again}"),
         };
         self.dialog = Some(Dialog::Confirm {
+            title: action,
             prompt: prompt.into(),
             detail: vec![processes, after.into()],
             action,
@@ -5643,6 +5647,7 @@ impl App {
             None => reference.clone(),
         };
         self.dialog = Some(Dialog::Confirm {
+            title: "clean",
             prompt: format!("Clean {name}?"),
             detail: vec![
                 "It stops every unit in the lane, then:".into(),
@@ -5655,7 +5660,9 @@ impl App {
                 ),
             ],
             action: "clean",
-            strict: false,
+            // It deletes the lane's volumes, so it asks as the other
+            // destructive confirms do.
+            strict: true,
             effect: Box::new(Effect::CleanLane { lane: reference }),
         });
     }
@@ -6453,9 +6460,9 @@ impl App {
         }
         // `n` opens the form with the pairing code row only in the Boxes view.
         let notice = if self.view == View::Boxes {
-            "Pasted text goes only into a text field. To pair, press n, then paste the code."
+            "to pair, press n and paste"
         } else {
-            "Pasted text goes only into a text field."
+            "paste into a text field"
         };
         self.set_notice(notice.into());
     }
@@ -6603,6 +6610,13 @@ impl App {
         mut dialog: crate::connect::PairDialog,
         effects: &mut Vec<Effect>,
     ) {
+        // Once the other machine paired, the modal only says so.
+        if dialog.paired.is_some() {
+            if !matches!(key.code, KeyCode::Esc | KeyCode::Enter | KeyCode::Char('q')) {
+                self.dialog = Some(Dialog::Pair(dialog));
+            }
+            return;
+        }
         let copied = match key.code {
             KeyCode::Char('y') => dialog.p2p_code().or_else(|| dialog.short_code()),
             KeyCode::Char('c') if dialog.p2p_code().is_some() => dialog.short_code(),
@@ -7425,6 +7439,7 @@ impl App {
         };
         if confirm {
             self.dialog = Some(Dialog::Confirm {
+                title: "run",
                 prompt: format!("Run {task} in {lane}?"),
                 detail: vec![if teardown {
                     "Teardown entries undo what setup made, such as the lane's database.".into()
@@ -8278,6 +8293,7 @@ impl App {
         });
         detail.push("This TUI closes and opens again on the same lane.".into());
         self.dialog = Some(Dialog::Confirm {
+            title: "update",
             prompt,
             detail,
             action,
@@ -8401,6 +8417,7 @@ impl App {
         );
         detail.push("It may ask for your password once.".into());
         self.dialog = Some(Dialog::Confirm {
+            title: "setup",
             prompt: "Set up HTTPS and hostnames?".into(),
             detail,
             action: "set up",

@@ -30,9 +30,10 @@ use crate::ui::{fit, spans_width, spread};
 
 /// Tabs and the config sections they hold, in order. Sections not listed
 /// here join the first tab.
-const CATEGORIES: [(&str, &[&str]); 4] = [
+const CATEGORIES: [(&str, &[&str]); 5] = [
     ("general", &["tui", "terminal", "updates"]),
-    ("network", &["proxy", "hostnames", "ports", "tls", "remote"]),
+    ("network", &["proxy", "hostnames", "ports", "tls"]),
+    ("remote", &["remote"]),
     ("startup", &["start", "startup"]),
     ("storage", &["logs", "metrics", "history", "state"]),
 ];
@@ -1443,11 +1444,50 @@ fn render_tabs(
     inner: Rect,
     hits: &mut Hits,
 ) {
+    let labels: Vec<String> = settings
+        .categories
+        .iter()
+        .enumerate()
+        .map(|(index, category)| format!("{} {}", index + 1, category.name))
+        .collect();
+    let room = usize::from(inner.width);
+    // As the top bar does with its project tabs, the row starts later (`‹`)
+    // when the selected tab would not fit otherwise.
+    let span = |from: usize| -> usize {
+        let tabs: usize = labels[from..=settings.tab.min(labels.len().saturating_sub(1))]
+            .iter()
+            .map(|label| text::width(label) + 3)
+            .sum();
+        tabs + if from > 0 { 2 } else { 0 }
+    };
+    let mut first = 0;
+    while first < settings.tab && span(first) > room + 3 {
+        first += 1;
+    }
     let mut x = inner.x;
+    if first > 0 {
+        frame.render_widget(
+            Paragraph::new(Span::styled("‹ ", theme.quiet())),
+            Rect::new(x, inner.y, 2.min(inner.width), 1),
+        );
+        x += 2;
+    }
     for (index, category) in settings.categories.iter().enumerate() {
-        let label = format!("{} {}", index + 1, category.name);
-        let width = u16::try_from(text::width(&label)).unwrap_or(0);
+        if index < first {
+            // Keeps `hits.tabs` indexed by tab.
+            hits.tabs.push(Rect::default());
+            continue;
+        }
+        let label = &labels[index];
+        let width = u16::try_from(text::width(label)).unwrap_or(0);
         if x + width > inner.right() {
+            // In the gap after the last tab drawn.
+            if x > inner.x + 2 {
+                frame.render_widget(
+                    Paragraph::new(Span::styled("›", theme.quiet())),
+                    Rect::new(x.saturating_sub(2), inner.y, 1, 1),
+                );
+            }
             break;
         }
         let style = if index == settings.tab {
@@ -1515,14 +1555,15 @@ fn render_list(
     let pages = category.items.len().div_ceil(rows).max(1);
     let page = settings.index / rows;
     let width = usize::from(area.width);
-    // Names give way to values only when both do not fit; the 6 is ◂ ▸ and
-    // the changed mark. A free-text list's value is clipped instead, so its
-    // URLs never cut the names short.
+    // Names give way to values only when both do not fit; the 2 is the
+    // changed mark. The edited row alone makes room for its ◂ ▸ below, so
+    // the other rows keep their names whole. A free-text list's value is
+    // clipped instead, so its URLs never cut the names short.
     let longest_value = category
         .items
         .iter()
         .filter(|item| item.kind != Kind::List(Vec::new()))
-        .map(|item| text::width(&settings.shown(item)) + 6)
+        .map(|item| text::width(&settings.shown(item)) + 2)
         .max()
         .unwrap_or(0)
         .min(width / 2);
@@ -1563,6 +1604,17 @@ fn render_list(
             let mark = if ascii { "* " } else { "● " };
             value.push(Span::styled(mark, theme.tone(Tone::Attention)));
         }
+        // The edited row's value takes the 4 cells of ◂ ▸ from its own name.
+        let (value_width, name_width) = if editing.is_some() {
+            let wanted = (text::width(&settings.shown(item)) + 6).min(width / 2);
+            let value_width = value_width.max(wanted);
+            (
+                value_width,
+                name_width.min(width.saturating_sub(value_width + 3)),
+            )
+        } else {
+            (value_width, name_width)
+        };
         let mut chip = Vec::new();
         match editing {
             Some(edit) if edit.text.is_some() && !edit.defaulted => {
@@ -1936,6 +1988,51 @@ mod tests {
         settings
     }
 
+    /// On an 80-column terminal the remote tab shows every key whole while
+    /// nothing is edited. On a narrow one the selected tab stays on the tab
+    /// row.
+    #[test]
+    fn the_remote_tab_shows_its_keys_whole() {
+        let theme = Theme::default();
+        let drawn = |settings: &Settings, width: u16| -> String {
+            let mut terminal =
+                ratatui::Terminal::new(ratatui::backend::TestBackend::new(width, 24))
+                    .expect("terminal");
+            terminal
+                .draw(|frame| render(&theme, settings, frame, frame.area()))
+                .expect("draw");
+            let buffer = terminal.backend().buffer();
+            (0..buffer.area.height)
+                .map(|y| {
+                    (0..buffer.area.width)
+                        .map(|x| buffer[(x, y)].symbol())
+                        .collect::<String>()
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        let mut settings = open("", "remote.allow_connections");
+        let text = drawn(&settings, 80);
+        let remote = &settings.categories[settings.tab];
+        assert_eq!(remote.name, "remote");
+        for item in &remote.items {
+            assert!(
+                text.contains(&format!("{} ", item.key)),
+                "{}:\n{text}",
+                item.key
+            );
+        }
+        // Editing one row leaves the other rows' names whole.
+        press(&mut settings, KeyCode::Enter, &mut Theme::default());
+        assert!(settings.edit.is_some());
+        let text = drawn(&settings, 80);
+        assert!(text.contains("◂ true ▸"), "{text}");
+        assert!(text.contains("remote.forget_throwaway_after "), "{text}");
+        let storage = open("", "history.retention");
+        let text = drawn(&storage, 50);
+        assert!(text.contains("5 storage"), "{text}");
+    }
+
     /// The changes of the save request in `effects`.
     fn saved(effects: &[Effect]) -> Vec<(String, Option<Value>)> {
         effects
@@ -1961,7 +2058,10 @@ mod tests {
     fn the_catalog_covers_the_user_config() {
         let categories = catalog();
         let names: Vec<_> = categories.iter().map(|c| c.name).collect();
-        assert_eq!(names, ["general", "network", "startup", "storage"]);
+        assert_eq!(
+            names,
+            ["general", "network", "remote", "startup", "storage"]
+        );
         let keys: Vec<&str> = categories
             .iter()
             .flat_map(|c| c.items.iter().map(|item| item.key.as_str()))
@@ -2011,7 +2111,7 @@ mod tests {
         // The reserved public resolver is not offered.
         assert!(choices.iter().all(|choice| choice.value != "public"));
         // The tunnel reads it at each connection, so no daemon restart.
-        let start_daemon = categories[1]
+        let start_daemon = categories[2]
             .items
             .iter()
             .find(|item| item.key == "remote.start_daemon")
@@ -2026,14 +2126,14 @@ mod tests {
             .expect("updates.highlights");
         assert_eq!(highlights.kind, Kind::Bool);
         assert_eq!(highlights.applies, Applies::NextCommand);
-        let pairing = categories[1]
+        let pairing = categories[2]
             .items
             .iter()
             .find(|item| item.key == "remote.require_pairing")
             .expect("remote.require_pairing");
         assert_eq!(pairing.kind, Kind::Bool);
         assert_eq!(pairing.applies, Applies::NextCommand);
-        let allow = categories[1]
+        let allow = categories[2]
             .items
             .iter()
             .find(|item| item.key == "remote.allow_connections")
@@ -2113,7 +2213,7 @@ mod tests {
         press(&mut settings, KeyCode::Left, &mut theme);
         press(&mut settings, KeyCode::Left, &mut theme);
         assert_eq!(settings.categories[settings.tab].name, "storage");
-        press(&mut settings, KeyCode::Char('3'), &mut theme);
+        press(&mut settings, KeyCode::Char('4'), &mut theme);
         assert_eq!(settings.categories[settings.tab].name, "startup");
         press(&mut settings, KeyCode::BackTab, &mut theme);
         press(&mut settings, KeyCode::Tab, &mut theme);

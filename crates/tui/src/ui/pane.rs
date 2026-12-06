@@ -213,6 +213,16 @@ pub(super) fn render_box(
         left.extend(facts);
     }
     left.push(Span::raw(" "));
+    // Where the whole right title does not fit, its first span alone may:
+    // a box lane keeps `read-only` and loses `on hetzner`.
+    let room = usize::from(boxed.width).saturating_sub(4);
+    let fits =
+        |right: &[Span<'static>]| super::spans_width(&left) + super::spans_width(right) + 4 <= room;
+    let right = if right.len() > 1 && !fits(&right) {
+        right.into_iter().take(1).collect()
+    } else {
+        right
+    };
     let mut padded = Vec::new();
     if !right.is_empty() {
         padded.push(Span::raw(" "));

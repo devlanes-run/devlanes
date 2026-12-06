@@ -70,6 +70,8 @@ pub enum Glyph {
     Folded,
     /// Before an attention note.
     Attention,
+    /// After a project in the top bar whose lanes all come from boxes.
+    Remote,
 }
 
 /// The tier and glyph set in use.
@@ -284,6 +286,8 @@ impl Theme {
             Glyph::Open => pick("▾", "v"),
             Glyph::Folded => pick("▸", ">"),
             Glyph::Attention => "!",
+            // U+21C4, narrow everywhere: no emoji form and no ambiguous width.
+            Glyph::Remote => pick("⇄", "@"),
         }
     }
 

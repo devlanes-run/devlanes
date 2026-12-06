@@ -187,9 +187,9 @@ fn unmirrored(theme: &Theme) -> &'static str {
     }
 }
 
-/// The glyph legend as a grid in as many columns as fit `max` cells, four at
-/// most: three lines on a wide screen, so the keys below still fit 60 rows,
-/// and one more line for each column a narrow screen drops.
+/// The glyph legend as a grid in as many columns as fit `max` cells, five at
+/// most: three lines on a wide screen and four at 100 columns, so the keys
+/// below still fit 60 rows, and more lines as a narrow screen drops columns.
 fn legend_lines(legend: &[(&'static str, Style, &'static str)], max: usize) -> Vec<Line<'static>> {
     const GAP: usize = 2;
     let widths = |columns: usize| -> Vec<usize> {
@@ -209,7 +209,7 @@ fn legend_lines(legend: &[(&'static str, Style, &'static str)], max: usize) -> V
     // `()` takes two cells.
     let total =
         |widths: &[usize]| 2 + widths.iter().sum::<usize>() + GAP * widths.len().saturating_sub(1);
-    let columns = (1..=4)
+    let columns = (1..=5)
         .rev()
         .find(|columns| total(&widths(*columns)) <= max)
         .unwrap_or(1);
@@ -345,8 +345,8 @@ pub fn render(app: &App, dialog: &Dialog, frame: &mut Frame, area: Rect) {
         }
         Dialog::Connect(dialog) => super::connect::connect(app, dialog, narrow),
         Dialog::Pair(dialog) => super::connect::pair(app, dialog, narrow),
-        // No border title: the bold prompt already says what it is about.
         Dialog::Confirm {
+            title,
             prompt,
             detail,
             action,
@@ -382,7 +382,7 @@ pub fn render(app: &App, dialog: &Dialog, frame: &mut Frame, area: Rect) {
             } else {
                 keys(theme, &[("enter", action), ("esc", "cancel")])
             };
-            (String::new(), body, vec![tail])
+            ((*title).to_owned(), body, vec![tail])
         }
         Dialog::Targets(picker) => {
             let width = max.min(56);
@@ -596,7 +596,7 @@ pub fn render(app: &App, dialog: &Dialog, frame: &mut Frame, area: Rect) {
                 (
                     theme.glyph(Glyph::Running),
                     theme.tone(Tone::Ok),
-                    "running (no ready check)",
+                    "running (no check)",
                 ),
                 (theme.glyph(Glyph::Throttled), theme.quiet(), "throttled"),
                 (
@@ -623,10 +623,11 @@ pub fn render(app: &App, dialog: &Dialog, frame: &mut Frame, area: Rect) {
                 ),
                 (theme.glyph(Glyph::Done), theme.tone(Tone::Ok), "task done"),
                 (theme.glyph(Glyph::Bar), Style::new(), "the unit's color"),
+                (unmirrored(theme), theme.quiet(), "not in use, m uses it"),
                 (
-                    unmirrored(theme),
+                    theme.glyph(Glyph::Remote),
                     theme.quiet(),
-                    "not in use here, m uses it",
+                    "project only on boxes",
                 ),
             ];
             let mut body = vec![Line::styled("glyphs", theme.quiet())];

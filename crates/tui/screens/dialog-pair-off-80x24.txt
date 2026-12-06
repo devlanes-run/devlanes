@@ -7,7 +7,7 @@
 │ A box is another machine that runs devlanes. Its projects show up in the top │
 │ bar. Their ports and hostnames work on this machine.                         │
 │                                                                              │
-│        ┌ pair another machine ─────────────────────────────────────┐         │
+│        ┌ pairing code ─────────────────────────────────────────────┐         │
 │        │ Connections to this machine are off.                      │         │
 │        │ Turn on remote.allow_connections to pair another machine. │         │
 │        │                                                           │         │

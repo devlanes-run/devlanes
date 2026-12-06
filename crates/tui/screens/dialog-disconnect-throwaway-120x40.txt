@@ -13,15 +13,15 @@
 │                                                                                                                      │
 │ · devbox                                                                                     not connected · command │
 │   link      not connected since 2026-09-30 17:46                                                                     │
-│   fix       enter connects┌─────────────────────────────────────────────────────────────┐                            │
-│                           │ Disconnect and forget studio?                               │                            │
-│ ! gpu                     │                                                             │      needs a sign-in · ssh │
-│   link      waiting for yo│ This is a throwaway box. Disconnecting forgets it.          │                            │
-│   error     ssh to gpu fai│ Folders synced from it are deleted here.                    │                            │
-│   fix       enter signs in│ To connect again, you need a new pairing code from the box. │                            │
-│                           │                                                             │                            │
-│ · studio                  │ y forget   n cancel                                         │        not connected · p2p │
-│   link      not connected └─────────────────────────────────────────────────────────────┘                            │
+│   fix       enter connects again                                                                                     │
+│                                     ┌ forget ──────────────────────────────────┐                                     │
+│ ! gpu                               │ Disconnect and forget studio?            │               needs a sign-in · ssh │
+│   link      waiting for you to sign │                                          │                                     │
+│   error     ssh to gpu failed (255):│ This is a throwaway box.                 │                                     │
+│   fix       enter signs in again    │ Folders synced from it are deleted here. │                                     │
+│                                     │                                          │                                     │
+│ · studio                            │ y forget   n cancel                      │                 not connected · p2p │
+│   link      not connected since 2026└──────────────────────────────────────────┘                                     │
 │   throwaway d forgets it and deletes the folders synced from it                                                      │
 │   fix       enter connects again                                                                                     │
 │                                                                                                                      │
@@ -55,15 +55,15 @@
 12: 0 bold yellow, 119 bold yellow
 13: 0 bold yellow, 2-3 dim, 4-9 bold, 95-117 dim, 119 bold yellow
 14: 0 bold yellow, 4-49 dim, 119 bold yellow
-15: 0 bold yellow, 4-13 dim, 14-27 bold, 28-90 bold yellow, 119 bold yellow
-16: 0 bold yellow, 28 bold yellow, 30-58 bold, 90 bold yellow, 119 bold yellow
-17: 0 bold yellow, 2-3 yellow, 4-6 bold, 28 bold yellow, 90 bold yellow, 97-111 yellow, 112-117 dim, 119 bold yellow
-18: 0 bold yellow, 4-13 dim, 14-27 yellow, 28 bold yellow, 90 bold yellow, 119 bold yellow
-19: 0 bold yellow, 4-13 dim, 14-27 yellow, 28 bold yellow, 90 bold yellow, 119 bold yellow
-20: 0 bold yellow, 4-13 dim, 14-27 bold, 28 bold yellow, 90 bold yellow, 119 bold yellow
-21: 0 bold yellow, 28 bold yellow, 90 bold yellow, 119 bold yellow
-22: 0 bold yellow, 2-3 reversed, 4-9 bold reversed, 10-27 reversed, 28 bold yellow, 30 bold, 31-37 dim, 41 bold, 42-48 dim, 90 bold yellow, 91-117 reversed, 119 bold yellow
-23: 0 bold yellow, 4-27 dim, 28-90 bold yellow, 119 bold yellow
+15: 0 bold yellow, 4-13 dim, 14-33 bold, 119 bold yellow
+16: 0 bold yellow, 38-81 bold yellow, 119 bold yellow
+17: 0 bold yellow, 2-3 yellow, 4-6 bold, 38 bold yellow, 40-68 bold, 81 bold yellow, 97-111 yellow, 112-117 dim, 119 bold yellow
+18: 0 bold yellow, 4-13 dim, 14-37 yellow, 38 bold yellow, 81 bold yellow, 119 bold yellow
+19: 0 bold yellow, 4-13 dim, 14-37 yellow, 38 bold yellow, 81 bold yellow, 119 bold yellow
+20: 0 bold yellow, 4-13 dim, 14-33 bold, 38 bold yellow, 81 bold yellow, 119 bold yellow
+21: 0 bold yellow, 38 bold yellow, 81 bold yellow, 119 bold yellow
+22: 0 bold yellow, 2-3 reversed, 4-9 bold reversed, 10-37 reversed, 38 bold yellow, 40 bold, 41-47 dim, 51 bold, 52-58 dim, 81 bold yellow, 82-117 reversed, 119 bold yellow
+23: 0 bold yellow, 4-37 dim, 38-81 bold yellow, 119 bold yellow
 24: 0 bold yellow, 4-64 dim, 119 bold yellow
 25: 0 bold yellow, 4-13 dim, 14-33 bold, 119 bold yellow
 26: 0 bold yellow, 119 bold yellow

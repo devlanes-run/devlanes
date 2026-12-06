@@ -1,24 +1,24 @@
  devlanes  1 acme   2 billing   3 shop   starting feat/checkout: …  M  D  Boxes
 ┌ boxes ───────────────────────────────────────────────────────────────────────┐
-│ no b┌ pair another machine ────────────────────────────────────────────┐     │
-│     │ Press y to copy this pairing code.                               │     │
-│   n │ On the other machine, press n in its Boxes view and paste it. Or │     │
-│     │ paste it after devlanes remote connect in a shell there.         │     │
-│ A bo│                                                                  │ top │
-│ bar.│ dlp1q7xkexamplem2vz4h3dexamplew6yr5jtnexamplepq7xkexamplem2vz4h3 │     │
-│     │ dexamplew6yr5jtnexamplepq7xkexamplem2vz4h3dexamplew6yr5jtnexampl │     │
-│     │ epq7xkexamplem2vz4h3dexamplew6yr5jtnexamplepq7xkexamplem2vz4h3de │     │
-│     │ xamplew6yr5jtnexamplepq7xkexamplem2vz4h3dexamplew6yr5jtnex       │     │
-│     │                                                                  │     │
-│     │ It works once and expires in 10m.                                │     │
-│     │ The other machine reaches this one only while this daemon runs.  │     │
-│     │ If y does not copy, run devlanes daemon pair in a shell here.    │     │
-│     │                                                                  │     │
-│     │ A machine that reaches this one over SSH or through a command    │     │
-│     │ needs a short pairing code. Press s to get one.                  │     │
-│     │                                                                  │     │
-└─────│ y copy   s short code   p new code   esc close                   │─────┘
-┌ this└──────────────────────────────────────────────────────────────────┘─────┐
+│ no boxes yet                                                                 │
+│                                                                              │
+│   n   connect to a box with a pairing code, its SSH name or a command        │
+│                                                                              │
+│ A bo┌ pairing code ───────────────────────────────────────────────────┐e top │
+│ bar.│ Press n in the other machine's Boxes view and paste this code.  │      │
+│     │                                                                 │      │
+│     │ dlp1q7xkexamplem2vz4h3dexamplew6yr5jtnexamplepq7xkexamplem2vz4h │      │
+│     │ 3dexamplew6yr5jtnexamplepq7xkexamplem2vz4h3dexamplew6yr5jtnexam │      │
+│     │ plepq7xkexamplem2vz4h3dexamplew6yr5jtnexamplepq7xkexamplem2vz4  │      │
+│     │ h3dexamplew6yr5jtnexamplepq7xkexamplem2vz4h3dexamplew6yr5jtnex  │      │
+│     │                   works once, expires in 10m                    │      │
+│     │                                                                 │      │
+│     │ y copy   s short code   p new code   esc close                  │      │
+│     └─────────────────────────────────────────────────────────────────┘      │
+│                                                                              │
+│                                                                              │
+└──────────────────────────────────────────────────────────────────────────────┘
+┌ this machine ────────────────────────────────────────────────────────────────┐
 │ No other machine connects here yet. Press p for a pairing code.              │
 └──────────────────────────────────────────────────────────────────────────────┘
  n new box   p pair   esc back                            ? all keys   q quit
@@ -26,25 +26,25 @@
 --- styles (row: columns style) ---
 0: 1-2 bold color220, 3 bold color221, 4-5 bold color214, 6 bold color215, 7-8 bold color208, 11-12 dim, 13-16 red, 20-21 dim, 22-28 yellow, 32-33 dim, 34-37 green, 68 bold, 71 bold, 74 bold underlined, 75-78 bold underlined yellow
 1: 0 darkgray, 1-7 bold, 8-79 darkgray
-2: 0 darkgray, 2-5 bold, 6-73 bold yellow, 79 darkgray
-3: 0 darkgray, 6 bold yellow, 73 bold yellow, 79 darkgray
-4: 0 darkgray, 4 bold, 6 bold yellow, 73 bold yellow, 79 darkgray
-5: 0 darkgray, 6 bold yellow, 73 bold yellow, 79 darkgray
-6: 0 darkgray, 2-5 dim, 6 bold yellow, 73 bold yellow, 74-77 dim, 79 darkgray
-7: 0 darkgray, 2-5 dim, 6 bold yellow, 8-71 bold yellow, 73 bold yellow, 79 darkgray
-8: 0 darkgray, 6 bold yellow, 8-71 bold yellow, 73 bold yellow, 79 darkgray
-9: 0 darkgray, 6 bold yellow, 8-71 bold yellow, 73 bold yellow, 79 darkgray
-10: 0 darkgray, 6 bold yellow, 8-65 bold yellow, 73 bold yellow, 79 darkgray
-11: 0 darkgray, 6 bold yellow, 73 bold yellow, 79 darkgray
-12: 0 darkgray, 6 bold yellow, 8-40 dim, 73 bold yellow, 79 darkgray
-13: 0 darkgray, 6 bold yellow, 8-70 dim, 73 bold yellow, 79 darkgray
-14: 0 darkgray, 6 bold yellow, 8-68 dim, 73 bold yellow, 79 darkgray
-15: 0 darkgray, 6 bold yellow, 73 bold yellow, 79 darkgray
-16: 0 darkgray, 6 bold yellow, 8-68 dim, 73 bold yellow, 79 darkgray
-17: 0 darkgray, 6 bold yellow, 8-54 dim, 73 bold yellow, 79 darkgray
-18: 0 darkgray, 6 bold yellow, 73 bold yellow, 79 darkgray
-19: 0-5 darkgray, 6 bold yellow, 8 bold, 9-13 dim, 17 bold, 18-28 dim, 32 bold, 33-41 dim, 45-47 bold, 48-53 dim, 73 bold yellow, 74-79 darkgray
-20: 0 darkgray, 1-5 bold, 6-73 bold yellow, 74-79 darkgray
+2: 0 darkgray, 2-13 bold, 79 darkgray
+3: 0 darkgray, 79 darkgray
+4: 0 darkgray, 4 bold, 8-70 dim, 79 darkgray
+5: 0 darkgray, 79 darkgray
+6: 0 darkgray, 2-5 dim, 6-72 bold yellow, 73-77 dim, 79 darkgray
+7: 0 darkgray, 2-5 dim, 6 bold yellow, 72 bold yellow, 79 darkgray
+8: 0 darkgray, 6 bold yellow, 72 bold yellow, 79 darkgray
+9: 0 darkgray, 6 bold yellow, 8-70 bold, 72 bold yellow, 79 darkgray
+10: 0 darkgray, 6 bold yellow, 8-70 bold, 72 bold yellow, 79 darkgray
+11: 0 darkgray, 6 bold yellow, 8-69 bold, 72 bold yellow, 79 darkgray
+12: 0 darkgray, 6 bold yellow, 8-69 bold, 72 bold yellow, 79 darkgray
+13: 0 darkgray, 6 bold yellow, 72 bold yellow, 79 darkgray
+14: 0 darkgray, 6 bold yellow, 72 bold yellow, 79 darkgray
+15: 0 darkgray, 6 bold yellow, 8 bold, 9-13 dim, 17 bold, 18-28 dim, 32 bold, 33-41 dim, 45-47 bold, 48-53 dim, 72 bold yellow, 79 darkgray
+16: 0 darkgray, 6-72 bold yellow, 79 darkgray
+17: 0 darkgray, 79 darkgray
+18: 0 darkgray, 79 darkgray
+19: 0-79 darkgray
+20: 0 darkgray, 1-14 bold, 15-79 darkgray
 21: 0 darkgray, 2-64 dim, 79 darkgray
 22: 0-79 darkgray
 23: 1 bold, 2-12 dim, 13 bold, 14-21 dim, 22-24 bold, 25-32 dim, 58 bold, 59-70 dim, 71 bold, 72-79 dim

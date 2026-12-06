@@ -12,7 +12,7 @@
 │   · typecheck                        not run ││ tasks     7 not run                                                  │
 │   · test-e2e                         not run ││                                                                      │
 │   · codegen                          not run ││ lanes in acme                                                        │
-│   · clean-cache                 ┌─────────────────────────────────────────────────┐ · 1 starting · 34 up             │
+│   · clean-cache                 ┌ clean ──────────────────────────────────────────┐ · 1 starting · 34 up             │
 │                                 │ Clean fix/cache (acme@2)?                       │ · 4 of 8 ready                   │
 │ ▾ infra                         │                                                 │ing                               │
 │   ▾ shared                      │ It stops every unit in the lane, then:          │ missing                          │
@@ -21,7 +21,7 @@
 │     ● redis                     │   frees its ports and setup records             │ew git worktree adds one.         │
 │                                 │ Files in /work/acme-cache stay as they are.     │                                  │
 │                                 │                                                 │                                  │
-│                                 │ enter clean   esc cancel                        │                                  │
+│                                 │ y clean   n cancel                              │                                  │
 │                                 └─────────────────────────────────────────────────┘                                  │
 │                                              ││                                                                      │
 │                                              ││                                                                      │
@@ -63,7 +63,7 @@
 20: 0 darkgray, 6-7 green, 8-12 cyan, 34 bold yellow, 84 bold yellow, 85-109 dim, 119 darkgray
 21: 0 darkgray, 34 bold yellow, 84 bold yellow, 119 darkgray
 22: 0 darkgray, 34 bold yellow, 84 bold yellow, 119 darkgray
-23: 0 darkgray, 34 bold yellow, 36-40 bold, 41-46 dim, 50-52 bold, 53-59 dim, 84 bold yellow, 119 darkgray
+23: 0 darkgray, 34 bold yellow, 36 bold, 37-42 dim, 46 bold, 47-53 dim, 84 bold yellow, 119 darkgray
 24: 0 darkgray, 34-84 bold yellow, 119 darkgray
 25: 0 darkgray, 47-48 darkgray, 119 darkgray
 26: 0 darkgray, 47-48 darkgray, 119 darkgray

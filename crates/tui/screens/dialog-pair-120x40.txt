@@ -9,24 +9,24 @@
 │                                                                                                                      │
 │                                                                                                                      │
 │                                                                                                                      │
-│                         ┌ pair another machine ────────────────────────────────────────────┐                         │
-│                         │ Press y to copy this pairing code.                               │                         │
-│                         │ On the other machine, press n in its Boxes view and paste it. Or │                         │
-│                         │ paste it after devlanes remote connect in a shell there.         │                         │
-│                         │                                                                  │                         │
-│                         │ dlp1q7xkexamplem2vz4h3dexamplew6yr5jtnexamplepq7xkexamplem2vz4h3 │                         │
-│                         │ dexamplew6yr5jtnexamplepq7xkexamplem2vz4h3dexamplew6yr5jtnexampl │                         │
-│                         │ epq7xkexamplem2vz4h3dexamplew6yr5jtnexamplepq7xkexam             │                         │
-│                         │                                                                  │                         │
-│                         │ It works once and expires in 9m 59s.                             │                         │
-│                         │ The other machine reaches this one only while this daemon runs.  │                         │
-│                         │ If y does not copy, run devlanes daemon pair in a shell here.    │                         │
-│                         │                                                                  │                         │
-│                         │ A machine that reaches this one over SSH or through a command    │                         │
-│                         │ needs a short pairing code. Press s to get one.                  │                         │
-│                         │                                                                  │                         │
-│                         │ y copy   s short code   p new code   esc close                   │                         │
-│                         └──────────────────────────────────────────────────────────────────┘                         │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                          ┌ pairing code ──────────────────────────────────────────────────┐                          │
+│                          │ Press n in the other machine's Boxes view and paste this code. │                          │
+│                          │                                                                │                          │
+│                          │  dlp1q7xkexamplem2vz4h3dexamplew6yr5jtnexamplepq7xkexamplem2v  │                          │
+│                          │  z4h3dexamplew6yr5jtnexamplepq7xkexamplem2vz4h3dexamplew6yr5j  │                          │
+│                          │  tnexamplepq7xkexamplem2vz4h3dexamplew6yr5jtnexamplepq7xkexam  │                          │
+│                          │                  works once, expires in 9m 59s                 │                          │
+│                          │                                                                │                          │
+│                          │ y copy   s short code   p new code   esc close                 │                          │
+│                          └────────────────────────────────────────────────────────────────┘                          │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
 │                                                                                                                      │
 │                                                                                                                      │
 │                                                                                                                      │
@@ -51,24 +51,24 @@
 8: 0 darkgray, 119 darkgray
 9: 0 darkgray, 119 darkgray
 10: 0 darkgray, 119 darkgray
-11: 0 darkgray, 26-93 bold yellow, 119 darkgray
-12: 0 darkgray, 26 bold yellow, 93 bold yellow, 119 darkgray
-13: 0 darkgray, 26 bold yellow, 93 bold yellow, 119 darkgray
-14: 0 darkgray, 26 bold yellow, 93 bold yellow, 119 darkgray
-15: 0 darkgray, 26 bold yellow, 93 bold yellow, 119 darkgray
-16: 0 darkgray, 26 bold yellow, 28-91 bold yellow, 93 bold yellow, 119 darkgray
-17: 0 darkgray, 26 bold yellow, 28-91 bold yellow, 93 bold yellow, 119 darkgray
-18: 0 darkgray, 26 bold yellow, 28-79 bold yellow, 93 bold yellow, 119 darkgray
-19: 0 darkgray, 26 bold yellow, 93 bold yellow, 119 darkgray
-20: 0 darkgray, 26 bold yellow, 28-63 dim, 93 bold yellow, 119 darkgray
-21: 0 darkgray, 26 bold yellow, 28-90 dim, 93 bold yellow, 119 darkgray
-22: 0 darkgray, 26 bold yellow, 28-88 dim, 93 bold yellow, 119 darkgray
-23: 0 darkgray, 26 bold yellow, 93 bold yellow, 119 darkgray
-24: 0 darkgray, 26 bold yellow, 28-88 dim, 93 bold yellow, 119 darkgray
-25: 0 darkgray, 26 bold yellow, 28-74 dim, 93 bold yellow, 119 darkgray
-26: 0 darkgray, 26 bold yellow, 93 bold yellow, 119 darkgray
-27: 0 darkgray, 26 bold yellow, 28 bold, 29-33 dim, 37 bold, 38-48 dim, 52 bold, 53-61 dim, 65-67 bold, 68-73 dim, 93 bold yellow, 119 darkgray
-28: 0 darkgray, 26-93 bold yellow, 119 darkgray
+11: 0 darkgray, 119 darkgray
+12: 0 darkgray, 119 darkgray
+13: 0 darkgray, 119 darkgray
+14: 0 darkgray, 119 darkgray
+15: 0 darkgray, 27-92 bold yellow, 119 darkgray
+16: 0 darkgray, 27 bold yellow, 92 bold yellow, 119 darkgray
+17: 0 darkgray, 27 bold yellow, 92 bold yellow, 119 darkgray
+18: 0 darkgray, 27 bold yellow, 30-89 bold, 92 bold yellow, 119 darkgray
+19: 0 darkgray, 27 bold yellow, 30-89 bold, 92 bold yellow, 119 darkgray
+20: 0 darkgray, 27 bold yellow, 30-89 bold, 92 bold yellow, 119 darkgray
+21: 0 darkgray, 27 bold yellow, 92 bold yellow, 119 darkgray
+22: 0 darkgray, 27 bold yellow, 92 bold yellow, 119 darkgray
+23: 0 darkgray, 27 bold yellow, 29 bold, 30-34 dim, 38 bold, 39-49 dim, 53 bold, 54-62 dim, 66-68 bold, 69-74 dim, 92 bold yellow, 119 darkgray
+24: 0 darkgray, 27-92 bold yellow, 119 darkgray
+25: 0 darkgray, 119 darkgray
+26: 0 darkgray, 119 darkgray
+27: 0 darkgray, 119 darkgray
+28: 0 darkgray, 119 darkgray
 29: 0 darkgray, 119 darkgray
 30: 0 darkgray, 119 darkgray
 31: 0 darkgray, 119 darkgray

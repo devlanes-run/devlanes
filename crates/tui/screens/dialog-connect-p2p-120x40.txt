@@ -12,14 +12,14 @@
 │                                                                                                                      │
 │                                                                                                                      │
 │                                                                                                                      │
+│                                                                                                                      │
 │                         ┌ connect a box ───────────────────────────────────────────────────┐                         │
-│                         │   Reach  (•) peer to peer  ( ) over SSH  ( ) through a command   │                         │
+│                         │   Reach      peer to peer                                        │                         │
 │                         │   Code       dlp1… 150 characters                                │                         │
 │                         │ ▌ Name       studio▏                                             │                         │
 │                         │                                                                  │                         │
 │                         │ Press p in the box's Boxes view to get a pairing code, or run    │                         │
 │                         │ devlanes daemon pair there.                                      │                         │
-│                         │ devlanes pairs with the box and connects to it without SSH.      │                         │
 │                         │                                                                  │                         │
 │                         │ tab next field   enter pair   esc cancel                         │                         │
 │                         └──────────────────────────────────────────────────────────────────┘                         │
@@ -54,14 +54,14 @@
 11: 0 darkgray, 119 darkgray
 12: 0 darkgray, 119 darkgray
 13: 0 darkgray, 119 darkgray
-14: 0 darkgray, 26-93 bold yellow, 119 darkgray
-15: 0 darkgray, 26 bold yellow, 28 bold yellow, 35-36 dim, 37-52 bold, 53-89 dim, 93 bold yellow, 119 darkgray
+14: 0 darkgray, 119 darkgray
+15: 0 darkgray, 26-93 bold yellow, 119 darkgray
 16: 0 darkgray, 26 bold yellow, 28 bold yellow, 93 bold yellow, 119 darkgray
-17: 0 darkgray, 26 bold yellow, 28 bold reversed yellow, 29-39 reversed, 40-91 bold yellow, 93 bold yellow, 119 darkgray
-18: 0 darkgray, 26 bold yellow, 93 bold yellow, 119 darkgray
-19: 0 darkgray, 26 bold yellow, 28-88 dim, 93 bold yellow, 119 darkgray
-20: 0 darkgray, 26 bold yellow, 28-54 dim, 93 bold yellow, 119 darkgray
-21: 0 darkgray, 26 bold yellow, 28-86 dim, 93 bold yellow, 119 darkgray
+17: 0 darkgray, 26 bold yellow, 28 bold yellow, 93 bold yellow, 119 darkgray
+18: 0 darkgray, 26 bold yellow, 28 bold reversed yellow, 29-39 reversed, 40-91 bold yellow, 93 bold yellow, 119 darkgray
+19: 0 darkgray, 26 bold yellow, 93 bold yellow, 119 darkgray
+20: 0 darkgray, 26 bold yellow, 93 bold yellow, 119 darkgray
+21: 0 darkgray, 26 bold yellow, 93 bold yellow, 119 darkgray
 22: 0 darkgray, 26 bold yellow, 93 bold yellow, 119 darkgray
 23: 0 darkgray, 26 bold yellow, 28-30 bold, 31-41 dim, 45-49 bold, 50-54 dim, 58-60 bold, 61-67 dim, 93 bold yellow, 119 darkgray
 24: 0 darkgray, 26-93 bold yellow, 119 darkgray

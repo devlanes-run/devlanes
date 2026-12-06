@@ -11,7 +11,7 @@
 │   ● api-catalog                              ││ s                                                                    │
 │   ● api-inventory                            ││ 2026-10-21T10:40:14Z INFO job done queue=default id=job_8122 took=66m│
 │   ● api-notify                               ││ s                                                                    │
-│   ● api-reports          ┌────────────────────────────────────────────────────────────────┐fault id=job_8123 took=79m│
+│   ● api-reports          ┌ setup ─────────────────────────────────────────────────────────┐fault id=job_8123 took=79m│
 │   ● web-app              │ Set up HTTPS and hostnames?                                    │                          │
 │   ● web-admin            │                                                                │fault id=job_8124 took=92m│
 │   ● web-docs             │ HTTPS: the devlanes CA is not trusted, so browsers warn on     │                          │

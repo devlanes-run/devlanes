@@ -407,7 +407,7 @@ async fn the_dialog_only_stops_when_containers_keep_the_ports() -> TestResult {
     let dialog = pane_and_dialog(&app)?;
     assert_eq!(
         dialog,
-        "acme@0 runs on this machine. Stop it? acme@0's own containers keep its ports. Stop them with docker compose -p acme-lane0 stop, then press m again. y stop"
+        "Stop acme@0 on this machine? acme@0's own containers keep its ports. Stop them with docker compose -p acme-lane0 stop, then press m again. y stop"
     );
     let effects = app.update(key(KeyCode::Char('y')));
     let [(action, lane)] = stops(&effects).try_into().map_err(|_| "one stop")?;
@@ -697,7 +697,7 @@ async fn m_stops_this_machines_lane_after_a_confirm_then_switches() -> TestResul
     );
     let dialog = pane_and_dialog(&app)?;
     assert!(
-        dialog.contains("acme@0 runs on this machine. Stop it and use fork-b's acme@0?"),
+        dialog.contains("Use fork-b's acme@0 in place of this machine's acme@0?"),
         "{dialog}"
     );
     assert!(dialog.contains("y stop and switch"), "{dialog}");
@@ -862,7 +862,7 @@ async fn the_pane_names_the_lane_in_use_when_another_project_clashes() -> TestRe
     app.update(key(KeyCode::Char('m')));
     let dialog = pane_and_dialog(&app)?;
     assert!(
-        dialog.contains("acme@0 runs on this machine. Stop it and use fork-c's billing@0?"),
+        dialog.contains("Use fork-c's billing@0 in place of this machine's acme@0?"),
         "{dialog}"
     );
     Ok(())
@@ -931,7 +931,7 @@ async fn a_switch_refused_for_a_running_lane_offers_to_stop_it() -> TestResult {
     });
     let dialog = pane_and_dialog(&app)?;
     assert!(
-        dialog.contains("shop@0 runs on this machine. Stop it and use fork-b's acme@1?"),
+        dialog.contains("Use fork-b's acme@1 in place of this machine's shop@0?"),
         "{dialog}"
     );
     assert!(dialog.contains("Then fork-b's acme@1 serves"), "{dialog}");
@@ -1138,7 +1138,7 @@ async fn m_on_a_skipped_lane_row_of_the_boxes_view_uses_it() -> TestResult {
     app.update(key(KeyCode::Char('m')));
     let dialog = pane_and_dialog(&app)?;
     assert!(
-        dialog.contains("acme@0 runs on this machine. Stop it and use fork-b's acme@0?"),
+        dialog.contains("Use fork-b's acme@0 in place of this machine's acme@0?"),
         "{dialog}"
     );
     app.update(key(KeyCode::Char('n')));

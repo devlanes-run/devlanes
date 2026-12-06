@@ -4,7 +4,7 @@
 │ ▾ services                 2 ││ Not running. s starts the lane with its      │
 │   · api-gateway              ││ default profile, p picks profiles.           │
 │   · web-app                  ││                                              │
-│             ┌─────────────────────────────────────────────────┐              │
+│             ┌ clean ──────────────────────────────────────────┐              │
 │ ▾ tasks     │ Clean fix/cache (acme@2)?                       │              │
 │   · migrate │                                                 │              │
 │   · seed    │ It stops every unit in the lane, then:          │opped         │
@@ -13,7 +13,7 @@
 │   · test-e2e│   frees its ports and setup records             │              │
 │   · codegen │ Files in /work/acme-cache stay as they are.     │              │
 │   · clean-ca│                                                 │iled · 1 star…│
-│             │ enter clean   esc cancel                        │ting · 4 of 8…│
+│             │ y clean   n cancel                              │ting · 4 of 8…│
 │ ▾ infra     └─────────────────────────────────────────────────┘running       │
 │   ▾ shared              3 up ││   spike/old-search @3      worktree missing  │
 │     ● pgbouncer              ││                                              │
@@ -39,7 +39,7 @@
 12: 0 darkgray, 4-13 dim, 14 bold yellow, 64 bold yellow, 79 darkgray
 13: 0 darkgray, 4-12 dim, 14 bold yellow, 64 bold yellow, 79 darkgray
 14: 0 darkgray, 4-13 dim, 14 bold yellow, 64 bold yellow, 65-68 red, 69-71 dim, 79 darkgray
-15: 0 darkgray, 14 bold yellow, 16-20 bold, 21-26 dim, 30-32 bold, 33-39 dim, 64 bold yellow, 69-78 dim, 79 darkgray
+15: 0 darkgray, 14 bold yellow, 16 bold, 17-22 dim, 26 bold, 27-33 dim, 64 bold yellow, 69-78 dim, 79 darkgray
 16: 0 darkgray, 2-3 dim, 14-64 bold yellow, 65-71 dim, 79 darkgray
 17: 0 darkgray, 4-5 dim, 26-29 dim, 31-32 darkgray, 34-35 bold yellow, 61-76 yellow, 79 darkgray
 18: 0 darkgray, 6-7 green, 8-16 dim magenta, 31-32 darkgray, 79 darkgray

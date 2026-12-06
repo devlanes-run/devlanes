@@ -5,13 +5,13 @@
 │   ● Gateway API                              ││ next      r restarts it                                              │
 │   ● api-auth                                 ││           devlanes logs acme@0:wrk-export prints the whole log       │
 │   ┌ options ──────────────────────────────────────────────────────────────────────────── ~/.devlanes/config.yaml ┐───┤
-│   │ 1 general   2 network   3 startup   4 storage                                                                │40m│
+│   │ 1 general   2 network   3 remote   4 startup   5 storage                                                     │40m│
 │   │ ──────────────────────────────────────────────────────────────────────────────────────────────────────────── │   │
 │   │   logs.retention.days                      7│ history.retention                                              │53m│
 │   │   logs.retention.max_size               5GiB│ How long records of finished service and task runs (start and  │   │
 │   │   metrics.retention                       7d│ end times, exit status) are kept after the run ends; defaults  │66m│
 │   │ ▌ history.retention                    21d▏ │ to `7d` and must be longer than `0s`. A run that still has log │   │
-│   │   history.remote_hosts_retenti…          90d│ index entries or a metrics summary in the database stays until │79m│
+│   │   history.remote_hosts_retention         90d│ index entries or a metrics summary in the database stays until │79m│
 │   │   state.max_size                      512MiB│ those expire, and `state.max_size` can delete runs sooner.     │   │
 │   │                                             │                                                                │92m│
 │   │                                             │ default  7d                                                    │   │
@@ -47,7 +47,7 @@
 4: 0 darkgray, 4-5 green, 6-16 blue, 47-48 darkgray, 50-59 dim, 119 darkgray
 5: 0 darkgray, 4-5 green, 6-13 blue, 47-48 darkgray, 50-111 dim, 119 darkgray
 6: 0 darkgray, 4-89 bold yellow, 90-114 bold dim yellow, 115 bold yellow, 116-119 darkgray
-7: 0 darkgray, 4 bold yellow, 6-7 dim, 18-19 dim, 30-31 dim, 42-43 dim, 44-50 bold underlined yellow, 115 bold yellow, 119 darkgray
+7: 0 darkgray, 4 bold yellow, 6-7 dim, 18-19 dim, 30-31 dim, 41-42 dim, 53-54 dim, 55-61 bold underlined yellow, 115 bold yellow, 119 darkgray
 8: 0 darkgray, 4 bold yellow, 6-113 darkgray, 115 bold yellow, 119 darkgray
 9: 0 darkgray, 4 bold yellow, 6 bold yellow, 49 dim, 50 darkgray, 52-68 bold, 115 bold yellow, 119 darkgray
 10: 0 darkgray, 4 bold yellow, 6 bold yellow, 46-49 dim, 50 darkgray, 115 bold yellow, 119 darkgray
