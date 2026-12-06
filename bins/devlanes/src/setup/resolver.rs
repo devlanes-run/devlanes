@@ -273,15 +273,22 @@ pub(super) async fn removal(paths: &Paths, tld: Option<String>) -> Result<Vec<Pa
     Ok(change.remove.into_iter().map(|file| file.path).collect())
 }
 
-/// Runs `change` with sudo, then tells the OS to reload. `command` is what to
-/// run from a terminal when this session cannot use sudo.
+/// Runs `change` with sudo, or directly as root, then tells the OS to
+/// reload. `command` is what to run from a terminal when this session cannot
+/// use sudo.
 async fn apply(runtime: &Runtime, change: &Change, command: &str) -> Result<(), RpcError> {
     let executor = super::sudo::privileged(runtime, command).await?;
-    let sudo = system_program("sudo")?;
+    let sudo = match super::sudo::root_access() {
+        super::RootAccess::Root => None,
+        _ => Some(system_program("sudo")?),
+    };
     let step = |program: &str, args: &[&str]| -> Result<CommandSpec, RpcError> {
-        Ok(CommandSpec::new(sudo.as_str())
-            .arg(system_program(program)?)
-            .args(args.iter().map(|arg| (*arg).to_owned())))
+        let program = system_program(program)?;
+        let spec = match &sudo {
+            Some(sudo) => CommandSpec::new(sudo.as_str()).arg(program),
+            None => CommandSpec::new(program),
+        };
+        Ok(spec.args(args.iter().map(|arg| (*arg).to_owned())))
     };
     let mut steps = Vec::new();
     let mut activations: Vec<Vec<String>> = Vec::new();

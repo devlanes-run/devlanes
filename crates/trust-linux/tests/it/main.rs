@@ -242,6 +242,50 @@ async fn missing_tools_and_layouts_are_reported() {
     );
 }
 
+/// Without sudo, setup prints what root has to run: the anchor copy and the
+/// layout's refresh, with paths quoted for a shell. Alpine uses the Debian
+/// layout.
+#[tokio::test]
+async fn root_commands_copy_the_anchor_and_refresh() {
+    let ca = ca();
+    for (layout, refresh) in [
+        (CaStoreLayout::Debian, "update-ca-certificates"),
+        (CaStoreLayout::Fedora, "update-ca-trust extract"),
+    ] {
+        let root = sysroot(layout);
+        let store = SystemStore::new(acting_executor(&[]), root.path(), Privilege::Root);
+        let anchor = root
+            .path()
+            .join(layout.anchor_dir())
+            .join(format!("devlanes-test-ca.{}", layout.extension()));
+        assert_eq!(
+            store
+                .root_commands(&ca, std::path::Path::new("/home/a/.devlanes/ca/ca.pem"))
+                .await
+                .expect("commands"),
+            format!(
+                "install -m 0644 /home/a/.devlanes/ca/ca.pem {} && {refresh}",
+                anchor.display()
+            )
+        );
+        let spaced = store
+            .root_commands(&ca, std::path::Path::new("/home/a/mkcert root/rootCA.pem"))
+            .await
+            .expect("commands");
+        assert!(
+            spaced.starts_with("install -m 0644 '/home/a/mkcert root/rootCA.pem' "),
+            "{spaced}"
+        );
+    }
+    let bare = tempfile::tempdir().expect("sysroot");
+    let store = SystemStore::new(acting_executor(&[]), bare.path(), Privilege::Root);
+    let error = store
+        .root_commands(&ca, std::path::Path::new("/ca.pem"))
+        .await
+        .expect_err("no layout");
+    assert!(error.to_string().contains("ca-certificates"), "{error}");
+}
+
 #[test]
 fn detection_follows_mkcert_order() {
     let root = tempfile::tempdir().expect("sysroot");

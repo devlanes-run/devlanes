@@ -20,7 +20,7 @@ async fn trust_system(ca_pem: &str) -> Result<(), TrustError> {
 - `LinuxTrust`: builds the store for each `TrustTarget`. `with_sysroot` lets tests lay out anchor directories in a tempdir.
 - `Privilege`: `Root`, or `Sudo { interactive }` chosen by `Privilege::detect`.
 - `CaStoreLayout`: Fedora, Debian, Arch and openSUSE anchor directories, detected in that order.
-- `SystemStore`: an anchor file plus the distribution's refresh command.
+- `SystemStore`: an anchor file plus the distribution's refresh command. `root_commands` renders them as one shell line for someone to run as root when sudo is not installed.
 - `WindowsStore`: the Windows user root store through Windows' `certutil.exe`. `with_windows_certutil` replaces the WSL detection in tests.
 
 ## Behaviour

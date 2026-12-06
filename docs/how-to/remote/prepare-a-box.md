@@ -20,7 +20,7 @@ $ echo 'export PATH="$HOME/.devlanes/bin:$PATH"' >> ~/.profile
 $ . ~/.profile
 ```
 
-Run the same devlanes release on the box and on your machine, and update both together. The box also needs Git, and Docker when the project has containers. It needs no HTTPS setup, because your machine serves the box's hostnames with its own certificates.
+Run the same devlanes release on the box and on your machine, and update both together. The box also needs Git, and Docker when the project has containers. It needs no HTTPS setup, because your machine serves the box's hostnames with its own certificates, so a box without `sudo` is fine: [Trust the devlanes CA](../hostnames/trust-the-ca.md#if-the-machine-has-no-sudo) says what setup skips there.
 
 ## Give the box its own ports
 
