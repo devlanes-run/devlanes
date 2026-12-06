@@ -1145,6 +1145,11 @@ impl PeerEndpoint for Recording {
         self.inner.close_peer(peer);
     }
 
+    /// The inner endpoint's report.
+    async fn report(&self) -> Option<devlanes_transport::NetworkReport> {
+        self.inner.report().await
+    }
+
     /// Closes the inner endpoint.
     async fn close(&self) {
         self.inner.close().await;
@@ -1191,6 +1196,18 @@ async fn a_box_that_cannot_read_its_paired_clients_hands_out_no_p2p_code() {
             .await
             .expect("a code");
         assert!(code["code"].as_str().is_some(), "{code}");
+        // Doctor is where the owner sees it, with nothing that contradicts it.
+        let doctor = side
+            .h
+            .call(Method::Doctor, json!({}), Context::default())
+            .await
+            .expect("doctor");
+        let p2p = &doctor["p2p"];
+        assert_eq!(
+            (&p2p["load_failed"], &p2p["listening"], &p2p["clients"]),
+            (&json!(true), &json!(false), &json!(0)),
+            "{p2p}"
+        );
         side.stop().await;
         assert_eq!(
             broken.listens(),
@@ -1232,6 +1249,29 @@ async fn startup_forgets_kept_ports_only_when_no_client_is_paired() {
 
         let failing = Recording::new(&peers, true);
         let side = BoxSide::start_peer(&tmp, "box", "11700-11799", failing.clone()).await;
+        // Nothing retries the failed listen, so doctor is where the owner
+        // learns that the paired client cannot connect, and why.
+        let p2p = eventually(SOON, || async {
+            let doctor = side
+                .h
+                .call(Method::Doctor, json!({}), Context::default())
+                .await
+                .ok()?;
+            Some(doctor["p2p"].clone()).filter(|p2p| !p2p["listen_error"].is_null())
+        })
+        .await
+        .expect("doctor names the failed listen");
+        assert_eq!(
+            (&p2p["clients"], &p2p["listening"]),
+            (&json!(1), &json!(false)),
+            "{p2p}"
+        );
+        assert!(
+            p2p["listen_error"]
+                .as_str()
+                .is_some_and(|error| error.contains("the test refuses to listen")),
+            "{p2p}"
+        );
         side.stop().await;
         assert_eq!(
             failing.listens(),

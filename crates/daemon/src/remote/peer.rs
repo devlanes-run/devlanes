@@ -32,6 +32,7 @@ use devlanes_transport::{
     PairRequest, PairingCheck, PairingClaim, PairingGate, PairingReason, PeerEndpoint, PeerError,
     PeerId, PeerIncoming, ServeOptions, Timing, answer_pairing,
 };
+use serde_json::{Value, json};
 use tokio::{
     sync::Semaphore,
     task::{AbortHandle, JoinHandle},
@@ -77,6 +78,106 @@ const BUSY: &str = "the box took too long to answer; try again with the same pai
 /// store the pairing.
 const STORE_FAILED: &str = "the box could not store the pairing; get a new pairing code with \
                             `devlanes daemon pair` on the box and try again";
+
+/// How long `devlanes doctor --p2p` takes at most. With two relays or more
+/// the bind and the first check of the network get all but
+/// [`PORT_CHECK_WAIT`] of it (the relay wait of the bind is 5 s), and the
+/// comparison of the relays' views of the ports gets the rest; with fewer,
+/// the first check gets all of it.
+const P2P_CHECK_WAIT: Duration = Duration::from_secs(10);
+
+/// The most the port comparison of `devlanes doctor --p2p` may take: a
+/// relay that does not answer gives up after it, as iroh's own probes do
+/// after 3 s, and the others answer meanwhile.
+const PORT_CHECK_WAIT: Duration = Duration::from_secs(3);
+
+/// A backstop past [`PORT_CHECK_WAIT`], which the endpoint keeps itself.
+const PORT_CHECK_SLACK: Duration = Duration::from_millis(200);
+
+/// How often `devlanes doctor --p2p` looks whether the check finished.
+const P2P_CHECK_POLL: Duration = Duration::from_millis(100);
+
+/// Most bytes of a failed listen's error that `devlanes doctor` shows.
+const LISTEN_ERROR_LIMIT: usize = 300;
+
+/// `text` cut to at most `limit` bytes on a character boundary, with `...`
+/// when something was cut.
+fn cut(text: &str, limit: usize) -> String {
+    if text.len() <= limit {
+        return text.to_owned();
+    }
+    let mut end = limit;
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    format!("{}...", &text[..end])
+}
+
+/// `text` with every IP address and socket address in it, such as a port a
+/// failed bind names, replaced by `[address]`. Runs of characters that can
+/// be part of an address are tested one by one, so an address inside a
+/// URL, after `=`, in parentheses or in a printed list is found too.
+fn without_addresses(text: &str) -> String {
+    let part = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | ':' | '[' | ']' | '%');
+    let mut shown = String::with_capacity(text.len());
+    let mut run = String::new();
+    let flush = |run: &mut String, shown: &mut String| {
+        shown.push_str(&masked(run));
+        run.clear();
+    };
+    for c in text.chars() {
+        if part(c) {
+            run.push(c);
+        } else {
+            flush(&mut run, &mut shown);
+            shown.push(c);
+        }
+    }
+    flush(&mut run, &mut shown);
+    shown
+}
+
+/// `run` as [`without_addresses`] shows it: `[address]` for the address in
+/// it, keeping a bracket that opens or closes a list around it and the
+/// punctuation after it.
+fn masked(run: &str) -> String {
+    let (open, rest) = match run.strip_prefix('[') {
+        Some(rest) if !rest.contains(']') => ("[", rest),
+        _ => ("", run),
+    };
+    let (rest, close) = match rest.strip_suffix(']') {
+        Some(inner) if !inner.contains('[') => (inner, "]"),
+        _ => (rest, ""),
+    };
+    let core = rest.trim_end_matches(['.', ':']);
+    if is_address(core) {
+        format!("{open}[address]{}{close}", &rest[core.len()..])
+    } else {
+        run.to_owned()
+    }
+}
+
+/// Whether `text` is an IP address or a socket address, with or without
+/// brackets and an IPv6 zone such as `%eth0`.
+fn is_address(text: &str) -> bool {
+    if text.parse::<std::net::SocketAddr>().is_ok() {
+        return true;
+    }
+    let host = match text.strip_prefix('[') {
+        Some(rest) => rest.split(']').next().unwrap_or(rest),
+        None => text,
+    };
+    let host = host.split('%').next().unwrap_or(host);
+    let host = match host.rsplit_once(':') {
+        Some((ip, port))
+            if ip.parse::<std::net::Ipv4Addr>().is_ok() && port.parse::<u16>().is_ok() =>
+        {
+            ip
+        }
+        _ => host,
+    };
+    host.parse::<std::net::IpAddr>().is_ok()
+}
 
 /// Least time between two lines about pairing connections dropped for
 /// lack of a free slot.
@@ -190,6 +291,10 @@ pub(crate) struct PeerState {
     /// does not listen, and its kept ports are never removed until the
     /// daemon restarts.
     load_failed: AtomicBool,
+    /// Why the last `listen(Some)` failed, for `devlanes doctor`; cleared
+    /// once the rule is applied without that failure. Nothing retries a
+    /// failed listen until a pairing code, a revoke, a reset or a restart.
+    listen_error: Mutex<Option<String>>,
     /// Becomes true once the startup load filled `pinned` or failed, so a
     /// pairing code minted right after a start waits for it.
     loaded: tokio::sync::watch::Sender<bool>,
@@ -219,6 +324,7 @@ impl Default for PeerState {
             pinned: Pinned::default(),
             listening: AtomicBool::new(false),
             load_failed: AtomicBool::new(false),
+            listen_error: Mutex::new(None),
             loaded: tokio::sync::watch::Sender::new(false),
             rule: tokio::sync::Mutex::new(()),
             accept: Mutex::new(None),
@@ -488,7 +594,10 @@ impl Inner {
                 pinned: state.pinned.clone(),
                 codes: self.remote.codes.clone(),
             });
-            endpoint.listen(Some(admission)).await?;
+            if let Err(error) = endpoint.listen(Some(admission)).await {
+                *lock(&state.listen_error) = Some(cut(&error.to_string(), LISTEN_ERROR_LIMIT));
+                return Err(error);
+            }
             state.listening.store(true, Ordering::SeqCst);
             self.start_accepting(endpoint);
             tracing::info!(
@@ -511,6 +620,7 @@ impl Inner {
                  and no pairing code is valid"
             );
         }
+        *lock(&state.listen_error) = None;
         self.schedule_expiry(until);
         Ok(())
     }
@@ -870,6 +980,73 @@ impl Inner {
         }
     }
 
+    /// `doctor`'s `p2p`: what the endpoint found out about the network and
+    /// the outlook that gives, and this box's listener: how many `clients`
+    /// are paired, whether it is `listening`, why its last listen failed and
+    /// whether loading the paired clients failed. With `check` (`devlanes
+    /// doctor --p2p`) it binds the endpoint first and waits, bounded, for
+    /// the first check of the network; otherwise it reads only a report the
+    /// endpoint already has, so a plain `doctor` and the TUI's polls bind
+    /// nothing and contact nothing. `None` on a daemon without an endpoint.
+    /// Error texts lose their IP addresses: the answer goes into bug bundles.
+    pub(crate) async fn p2p_doctor(&self, check: bool) -> Option<Value> {
+        let endpoint = self.integ.peer.clone()?;
+        let mut facts = json!({});
+        if check {
+            // `addr` binds and waits for the relay, once per bind, and counts
+            // as a use, so the endpoint is released again after the idle time.
+            let started = tokio::time::Instant::now();
+            // The port comparison needs two relays; without them the first
+            // check keeps the whole bound. The endpoint was built from the
+            // same user config at daemon start.
+            let compares = self.opts.user.remote.relays.len() >= 2;
+            let first = if compares {
+                P2P_CHECK_WAIT - PORT_CHECK_WAIT
+            } else {
+                P2P_CHECK_WAIT
+            };
+            let checked = tokio::time::timeout(first, async {
+                endpoint.addr().await?;
+                while !endpoint.report().await.is_some_and(|report| report.checked) {
+                    tokio::time::sleep(P2P_CHECK_POLL).await;
+                }
+                Ok::<(), PeerError>(())
+            })
+            .await;
+            facts["checked_now"] = json!(true);
+            if compares && matches!(checked, Ok(Ok(()))) {
+                // The rest of the bound, at most `PORT_CHECK_WAIT`; the endpoint
+                // ends each exchange by then, and the timeout is the backstop.
+                let left = P2P_CHECK_WAIT
+                    .saturating_sub(started.elapsed())
+                    .min(PORT_CHECK_WAIT);
+                let _ = tokio::time::timeout(left + PORT_CHECK_SLACK, endpoint.compare_ports(left))
+                    .await;
+            }
+            if let Ok(Err(error)) = checked {
+                let error = without_addresses(&error.to_string());
+                // At warn in the daemon's own words, which `daemon.log` keeps
+                // while it leaves out the peer-to-peer crates: the doctor's
+                // fix for this line points there.
+                tracing::warn!(%error, "devlanes doctor --p2p could not start peer-to-peer networking");
+                facts["check_error"] = json!(error);
+            }
+        }
+        if let Some(report) = endpoint.report().await {
+            let outlook = report.outlook();
+            facts["outlook"] = json!(outlook.code());
+            facts["reason"] = json!(outlook.reason());
+            facts["ports_unknown"] = json!(report.ports_unknown().map(|why| why.code()));
+            facts["report"] = json!(report);
+        }
+        let state = &self.remote.peer;
+        facts["clients"] = json!(lock(&state.pinned).len());
+        facts["listening"] = json!(state.is_listening());
+        facts["listen_error"] = json!(lock(&state.listen_error).as_deref().map(without_addresses));
+        facts["load_failed"] = json!(state.load_failed.load(Ordering::SeqCst));
+        Some(facts)
+    }
+
     /// On daemon shutdown: closes the endpoint, so clients see a clean
     /// close, and ends every task serving a peer.
     pub(super) async fn peer_shutdown(&self) {
@@ -942,6 +1119,52 @@ mod tests {
         for (after, reported) in rows {
             assert_eq!(busy.note(start + after), reported, "{after:?}");
         }
+    }
+
+    /// Error texts that go into `devlanes doctor` lose every address in the
+    /// forms errors write them, and keep everything else; a long one is
+    /// cut on a character boundary.
+    #[test]
+    fn doctor_errors_lose_their_addresses() {
+        let rows = [
+            (
+                "Failed to bind sockets: 0.0.0.0:62871: address in use (os error 10048)",
+                "Failed to bind sockets: [address]: address in use (os error 10048)",
+            ),
+            ("binding [::]:4433 failed", "binding [address] failed"),
+            (
+                "no route to 192.0.2.7, giving up",
+                "no route to [address], giving up",
+            ),
+            ("from (fe80::1)", "from ([address])"),
+            (
+                "bound [192.0.2.1:5, 198.51.100.2:10]",
+                "bound [[address], [address]]",
+            ),
+            ("V4(192.0.2.1:5)", "V4([address])"),
+            ("addr=192.0.2.1:5", "addr=[address]"),
+            (
+                "relay http://203.0.113.9:3340/relay failed",
+                "relay http://[address]/relay failed",
+            ),
+            (
+                "on fe80::1%eth0 and [fe80::1%eth0]:5",
+                "on [address] and [address]",
+            ),
+            ("a\t192.0.2.1\nb", "a\t[address]\nb"),
+            (
+                "peer-to-peer key C:\\Users\\acme\\.devlanes\\p2p-key: denied",
+                "peer-to-peer key C:\\Users\\acme\\.devlanes\\p2p-key: denied",
+            ),
+            ("version 1.5.0 at 10:30", "version 1.5.0 at 10:30"),
+        ];
+        for (text, shown) in rows {
+            assert_eq!(without_addresses(text), shown, "{text}");
+        }
+        // Byte 300 falls inside an `é`, which is left out whole.
+        let long = format!("a{}", "é".repeat(200));
+        let shown = cut(&long, LISTEN_ERROR_LIMIT);
+        assert_eq!(shown, format!("a{}...", "é".repeat(149)));
     }
 
     /// The smallest pairing code the box mints, with no relay and no

@@ -6,6 +6,7 @@
 //! once it has had no direct path for about 3 seconds; the relay helps peers
 //! find each other and carries session data for at most about 3 seconds.
 
+mod compare;
 mod connection;
 mod endpoint;
 mod key;

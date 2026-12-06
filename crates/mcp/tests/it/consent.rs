@@ -20,6 +20,7 @@ const ASKING: &[&[&str]] = &[
     &["remote", "disconnect", "box", "--forget"],
     &["config", "set", "remote.require_pairing", "false"],
     &["config", "unset", "remote.require_pairing"],
+    &["doctor", "--p2p"],
 ];
 
 /// The command lines the fake ran for `args`, without the dry runs and the

@@ -61,7 +61,7 @@ Through `devlanes mcp` the server asks the user before pairing. Pass `--yes` onl
 
 For a box that is created and deleted often, use `devlanes daemon pair --ephemeral` in step 2. The user's machine forgets such a box after `remote.forget_throwaway_after` without an answer (1 hour by default). Disconnecting it forgets it at once. Forgetting a throwaway box deletes the folders synced from it on the user's machine. Tell the user to copy out what they need first. A box that is not throwaway stays paired until `devlanes remote disconnect my-vps --forget`, and its folders stay even then.
 
-`no direct connection to the box formed` means the networks allow no direct path: use SSH or Tailscale instead. `remote.relays: []` in both user configs, then `devlanes daemon restart` on both, keeps two machines on one network off the relay. They then need a new pairing code when the box's IP address changes.
+`no direct connection to the box formed` means the networks allow no direct path: use SSH or Tailscale instead. `devlanes doctor --p2p` on a machine checks what its network allows. It contacts the relays and the router, so through `devlanes mcp` the server asks the user first. A plain `devlanes doctor` contacts nothing. `remote.relays: []` in both user configs, then `devlanes daemon restart` on both, keeps two machines on one network off the relay. They then need a new pairing code when the box's IP address changes.
 
 ### Over SSH or through a command
 
@@ -120,7 +120,7 @@ A machine that waits in `needs_pairing` (SSH or a command) needs a new short pai
 | `is both a box paired peer to peer and an entry of remote.boxes`, or `differs only in case from` | A name is both a box paired peer to peer and a `remote.boxes` entry, or differs from one only in case | Follow the message: rename the `remote.boxes` entry, or `devlanes remote disconnect NAME --forget` and pair again with `--name`. |
 | `NAME is not a box paired peer to peer here` (`box_not_p2p`) | `--forget` was given a box reached over SSH or through a command | `devlanes remote disconnect NAME` without `--forget`. |
 | `the pairing code is damaged` | Part of the pairing code was lost when copying | Copy the whole pairing code again. |
-| `no direct connection to the box formed` | No direct path between the machines | Connect over SSH or Tailscale instead. |
+| `no direct connection to the box formed` | No direct path between the machines. The message says so when this machine's network blocks UDP or changes ports per destination | Connect over SSH or Tailscale instead. `devlanes doctor --p2p` on each machine shows what its network allows. |
 | `failed`, `box my-vps no longer accepts this machine` | The box revoked this machine | A new pairing code from `devlanes daemon pair` on the box, then `devlanes remote connect <pairing-code>`. |
 | `failed`, `box my-vps has not been reachable for 24 hours` | The box stayed offline; devlanes stopped trying | `devlanes remote connect my-vps` once the box is back. |
 | A warning that the releases differ, or a protocol error | The machines run different releases | Install the same release on both, then `devlanes daemon restart` on the box. |

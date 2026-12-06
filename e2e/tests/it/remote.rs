@@ -148,7 +148,16 @@ fn a_command_box_mirrors_its_lane() -> Result<()> {
     assert_eq!(revoked["ended"], 1, "{revoked}");
     // Pairing, listing and revoking by code never touched the peer-to-peer
     // endpoint, which creates its key the first time anything needs it and
-    // records its ports once it binds.
+    // records its ports once it binds. A plain doctor does not either: it
+    // reads only a report the endpoint already has, and has none to show.
+    for lab in [&boxed, &client] {
+        let doctor = lab.devlanes(lab.repo(), &["doctor", "--json"])?.json()?;
+        let p2p = &doctor["p2p"];
+        assert!(
+            p2p.is_object() && p2p.get("report").is_none(),
+            "doctor's p2p: {p2p}"
+        );
+    }
     for lab in [&boxed, &client] {
         for name in ["p2p-key", "p2p-port"] {
             let file = lab.home().join(name);
@@ -249,6 +258,31 @@ fn two_daemons_pair_peer_to_peer() -> Result<()> {
         }))
     })?;
     assert_eq!(mirrored["transport"], "p2p", "{mirrored}");
+
+    // The keys the CLI renders the doctor's peer-to-peer section from, as
+    // the daemon writes them: without a relay the check has nothing to ask.
+    let doctor = boxed
+        .devlanes(boxed.repo(), &["doctor", "--p2p", "--json"])?
+        .json()?;
+    let p2p = &doctor["p2p"];
+    let expected = json!({
+        "checked_now": true, "outlook": "unknown", "reason": "no_relays",
+        "clients": 1, "listening": true, "listen_error": null, "load_failed": false,
+    });
+    for (key, value) in expected.as_object().into_iter().flatten() {
+        assert_eq!(&p2p[key], value, "doctor's p2p.{key}: {p2p}");
+    }
+    // Without a relay there is no home relay to name.
+    assert_eq!(
+        (
+            &p2p["report"]["relays"],
+            &p2p["report"]["checked"],
+            &p2p["report"]["relay"]
+        ),
+        (&json!(0), &json!(true), &Value::Null),
+        "{p2p}"
+    );
+    assert!(p2p.get("check_error").is_none(), "{p2p}");
 
     // The request through the proxy is the proof that the session carries
     // traffic, so a runner without curl or HTTPS fails instead of skipping it.
