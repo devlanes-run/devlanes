@@ -518,8 +518,8 @@ struct Why {
     many: &'static str,
 }
 
-// The words of the detail view's cells (`used here by ...`, `cannot listen
-// here: ...`), counted.
+// The causes the detail view's cells name for one port (`used here by ...`,
+// `cannot listen here: ...`), as sentences about one port or several.
 const USED: Why = Why {
     one: "it is used here by a program",
     many: "they are used here by programs",
