@@ -198,7 +198,13 @@ async fn this_machine_at_80x24() -> TestResult {
         text.contains("remote.require_pairing is false, so clients connect without a code."),
         "{text}"
     );
-    assert!(!text.contains("203.0.113.24"), "{text}");
+    // The selected client's detail under the rows still names it.
+    assert!(
+        text.lines()
+            .filter(|line| line.contains("laptop"))
+            .all(|line| !line.contains("203.0.113.24")),
+        "{text}"
+    );
     assert_screen!("boxes_clients_80x24", text);
     Ok(())
 }
@@ -413,9 +419,19 @@ async fn one_selection_runs_through_boxes_and_clients() -> TestResult {
     Ok(())
 }
 
-/// PgUp and PgDn move the selection by a page of client rows.
+/// PgUp and PgDn move the selection by a page of client rows. Without a
+/// box, the clients get the room, and the selected one's detail under the
+/// rows is not a row the page counts.
 #[tokio::test]
 async fn pages_move_through_the_clients() -> TestResult {
+    let mut app = with_clients(120, 40, clients(true)).await?;
+    let text = screen(&render(&app)?);
+    assert!(app.boxes.clients_box.get().height > app.boxes.hosts_box.get().height);
+    assert!(text.contains(LAPTOP), "the detail's whole id:\n{text}");
+    assert_eq!(app.boxes.clients_rows.get().0.height, 3);
+    app.update(key(KeyCode::PageDown));
+    assert_eq!(selected(&app).as_deref(), Some("desktop"));
+
     let many: Vec<Value> = (0..30)
         .map(|n| {
             let mut client = desktop();

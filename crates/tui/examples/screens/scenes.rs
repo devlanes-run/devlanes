@@ -899,6 +899,14 @@ fn scenes() -> Vec<Scene> {
             },
         },
         Scene {
+            name: "boxes-clients-no-boxes",
+            what: "this machine's three clients and no box: the boxes keep their empty state, the clients take the rest, with laptop's detail under the rows",
+            setup: |f| {
+                f.clients = data::clients_this_machine();
+                f.shifted('B');
+            },
+        },
+        Scene {
             name: "boxes-port-problem",
             what: "hetzner selected with two ports a program here uses: each port and its holder, then the box's proxy port and port range",
             setup: |f| {
@@ -1150,7 +1158,7 @@ fn scenes() -> Vec<Scene> {
         },
         Scene {
             name: "dialog-pair-paired",
-            what: "the pairing modal once studio paired with its pairing code: it says so, enter closes",
+            what: "the pairing modal once studio paired peer to peer with its pairing code: it says so above the sponsor notice; without the notice it closes and the top bar says so",
             setup: |f| {
                 f.shifted('B');
                 f.key(KeyCode::Char('p'));

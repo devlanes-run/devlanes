@@ -24,7 +24,7 @@
 │   ✕│   esc  ctrl+]       stop typing (ctrl+] in full-screen programs)                                           │=144│
 │   ◉│   z                 zoom the pane                                                                          │    │
 │   ◉│   pgup pgdn  wheel  scroll; older lines come from stored logs                                              │=157│
-│   ◉│   c  v  y  drag     select text, mark, copy (OSC 52), or drag to copy                                      │    │
+│   ◉│   c  v  y  drag     select text, mark, copy, or drag to copy                                               │    │
 │   ●│                                                                                                            │=170│
 │   ●│ monitor (M)                                                                                                │    │
 │   ◆│   ←→  < >           sort by the previous, next column                                                      │=183│

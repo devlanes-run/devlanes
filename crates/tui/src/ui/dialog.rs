@@ -64,10 +64,7 @@ const KEYS: &[(&str, &[(&str, &str)])] = &[
                 "pgup pgdn  wheel",
                 "scroll; older lines come from stored logs",
             ),
-            (
-                "c  v  y  drag",
-                "select text, mark, copy (OSC 52), or drag to copy",
-            ),
+            ("c  v  y  drag", "select text, mark, copy, or drag to copy"),
         ],
     ),
     (
