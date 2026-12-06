@@ -1898,6 +1898,37 @@ fn detail_lines(
         }
     };
     lines.extend(fact("state", &state.0, state.1));
+    // Why it is down and what to do come first, so a short terminal shows
+    // them.
+    if let Some(error) = &host.error {
+        let tone = if host.state == "failed" {
+            Tone::Failure
+        } else {
+            Tone::Attention
+        };
+        // The daemon marks commands with backticks; this page has no code
+        // style for them.
+        lines.extend(fact("error", &error.replace('`', ""), theme.tone(tone)));
+    }
+    // What to do beyond the key row's keys, which the daemon's `fix` gives
+    // as commands.
+    let fix = match host.state.as_str() {
+        "needs_pairing" if host.is_p2p() => Some(format!(
+            "press p in the Boxes view on {name}, then press enter here and paste the pairing code"
+        )),
+        "needs_pairing" => Some(format!(
+            "run devlanes daemon pair --short on {name}, then press enter here"
+        )),
+        // The link's own error says which: back after an absence, or no
+        // longer accepting this machine.
+        "failed" if host.is_p2p() => {
+            Some("enter connects again, or n pairs with a new pairing code".to_owned())
+        }
+        _ => None,
+    };
+    if let Some(fix) = fix {
+        lines.extend(fact("fix", &fix, theme.key()));
+    }
     if host.ephemeral {
         lines.extend(fact(
             "throwaway",
@@ -2007,35 +2038,6 @@ fn detail_lines(
         if !about.is_empty() {
             lines.extend(fact("box", &about.join(" · "), plain));
         }
-    }
-    if let Some(error) = &host.error {
-        let tone = if host.state == "failed" {
-            Tone::Failure
-        } else {
-            Tone::Attention
-        };
-        // The daemon marks commands with backticks; this page has no code
-        // style for them.
-        lines.extend(fact("error", &error.replace('`', ""), theme.tone(tone)));
-    }
-    // What to do beyond the key row's keys, which the daemon's `fix` gives
-    // as commands.
-    let fix = match host.state.as_str() {
-        "needs_pairing" if host.is_p2p() => Some(format!(
-            "press p in the Boxes view on {name}, then press enter here and paste the pairing code"
-        )),
-        "needs_pairing" => Some(format!(
-            "run devlanes daemon pair --short on {name}, then press enter here"
-        )),
-        // The link's own error says which: back after an absence, or no
-        // longer accepting this machine.
-        "failed" if host.is_p2p() => {
-            Some("enter connects again, or n pairs with a new pairing code".to_owned())
-        }
-        _ => None,
-    };
-    if let Some(fix) = fix {
-        lines.extend(fact("fix", &fix, theme.key()));
     }
     // The ports above say what the daemon's warning for each says.
     let counted: Vec<&str> = host

@@ -1,17 +1,17 @@
  devlanes  1 acme   2 billing   3 shop   starting feat…  M  D  Boxes · 4 issues
-┌ boxes ────────────────────────────────────── 1 of 4 connected · j k for more ┐
-│ ! gpu                                                  needs a sign-in · ssh │
-│   link      waiting for you to sign in again, with ports and hostnames kept  │
-│   error     ssh to gpu failed (255): Permission denied (publickey).          │
-│   fix       enter signs in again                                             │
+┌ boxes ───────────────────────────────────────────────────── 1 of 4 connected ┐
+│   box      via      state                 now                                │
+│ ● hetzner  ssh      connected for 2h 14m  1 lane · 4 of 5 ports · 3 hostnames│
+│ ⠋ devbox   command  reconnecting          next try in 8s                     │
+│ ! gpu      ssh      needs sign-in         ssh to gpu failed (255): Permissio…│
+│▌✕ studio   p2p      failed                box studio has not been reachable …│
 │                                                                              │
-│ ✕ studio                                                        failed · p2p │
-│   link┌ forget ─────────────────────────────────────────────────────┐        │
-│   erro│ Forget studio?                                              │es      │
-│       │                                                             │t is    │
-│       │ To connect again, you need a new pairing code from the box. │        │
-│   fix │ Folders synced from it stay here.                           │        │
-│       │                                                             │        │
+│ ── stu┌ forget ─────────────────────────────────────────────────────┐─────── │
+│ state │ Forget studio?                                              │        │
+│ error │                                                             │        │
+│       │ To connect again, you need a new pairing code from the box. │is      │
+│       │ Folders synced from it stay here.                           │        │
+│ fix   │                                                             │        │
 │       │ y forget   n cancel                                         │        │
 │       └─────────────────────────────────────────────────────────────┘        │
 │                                                                              │
@@ -25,19 +25,19 @@
 
 --- styles (row: columns style) ---
 0: 1-2 bold color220, 3 bold color221, 4-5 bold color214, 6 bold color215, 7-8 bold color208, 11-12 dim, 13-16 red, 20-21 dim, 22-28 yellow, 32-33 dim, 34-37 green, 57 bold, 60 bold, 63 bold underlined, 64-67 bold underlined yellow, 68-78 red
-1: 0 bold yellow, 1-7 bold, 8-45 bold yellow, 46-78 bold dim, 79 bold yellow
-2: 0 bold yellow, 2-3 yellow, 4-6 bold, 57-71 yellow, 72-77 dim, 79 bold yellow
-3: 0 bold yellow, 4-13 dim, 14-76 yellow, 79 bold yellow
-4: 0 bold yellow, 4-13 dim, 14-68 yellow, 79 bold yellow
-5: 0 bold yellow, 4-13 dim, 14-33 bold, 79 bold yellow
-6: 0 bold yellow, 79 bold yellow
-7: 0 bold yellow, 2-3 reversed, 4-9 bold reversed, 10-77 reversed, 79 bold yellow
-8: 0 bold yellow, 4-7 dim, 8-70 bold yellow, 79 bold yellow
-9: 0 bold yellow, 4-7 dim, 8 bold yellow, 10-23 bold, 70 bold yellow, 71-72 red, 79 bold yellow
-10: 0 bold yellow, 4-7 dim, 8 bold yellow, 70 bold yellow, 71-74 red, 79 bold yellow
-11: 0 bold yellow, 4-7 dim, 8 bold yellow, 70 bold yellow, 79 bold yellow
-12: 0 bold yellow, 4-7 dim, 8 bold yellow, 70 bold yellow, 79 bold yellow
-13: 0 bold yellow, 8 bold yellow, 70 bold yellow, 79 bold yellow
+1: 0 bold yellow, 1-7 bold, 8-60 bold yellow, 61-78 bold dim, 79 bold yellow
+2: 0 bold yellow, 4-10 dim, 13-19 dim, 22-41 dim, 44-46 dim, 79 bold yellow
+3: 0 bold yellow, 2-3 green, 4-10 bold, 13-19 dim, 22-41 green, 79 bold yellow
+4: 0 bold yellow, 4-10 bold, 13-19 dim, 44-57 yellow, 79 bold yellow
+5: 0 bold yellow, 2-3 yellow, 4-10 bold, 13-19 dim, 22-41 yellow, 44-78 yellow, 79 bold yellow
+6: 0 bold yellow, 1 bold reversed, 2-3 reversed, 4-10 bold reversed, 11-78 reversed, 79 bold yellow
+7: 0 bold yellow, 79 bold yellow
+8: 0 bold yellow, 2-4 darkgray, 5-7 bold, 8-70 bold yellow, 71-77 darkgray, 79 bold yellow
+9: 0 bold yellow, 2-7 dim, 8 bold yellow, 10-23 bold, 70 bold yellow, 79 bold yellow
+10: 0 bold yellow, 2-7 dim, 8 bold yellow, 70 bold yellow, 79 bold yellow
+11: 0 bold yellow, 2-7 dim, 8 bold yellow, 70 bold yellow, 71-72 red, 79 bold yellow
+12: 0 bold yellow, 2-7 dim, 8 bold yellow, 70 bold yellow, 79 bold yellow
+13: 0 bold yellow, 2-7 dim, 8 bold yellow, 70 bold yellow, 79 bold yellow
 14: 0 bold yellow, 8 bold yellow, 10 bold, 11-17 dim, 21 bold, 22-28 dim, 70 bold yellow, 79 bold yellow
 15: 0 bold yellow, 8-70 bold yellow, 79 bold yellow
 16: 0 bold yellow, 79 bold yellow

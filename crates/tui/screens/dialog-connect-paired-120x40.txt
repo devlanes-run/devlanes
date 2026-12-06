@@ -1,33 +1,33 @@
  devlanes  1 acme   2 billing   3 shop          starting feat/checkout: 4 of 8 ready  Monitor  Daemon  Boxes · 4 issues
 ┌ boxes ───────────────────────────────────────────────────────────────────────────────────────────── 1 of 4 connected ┐
-│ ● hetzner                                                                           connected · ssh · devlanes 0.9.2 │
-│   link      connected since 2026-10-14 15:32                                                                         │
-│   box       proxy on 443 · ports.range 24000-29999                                                                   │
-│   mirror    1 lane · 4 of 5 ports bound here · 3 hostnames routed                                                    │
-│   skipped   acme@0 also runs on this machine. Press m to stop it and use this one.                                   │
-│             ext.example.com (acme@4:ext-build): not under .localhost                                                 │
-│   syncs     acme@4:ext-build  up to date, following changes                                                          │
-│   ! the box runs devlanes 0.9.2 and this machine 1.0.0. Install the same release on both.                            │
-│   ! the box stops your processes at logout. Run sudo loginctl enable-linger "$USER" there.                           │
-│   ! this machine cannot use the box's HTTPS port 443 (permission denied). Open its hostnames on port 8443.           │
+│   box      via      state                 now                                                                        │
+│▌● hetzner  ssh      connected for 2h 14m  1 lane · 4 of 5 ports · 3 hostnames                                        │
+│ ⠋ devbox   command  reconnecting          next try in 8s                                                             │
+│ ! gpu      ssh      needs sign-in         ssh to gpu failed (255): Permission denied (publickey)                     │
+│ ✕ studio   p2p      failed                box studio has not been reachable for 24 hours, so devlanes stopped trying │
 │                                                                                                                      │
-│ ⠋ devbox                                                                     reconnecting · command · devlanes 1.0.0 │
-│   link      next try in 8s                                                                                           │
-│   error     docker exec e┌ connect studio ────────────────────────────────────────────────┐ng                        │
-│   box       proxy on 9443│ ⠋ connecting…                                                  │                          │
-│   proxy     this machine │ This machine was paired with the box before and keeps its name │                          │
-│   mirror    1 lane · no p│ studio, so the name you typed was ignored.                     │                          │
+│ ── hetzner · ssh · devlanes 0.9.2 ────────────────────────────────────────────────────────────────────────────────── │
+│ state     connected for 2h 14m (since 2026-10-14 15:32)                                                              │
+│ mirror    1 lane · 4 of 5 ports · 3 hostnames                                                                        │
+│ skipped   acme@0 also runs on this machine. Press m to stop it and use this one.                                     │
+│           ext.example.com (acme@4:ext-build): not under .localhost                                                   │
+│ syncs     acme@4:ext-build  up to date, following changes                                                            │
+│ ports     24101 web-app  used here by node (pid 9131)                                                                │
+│ box       proxy on 443 · ┌ connect studio ────────────────────────────────────────────────┐                          │
+│ ! the box runs devlanes 0│ ⠋ connecting…                                                  │                          │
+│ ! the box stops your proc│ This machine was paired with the box before and keeps its name │                          │
+│ ! this machine cannot use│ studio, so the name you typed was ignored.                     │on port 8443.             │
 │                          │                                                                │                          │
-│ ! gpu                    │ If you close this, the daemon finishes the attempt.            │    needs a sign-in · ssh │
-│   link      waiting for y│                                                                │                          │
-│   error     ssh to gpu fa│ esc close                                                      │                          │
-│   fix       enter signs i└────────────────────────────────────────────────────────────────┘                          │
+│                          │ If you close this, the daemon finishes the attempt.            │                          │
+│                          │                                                                │                          │
+│                          │ esc close                                                      │                          │
+│                          └────────────────────────────────────────────────────────────────┘                          │
 │                                                                                                                      │
-│ ✕ studio                                                                                                failed · p2p │
-│   link      failed, so nothing is mirrored                                                                           │
-│   error     box studio has not been reachable for 24 hours, so devlanes stopped trying. Run devlanes remote connect  │
-│             studio once it is back.                                                                                  │
-│   fix       enter connects again, or n pairs with a new pairing code                                                 │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
 │                                                                                                                      │
 │                                                                                                                      │
 │                                                                                                                      │
@@ -42,34 +42,34 @@
 --- styles (row: columns style) ---
 0: 1-2 bold color220, 3 bold color221, 4-5 bold color214, 6 bold color215, 7-8 bold color208, 11-12 dim, 13-16 red, 20-21 dim, 22-28 yellow, 32-33 dim, 34-37 green, 86 bold, 87-92 dim, 95 bold, 96-100 dim, 103 bold underlined, 104-107 bold underlined yellow, 108-118 red
 1: 0 bold yellow, 1-7 bold, 8-100 bold yellow, 101-118 bold dim, 119 bold yellow
-2: 0 bold yellow, 2-3 reversed, 4-10 bold reversed, 11-117 reversed, 119 bold yellow
-3: 0 bold yellow, 4-13 dim, 119 bold yellow
-4: 0 bold yellow, 4-13 dim, 119 bold yellow
-5: 0 bold yellow, 4-13 dim, 119 bold yellow
-6: 0 bold yellow, 4-13 dim, 14-83 yellow, 119 bold yellow
-7: 0 bold yellow, 4-13 dim, 14-69 yellow, 119 bold yellow
-8: 0 bold yellow, 4-13 dim, 14-60 green, 119 bold yellow
-9: 0 bold yellow, 4-90 yellow, 119 bold yellow
-10: 0 bold yellow, 4-91 yellow, 119 bold yellow
-11: 0 bold yellow, 4-107 yellow, 119 bold yellow
-12: 0 bold yellow, 119 bold yellow
-13: 0 bold yellow, 4-9 bold, 91-117 dim, 119 bold yellow
-14: 0 bold yellow, 4-13 dim, 14-27 yellow, 119 bold yellow
-15: 0 bold yellow, 4-13 dim, 14-26 yellow, 27-92 bold yellow, 93-94 yellow, 119 bold yellow
-16: 0 bold yellow, 4-13 dim, 27 bold yellow, 92 bold yellow, 119 bold yellow
-17: 0 bold yellow, 4-13 dim, 27 bold yellow, 92 bold yellow, 119 bold yellow
-18: 0 bold yellow, 4-13 dim, 27 bold yellow, 92 bold yellow, 119 bold yellow
+2: 0 bold yellow, 4-10 dim, 13-19 dim, 22-41 dim, 44-46 dim, 119 bold yellow
+3: 0 bold yellow, 1 bold reversed, 2-3 reversed, 4-10 bold reversed, 11-118 reversed, 119 bold yellow
+4: 0 bold yellow, 4-10 bold, 13-19 dim, 44-57 yellow, 119 bold yellow
+5: 0 bold yellow, 2-3 yellow, 4-10 bold, 13-19 dim, 22-41 yellow, 44-97 yellow, 119 bold yellow
+6: 0 bold yellow, 2-3 red, 4-10 bold, 13-19 dim, 22-41 red, 44-117 red, 119 bold yellow
+7: 0 bold yellow, 119 bold yellow
+8: 0 bold yellow, 2-4 darkgray, 5-11 bold, 12-20 dim, 21-34 yellow, 35-117 darkgray, 119 bold yellow
+9: 0 bold yellow, 2-11 dim, 119 bold yellow
+10: 0 bold yellow, 2-11 dim, 119 bold yellow
+11: 0 bold yellow, 2-11 dim, 12-81 yellow, 119 bold yellow
+12: 0 bold yellow, 2-11 dim, 12-67 yellow, 119 bold yellow
+13: 0 bold yellow, 2-11 dim, 12-58 green, 119 bold yellow
+14: 0 bold yellow, 2-11 dim, 12-54 yellow, 119 bold yellow
+15: 0 bold yellow, 2-11 dim, 27-92 bold yellow, 119 bold yellow
+16: 0 bold yellow, 2-26 yellow, 27 bold yellow, 92 bold yellow, 119 bold yellow
+17: 0 bold yellow, 2-26 yellow, 27 bold yellow, 92 bold yellow, 119 bold yellow
+18: 0 bold yellow, 2-26 yellow, 27 bold yellow, 92 bold yellow, 93-105 yellow, 119 bold yellow
 19: 0 bold yellow, 27 bold yellow, 92 bold yellow, 119 bold yellow
-20: 0 bold yellow, 2-3 yellow, 4-6 bold, 27 bold yellow, 29-79 dim, 92 bold yellow, 97-111 yellow, 112-117 dim, 119 bold yellow
-21: 0 bold yellow, 4-13 dim, 14-26 yellow, 27 bold yellow, 92 bold yellow, 119 bold yellow
-22: 0 bold yellow, 4-13 dim, 14-26 yellow, 27 bold yellow, 29-31 bold, 32-37 dim, 92 bold yellow, 119 bold yellow
-23: 0 bold yellow, 4-13 dim, 14-26 bold, 27-92 bold yellow, 119 bold yellow
+20: 0 bold yellow, 27 bold yellow, 29-79 dim, 92 bold yellow, 119 bold yellow
+21: 0 bold yellow, 27 bold yellow, 92 bold yellow, 119 bold yellow
+22: 0 bold yellow, 27 bold yellow, 29-31 bold, 32-37 dim, 92 bold yellow, 119 bold yellow
+23: 0 bold yellow, 27-92 bold yellow, 119 bold yellow
 24: 0 bold yellow, 119 bold yellow
-25: 0 bold yellow, 2-3 red, 4-9 bold, 106-111 red, 112-117 dim, 119 bold yellow
-26: 0 bold yellow, 4-13 dim, 14-43 red, 119 bold yellow
-27: 0 bold yellow, 4-13 dim, 14-116 red, 119 bold yellow
-28: 0 bold yellow, 4-13 dim, 14-36 red, 119 bold yellow
-29: 0 bold yellow, 4-13 dim, 14-69 bold, 119 bold yellow
+25: 0 bold yellow, 119 bold yellow
+26: 0 bold yellow, 119 bold yellow
+27: 0 bold yellow, 119 bold yellow
+28: 0 bold yellow, 119 bold yellow
+29: 0 bold yellow, 119 bold yellow
 30: 0 bold yellow, 119 bold yellow
 31: 0 bold yellow, 119 bold yellow
 32: 0 bold yellow, 119 bold yellow

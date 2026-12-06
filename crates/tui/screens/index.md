@@ -330,6 +330,46 @@ the boxes view with a box paired peer to peer under the longest name it can have
 - 120x40: [txt](boxes-long-name-120x40.txt) · [png](boxes-long-name-120x40.png) · [ansi](boxes-long-name-120x40.ansi)
 - 80x24: [txt](boxes-long-name-80x24.txt) · [png](boxes-long-name-80x24.png) · [ansi](boxes-long-name-80x24.ansi)
 
+## boxes-his-case
+
+the boxes view with one box paired peer to peer on the local network, selected: the path with its address, the latency and what it mirrors
+
+- 200x60: [txt](boxes-his-case-200x60.txt) · [png](boxes-his-case-200x60.png) · [ansi](boxes-his-case-200x60.ansi)
+- 120x40: [txt](boxes-his-case-120x40.txt) · [png](boxes-his-case-120x40.png) · [ansi](boxes-his-case-120x40.ansi)
+- 80x24: [txt](boxes-his-case-80x24.txt) · [png](boxes-his-case-80x24.png) · [ansi](boxes-his-case-80x24.ansi)
+
+## boxes-mixed
+
+the boxes view with a box of each kind and state: a direct path over the internet, a relay path, a throwaway box that is away, SSH with a ping, SSH needing a sign-in, a failed command; studio selected (G)
+
+- 200x60: [txt](boxes-mixed-200x60.txt) · [png](boxes-mixed-200x60.png) · [ansi](boxes-mixed-200x60.ansi)
+- 120x40: [txt](boxes-mixed-120x40.txt) · [png](boxes-mixed-120x40.png) · [ansi](boxes-mixed-120x40.ansi)
+- 80x24: [txt](boxes-mixed-80x24.txt) · [png](boxes-mixed-80x24.png) · [ansi](boxes-mixed-80x24.ansi)
+
+## boxes-no-path-data
+
+the boxes of boxes-mixed from a daemon that sends no path and no ping: the path column says only what the box is
+
+- 200x60: [txt](boxes-no-path-data-200x60.txt) · [png](boxes-no-path-data-200x60.png) · [ansi](boxes-no-path-data-200x60.ansi)
+- 120x40: [txt](boxes-no-path-data-120x40.txt) · [png](boxes-no-path-data-120x40.png) · [ansi](boxes-no-path-data-120x40.ansi)
+- 80x24: [txt](boxes-no-path-data-80x24.txt) · [png](boxes-no-path-data-80x24.png) · [ansi](boxes-no-path-data-80x24.ansi)
+
+## boxes-this-machine
+
+this machine with three clients connected: peer to peer on the local network, peer to peer on a relay path, over SSH; laptop selected
+
+- 200x60: [txt](boxes-this-machine-200x60.txt) · [png](boxes-this-machine-200x60.png) · [ansi](boxes-this-machine-200x60.ansi)
+- 120x40: [txt](boxes-this-machine-120x40.txt) · [png](boxes-this-machine-120x40.png) · [ansi](boxes-this-machine-120x40.ansi)
+- 80x24: [txt](boxes-this-machine-80x24.txt) · [png](boxes-this-machine-80x24.png) · [ansi](boxes-this-machine-80x24.ansi)
+
+## boxes-port-problem
+
+hetzner selected with two ports a program here uses: each port and its holder, then the box's proxy port and port range
+
+- 200x60: [txt](boxes-port-problem-200x60.txt) · [png](boxes-port-problem-200x60.png) · [ansi](boxes-port-problem-200x60.ansi)
+- 120x40: [txt](boxes-port-problem-120x40.txt) · [png](boxes-port-problem-120x40.png) · [ansi](boxes-port-problem-120x40.ansi)
+- 80x24: [txt](boxes-port-problem-80x24.txt) · [png](boxes-port-problem-80x24.png) · [ansi](boxes-port-problem-80x24.ansi)
+
 ## dialog-forget
 
 f on studio, paired peer to peer: asks before forgetting it
