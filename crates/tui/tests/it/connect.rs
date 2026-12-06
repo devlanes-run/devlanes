@@ -1262,7 +1262,7 @@ async fn the_pairing_code_modal() -> TestResult {
         &p2p_code[..40],
         "Press n in the other machine's Boxes view and paste this code.",
         "works once, expires in 10m",
-        "s short code",
+        "s short pairing code",
     ] {
         assert!(text.contains(expected), "missing {expected:?}:\n{text}");
     }
@@ -1325,7 +1325,7 @@ async fn the_pairing_code_modal() -> TestResult {
     app.update(Msg::Tick);
     let text = screen(&render(&app)?);
     assert!(
-        text.contains("This short pairing code expired.") && text.contains("s short code"),
+        text.contains("This short pairing code expired.") && text.contains("s short pairing code"),
         "{text}"
     );
     let effects = app.update(key(KeyCode::Char('y')));

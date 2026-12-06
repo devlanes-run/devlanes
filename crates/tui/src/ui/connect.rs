@@ -739,7 +739,7 @@ fn offer(app: &App, dialog: &PairDialog, offer: &Offer, width: usize) -> Parts {
             if short.is_some() {
                 "new short"
             } else {
-                "short code"
+                "short pairing code"
             },
         ));
     }

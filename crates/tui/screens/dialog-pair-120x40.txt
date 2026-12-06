@@ -21,7 +21,7 @@
 │                          │  tnexamplepq7xkexamplem2vz4h3dexamplew6yr5jtnexamplepq7xkexam  │                          │
 │                          │                  works once, expires in 9m 59s                 │                          │
 │                          │                                                                │                          │
-│                          │ y copy   s short code   p new code   esc close                 │                          │
+│                          │ y copy   s short pairing code   p new code   esc close         │                          │
 │                          └────────────────────────────────────────────────────────────────┘                          │
 │                                                                                                                      │
 │                                                                                                                      │
@@ -63,7 +63,7 @@
 20: 0 darkgray, 27 bold yellow, 30-89 bold, 92 bold yellow, 119 darkgray
 21: 0 darkgray, 27 bold yellow, 92 bold yellow, 119 darkgray
 22: 0 darkgray, 27 bold yellow, 92 bold yellow, 119 darkgray
-23: 0 darkgray, 27 bold yellow, 29 bold, 30-34 dim, 38 bold, 39-49 dim, 53 bold, 54-62 dim, 66-68 bold, 69-74 dim, 92 bold yellow, 119 darkgray
+23: 0 darkgray, 27 bold yellow, 29 bold, 30-34 dim, 38 bold, 39-57 dim, 61 bold, 62-70 dim, 74-76 bold, 77-82 dim, 92 bold yellow, 119 darkgray
 24: 0 darkgray, 27-92 bold yellow, 119 darkgray
 25: 0 darkgray, 119 darkgray
 26: 0 darkgray, 119 darkgray

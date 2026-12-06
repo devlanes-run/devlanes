@@ -1459,7 +1459,7 @@ fn hints(app: &App) -> Vec<Hint> {
                     "connected" => "disconnect",
                     "needs_auth" => "sign in",
                     "needs_pairing" if host.is_p2p() => "pair again",
-                    "needs_pairing" => "type short code",
+                    "needs_pairing" => "type short pairing code",
                     "reconnecting" => "retry",
                     "connecting" => "show",
                     _ => "connect",

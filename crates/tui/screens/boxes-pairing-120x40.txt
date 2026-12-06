@@ -37,7 +37,7 @@
 ┌ this machine ────────────────────────────────────────────────────────────────────────────────────────────────────────┐
 │ No other machine connects here yet. Press p for a pairing code.                                                      │
 └──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
- enter type short code   d disconnect   n new box   p pair   j k select   esc back                ? all keys   q quit
+ enter type short pairing code   d disconnect   n new box   p pair   j k select   esc back        ? all keys   q quit
 
 --- styles (row: columns style) ---
 0: 1-2 bold color220, 3 bold color221, 4-5 bold color214, 6 bold color215, 7-8 bold color208, 11-12 dim, 13-16 red, 20-21 dim, 22-28 yellow, 32-33 dim, 34-37 green, 86 bold, 87-92 dim, 95 bold, 96-100 dim, 103 bold underlined, 104-107 bold underlined yellow, 108-118 red
@@ -79,4 +79,4 @@
 36: 0 darkgray, 1-14 bold, 15-119 darkgray
 37: 0 darkgray, 2-64 dim, 119 darkgray
 38: 0-119 darkgray
-39: 1-5 bold, 6-24 dim, 25 bold, 26-39 dim, 40 bold, 41-51 dim, 52 bold, 53-60 dim, 61-63 bold, 64-73 dim, 74-76 bold, 77-84 dim, 98 bold, 99-110 dim, 111 bold, 112-119 dim
+39: 1-5 bold, 6-32 dim, 33 bold, 34-47 dim, 48 bold, 49-59 dim, 60 bold, 61-68 dim, 69-71 bold, 72-81 dim, 82-84 bold, 85-92 dim, 98 bold, 99-110 dim, 111 bold, 112-119 dim
