@@ -3,9 +3,8 @@
 │   box     via  state             now                                         │
 │▌● studio  p2p  connected for 0s  –                                           │
 │                                                                              │
-│ ── studio · p2p ──────────────────────────────────────────────────────────── │
-│ state ┌ connected ───────────────────────────────────────────────────┐       │
-│       │ Connected to studio                                          │       │
+│ ── stu┌ connected ───────────────────────────────────────────────────┐────── │
+│ state │ Connected to studio                                          │       │
 │       │                                                              │       │
 │       │ The relays that let your machines find each other depend on  │       │
 │       │ donations. Sponsors keep them online without a subscription. │       │
@@ -13,10 +12,11 @@
 │       │ Sponsor devlanes, or give it a star:                         │       │
 │       │ github.com/devlanes-run/devlanes?sponsor=1                   │       │
 │       │                                                              │       │
-│       │ s star   d donate   x don't show again   enter close         │       │
+│       │ ▌ close                                                      │       │
+│       │   don't show this again (remote.sponsor_note)                │       │
+│       │                                                              │       │
+│       │ s star   d donate   ↑↓ select   enter choose                 │       │
 │       └──────────────────────────────────────────────────────────────┘       │
-│                                                                              │
-│                                                                              │
 └──────────────────────────────────────────────────────────────────────────────┘
 ┌ this machine ────────────────────────────────────────────────────────────────┐
 │ No other machine connects here yet. Press p for a pairing code.              │
@@ -29,20 +29,20 @@
 2: 0 bold yellow, 4-9 dim, 12-14 dim, 17-32 dim, 35-37 dim, 79 bold yellow
 3: 0 bold yellow, 1 bold reversed, 2-3 reversed, 4-9 bold reversed, 10-78 reversed, 79 bold yellow
 4: 0 bold yellow, 79 bold yellow
-5: 0 bold yellow, 2-4 darkgray, 5-10 bold, 11-16 dim, 17-77 darkgray, 79 bold yellow
-6: 0 bold yellow, 2-7 dim, 8-71 bold magenta, 79 bold yellow
-7: 0 bold yellow, 8 bold magenta, 10-28 bold, 71 bold magenta, 79 bold yellow
+5: 0 bold yellow, 2-4 darkgray, 5-7 bold, 8-71 bold magenta, 72-77 darkgray, 79 bold yellow
+6: 0 bold yellow, 2-7 dim, 8 bold magenta, 10-28 bold, 71 bold magenta, 79 bold yellow
+7: 0 bold yellow, 8 bold magenta, 71 bold magenta, 79 bold yellow
 8: 0 bold yellow, 8 bold magenta, 71 bold magenta, 79 bold yellow
 9: 0 bold yellow, 8 bold magenta, 71 bold magenta, 79 bold yellow
 10: 0 bold yellow, 8 bold magenta, 71 bold magenta, 79 bold yellow
-11: 0 bold yellow, 8 bold magenta, 71 bold magenta, 79 bold yellow
-12: 0 bold yellow, 8 bold magenta, 10-16 magenta, 41-44 yellow, 71 bold magenta, 79 bold yellow
+11: 0 bold yellow, 8 bold magenta, 10-16 magenta, 41-44 yellow, 71 bold magenta, 79 bold yellow
+12: 0 bold yellow, 8 bold magenta, 71 bold magenta, 79 bold yellow
 13: 0 bold yellow, 8 bold magenta, 71 bold magenta, 79 bold yellow
-14: 0 bold yellow, 8 bold magenta, 71 bold magenta, 79 bold yellow
-15: 0 bold yellow, 8 bold magenta, 10 bold, 11-15 yellow, 19 bold, 20-26 magenta, 30 bold, 31-47 dim, 51-55 bold, 56-61 dim, 71 bold magenta, 79 bold yellow
-16: 0 bold yellow, 8-71 bold magenta, 79 bold yellow
-17: 0 bold yellow, 79 bold yellow
-18: 0 bold yellow, 79 bold yellow
+14: 0 bold yellow, 8 bold magenta, 10 bold reversed yellow, 11-17 reversed, 71 bold magenta, 79 bold yellow
+15: 0 bold yellow, 8 bold magenta, 10 bold yellow, 34-54 dim, 71 bold magenta, 79 bold yellow
+16: 0 bold yellow, 8 bold magenta, 71 bold magenta, 79 bold yellow
+17: 0 bold yellow, 8 bold magenta, 10 bold, 11-15 yellow, 19 bold, 20-26 magenta, 30-31 bold, 32-38 dim, 42-46 bold, 47-53 dim, 71 bold magenta, 79 bold yellow
+18: 0 bold yellow, 8-71 bold magenta, 79 bold yellow
 19: 0-79 bold yellow
 20: 0 darkgray, 1-14 bold, 15-79 darkgray
 21: 0 darkgray, 2-64 dim, 79 darkgray

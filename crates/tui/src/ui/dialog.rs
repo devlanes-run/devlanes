@@ -232,6 +232,29 @@ fn legend_lines(legend: &[(&'static str, Style, &'static str)], max: usize) -> V
         .collect()
 }
 
+/// One row of a dialog's choice list, cut to `width`: the marker and the
+/// selection background when `selected` (R9).
+pub(super) fn choice_row(
+    theme: &Theme,
+    label: Vec<Span<'static>>,
+    selected: bool,
+    width: usize,
+) -> Line<'static> {
+    let marker = if selected {
+        theme.glyph(Glyph::Marker)
+    } else {
+        " "
+    };
+    let mut spans = vec![Span::styled(marker, theme.focus())];
+    spans.extend(label);
+    let line = fit(spans, width);
+    if selected {
+        line.patch_style(theme.selection())
+    } else {
+        line
+    }
+}
+
 /// `key action   key action`: the keys bold, the labels dim.
 pub(super) fn keys(theme: &Theme, pairs: &[(&str, &str)]) -> Line<'static> {
     let mut spans = Vec::new();
@@ -447,24 +470,12 @@ pub fn render(app: &App, dialog: &Dialog, frame: &mut Frame, area: Rect) {
             let mut body = wrapped(&prompt, narrow, Style::new().add_modifier(Modifier::BOLD));
             body.push(Line::from(""));
             for (index, choice) in crate::app::QUIT_CHOICES.iter().enumerate() {
-                let selected = index == quit.index;
-                let marker = if selected {
-                    theme.glyph(Glyph::Marker)
-                } else {
-                    " "
-                };
-                let line = fit(
-                    vec![
-                        Span::styled(marker, theme.focus()),
-                        Span::raw(format!("{choice} ")),
-                    ],
+                body.push(choice_row(
+                    theme,
+                    vec![Span::raw(format!("{choice} "))],
+                    index == quit.index,
                     narrow,
-                );
-                body.push(if selected {
-                    line.patch_style(theme.selection())
-                } else {
-                    line
-                });
+                ));
             }
             body.push(Line::from(""));
             let check = if quit.remember { "[x]" } else { "[ ]" };

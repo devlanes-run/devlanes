@@ -1442,7 +1442,8 @@ async fn the_pairing_modal_says_when_the_other_machine_paired() -> TestResult {
     let effects = app.update(key(KeyCode::Char('p')));
     assert!(effects.is_empty(), "{effects:?}");
     assert!(matches!(app.dialog, Some(Dialog::Pair(_))));
-    assert!(sponsor_note_off(&app.update(key(KeyCode::Char('x')))));
+    app.update(key(KeyCode::Char('j')));
+    assert!(sponsor_note_off(&app.update(key(KeyCode::Enter))));
     assert!(app.dialog.is_none() && !app.sponsor_note);
 
     // Turned off, the note is gone and enter closes.
@@ -1478,8 +1479,10 @@ fn sponsor_note_off(effects: &[Effect]) -> bool {
 
 /// The machine that pairs with a pairing code ends its connect form in the
 /// sponsor note once the link is up: `s` and `d` open the repository and
-/// its sponsor dialog, and so does a click on the address, `x` turns the
-/// note off. A connect to a box reached over SSH closes with a notice.
+/// its sponsor dialog, and so does a click on the address. Enter on the
+/// selected "close" closes it; only "don't show this again", one row down,
+/// turns the note off. A connect to a box reached over SSH closes with a
+/// notice.
 #[tokio::test]
 async fn a_pairing_ends_in_the_sponsor_note() -> TestResult {
     let mut app = boxes_app(100, 30, json!([])).await;
@@ -1540,7 +1543,19 @@ async fn a_pairing_ends_in_the_sponsor_note() -> TestResult {
     assert!(opens(app.update(click(x - 1, y))).is_empty());
     assert_eq!(opens(app.update(click(x, y))), [sponsor::SPONSOR_URL]);
     assert_eq!(step(&app), Some(&Step::Connected));
-    assert!(sponsor_note_off(&app.update(key(KeyCode::Char('x')))));
+    assert!(!sponsor_note_off(&app.update(key(KeyCode::Char('x')))));
+    assert_eq!(step(&app), Some(&Step::Connected));
+    // Esc closes without saving, also with "don't show this again" selected.
+    app.update(key(KeyCode::Down));
+    assert!(!sponsor_note_off(&app.update(key(KeyCode::Esc))));
+    assert!(app.dialog.is_none());
+    // The next note opens on "close", so enter alone keeps the note on.
+    pair_and_connect(&mut app)?;
+    assert!(!sponsor_note_off(&app.update(key(KeyCode::Enter))));
+    assert!(app.dialog.is_none());
+    pair_and_connect(&mut app)?;
+    app.update(key(KeyCode::Down));
+    assert!(sponsor_note_off(&app.update(key(KeyCode::Enter))));
     assert!(app.dialog.is_none());
 
     // Turned off, a pairing closes as any connect does.

@@ -11,7 +11,6 @@
 │                                                                                                                      │
 │                                                                                                                      │
 │                                                                                                                      │
-│                                                                                                                      │
 │                           ┌ connected ───────────────────────────────────────────────────┐                           │
 │                           │ Connected to studio                                          │                           │
 │                           │                                                              │                           │
@@ -21,10 +20,11 @@
 │                           │ Sponsor devlanes, or give it a star:                         │                           │
 │                           │ github.com/devlanes-run/devlanes?sponsor=1                   │                           │
 │                           │                                                              │                           │
-│                           │ s star   d donate   x don't show again   enter close         │                           │
+│                           │ ▌ close                                                      │                           │
+│                           │   don't show this again (remote.sponsor_note)                │                           │
+│                           │                                                              │                           │
+│                           │ s star   d donate   ↑↓ select   enter choose                 │                           │
 │                           └──────────────────────────────────────────────────────────────┘                           │
-│                                                                                                                      │
-│                                                                                                                      │
 │                                                                                                                      │
 │                                                                                                                      │
 │                                                                                                                      │
@@ -53,20 +53,20 @@
 10: 0 bold yellow, 119 bold yellow
 11: 0 bold yellow, 119 bold yellow
 12: 0 bold yellow, 119 bold yellow
-13: 0 bold yellow, 119 bold yellow
-14: 0 bold yellow, 28-91 bold magenta, 119 bold yellow
-15: 0 bold yellow, 28 bold magenta, 30-48 bold, 91 bold magenta, 119 bold yellow
+13: 0 bold yellow, 28-91 bold magenta, 119 bold yellow
+14: 0 bold yellow, 28 bold magenta, 30-48 bold, 91 bold magenta, 119 bold yellow
+15: 0 bold yellow, 28 bold magenta, 91 bold magenta, 119 bold yellow
 16: 0 bold yellow, 28 bold magenta, 91 bold magenta, 119 bold yellow
 17: 0 bold yellow, 28 bold magenta, 91 bold magenta, 119 bold yellow
 18: 0 bold yellow, 28 bold magenta, 91 bold magenta, 119 bold yellow
-19: 0 bold yellow, 28 bold magenta, 91 bold magenta, 119 bold yellow
-20: 0 bold yellow, 28 bold magenta, 30-36 magenta, 61-64 yellow, 91 bold magenta, 119 bold yellow
+19: 0 bold yellow, 28 bold magenta, 30-36 magenta, 61-64 yellow, 91 bold magenta, 119 bold yellow
+20: 0 bold yellow, 28 bold magenta, 91 bold magenta, 119 bold yellow
 21: 0 bold yellow, 28 bold magenta, 91 bold magenta, 119 bold yellow
-22: 0 bold yellow, 28 bold magenta, 91 bold magenta, 119 bold yellow
-23: 0 bold yellow, 28 bold magenta, 30 bold, 31-35 yellow, 39 bold, 40-46 magenta, 50 bold, 51-67 dim, 71-75 bold, 76-81 dim, 91 bold magenta, 119 bold yellow
-24: 0 bold yellow, 28-91 bold magenta, 119 bold yellow
-25: 0 bold yellow, 119 bold yellow
-26: 0 bold yellow, 119 bold yellow
+22: 0 bold yellow, 28 bold magenta, 30 bold reversed yellow, 31-37 reversed, 91 bold magenta, 119 bold yellow
+23: 0 bold yellow, 28 bold magenta, 30 bold yellow, 54-74 dim, 91 bold magenta, 119 bold yellow
+24: 0 bold yellow, 28 bold magenta, 91 bold magenta, 119 bold yellow
+25: 0 bold yellow, 28 bold magenta, 30 bold, 31-35 yellow, 39 bold, 40-46 magenta, 50-51 bold, 52-58 dim, 62-66 bold, 67-73 dim, 91 bold magenta, 119 bold yellow
+26: 0 bold yellow, 28-91 bold magenta, 119 bold yellow
 27: 0 bold yellow, 119 bold yellow
 28: 0 bold yellow, 119 bold yellow
 29: 0 bold yellow, 119 bold yellow

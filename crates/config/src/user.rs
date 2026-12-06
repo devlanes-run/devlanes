@@ -523,8 +523,8 @@ pub struct RemoteConfig {
     /// runs depend on donations, and the notice links to the page where you can sponsor
     /// or star devlanes. It shows once per pairing, in the CLI, the MCP server and the
     /// TUI. It shows only while `remote.relays` keeps its default list. Defaults to
-    /// true. Set false to turn it off on this machine. `x` in the TUI's notice sets it
-    /// to false.
+    /// true. Set false to turn it off on this machine. "don't show this again" in the
+    /// TUI's notice sets it to false.
     #[schemars(extend("examples" = [true,false]))]
     pub sponsor_note: bool,
 }

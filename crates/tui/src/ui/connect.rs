@@ -8,9 +8,9 @@ use ratatui::{
     text::{Line, Span},
 };
 
-use super::dialog::keys;
+use super::dialog::{choice_row, keys};
 use super::fit;
-use crate::app::App;
+use crate::app::{App, SPONSOR_CHOICES, SPONSOR_NOTE_KEY};
 use crate::connect::{
     ConnectDialog, Field, NoP2pCode, Offer, PairDialog, PairState, PairedClient, Prompt, Reach,
     Short, Step, countdown, p2p_code_shown, row_shown,
@@ -264,7 +264,7 @@ pub(super) fn connect(app: &App, dialog: &ConnectDialog, width: usize) -> Parts 
                 .map_or(host, |paired| clean(&paired.name));
             let bold = Style::new().add_modifier(Modifier::BOLD);
             let mut body = wrapped(&format!("Connected to {name}"), width, bold);
-            body.extend(sponsor_lines(theme, width));
+            body.extend(sponsor_lines(theme, dialog.sponsor_choice, width));
             ("connected".to_owned(), body, vec![sponsor_keys(theme)])
         }
     }
@@ -273,8 +273,8 @@ pub(super) fn connect(app: &App, dialog: &ConnectDialog, width: usize) -> Parts 
 /// The sponsor notice, under the line a dialog after a
 /// pairing peer to peer starts with: the note, then `Sponsor` in pink and
 /// `star` in yellow before the address, written out for a machine without
-/// a browser.
-fn sponsor_lines(theme: &Theme, width: usize) -> Vec<Line<'static>> {
+/// a browser, then the choices with `choice` selected.
+fn sponsor_lines(theme: &Theme, choice: usize, width: usize) -> Vec<Line<'static>> {
     use devlanes_cli::sponsor::{ASK, SPONSOR_WORD, STAR_WORD, human, shown_url};
     let mut lines = vec![Line::from("")];
     lines.extend(wrapped(&human(), width, Style::new()));
@@ -291,20 +291,29 @@ fn sponsor_lines(theme: &Theme, width: usize) -> Vec<Line<'static>> {
         Span::raw(":"),
     ]));
     lines.push(Line::raw(shown_url()));
+    lines.push(Line::from(""));
+    for (index, label) in SPONSOR_CHOICES.iter().enumerate() {
+        let mut label = vec![Span::raw(format!(" {label} "))];
+        // The key it sets, dim as the quit dialog's `(tui.on_quit)`.
+        if index == 1 {
+            label.push(Span::styled(format!("({SPONSOR_NOTE_KEY})"), theme.quiet()));
+        }
+        lines.push(choice_row(theme, label, index == choice, width));
+    }
     lines
 }
 
-/// `s star   d donate   x don't show again   enter close`, as
-/// [`keys`] draws a key row, with `star` in yellow and `donate` in pink like
-/// the words of the note.
+/// `s star   d donate   ↑↓ select   enter choose`, as [`keys`] draws a key
+/// row, with `star` in yellow and `donate` in pink like the words of the
+/// note.
 fn sponsor_keys(theme: &Theme) -> Line<'static> {
     let mut line = keys(
         theme,
         &[
             ("s", "star"),
             ("d", "donate"),
-            ("x", "don't show again"),
-            ("enter", "close"),
+            ("↑↓", "select"),
+            ("enter", "choose"),
         ],
     );
     for span in &mut line.spans {
@@ -728,8 +737,15 @@ const TITLE: &str = "pairing code";
 
 /// The pairing modal once a machine paired with a code it showed: `studio is
 /// paired`, or `studio is paired and connected` once its tunnel is up. A
-/// pairing peer to peer adds the sponsor note when `sponsor` is on.
-fn paired_parts(theme: &Theme, paired: &PairedClient, sponsor: bool, width: usize) -> Parts {
+/// pairing peer to peer adds the sponsor note when `sponsor` is on, with
+/// `choice` selected.
+fn paired_parts(
+    theme: &Theme,
+    paired: &PairedClient,
+    sponsor: bool,
+    choice: usize,
+    width: usize,
+) -> Parts {
     let bold = Style::new().add_modifier(Modifier::BOLD);
     let line = if paired.connected {
         format!("{} is paired and connected", paired.name)
@@ -739,7 +755,7 @@ fn paired_parts(theme: &Theme, paired: &PairedClient, sponsor: bool, width: usiz
     // A sentence, so at the left as R4 and R7 put one.
     let mut body = wrapped(&line, width, bold);
     if paired.p2p && sponsor {
-        body.extend(sponsor_lines(theme, width));
+        body.extend(sponsor_lines(theme, choice, width));
         return ("paired".to_owned(), body, vec![sponsor_keys(theme)]);
     }
     (
@@ -758,7 +774,13 @@ pub(super) fn pair(app: &App, dialog: &PairDialog, width: usize) -> Parts {
     let bold = Style::new().add_modifier(Modifier::BOLD);
     let close = ("esc", "close");
     if let Some(paired) = &dialog.paired {
-        return paired_parts(theme, paired, app.sponsor_note, width);
+        return paired_parts(
+            theme,
+            paired,
+            app.sponsor_note,
+            dialog.sponsor_choice,
+            width,
+        );
     }
     let (body, pairs) = match &dialog.state {
         PairState::Loading => (vec![Line::raw("getting a pairing code…")], vec![close]),

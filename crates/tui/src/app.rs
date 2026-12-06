@@ -40,8 +40,12 @@ pub const MIN_HEIGHT: u16 = 8;
 const STARTING_LIMIT: std::time::Duration = std::time::Duration::from_secs(60);
 /// Notices stay this many one-second ticks; errors stay longer.
 const NOTICE_TICKS: u8 = 6;
-/// The user config key `x` in the sponsor note sets to false.
-const SPONSOR_NOTE_KEY: &str = "remote.sponsor_note";
+/// The user config key "don't show this again" in the sponsor note sets to
+/// false.
+pub const SPONSOR_NOTE_KEY: &str = "remote.sponsor_note";
+/// The sponsor note's choices, in order. The first is selected when the
+/// note opens, so hiding it for good takes a deliberate step.
+pub const SPONSOR_CHOICES: [&str; 2] = ["close", "don't show this again"];
 /// Seconds a stop and switch keeps asking for the box lane after the daemon
 /// answered the stop, while it still counts the local lane as running.
 const SWITCH_TICKS: u8 = 30;
@@ -582,7 +586,7 @@ pub enum Dialog {
     Connect(Box<crate::connect::ConnectDialog>),
     /// `p` in the boxes view: a pairing code for another machine, and the
     /// short one on `s`.
-    Pair(crate::connect::PairDialog),
+    Pair(Box<crate::connect::PairDialog>),
 }
 
 /// The `T` picker: every target of the kept log lines with its count and
@@ -1442,7 +1446,7 @@ pub struct App {
     /// `start.restore: false`: `s` on a lane starts its default selection.
     pub start_default: bool,
     /// `remote.sponsor_note`: a pairing peer to peer ends in the
-    /// sponsor notice. `x` in that notice turns it off.
+    /// sponsor notice. "don't show this again" in that notice turns it off.
     pub sponsor_note: bool,
     /// Where daemon.log times are shown: UTC until the runtime sets the
     /// system's zone, so tests draw the same everywhere.
@@ -4745,7 +4749,7 @@ impl App {
     fn pair(&mut self, effects: &mut Vec<Effect>) {
         self.boxes.pairs += 1;
         let generation = self.boxes.pairs;
-        let mut dialog = crate::connect::PairDialog::loading();
+        let mut dialog = Box::new(crate::connect::PairDialog::loading());
         dialog.generation = generation;
         self.dialog = Some(Dialog::Pair(dialog));
         effects.push(Effect::Pair { generation });
@@ -6618,7 +6622,7 @@ impl App {
     ) {
         use crate::connect::{Action, Step};
         if dialog.step == Step::Connected {
-            if !self.sponsor_key(key, effects) {
+            if !self.sponsor_key(key, &mut dialog.sponsor_choice, effects) {
                 self.dialog = Some(Dialog::Connect(dialog));
             }
             return;
@@ -6674,22 +6678,35 @@ impl App {
     }
 
     /// Keys of a dialog with the sponsor note: `s` opens the repository and
-    /// `d` its sponsor dialog in the browser, `x` turns the note off in the
-    /// user config as the options page would, `enter` closes. True when the
-    /// dialog closes.
-    fn sponsor_key(&mut self, key: KeyEvent, effects: &mut Vec<Effect>) -> bool {
+    /// `d` its sponsor dialog in the browser, up and down move `choice` in
+    /// [`SPONSOR_CHOICES`] as in the quit dialog, `enter` acts on it ("don't
+    /// show this again" turns the note off in the user config as the
+    /// options page would), esc closes. True when the dialog closes.
+    fn sponsor_key(
+        &mut self,
+        key: KeyEvent,
+        choice: &mut usize,
+        effects: &mut Vec<Effect>,
+    ) -> bool {
         use devlanes_cli::sponsor::{REPOSITORY_URL, SPONSOR_URL};
+        let last = SPONSOR_CHOICES.len() - 1;
         match key.code {
             KeyCode::Char('s') => effects.push(Effect::OpenUrl(REPOSITORY_URL.to_owned())),
             KeyCode::Char('d') => effects.push(Effect::OpenUrl(SPONSOR_URL.to_owned())),
-            KeyCode::Char('x') => {
-                self.sponsor_note = false;
-                effects.push(Effect::Settings(crate::settings::Request::Save {
-                    changes: vec![(SPONSOR_NOTE_KEY.to_owned(), Some(Value::Bool(false)))],
-                }));
+            KeyCode::Down | KeyCode::Char('j') | KeyCode::Tab => *choice = (*choice + 1).min(last),
+            KeyCode::Up | KeyCode::Char('k') | KeyCode::BackTab => {
+                *choice = choice.saturating_sub(1);
+            }
+            KeyCode::Enter => {
+                if *choice == 1 {
+                    self.sponsor_note = false;
+                    effects.push(Effect::Settings(crate::settings::Request::Save {
+                        changes: vec![(SPONSOR_NOTE_KEY.to_owned(), Some(Value::Bool(false)))],
+                    }));
+                }
                 return true;
             }
-            KeyCode::Esc | KeyCode::Enter | KeyCode::Char('q') => return true,
+            KeyCode::Esc | KeyCode::Char('q') => return true,
             _ => {}
         }
         false
@@ -6703,14 +6720,14 @@ impl App {
     fn pair_key(
         &mut self,
         key: KeyEvent,
-        mut dialog: crate::connect::PairDialog,
+        mut dialog: Box<crate::connect::PairDialog>,
         effects: &mut Vec<Effect>,
     ) {
         // Once the other machine paired, the modal only says so, with the
         // sponsor note after a pairing peer to peer.
         if let Some(paired) = &dialog.paired {
             let closes = if paired.p2p && self.sponsor_note {
-                self.sponsor_key(key, effects)
+                self.sponsor_key(key, &mut dialog.sponsor_choice, effects)
             } else {
                 matches!(key.code, KeyCode::Esc | KeyCode::Enter | KeyCode::Char('q'))
             };

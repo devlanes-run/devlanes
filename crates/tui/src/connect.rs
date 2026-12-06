@@ -549,6 +549,9 @@ pub struct ConnectDialog {
     pub p2p: bool,
     /// What the pairing answered, once the box has a name here.
     pub paired: Option<Paired>,
+    /// The selected [`crate::app::SPONSOR_CHOICES`] row in
+    /// [`Step::Connected`].
+    pub sponsor_choice: usize,
 }
 
 /// `paired` of a `connect` with a pairing code: the name the box is kept
@@ -656,6 +659,7 @@ impl ConnectDialog {
             step: Step::Form,
             p2p: false,
             paired: None,
+            sponsor_choice: 0,
         }
     }
 
@@ -1083,6 +1087,9 @@ pub struct PairDialog {
     /// The machine that paired with a code this modal showed, once
     /// `remote.clients` lists it.
     pub paired: Option<PairedClient>,
+    /// The selected [`crate::app::SPONSOR_CHOICES`] row while the sponsor
+    /// note shows.
+    pub sponsor_choice: usize,
 }
 
 /// A machine that paired with a code the pairing modal showed.
@@ -1150,6 +1157,7 @@ impl PairDialog {
             generation: 0,
             answered_at: None,
             paired: None,
+            sponsor_choice: 0,
         }
     }
 

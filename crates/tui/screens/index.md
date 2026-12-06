@@ -420,7 +420,7 @@ enter on a pasted pairing code of studio, listed already: it was paired before, 
 
 ## dialog-connected
 
-a first pairing with a pasted pairing code of studio, once the link is up: the form ends in the sponsor notice, s and d open the repository, x turns the note off
+a first pairing with a pasted pairing code of studio, once the link is up: the form ends in the sponsor notice, s and d open the repository, close is selected and don't show this again turns the note off
 
 - 200x60: [txt](dialog-connected-200x60.txt) · [png](dialog-connected-200x60.png) · [ansi](dialog-connected-200x60.ansi)
 - 120x40: [txt](dialog-connected-120x40.txt) · [png](dialog-connected-120x40.png) · [ansi](dialog-connected-120x40.ansi)
