@@ -26,8 +26,19 @@ pub struct BoxHost {
     pub error: Option<String>,
     /// While reconnecting: how long the link waits before the next attempt.
     pub retry_in_ms: Option<u64>,
+    /// While connecting: which attempt this is.
+    pub attempt: Option<u64>,
     /// `ssh`, `command` or `p2p` for a box paired peer to peer.
     pub transport: Option<String>,
+    /// The name SSH or the command reaches the box by; `p2p:` and a key's
+    /// start for a box paired peer to peer.
+    pub address: Option<String>,
+    /// While connected: the session's latest round trip in whole
+    /// milliseconds. Absent from daemons that do not measure it.
+    pub ping_ms: Option<u64>,
+    /// While connected peer to peer: how the connection runs now. Absent
+    /// while it has no selected path and from daemons that do not say.
+    pub path: Option<ConnPath>,
     /// A throwaway box, which `disconnect` forgets with the folders synced
     /// from it.
     pub ephemeral: bool,
@@ -49,6 +60,24 @@ pub struct BoxHost {
     pub proxy: Option<ProxyInfo>,
     /// Lanes chosen for this box with `remote.use` (`acme@0`), mirrored or not.
     pub chosen_lanes: Vec<String>,
+}
+
+/// How a connection paired peer to peer runs: `path` in `host.list` and in
+/// `remote.clients`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct ConnPath {
+    /// `direct` or `relay`.
+    pub kind: String,
+    /// The other machine's IP and port on a direct path.
+    pub address: Option<String>,
+    /// Where a direct address is: `same_machine`, `local_network`, `cgnat`
+    /// or `public`.
+    pub scope: Option<String>,
+    /// The relay's host on a relay path.
+    pub relay: Option<String>,
+    /// The round trip on a direct path, in whole milliseconds.
+    pub rtt_ms: Option<u64>,
 }
 
 /// A box port the mirror tracks: a serving unit's port, bound here or not.
@@ -608,7 +637,9 @@ mod tests {
 
     fn listed() -> Value {
         json!({"items": [
-            {"host": "hetzner", "state": "connected", "transport": "ssh",
+            {"host": "hetzner", "state": "connected", "transport": "ssh", "ping_ms": 0,
+             "path": {"kind": "relay", "address": null, "scope": null,
+                      "relay": "relay1.example.invalid", "rtt_ms": null},
              "ports": [{"port": 20101, "lane": "acme@1", "unit": "web", "kind": "service",
                         "state": "bound", "addresses": ["127.0.0.1", "::1"], "conflicts": [],
                         "relay": null, "last_error": null}],
@@ -641,6 +672,15 @@ mod tests {
         let names: Vec<&str> = boxes.iter().map(|b| b.host.as_str()).collect();
         assert_eq!(names, ["hetzner", "old"]);
         assert!(boxes[1].registry.is_none());
+        // `path` and `ping_ms` from daemons that measure the connection, and
+        // nothing from older ones.
+        assert_eq!(boxes[0].ping_ms, Some(0));
+        let relay = boxes[0]
+            .path
+            .as_ref()
+            .map(|p| (p.kind.as_str(), p.relay.as_deref()));
+        assert_eq!(relay, Some(("relay", Some("relay1.example.invalid"))));
+        assert_eq!((boxes[1].ping_ms, &boxes[1].path), (None, &None));
         assert_eq!(parse(&json!({})), Vec::<BoxHost>::new());
     }
 

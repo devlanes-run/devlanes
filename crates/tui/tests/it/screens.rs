@@ -53,7 +53,7 @@ fn screens_are_current() -> Result<(), Box<dyn Error>> {
 /// The dialogs and views the remote work draws: the title in the border of
 /// the scene's dialog when it has one, and text that must show at every
 /// size.
-const SWEPT: [(&str, Option<&str>, Option<&str>); 18] = [
+const SWEPT: [(&str, Option<&str>, Option<&str>); 23] = [
     ("dialog-pair", Some("pairing code"), None),
     ("dialog-pair-short", Some("pairing code"), None),
     ("dialog-pair-long", Some("pairing code"), None),
@@ -73,6 +73,12 @@ const SWEPT: [(&str, Option<&str>, Option<&str>); 18] = [
     ("box-refused", None, None),
     ("lanes-remote-project", None, None),
     ("boxes", None, None),
+    // The selected box's name shows in its row or its detail at any size.
+    ("boxes-his-case", None, Some("arthurs-mac")),
+    ("boxes-mixed", None, Some("studio")),
+    ("boxes-no-path-data", None, Some("studio")),
+    ("boxes-this-machine", None, Some("laptop")),
+    ("boxes-port-problem", None, Some("hetzner")),
 ];
 
 /// Narrow to very wide, short to tall, from the smallest size the TUI draws.

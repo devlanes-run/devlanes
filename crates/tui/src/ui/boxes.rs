@@ -1,8 +1,9 @@
 //! Boxes on screen: the pane of a box lane, which shows a unit's details
 //! (state, ports with their mirror state, hostnames with the URL that opens
 //! here, syncs) where a local unit has its terminal, and the boxes view (`B`)
-//! with every box's link and what it mirrors, then this machine as a box
-//! with the clients that connect to it.
+//! with a table of the boxes, how each connection runs and what it mirrors,
+//! the selected box's detail, then this machine as a box with the clients
+//! that connect to it.
 
 use devlanes_proto::LaneSummary;
 use ratatui::{
@@ -15,7 +16,7 @@ use ratatui::{
 
 use super::list::{container_look, lane_summary};
 use super::pane::{LABEL, banner, details, field, render_box, sentence, title, unit_facts_title};
-use super::{draw_box, fit, spread, unit_look};
+use super::{draw_box, fit, unit_look};
 use crate::app::{App, BoxPart, Grey};
 use crate::boxes::{BoxHost, RegistryUnit, containers_run};
 use crate::clients::{Client, short_id};
@@ -797,7 +798,7 @@ fn members_table(
 
 // ---- the boxes view ---------------------------------------------------------
 
-/// The boxes view: the boxes this machine connects to on top, one block
+/// The boxes view: the boxes this machine connects to on top, one row
 /// each, and this machine as a box below, with the clients that connect to
 /// it. One selection moves through both.
 pub(super) fn render(app: &App, frame: &mut Frame, area: Rect) {
@@ -815,7 +816,10 @@ pub(super) fn render(app: &App, frame: &mut Frame, area: Rect) {
     render_clients(app, frame, below, clients);
 }
 
-/// The boxes this machine connects to, the selected one in view.
+/// The boxes this machine connects to: a table with one row per box, and
+/// under it the selected box's detail. The table gets the rows it needs
+/// while the detail fits under it, and at least half of the box otherwise.
+/// Rows past its room scroll to keep the selected box in view.
 fn render_hosts(app: &App, frame: &mut Frame, area: Rect) {
     let theme = &app.theme;
     let hosts = &app.boxes.hosts;
@@ -824,89 +828,621 @@ fn render_hosts(app: &App, frame: &mut Frame, area: Rect) {
     if area.height < 3 {
         return;
     }
-    let inner = Rect::new(
-        area.x + 2,
-        area.y + 1,
-        area.width.saturating_sub(4),
-        area.height.saturating_sub(2),
-    );
-    let width = usize::from(inner.width).max(1);
-    let focused = app.boxes.part == BoxPart::Hosts && !hosts.is_empty();
-    let selected = app.boxes.host.min(hosts.len().saturating_sub(1));
-    let mut lines = Vec::new();
-    // Each box's first and last line, with its index.
-    let mut blocks = Vec::new();
-    if hosts.is_empty() {
-        lines.extend(empty_lines(theme, width));
-    }
-    for (index, host) in hosts.iter().enumerate() {
-        if index > 0 {
-            lines.push(Line::from(""));
-        }
-        let start = lines.len();
-        let (mut block, skipped_rows) = host_lines(app, host, width);
-        // A wrapped skipped lane is one row for `j k` and `m`, so all of its
-        // lines show the selection.
-        let rows = match app.boxes.lane {
-            None => Some(0..1),
-            Some(lane) => skipped_rows.get(lane).cloned(),
-        };
-        if focused
-            && index == selected
-            && let Some(rows) = rows
-        {
-            for line in block.iter_mut().take(rows.end).skip(rows.start) {
-                *line = highlight(theme, std::mem::take(line), width);
-            }
-        }
-        lines.extend(block);
-        blocks.push((start, lines.len(), index));
-    }
-    let height = usize::from(inner.height);
-    // The fewest lines scrolled off the top that show the selected box,
-    // from its first line when it is taller than the box. The view starts
-    // at a box's first line, never partway through one.
-    let first = match blocks.get(selected) {
-        Some((start, end, _)) if lines.len() > height => {
-            let least = end.saturating_sub(height).min(*start);
-            blocks
-                .iter()
-                .map(|(start, _, _)| *start)
-                .find(|start| *start >= least)
-                .unwrap_or(least)
-        }
-        _ => 0,
-    };
-    let connected = hosts.iter().filter(|h| h.connected()).count();
-    let mut right = Vec::new();
-    if !hosts.is_empty() {
-        let more = if lines.len() > height {
-            " · j k for more"
-        } else {
-            ""
-        };
-        right.push(Span::styled(
-            format!(" {connected} of {} connected{more} ", hosts.len()),
-            theme.quiet(),
-        ));
-    }
     let left = vec![Span::styled(
         " boxes ",
         Style::new().add_modifier(Modifier::BOLD),
     )];
-    draw_box(app, frame, area, left, right, focused);
-    for (start, end, index) in blocks {
-        let top = start.max(first);
-        let bottom = end.min(first + height);
-        if top < bottom {
-            let y = inner.y + u16::try_from(top - first).unwrap_or(0);
-            let rows = u16::try_from(bottom - top).unwrap_or(0);
-            let rect = Rect::new(inner.x, y, inner.width, rows);
-            app.boxes.host_blocks.borrow_mut().push((rect, index));
+    if hosts.is_empty() {
+        draw_box(app, frame, area, left, Vec::new(), false);
+        let inner = Rect::new(
+            area.x + 2,
+            area.y + 1,
+            area.width.saturating_sub(4),
+            area.height.saturating_sub(2),
+        );
+        let lines = empty_lines(theme, usize::from(inner.width).max(1));
+        frame.render_widget(Paragraph::new(lines), inner);
+        return;
+    }
+    let inner = Rect::new(
+        area.x + 1,
+        area.y + 1,
+        area.width.saturating_sub(2),
+        area.height.saturating_sub(2),
+    );
+    let width = usize::from(inner.width).max(1);
+    let height = usize::from(inner.height);
+    let focused = app.boxes.part == BoxPart::Hosts;
+    let selected = app.boxes.host.min(hosts.len() - 1);
+    let now = daemon_now(app);
+    let (header, mut rows) = table(app, now, width);
+    if focused {
+        let marker = Span::styled(theme.glyph(Glyph::Marker), theme.focus());
+        if let Some(row) = rows.get_mut(selected) {
+            let mut spans = std::mem::take(&mut row.spans);
+            if let Some(first) = spans.first_mut() {
+                *first = marker;
+            }
+            *row = if app.boxes.lane.is_none() {
+                highlight(theme, Line::from(spans), width)
+            } else {
+                Line::from(spans)
+            };
         }
     }
-    let shown: Vec<Line> = lines.into_iter().skip(first).take(height).collect();
-    frame.render_widget(Paragraph::new(shown), inner);
+    // One cell of margin on each side, as the table's lead column has.
+    let detail_width = width.saturating_sub(2).max(1);
+    let (mut detail, skipped_rows) = detail_lines(app, &hosts[selected], detail_width, now);
+    if focused && let Some(range) = app.boxes.lane.and_then(|lane| skipped_rows.get(lane)) {
+        for line in detail.iter_mut().take(range.end).skip(range.start) {
+            *line = highlight(theme, std::mem::take(line), detail_width);
+        }
+    }
+    let divider = divider(app, &hosts[selected], detail_width);
+    let table_need = 1 + rows.len();
+    let detail_need = 1 + detail.len();
+    // A blank line between them only when everything fits.
+    let (table_room, gap) = if table_need + 1 + detail_need <= height {
+        (table_need, 1)
+    } else {
+        let room = height.saturating_sub(detail_need).max(height.div_ceil(2));
+        (table_need.min(room).min(height), 0)
+    };
+    // Without room for both, the selected row shows without the header.
+    let with_header = table_room >= 2;
+    let row_room = table_room - usize::from(with_header);
+    let first = if rows.len() <= row_room {
+        0
+    } else {
+        (selected + 1)
+            .saturating_sub(row_room)
+            .min(rows.len() - row_room)
+    };
+    let mut lines = Vec::new();
+    if with_header {
+        lines.push(header);
+    }
+    let mut blocks = app.boxes.host_blocks.borrow_mut();
+    for (index, row) in rows.into_iter().enumerate().skip(first).take(row_room) {
+        let y = inner.y + u16::try_from(lines.len()).unwrap_or(0);
+        blocks.push((Rect::new(inner.x, y, inner.width, 1), index));
+        lines.push(row);
+    }
+    drop(blocks);
+    let detail_room = height.saturating_sub(table_room + gap);
+    if detail_room > 0 {
+        lines.extend(std::iter::repeat_n(Line::from(""), gap));
+        lines.push(indent(divider));
+        let room = detail_room - 1;
+        // The selected skipped lane stays in view.
+        let offset = app
+            .boxes
+            .lane
+            .and_then(|lane| skipped_rows.get(lane))
+            .map_or(0, |range| range.end.saturating_sub(room).min(range.start));
+        let cut = detail.len() > offset + room;
+        let mut shown: Vec<Line> = detail.into_iter().skip(offset).take(room).collect();
+        // What does not fit is cut, and says so.
+        if cut && let Some(last) = shown.last_mut() {
+            *last = Line::styled("…", theme.quiet());
+        }
+        lines.extend(shown.into_iter().map(indent));
+    }
+    let connected = hosts.iter().filter(|h| h.connected()).count();
+    let more = if hosts.len() > row_room {
+        " · j k for more"
+    } else {
+        ""
+    };
+    let right = vec![Span::styled(
+        format!(" {connected} of {} connected{more} ", hosts.len()),
+        theme.quiet(),
+    )];
+    draw_box(app, frame, area, left, right, focused);
+    frame.render_widget(Paragraph::new(lines), inner);
+}
+
+/// `line` after one cell of margin.
+fn indent(line: Line<'static>) -> Line<'static> {
+    let mut spans = vec![Span::raw(" ")];
+    spans.extend(line.spans);
+    Line::from(spans)
+}
+
+/// The daemon's clock now, which the boxes' times count from: what
+/// `remote.clients` last said it was, plus the seconds since. `None`
+/// before it answered, and then times show as dates.
+fn daemon_now(app: &App) -> Option<u64> {
+    app.boxes.clients.now_ms()
+}
+
+/// `── studio · p2p · devlanes 1.0.0 ───`: the rule over the selected box's
+/// detail, with the version in the attention tone when it differs from
+/// this machine's.
+fn divider(app: &App, host: &BoxHost, width: usize) -> Line<'static> {
+    let theme = &app.theme;
+    let mut spans = vec![
+        Span::styled("── ", theme.rule()),
+        Span::styled(clean(&host.host), Style::new().add_modifier(Modifier::BOLD)),
+    ];
+    if let Some(via) = &host.transport {
+        spans.push(Span::styled(format!(" · {}", clean(via)), theme.quiet()));
+    }
+    if let Some(version) = host.version().map(|v| clean(&v)) {
+        let style = if version == app.version {
+            theme.quiet()
+        } else {
+            theme.tone(Tone::Attention)
+        };
+        spans.push(Span::styled(" · ", theme.quiet()));
+        spans.push(Span::styled(format!("devlanes {version}"), style));
+    }
+    let rest = width.saturating_sub(super::spans_width(&spans) + 1);
+    if rest > 0 {
+        spans.push(Span::styled(format!(" {}", "─".repeat(rest)), theme.rule()));
+    }
+    fit(spans, width)
+}
+
+// ---- the boxes table --------------------------------------------------------
+
+/// One box's cells, each with its style.
+struct BoxRow {
+    glyph: (&'static str, Tone),
+    name: String,
+    via: String,
+    /// The state with its time, `connected for 2h 14m`, and without it.
+    state: (String, String, Tone),
+    path: String,
+    now: (String, Style),
+}
+
+/// Which columns of the table show in its width, and how wide each is.
+#[derive(Debug, PartialEq, Eq)]
+struct Columns {
+    name: usize,
+    via: Option<usize>,
+    /// The state with its time, or the state word alone.
+    long_state: bool,
+    state: usize,
+    path: Option<usize>,
+    now: Option<usize>,
+}
+
+/// The marker or a blank, the glyph and a space before each row's cells.
+const LEAD: usize = 3;
+/// Cells between two columns.
+const GAP: usize = 2;
+/// The `now` column shows when it gets this many cells, or all it needs.
+const NOW_LEAST: usize = 20;
+/// The path keeps this many cells before the name and state give up theirs.
+const PATH_LEAST: usize = 14;
+/// The narrowest a name gets before the state drops its time.
+const NAME_LEAST: usize = 12;
+/// The widest a name gets: the 63 characters a box can have would take the
+/// row.
+const NAME_MOST: usize = 32;
+
+/// The table's columns in `width` cells. At their natural widths, `now`
+/// shows when it gets [`NOW_LEAST`] cells, cut with `…`. Without it, the
+/// path is last and takes the rest of the row: the state drops its time
+/// when the whole path would not fit, and the path is cut with `…`. When
+/// the path would get fewer than [`PATH_LEAST`] cells, the name is cut to
+/// [`NAME_LEAST`], then `via` drops, and last the path drops.
+fn columns(rows: &[BoxRow], width: usize) -> Columns {
+    let most = |cell: &dyn Fn(&BoxRow) -> usize, header: &str| {
+        rows.iter()
+            .map(cell)
+            .max()
+            .unwrap_or(0)
+            .max(text::width(header))
+    };
+    let name = most(&|row| text::width(&row.name), "box").min(NAME_MOST);
+    let via = most(&|row| text::width(&row.via), "via");
+    let long = most(&|row| text::width(&row.state.0), "state");
+    let short = most(&|row| text::width(&row.state.1), "state");
+    let any_path = rows.iter().any(|row| !row.path.is_empty());
+    let path = most(&|row| text::width(&row.path), "path");
+    let now = most(&|row| text::width(&row.now.0), "now");
+    let mut columns = Columns {
+        name,
+        via: Some(via),
+        long_state: true,
+        state: long,
+        path: any_path.then_some(path),
+        now: None,
+    };
+    let used = |columns: &Columns| {
+        LEAD + columns.name
+            + columns.via.map_or(0, |via| via + GAP)
+            + GAP
+            + columns.state
+            + columns.path.map_or(0, |path| path + GAP)
+    };
+    let rest = width.saturating_sub(used(&columns) + GAP);
+    if rest >= now.min(NOW_LEAST) {
+        columns.now = Some(now.min(rest));
+        return columns;
+    }
+    // The path is last now and takes what is left.
+    let before = |columns: &Columns| {
+        LEAD + columns.name + columns.via.map_or(0, |via| via + GAP) + GAP + columns.state
+    };
+    // The state's time, which the detail repeats, goes before the path is
+    // cut.
+    if any_path && before(&columns) + GAP + path > width {
+        columns.long_state = false;
+        columns.state = short;
+    }
+    let least = if any_path {
+        GAP + path.min(PATH_LEAST)
+    } else {
+        0
+    };
+    let steps: [fn(&mut Columns, usize); 3] = [
+        |columns, short| {
+            columns.long_state = false;
+            columns.state = short;
+        },
+        |columns, _| columns.name = columns.name.min(NAME_LEAST),
+        |columns, _| columns.via = None,
+    ];
+    for step in steps {
+        if before(&columns) + least <= width {
+            break;
+        }
+        step(&mut columns, short);
+    }
+    let room = width.saturating_sub(before(&columns) + GAP);
+    columns.path = (any_path && room >= path.min(6)).then_some(path.min(room));
+    columns
+}
+
+/// The table's header and one row per box in `width` cells.
+fn table(app: &App, now: Option<u64>, width: usize) -> (Line<'static>, Vec<Line<'static>>) {
+    let theme = &app.theme;
+    let rows: Vec<BoxRow> = app
+        .boxes
+        .hosts
+        .iter()
+        .map(|host| box_row(app, host, now))
+        .collect();
+    let columns = columns(&rows, width);
+    let cell = |text: &str, width: usize, last: bool| {
+        if last {
+            clip(text, width)
+        } else {
+            format!("{:<width$}", clip(text, width))
+        }
+    };
+    let quiet = theme.quiet();
+    // Which column is last, so it is not padded.
+    let last = if columns.now.is_some() {
+        4
+    } else if columns.path.is_some() {
+        3
+    } else {
+        2
+    };
+    let line = |lead: Vec<Span<'static>>, cells: [(String, Style); 5]| {
+        let [name, via, state, path, now] = cells;
+        let mut spans = lead;
+        spans.push(Span::styled(cell(&name.0, columns.name, false), name.1));
+        if let Some(width) = columns.via {
+            spans.push(Span::raw(" ".repeat(GAP)));
+            spans.push(Span::styled(cell(&via.0, width, false), via.1));
+        }
+        spans.push(Span::raw(" ".repeat(GAP)));
+        spans.push(Span::styled(
+            cell(&state.0, columns.state, last == 2),
+            state.1,
+        ));
+        if let Some(width) = columns.path {
+            spans.push(Span::raw(" ".repeat(GAP)));
+            spans.push(Span::styled(cell(&path.0, width, last == 3), path.1));
+        }
+        if let Some(width) = columns.now {
+            spans.push(Span::raw(" ".repeat(GAP)));
+            spans.push(Span::styled(cell(&now.0, width, true), now.1));
+        }
+        fit(spans, width)
+    };
+    let header = line(
+        vec![Span::raw(" ".repeat(LEAD))],
+        ["box", "via", "state", "path", "now"].map(|word| (word.to_owned(), quiet)),
+    );
+    let lines = rows
+        .into_iter()
+        .map(|row| {
+            let (glyph, tone) = row.glyph;
+            let state = if columns.long_state {
+                row.state.0
+            } else {
+                row.state.1
+            };
+            line(
+                vec![
+                    Span::raw(" "),
+                    Span::styled(format!("{glyph} "), theme.tone(tone)),
+                ],
+                [
+                    (row.name, Style::new().add_modifier(Modifier::BOLD)),
+                    (row.via, quiet),
+                    (state, theme.tone(row.state.2)),
+                    (row.path, Style::new()),
+                    row.now,
+                ],
+            )
+        })
+        .collect();
+    (header, lines)
+}
+
+/// The cells of `host`'s row.
+fn box_row(app: &App, host: &BoxHost, now: Option<u64>) -> BoxRow {
+    let (glyph, tone) = link_look(&app.theme, host, app.spin);
+    let short = state_word(host);
+    let long = match (host.state.as_str(), host.connected_since_ms, now) {
+        ("connected", Some(since), Some(now)) => {
+            format!("connected for {}", connected_for(now.saturating_sub(since)))
+        }
+        _ => short.clone(),
+    };
+    BoxRow {
+        glyph: (glyph, tone),
+        name: clean(&host.host),
+        via: host.transport.as_deref().map(clean).unwrap_or_default(),
+        state: (long, short, tone),
+        path: path_column(host),
+        now: now_cell(app, host, now),
+    }
+}
+
+/// A box's state in `devlanes remote ls`'s words, without its time.
+fn state_word(host: &BoxHost) -> String {
+    match host.state.as_str() {
+        "connected" => "connected".to_owned(),
+        "connecting" => match host.attempt {
+            Some(attempt) if attempt > 1 => format!("connecting (attempt {attempt})"),
+            _ => "connecting".to_owned(),
+        },
+        "needs_auth" => "needs sign-in".to_owned(),
+        "needs_pairing" => "needs pairing".to_owned(),
+        "disconnected" | "stopped" => "disconnected".to_owned(),
+        state => clean(&state.replace('_', " ")),
+    }
+}
+
+/// The column whose meaning follows the kind: `throwaway` for a throwaway
+/// box, the SSH name when it is not the box's name, then how the
+/// connection runs ([`path_words`]).
+fn path_column(host: &BoxHost) -> String {
+    let mut parts = Vec::new();
+    if host.ephemeral {
+        parts.push("throwaway".to_owned());
+    }
+    if host.transport.as_deref() == Some("ssh")
+        && let Some(address) = host.address.as_deref().filter(|a| *a != host.host)
+    {
+        parts.push(clean(address));
+    }
+    if host.connected() {
+        parts.extend(path_words(host.path.as_ref(), host.ping_ms));
+    }
+    parts.join(" · ")
+}
+
+/// Whole milliseconds as `3 ms`, and below one as `<1 ms`.
+fn millis(ms: u64) -> String {
+    if ms == 0 {
+        "<1 ms".into()
+    } else {
+        format!("{ms} ms")
+    }
+}
+
+/// A direct path's scope as a table cell: `local network`, `internet`.
+fn scope_cell(scope: &str) -> Option<&'static str> {
+    Some(match scope {
+        "same_machine" => "this machine",
+        "local_network" => "local network",
+        "cgnat" => "VPN or carrier NAT",
+        "public" => "internet",
+        _ => return None,
+    })
+}
+
+/// A direct path's scope in a sentence: `on your local network`.
+fn scope_words(scope: &str) -> Option<&'static str> {
+    Some(match scope {
+        "same_machine" => "on this machine",
+        "local_network" => "on your local network",
+        "cgnat" => "through a VPN or carrier NAT",
+        "public" => "over the public internet",
+        _ => return None,
+    })
+}
+
+/// How a connection runs, in `devlanes remote ls`'s words:
+/// `direct · local network · 3 ms`, `relay · finding a direct path`, or
+/// `ping 12 ms` without a path. Before its first round trip a direct path
+/// has no RTT, and the session's ping stands in.
+fn path_words(path: Option<&crate::boxes::ConnPath>, ping: Option<u64>) -> Option<String> {
+    match path.map(|path| path.kind.as_str()) {
+        Some("direct") => {
+            let path = path?;
+            let mut parts = vec!["direct".to_owned()];
+            parts.extend(
+                path.scope
+                    .as_deref()
+                    .and_then(scope_cell)
+                    .map(str::to_owned),
+            );
+            parts.extend(path.rtt_ms.or(ping).map(millis));
+            Some(parts.join(" · "))
+        }
+        Some("relay") => Some("relay · finding a direct path".to_owned()),
+        _ => ping.map(|ping| format!("ping {}", millis(ping))),
+    }
+}
+
+/// A direct path in a sentence, `direct to 192.168.0.12:41641 on your local
+/// network`, or a relay path, `through relay1.example.invalid until devlanes
+/// finds a direct path`.
+fn path_sentence(path: Option<&crate::boxes::ConnPath>) -> Option<String> {
+    let path = path?;
+    match path.kind.as_str() {
+        "direct" => {
+            let mut text = "direct".to_owned();
+            if let Some(address) = &path.address {
+                text.push_str(&format!(" to {}", clean(address)));
+            }
+            if let Some(words) = path.scope.as_deref().and_then(scope_words) {
+                text.push(' ');
+                text.push_str(words);
+            }
+            Some(text)
+        }
+        "relay" => Some(match &path.relay {
+            Some(relay) => format!(
+                "through the relay {} until devlanes finds a direct path",
+                clean(relay)
+            ),
+            None => "through a relay until devlanes finds a direct path".to_owned(),
+        }),
+        _ => None,
+    }
+}
+
+/// Why `port` is not mirrored here, in `devlanes remote ls BOX`'s words:
+/// `used here by node (pid 9131)`, `cannot listen here: access denied`.
+/// `None` for a port that is mirrored or waits for its listener.
+fn port_problem(port: &crate::boxes::MirrorPort) -> Option<String> {
+    let holder = port.conflicts.iter().find_map(|c| c.holder.as_deref());
+    let local = port.conflicts.iter().find_map(|c| c.local.as_deref());
+    Some(match port.state.as_deref()? {
+        "in_use" => match holder {
+            Some(holder) => format!("used here by {}", clean(holder)),
+            None => "used here".to_owned(),
+        },
+        "local_lane" => match local {
+            Some(local) => format!("used here by {}", clean(local.trim_start_matches("local "))),
+            None => "used here by a lane".to_owned(),
+        },
+        "failed" => match port.conflicts.first() {
+            Some(conflict) => {
+                let error = conflict
+                    .message
+                    .split_once(" failed: ")
+                    .map_or(conflict.message.as_str(), |(_, error)| error);
+                format!("cannot listen here: {}", clean(error))
+            }
+            None => "cannot listen here".to_owned(),
+        },
+        _ => return None,
+    })
+}
+
+/// The box's ports this machine does not mirror, in port order: `24101
+/// web-app` and why.
+fn port_problems(host: &BoxHost) -> Vec<(String, String)> {
+    let mut ports: Vec<&crate::boxes::MirrorPort> = host.ports.iter().collect();
+    ports.sort_by_key(|port| port.port);
+    ports
+        .into_iter()
+        .filter_map(|port| {
+            let words = port_problem(port)?;
+            Some((format!("{} {}", port.port, clean(&port.unit)), words))
+        })
+        .collect()
+}
+
+/// Whether the link is down while the box's ports stay bound here and its
+/// hostnames routed.
+fn away(host: &BoxHost) -> bool {
+    matches!(
+        host.state.as_str(),
+        "connecting" | "reconnecting" | "needs_auth" | "needs_pairing"
+    )
+}
+
+/// What a box gives this machine, as `devlanes remote ls` counts it:
+/// `1 lane · 71 of 73 ports · 56 hostnames`, or `73 ports kept` while the
+/// link is away. `None` when it gives nothing.
+fn counts(host: &BoxHost) -> Option<String> {
+    let lanes: std::collections::BTreeSet<&str> = host
+        .ports
+        .iter()
+        .map(|port| port.lane.as_str())
+        .chain(host.routes.iter().map(|route| route.lane.as_str()))
+        .filter(|lane| !lane.is_empty())
+        .collect();
+    let hostnames: std::collections::BTreeSet<&str> = host
+        .routes
+        .iter()
+        .map(|route| route.host.as_str())
+        .collect();
+    let bound = host
+        .ports
+        .iter()
+        .filter(|port| port.state.as_deref() == Some("bound"))
+        .count();
+    let word = |count: usize| if count == 1 { "port" } else { "ports" };
+    let mut parts = Vec::new();
+    match lanes.len() {
+        0 => {}
+        1 => parts.push("1 lane".to_owned()),
+        n => parts.push(format!("{n} lanes")),
+    }
+    match (host.ports.len(), away(host)) {
+        (0, _) => {}
+        (_, true) if bound > 0 => parts.push(format!("{bound} {} kept", word(bound))),
+        (_, true) => {}
+        (ports, false) => parts.push(format!("{bound} of {ports} {}", word(ports))),
+    }
+    match hostnames.len() {
+        0 => {}
+        1 => parts.push("1 hostname".to_owned()),
+        n => parts.push(format!("{n} hostnames")),
+    }
+    (!parts.is_empty()).then(|| parts.join(" · "))
+}
+
+/// The `now` cell: what a connected box gives, the next try of one that
+/// reconnects, why one is down, or when one was last connected.
+fn now_cell(app: &App, host: &BoxHost, now: Option<u64>) -> (String, Style) {
+    let theme = &app.theme;
+    let quiet = theme.quiet();
+    let error = host.error.as_deref().map(|error| {
+        // The first sentence; the detail has the rest. The daemon marks
+        // commands with backticks, which this page has no style for.
+        let error = error.replace('`', "");
+        let first = error
+            .split_once(". ")
+            .map_or(error.as_str(), |(first, _)| first);
+        clean(first.trim_end_matches('.'))
+    });
+    match host.state.as_str() {
+        "connected" => (counts(host).unwrap_or_else(|| "–".to_owned()), Style::new()),
+        "reconnecting" => (
+            crate::connect::next_try(host.retry_in_ms, app.boxes.age),
+            theme.tone(Tone::Attention),
+        ),
+        "connecting" => (counts(host).unwrap_or_default(), quiet),
+        "needs_auth" | "needs_pairing" => (
+            error.unwrap_or_else(|| counts(host).unwrap_or_default()),
+            theme.tone(Tone::Attention),
+        ),
+        "failed" => (error.unwrap_or_default(), theme.tone(Tone::Failure)),
+        _ => {
+            let last = match (host.last_connected_ms, now) {
+                (Some(ms), Some(now)) => format!("last connected {}", ago(now.saturating_sub(ms))),
+                (Some(ms), None) => format!("last connected {}", when(app, ms)),
+                (None, _) => String::new(),
+            };
+            (last, quiet)
+        }
+    }
 }
 
 /// `line` in the selection's colors across `width` cells.
@@ -1072,7 +1608,11 @@ fn render_clients(app: &App, frame: &mut Frame, area: Rect, content: ClientLines
             .take(room)
             .map(|(index, line)| {
                 if focused && index == selected {
-                    highlight(theme, line, usize::from(rows.width))
+                    let mut spans = line.spans;
+                    if let Some(first) = spans.first_mut() {
+                        *first = Span::styled(theme.glyph(Glyph::Marker), theme.focus());
+                    }
+                    highlight(theme, Line::from(spans), usize::from(rows.width))
                 } else {
                     line
                 }
@@ -1085,10 +1625,9 @@ fn render_clients(app: &App, frame: &mut Frame, area: Rect, content: ClientLines
     }
 }
 
-/// `● laptop  dl_cid_3f2a9c1e  203.0.113.4  connected for 2h 14m  2 pairings
-/// mirrors 5 of 6 ports`: one aligned row per client in `width` cells, and
-/// the counts for the title. Columns the width cannot hold go in this order:
-/// the address, what it mirrors, its pairing, its id.
+/// `● laptop  dl_cid_3f2a9c1e  p2p  192.168.0.20  connected for 2h 14m
+/// direct · local network · 3 ms  2 pairings  mirrors 5 of 6 ports`: one
+/// aligned row per client in `width` cells, and the counts for the title.
 fn clients_rows(
     app: &App,
     list: &crate::clients::Clients,
@@ -1111,13 +1650,14 @@ fn clients_rows(
         counts.push(Span::styled(format!("{paired} paired"), quiet));
     }
     let now = app.boxes.clients.now_ms();
-    // Each client's cells: [name, id, address, seen, version, pairing, mirror].
-    let cells: Vec<[(String, Style); 7]> = list
+    // Each client's cells: [name, id, via, address, seen, path, version,
+    // pairing, mirror].
+    let cells: Vec<[(String, Style); 9]> = list
         .items
         .iter()
         .map(|client| client_cells(app, client, now))
         .collect();
-    let widths: Vec<usize> = (0..7)
+    let widths: Vec<usize> = (0..9)
         .map(|column| {
             cells
                 .iter()
@@ -1129,9 +1669,10 @@ fn clients_rows(
     // A blank column and the glyph take three cells, and two spaces follow
     // every cell but the last: 3 + the cells + 2 per cell - 2.
     let total = |keep: &[usize]| 1 + keep.iter().map(|c| widths[*c] + 2).sum::<usize>();
-    let mut keep: Vec<usize> = (0..7).filter(|c| widths[*c] > 0).collect();
-    // A narrow box drops the address, then the mirror, version, pairing and id.
-    for drop in [2, 6, 4, 5, 1] {
+    let mut keep: Vec<usize> = (0..9).filter(|c| widths[*c] > 0).collect();
+    // A narrow box drops the address, whose kind the path names, then
+    // the mirror, version, pairing, id and how it connects. The path stays.
+    for drop in [3, 8, 6, 7, 1, 2] {
         if total(&keep) <= width {
             break;
         }
@@ -1167,10 +1708,11 @@ fn clients_rows(
     (rows, counts)
 }
 
-/// One client's cells, each with its style: name, short id, address, when
-/// it connected or was last seen, its devlanes version (in the attention
-/// tone when it differs from this machine's), its pairing and what it mirrors.
-fn client_cells(app: &App, client: &Client, now: Option<u64>) -> [(String, Style); 7] {
+/// One client's cells, each with its style: name, short id, how it
+/// connects, address, when it connected or was last seen, how its
+/// connection runs, its devlanes version (in the attention tone when it
+/// differs from this machine's), its pairing and what it mirrors.
+fn client_cells(app: &App, client: &Client, now: Option<u64>) -> [(String, Style); 9] {
     let theme = &app.theme;
     let quiet = theme.quiet();
     let name = clip(&clean(&client.name), 24);
@@ -1226,11 +1768,19 @@ fn client_cells(app: &App, client: &Client, now: Option<u64>) -> [(String, Style
         Some(version) => (format!("devlanes {version}"), quiet),
         None => (String::new(), quiet),
     };
+    // `remote.clients` has no ping per connection, so only a path gives one.
+    let path = if client.connected() {
+        path_words(client.path(), None).unwrap_or_default()
+    } else {
+        String::new()
+    };
     [
         (name, Style::new().add_modifier(Modifier::BOLD)),
         (short_id(&client.id), quiet),
+        (client.via().unwrap_or_default().to_owned(), quiet),
         (address, quiet),
         (seen, seen_style),
+        (path, Style::new()),
         (version, version_style),
         (pairing, pairing_style),
         (mirror, quiet),
@@ -1283,96 +1833,71 @@ fn when(app: &App, ms: u64) -> String {
         .to_string()
 }
 
-/// One box: its name and link state, then the facts that apply. Also the
-/// lines each skipped lane takes, which the selection can be on.
-fn host_lines(
+/// The selected box's detail in `width` cells: its state with its time, how
+/// its connection runs and its latency, what it mirrors, its lanes this
+/// machine skips, its syncs, then what needs doing. Also the lines each
+/// skipped lane takes, which the selection can be on.
+fn detail_lines(
     app: &App,
     host: &BoxHost,
     width: usize,
+    now: Option<u64>,
 ) -> (Vec<Line<'static>>, Vec<std::ops::Range<usize>>) {
     let theme = &app.theme;
     let plain = Style::new();
     let quiet = theme.quiet();
     let name = clean(&host.host);
-    let (glyph, tone) = link_look(theme, host, app.spin);
+    let mut lines = Vec::new();
+    let fact = |label: &str, value: &str, style: Style| field(theme, label, value, width, style);
+    let elapsed = |ms: u64| now.map(|now| now.saturating_sub(ms));
     let state = match host.state.as_str() {
-        "needs_auth" => "needs a sign-in".to_owned(),
-        "needs_pairing" => "needs pairing".to_owned(),
-        "disconnected" | "stopped" => "not connected".to_owned(),
-        state => clean(state),
-    };
-    let mut right = vec![Span::styled(state, theme.tone(tone))];
-    if let Some(transport) = &host.transport {
-        right.push(Span::styled(format!(" · {}", clean(transport)), quiet));
-    }
-    if let Some(version) = host.version().map(|v| clean(&v)) {
-        let style = if version == app.version {
-            quiet
-        } else {
-            theme.tone(Tone::Attention)
-        };
-        right.push(Span::styled(" · ", quiet));
-        right.push(Span::styled(format!("devlanes {version}"), style));
-    }
-    let mut lines = vec![spread(
-        vec![
-            Span::styled(format!("{glyph} "), theme.tone(tone)),
-            Span::styled(name.clone(), Style::new().add_modifier(Modifier::BOLD)),
-        ],
-        right,
-        width,
-    )];
-    let fact = |label: &str, value: &str, style: Style| -> Vec<Line<'static>> {
-        field(theme, label, value, width.saturating_sub(2), style)
-            .into_iter()
-            .map(|line| {
-                let mut spans = vec![Span::raw("  ")];
-                spans.extend(line.spans);
-                Line::from(spans)
-            })
-            .collect()
-    };
-    match host.state.as_str() {
         "connected" => {
-            let link = match host.connected_since_ms {
-                Some(ms) => format!("connected since {}", when(app, ms)),
+            let text = match host.connected_since_ms {
+                Some(ms) => match elapsed(ms) {
+                    Some(elapsed) => format!(
+                        "connected for {} (since {})",
+                        connected_for(elapsed),
+                        when(app, ms)
+                    ),
+                    None => format!("connected since {}", when(app, ms)),
+                },
                 None => "connected".to_owned(),
             };
-            lines.extend(fact("link", &link, plain));
+            (text, plain)
         }
-        "connecting" => lines.extend(fact("link", "connecting…", theme.tone(Tone::Busy))),
-        "reconnecting" => {
-            let link = crate::connect::next_try(host.retry_in_ms, app.boxes.age);
-            lines.extend(fact("link", &link, theme.tone(Tone::Attention)));
-        }
-        "needs_auth" => {
-            lines.extend(fact(
-                "link",
-                "waiting for you to sign in again, with ports and hostnames kept",
-                theme.tone(Tone::Attention),
-            ));
-        }
-        "needs_pairing" => {
-            let link = if host.is_p2p() {
-                "waiting for a new pairing code, with ports and hostnames kept"
-            } else {
-                "waiting for a new short pairing code, with ports and hostnames kept"
-            };
-            lines.extend(fact("link", link, theme.tone(Tone::Attention)));
-        }
-        "failed" => lines.extend(fact(
-            "link",
-            "failed, so nothing is mirrored",
+        "connecting" => (state_word(host), theme.tone(Tone::Busy)),
+        "reconnecting" => (
+            format!(
+                "reconnecting ({})",
+                crate::connect::next_try(host.retry_in_ms, app.boxes.age)
+            ),
+            theme.tone(Tone::Attention),
+        ),
+        "needs_auth" => (
+            "waiting for you to sign in again, with ports and hostnames kept".to_owned(),
+            theme.tone(Tone::Attention),
+        ),
+        "needs_pairing" if host.is_p2p() => (
+            "waiting for a new pairing code, with ports and hostnames kept".to_owned(),
+            theme.tone(Tone::Attention),
+        ),
+        "needs_pairing" => (
+            "waiting for a new short pairing code, with ports and hostnames kept".to_owned(),
+            theme.tone(Tone::Attention),
+        ),
+        "failed" => (
+            "failed, so nothing is mirrored".to_owned(),
             theme.tone(Tone::Failure),
-        )),
+        ),
         _ => {
-            let link = match host.last_connected_ms {
-                Some(ms) => format!("not connected since {}", when(app, ms)),
-                None => "not connected".to_owned(),
+            let text = match host.last_connected_ms {
+                Some(ms) => format!("disconnected since {}", when(app, ms)),
+                None => "disconnected".to_owned(),
             };
-            lines.extend(fact("link", &link, quiet));
+            (text, quiet)
         }
-    }
+    };
+    lines.extend(fact("state", &state.0, state.1));
     if host.ephemeral {
         lines.extend(fact(
             "throwaway",
@@ -1380,93 +1905,27 @@ fn host_lines(
             quiet,
         ));
     }
-    if let Some(error) = &host.error {
-        let tone = if host.state == "failed" {
-            Tone::Failure
-        } else {
-            Tone::Attention
-        };
-        // The daemon marks commands with backticks; this page has no code
-        // style for them.
-        lines.extend(fact("error", &error.replace('`', ""), theme.tone(tone)));
-    }
-    // What Enter on the box does, which the daemon's `fix` gives as a command.
-    let fix = match host.state.as_str() {
-        "connected" | "connecting" | "reconnecting" => None,
-        "needs_auth" => Some("enter signs in again".to_owned()),
-        "needs_pairing" if host.is_p2p() => Some(format!(
-            "press p in the Boxes view on {name}, then press enter here and paste the pairing code"
-        )),
-        "needs_pairing" => Some(format!(
-            "run devlanes daemon pair --short on {name}, then press enter here"
-        )),
-        // The link's own error says which: back after an absence, or no
-        // longer accepting this machine.
-        "failed" if host.is_p2p() => {
-            Some("enter connects again, or n pairs with a new pairing code".to_owned())
-        }
-        _ => Some("enter connects again".to_owned()),
-    };
-    if let Some(fix) = fix {
-        lines.extend(fact("fix", &fix, theme.key()));
-    }
-    let mut about = Vec::new();
-    let info = host.info.as_ref();
-    if let Some(port) = info.and_then(|i| i.https_port) {
-        about.push(format!("proxy on {port}"));
-    }
-    if let Some(range) = info.and_then(|i| i.ports_range.as_deref()) {
-        about.push(format!("ports.range {}", clean(range)));
-    }
-    if !about.is_empty() {
-        lines.extend(fact("box", &about.join(" · "), plain));
-    }
-    // A port that cannot be served comes with a `proxy_port_in_use` warning below.
-    if let Some(text) = proxy_line(host).filter(|_| host.proxy.as_ref().is_some_and(|p| p.open)) {
-        lines.extend(fact("proxy", &text, plain));
-    }
-    // `.localhost` is what every machine routes; only a configured TLD is news.
-    if host.suffixes.iter().any(|s| s != "localhost")
-        && let Some(names) = suffixes(host)
+    if host.transport.as_deref() == Some("ssh")
+        && let Some(address) = host.address.as_deref().filter(|a| *a != host.host)
     {
-        lines.extend(fact(
-            "names",
-            &format!("hostnames under {names} are routed here"),
-            plain,
-        ));
+        lines.extend(fact("ssh", address, plain));
     }
-    if let Some(registry) = host.registry.as_ref().filter(|r| !r.lanes.is_empty()) {
-        let bound = host
-            .ports
-            .iter()
-            .filter(|p| p.state.as_deref() == Some("bound"))
-            .count();
-        // A skipped lane is the box's but not mirrored. Its row below says why.
-        let lanes = registry
-            .lanes
-            .iter()
-            .filter(|lane| host.skipped(&lane.key.reference()).is_none())
-            .count();
-        let routes = host.routes.len();
-        let ports = match host.ports.len() {
-            0 => "no ports bound here".to_owned(),
-            1 => format!("{bound} of 1 port bound here"),
-            n => format!("{bound} of {n} ports bound here"),
-        };
-        let parts = [
-            match lanes {
-                0 => "no lanes".to_owned(),
-                1 => "1 lane".to_owned(),
-                n => format!("{n} lanes"),
-            },
-            ports,
-            match routes {
-                0 => "no hostnames routed".to_owned(),
-                1 => "1 hostname routed".to_owned(),
-                n => format!("{n} hostnames routed"),
-            },
-        ];
-        lines.extend(fact("mirror", &parts.join(" · "), plain));
+    if host.connected() {
+        if let Some(path) = path_sentence(host.path.as_ref()) {
+            lines.extend(fact("path", &path, plain));
+        }
+        let latency = host
+            .path
+            .as_ref()
+            .filter(|path| path.kind == "direct")
+            .and_then(|path| path.rtt_ms)
+            .or(host.ping_ms);
+        if let Some(ms) = latency {
+            lines.extend(fact("latency", &millis(ms), plain));
+        }
+    }
+    if let Some(counts) = counts(host) {
+        lines.extend(fact("mirror", &counts, plain));
     }
     // Lanes `m` or `devlanes remote use` picked this box for.
     if !host.chosen_lanes.is_empty() {
@@ -1512,21 +1971,92 @@ fn host_lines(
         let text = format!("{}:{}  {state}", clean(&sync.lane), clean(&sync.unit));
         lines.extend(fact(label, &text, theme.tone(tone)));
     }
+    // `.localhost` is what every machine routes; only a configured TLD is news.
+    if host.suffixes.iter().any(|s| s != "localhost")
+        && let Some(names) = suffixes(host)
+    {
+        lines.extend(fact(
+            "names",
+            &format!("hostnames under {names} are routed here"),
+            plain,
+        ));
+    }
+    // A port that cannot be served comes with a `proxy_port_in_use` warning below.
+    if let Some(text) = proxy_line(host).filter(|_| host.proxy.as_ref().is_some_and(|p| p.open)) {
+        lines.extend(fact("proxy", &text, plain));
+    }
+    let problems = port_problems(host);
+    for (index, (port, words)) in problems.iter().enumerate() {
+        let label = if index == 0 { "ports" } else { "" };
+        lines.extend(fact(
+            label,
+            &format!("{port}  {words}"),
+            theme.tone(Tone::Attention),
+        ));
+    }
+    // The box's own ports, which help with a port problem only.
+    if !problems.is_empty() {
+        let mut about = Vec::new();
+        let info = host.info.as_ref();
+        if let Some(port) = info.and_then(|i| i.https_port) {
+            about.push(format!("proxy on {port}"));
+        }
+        if let Some(range) = info.and_then(|i| i.ports_range.as_deref()) {
+            about.push(format!("ports.range {}", clean(range)));
+        }
+        if !about.is_empty() {
+            lines.extend(fact("box", &about.join(" · "), plain));
+        }
+    }
+    if let Some(error) = &host.error {
+        let tone = if host.state == "failed" {
+            Tone::Failure
+        } else {
+            Tone::Attention
+        };
+        // The daemon marks commands with backticks; this page has no code
+        // style for them.
+        lines.extend(fact("error", &error.replace('`', ""), theme.tone(tone)));
+    }
+    // What to do beyond the key row's keys, which the daemon's `fix` gives
+    // as commands.
+    let fix = match host.state.as_str() {
+        "needs_pairing" if host.is_p2p() => Some(format!(
+            "press p in the Boxes view on {name}, then press enter here and paste the pairing code"
+        )),
+        "needs_pairing" => Some(format!(
+            "run devlanes daemon pair --short on {name}, then press enter here"
+        )),
+        // The link's own error says which: back after an absence, or no
+        // longer accepting this machine.
+        "failed" if host.is_p2p() => {
+            Some("enter connects again, or n pairs with a new pairing code".to_owned())
+        }
+        _ => None,
+    };
+    if let Some(fix) = fix {
+        lines.extend(fact("fix", &fix, theme.key()));
+    }
+    // The ports above say what the daemon's warning for each says.
+    let counted: Vec<&str> = host
+        .ports
+        .iter()
+        .filter(|port| port_problem(port).is_some())
+        .flat_map(|port| port.conflicts.iter().map(|c| c.message.as_str()))
+        .collect();
     // The daemon's warnings mark commands with backticks; this page has no
     // code style for them.
     // A port range overlap names this box first, which its block already does.
     let warnings = host
         .warnings
         .iter()
+        .filter(|w| !counted.contains(&w.as_str()))
         .map(|w| host.range_overlap(w).unwrap_or(w).replace('`', ""));
     for warning in warnings {
-        let first = vec![
-            Span::raw("  "),
-            Span::styled(
-                format!("{} ", theme.glyph(Glyph::Attention)),
-                theme.tone(Tone::Attention),
-            ),
-        ];
+        let first = vec![Span::styled(
+            format!("{} ", theme.glyph(Glyph::Attention)),
+            theme.tone(Tone::Attention),
+        )];
         lines.extend(sentence(
             &warning,
             width,

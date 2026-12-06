@@ -1207,7 +1207,7 @@ pub struct BoxesView {
     /// The selected row of that box's `skipped_lanes`, `None` while the box
     /// itself is selected.
     pub lane: Option<usize>,
-    /// Each box's block in the last frame, with its index, for clicks.
+    /// Each box's table row in the last frame, with its index, for clicks.
     pub host_blocks: RefCell<Vec<(Rect, usize)>>,
     /// The boxes' and the clients' boxes in the last frame, borders included.
     pub hosts_box: std::cell::Cell<Rect>,

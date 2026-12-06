@@ -311,16 +311,23 @@ async fn the_boxes_view_shows_links_errors_fixes_and_warnings() -> TestResult {
     let text = screen_text(&draw(&app)?);
     for expected in [
         "Boxes · 2 issues",
+        "devbox   command  needs sign-in  Permission denied (publickey)",
         "connected since 2026-10-14 ",
+        "24101 worker  used here by postgres (pid 812)",
         "proxy on 443 · ports.range 24000-24999",
-        "needs a sign-in · command",
-        "fix       enter signs in again",
         "the box runs devlanes 0.0.1",
     ] {
         assert!(text.contains(expected), "{expected}: {text}");
     }
-    assert!(!text.contains('`'), "backticks stripped: {text}");
     assert_screen!("boxes_view", draw(&app)?.backend());
+    // The detail follows the selection.
+    app.update(key(KeyCode::Char('j')));
+    let text = screen_text(&draw(&app)?);
+    assert!(
+        text.contains("error     Permission denied (publickey)."),
+        "{text}"
+    );
+    assert!(!text.contains('`'), "backticks stripped: {text}");
     // B again, or esc, goes back.
     app.update(shifted('B'));
     assert_eq!(app.view, View::Project);
@@ -367,10 +374,9 @@ async fn a_box_the_restore_could_not_reopen_shows_as_failed_with_its_error() -> 
     let text = screen_text(&draw(&app)?);
     for expected in [
         "Boxes · 1 issue",
-        "failed · command",
+        "devbox  command  failed",
         "failed, so nothing is mirrored",
         "remote.boxes.devbox.command",
-        "fix       enter connects again",
     ] {
         assert!(text.contains(expected), "{expected}: {text}");
     }

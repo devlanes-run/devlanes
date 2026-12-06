@@ -1019,22 +1019,25 @@ async fn a_local_start_that_clears_a_choice_says_so() {
 }
 
 /// The boxes view names the lane in use for each skipped lane, and the
-/// chosen lanes.
+/// chosen lanes, in the detail of each box as it is selected.
 #[tokio::test]
 async fn the_boxes_view_names_what_serves_a_skipped_lane_and_the_chosen_ones() -> TestResult {
     let mut app = with_forks(120, 40).await;
     app.update(crate::shifted('B'));
     app.update(Msg::Boxes(Ok(forks())));
-    let terminal = draw(&app)?;
-    let buffer = terminal.backend().buffer();
-    let rows: Vec<String> = (0..buffer.area.height)
-        .map(|y| {
+    let mut rows: Vec<String> = Vec::new();
+    // Each box and skipped lane in turn, so each box's detail shows.
+    for _ in 0..6 {
+        let terminal = draw(&app)?;
+        let buffer = terminal.backend().buffer();
+        rows.extend((0..buffer.area.height).map(|y| {
             (0..buffer.area.width)
                 .map(|x| buffer[(x, y)].symbol())
                 .collect::<String>()
                 .replace('│', " ")
-        })
-        .collect();
+        }));
+        app.update(key(KeyCode::Char('j')));
+    }
     let text = rows
         .join(" ")
         .split_whitespace()

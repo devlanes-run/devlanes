@@ -44,8 +44,12 @@ pub struct Client {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(default)]
 pub struct Connection {
-    /// The client's address from `$SSH_CONNECTION`; `None` over a command.
+    /// The client's address from `$SSH_CONNECTION`, or the IP of a direct
+    /// path peer to peer; `None` over a command.
     pub address: Option<String>,
+    /// How a connection paired peer to peer runs now; absent while it has
+    /// no selected path, for other connections and from older daemons.
+    pub path: Option<crate::boxes::ConnPath>,
     pub since_ms: Option<u64>,
     /// The client's devlanes version, from its handshake.
     pub version: Option<String>,
@@ -130,6 +134,29 @@ impl Client {
         self.connections.iter().find_map(|c| c.version.as_deref())
     }
 
+    /// The path of its first live connection that has one.
+    pub fn path(&self) -> Option<&crate::boxes::ConnPath> {
+        self.connections.iter().find_map(|c| c.path.as_ref())
+    }
+
+    /// How its first live connection reaches this machine: `p2p` with a
+    /// path or for a client paired peer to peer, `ssh` with an address from
+    /// `$SSH_CONNECTION`, else `command`. `None` while it is not connected.
+    pub fn via(&self) -> Option<&'static str> {
+        let connection = self.connections.first()?;
+        Some(
+            if connection.path.is_some()
+                || (self.transport.as_deref() == Some("p2p") && connection.address.is_none())
+            {
+                "p2p"
+            } else if connection.address.is_some() {
+                "ssh"
+            } else {
+                "command"
+            },
+        )
+    }
+
     /// The first mirror report among its connections.
     pub fn mirror(&self) -> Option<&Mirror> {
         self.connections.iter().find_map(|c| c.mirror.as_ref())
@@ -157,14 +184,28 @@ mod tests {
                  ]},
                 {"id": "", "name": "old", "paired": false, "pairings": 0,
                  "connections": [{"address": "198.51.100.7", "since_ms": 4_500}]},
+                {"id": "dl_cid_ff", "name": "mac", "paired": true, "pairings": 1,
+                 "transport": "p2p",
+                 "connections": [{"address": "192.0.2.4", "since_ms": 4_800,
+                                  "path": {"kind": "direct", "address": "192.0.2.4:41641",
+                                           "scope": "local_network", "relay": null, "rtt_ms": 3}}]},
                 {"name": 7}
             ]
         }));
-        assert_eq!(parsed.items.len(), 2);
+        assert_eq!(parsed.items.len(), 3);
         assert_eq!(parsed.now_ms, Some(5_000));
         assert_eq!(parsed.require_pairing, None);
         assert_eq!(parsed.allow_connections, None);
-        assert_eq!((parsed.connected(), parsed.paired()), (2, 1));
+        assert_eq!((parsed.connected(), parsed.paired()), (3, 2));
+        // How each connects: a path peer to peer, `$SSH_CONNECTION`'s
+        // address over SSH, and neither through a command.
+        let mac = &parsed.items[2];
+        assert_eq!(mac.path().and_then(|p| p.rtt_ms), Some(3));
+        assert_eq!(mac.via(), Some("p2p"));
+        assert_eq!(parsed.items[1].via(), Some("ssh"));
+        let mut command = parsed.items[1].clone();
+        command.connections[0].address = None;
+        assert_eq!(command.via(), Some("command"));
         let laptop = &parsed.items[0];
         assert!(laptop.revocable());
         assert_eq!(laptop.connected_since(), Some(2_000));
