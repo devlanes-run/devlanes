@@ -96,6 +96,6 @@ pub use transport::{
     EXIT_DAEMON_STOPPED, Joined, ServerConnection, Transport, TransportError, stdio,
 };
 pub use wire::{
-    BoxInfo, DialTarget, EXTERNAL_UNITS, FEATURES, MIRROR_REPORT, PROTOCOL_VERSION, PairingReason,
-    Prefixed, RejectReason, SYNC_ZSTD, WireError,
+    BoxInfo, DialTarget, EXTERNAL_UNITS, FEATURES, MIRROR_REPORT, PAIRING_REVOKED,
+    PROTOCOL_VERSION, PairingReason, Prefixed, RejectReason, SYNC_ZSTD, WireError,
 };

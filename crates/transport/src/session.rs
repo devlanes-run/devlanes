@@ -221,6 +221,10 @@ fn needs_pairing_text(reason: PairingReason) -> &'static str {
             "the box no longer accepts this machine's pairing and needs a new short code from \
              `devlanes daemon pair --short` on the box"
         }
+        PairingReason::Revoked => {
+            "the box revoked this machine's pairing and needs a new short code from \
+             `devlanes daemon pair --short` on the box"
+        }
     }
 }
 
@@ -639,6 +643,13 @@ async fn pair(
     options: &SessionOptions,
     reason: PairingReason,
 ) -> Result<(), SessionError> {
+    // The box no longer serves this client, so nothing of what it listed
+    // stays mirrored, whether or not a code pairs it again.
+    if reason != PairingReason::Missing {
+        options
+            .registry
+            .replace(crate::registry::RegistrySnapshot::default());
+    }
     let Some(pairing) = &options.pairing else {
         return Err(SessionError::NeedsPairing(reason));
     };

@@ -98,6 +98,16 @@ pub(super) enum PeerLinkError {
     },
 }
 
+/// Whether `error`, a failed link's reason, is box `name` refusing this
+/// machine's key ([`PeerLinkError::Refused`]).
+pub(super) fn is_refusal(name: &str, error: &str) -> bool {
+    error
+        == PeerLinkError::Refused {
+            name: name.to_owned(),
+        }
+        .to_string()
+}
+
 /// Longest text a box chose that this daemon passes on in a P2P message,
 /// in bytes. More than [`clean`] keeps, which is sized for names and would
 /// cut this daemon's own messages around such a text.

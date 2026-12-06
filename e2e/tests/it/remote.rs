@@ -90,7 +90,8 @@ fn pairing_code(boxed: &Lab) -> Result<String> {
 /// short code from `daemon pair --short`: the client mirrors the box lane's ports, `remote
 /// ls` shows the command transport, and the box lists the client as paired
 /// and connected. `daemon revoke` on the box ends the tunnel and leaves the
-/// client waiting in `needs_pairing`; a new code connects it again, and
+/// client waiting in `needs_pairing` as revoked, its mirror gone; a new code
+/// connects it again, and
 /// `disconnect` ends the tunnel.
 #[test]
 fn a_command_box_mirrors_its_lane() -> Result<()> {
@@ -167,12 +168,13 @@ fn a_command_box_mirrors_its_lane() -> Result<()> {
     let waiting = client.eventually("acme to need pairing", CONNECT, || {
         Ok(host(&client, "acme")?.filter(|host| host["state"] == "needs_pairing"))
     })?;
-    assert!(
-        waiting["ports"]
-            .as_array()
-            .is_some_and(|ports| ports.iter().any(|entry| entry["port"] == api)),
-        "the mirrored port stays: {waiting}"
-    );
+    assert_eq!(waiting["revoked"], true, "{waiting}");
+    let dropped = client.eventually("acme's mirror to go", CONNECT, || {
+        Ok(host(&client, "acme")?.filter(|host| {
+            host["lanes"] == 0 && host["ports"].as_array().is_some_and(Vec::is_empty)
+        }))
+    })?;
+    assert_eq!(dropped["state"], "needs_pairing", "{dropped}");
     let code = pairing_code(&boxed)?;
     client.json(
         client.repo(),

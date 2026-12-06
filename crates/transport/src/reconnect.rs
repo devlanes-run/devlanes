@@ -85,10 +85,13 @@ pub enum LinkState {
     /// Waiting for a person to pair this client with the box again
     /// ([`Link::resume`], with a new code) because the box serves only paired
     /// clients and accepted no token or code ([`SessionError::is_needs_pairing`]).
-    /// Nothing is retried meanwhile, and the registry keeps the last known state.
+    /// Nothing is retried meanwhile. The registry keeps the last known state
+    /// when the client sent no token, and is empty when the box refused it.
     NeedsPairing {
         /// What the box said.
         error: String,
+        /// Why the box asked for pairing; `None` when it refused a code.
+        reason: Option<crate::PairingReason>,
         /// The box refused a code the attempt sent; false when nobody gave one.
         refused: bool,
         /// When the box takes codes again, after too many wrong ones: a time,
@@ -120,7 +123,7 @@ pub enum LinkError {
 ///
 /// The registry is shared across sessions: it keeps the last known state while
 /// disconnected, so local listeners can stay bound, and each new session's
-/// snapshot replaces it.
+/// snapshot replaces it. A box that refuses the client's token empties it.
 pub struct Link {
     state: watch::Receiver<LinkState>,
     /// The supervisor's sender, so [`Link::resume`] can leave
@@ -339,6 +342,10 @@ async fn supervise(
                     };
                     LinkState::NeedsPairing {
                         error: error.to_string(),
+                        reason: match &error {
+                            SessionError::NeedsPairing(reason) => Some(*reason),
+                            _ => None,
+                        },
                         refused: matches!(error, SessionError::PairingRefused { .. }),
                         retry_at: retry_after
                             .and_then(|wait| std::time::SystemTime::now().checked_add(wait)),
@@ -508,11 +515,33 @@ mod tests {
     }
 
     /// A link to a box that pairs nobody without a code parks in
-    /// `NeedsPairing` without retrying, keeps its registry, and `resume`
-    /// tries once more.
+    /// `NeedsPairing` with the box's reason, without retrying, and `resume`
+    /// tries once more. It keeps its registry when it sent no token, and
+    /// drops it when the box refused the token.
     #[tokio::test]
     async fn needing_pairing_waits_for_resume() -> Result<(), Box<dyn std::error::Error>> {
-        struct Unpaired;
+        use crate::PairingReason;
+        for reason in [
+            PairingReason::Missing,
+            PairingReason::Invalid,
+            PairingReason::Revoked,
+        ] {
+            let lanes = needing_pairing(reason).await?;
+            assert_eq!(
+                lanes,
+                usize::from(reason == PairingReason::Missing),
+                "{reason:?}"
+            );
+        }
+        Ok(())
+    }
+
+    /// Runs [`needing_pairing_waits_for_resume`] for a box that answers
+    /// `reason`, and returns how many lanes the registry kept.
+    async fn needing_pairing(
+        reason: crate::PairingReason,
+    ) -> Result<usize, Box<dyn std::error::Error>> {
+        struct Unpaired(crate::PairingReason);
 
         #[async_trait::async_trait]
         impl crate::PairingGate for Unpaired {
@@ -521,7 +550,7 @@ mod tests {
                 _: &crate::ClientInfo,
                 _: Option<&str>,
             ) -> Result<crate::PairingCheck, crate::BoxError> {
-                Ok(crate::PairingCheck::Required(crate::PairingReason::Missing))
+                Ok(crate::PairingCheck::Required(self.0))
             }
 
             async fn claim(
@@ -546,7 +575,7 @@ mod tests {
                     )),
                     dialer: Arc::new(crate::LoopbackDialer),
                     sync: Arc::new(crate::NoSync),
-                    pairing: Arc::new(Unpaired),
+                    pairing: Arc::new(Unpaired(reason)),
                 };
                 tokio::spawn(crate::serve(
                     stream,
@@ -555,20 +584,34 @@ mod tests {
                 ));
             }
         });
+        let options = SessionOptions::new("client");
+        // What an earlier session of the link mirrored.
+        options.registry.replace(crate::RegistrySnapshot {
+            lanes: vec![crate::LaneInfo {
+                key: crate::LaneKey {
+                    project: "app".into(),
+                    lane: "main".into(),
+                },
+                index: 0,
+                domain: None,
+            }],
+            units: Vec::new(),
+        });
         let link = Link::spawn(
             Arc::new(transport),
-            SessionOptions::new("client"),
+            options,
             Backoff::new(Duration::from_millis(10), Duration::from_millis(10)),
         );
         let mut state = link.state();
         let attempts = || accepted.load(std::sync::atomic::Ordering::SeqCst);
         let parked = |state: &LinkState| matches!(state, LinkState::NeedsPairing { .. });
         tokio::time::timeout(Duration::from_secs(5), async {
-            let error = match &*state.wait_for(parked).await? {
-                LinkState::NeedsPairing { error, .. } => error.clone(),
-                _ => String::new(),
+            let (error, parked_for) = match &*state.wait_for(parked).await? {
+                LinkState::NeedsPairing { error, reason, .. } => (error.clone(), *reason),
+                _ => (String::new(), None),
             };
             assert!(error.contains("devlanes daemon pair"), "{error}");
+            assert_eq!(parked_for, Some(reason));
             // Twenty backoff periods: a retrying link would have tried again.
             tokio::time::sleep(Duration::from_millis(200)).await;
             assert_eq!(attempts(), 1);
@@ -579,9 +622,10 @@ mod tests {
             Ok::<_, watch::error::RecvError>(())
         })
         .await??;
+        let lanes = link.registry().current().lanes().count();
         link.shutdown().await;
         acceptor.abort();
-        Ok(())
+        Ok(lanes)
     }
 
     /// A transport whose every attempt fails as an unreachable box does,

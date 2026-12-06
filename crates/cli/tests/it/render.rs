@@ -3457,6 +3457,21 @@ fn boxes_that_need_pairing_name_each_step_once() {
     );
     let later = render_text(Method::HostList, &host(now_ms() - 1));
     assert!(!later.contains("takes pairing codes"), "{later}");
+    let revoked = hosts(vec![json!({
+        "host": "hetzner", "state": "needs_pairing", "transport": "ssh", "revoked": true,
+        "error": "the box revoked this machine's pairing and needs a new short code from `devlanes daemon pair --short` on the box",
+        "fix": "devlanes daemon pair --short on hetzner, then devlanes remote connect hetzner --code <code>",
+        "ports": [],
+    })]);
+    let text = render_text(Method::HostList, &revoked);
+    assert_eq!(
+        row(&text, "hetzner"),
+        ["hetzner", "ssh", "revoked", "–", "–", "–"]
+    );
+    assert!(
+        text.contains("! hetzner revoked this machine's pairing"),
+        "{text}"
+    );
 }
 
 /// A link's error names its box once under the table, whatever the name

@@ -22,8 +22,13 @@
 //! A box that requires pairing serves a client only with the remote token it
 //! gave that client for a one-time code ([`pairing`]). The client keeps the
 //! token per box; without a valid one and nobody to type a code, its link
-//! waits in `needs_pairing`, keeping listeners and routes like `needs_auth`,
-//! until `remote connect` (with `--code` or a prompt) pairs it again.
+//! waits in `needs_pairing` until `remote connect` (with `--code` or a
+//! prompt) pairs it again. Without a token it keeps listeners and routes
+//! like `needs_auth`. A token the box refused (a revoke, a state reset, an
+//! evicted pairing) drops the mirror: listeners, routes, the box's HTTPS
+//! port and sync status, while the synced folders, the box's row, the token
+//! and `remote.use` choices stay. A box that revoked this machine says so
+//! with `revoked`.
 //!
 //! Box side: `remote.registry` ([`feed`]) streams what a tunnel's client
 //! mirrors, `status` lists the tunnels serving clients with their reports,
@@ -66,8 +71,8 @@ use devlanes_proto::{
 };
 use devlanes_sync::{HashCache, RelPath};
 use devlanes_transport::{
-    AddrScope, BoxConnection, BoxInfo, ClientRegistry, Link, LinkState, PeerId, PeerPath,
-    Session as BoxSession, SessionOptions, Transport, TransportError,
+    AddrScope, BoxConnection, BoxInfo, ClientRegistry, Link, LinkState, PairingReason, PeerId,
+    PeerPath, Session as BoxSession, SessionOptions, Transport, TransportError,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -743,6 +748,32 @@ impl HostConn {
         matches!(*self.state.borrow(), LinkState::NeedsPairing { .. })
     }
 
+    /// True once nothing of the box stays mirrored here: the link stopped
+    /// for good, or the box refused this machine's token, which emptied the
+    /// registry. A link waiting for a sign-in, or for a first pairing, keeps
+    /// its mirror.
+    fn mirror_dropped(&self) -> bool {
+        matches!(
+            *self.state.borrow(),
+            LinkState::Failed { .. }
+                | LinkState::Stopped
+                | LinkState::NeedsPairing {
+                    reason: Some(PairingReason::Invalid | PairingReason::Revoked),
+                    ..
+                }
+        )
+    }
+
+    /// True when the link of a box paired peer to peer failed because the
+    /// box refused this machine's key, as after `daemon revoke` there.
+    fn p2p_refused(&self) -> bool {
+        self.kind == P2P
+            && matches!(
+                &*self.state.borrow(),
+                LinkState::Failed { error } if peer_link::is_refusal(&self.name, error)
+            )
+    }
+
     /// Makes a link that makes one attempt retry like any other
     /// ([`Link::keep_retrying`]).
     async fn keep_retrying(&self) {
@@ -920,6 +951,9 @@ impl HostConn {
                 map.insert("server".into(), json!(shown));
             }
             map.insert("host".into(), json!(self.name));
+            if self.p2p_refused() {
+                map.insert("revoked".into(), json!(true));
+            }
             match map.get("state").and_then(Value::as_str) {
                 Some("needs_auth") => {
                     map.insert("fix".into(), json!(sign_in_command(&self.name)));
@@ -990,7 +1024,12 @@ impl HostConn {
     /// box's may overlap.
     fn status_json(&self, boxes: &[Arc<HostConn>]) -> Value {
         let mut value = self.state_json();
-        let lanes = self.registry.current().lanes().count();
+        // A failed link keeps its last registry, but mirrors none of it.
+        let lanes = if self.ended() {
+            0
+        } else {
+            self.registry.current().lanes().count()
+        };
         let view = lock(&self.view).clone();
         let syncs: Vec<Value> = lock(&self.syncs).values().cloned().collect();
         let mut warnings: Vec<String> = self
@@ -1148,12 +1187,21 @@ fn describe(state: &LinkState) -> Value {
         }),
         LinkState::NeedsAuth { error } => json!({"state": "needs_auth", "error": error}),
         LinkState::NeedsPairing {
-            error, retry_at, ..
-        } => json!({
-            "state": "needs_pairing",
-            "error": error,
-            "pairing_retry_at_ms": retry_at.map(unix_ms),
-        }),
+            error,
+            retry_at,
+            reason,
+            ..
+        } => {
+            let mut value = json!({
+                "state": "needs_pairing",
+                "error": error,
+                "pairing_retry_at_ms": retry_at.map(unix_ms),
+            });
+            if *reason == Some(PairingReason::Revoked) {
+                value["revoked"] = json!(true);
+            }
+            value
+        }
         LinkState::Failed { error } => json!({"state": "failed", "error": error}),
         LinkState::Stopped => json!({"state": "stopped"}),
     }
@@ -2507,7 +2555,8 @@ impl Inner {
     /// Opens the extra HTTPS port of every box whose proxy port differs from
     /// this machine's, so the URLs the box generated open here unchanged, and
     /// closes the ports no box needs anymore. A box keeps its port while it
-    /// reconnects, like its mirrored ports. A port that cannot be opened is
+    /// reconnects, like its mirrored ports, and loses it with them
+    /// ([`HostConn::mirror_dropped`]). A port that cannot be opened is
     /// retried on the next call and every [`BOX_PORT_RETRY`], and reported with
     /// `proxy_port_in_use` to each box needing it, again only when the reason
     /// changes. Looking up the holder can be slow, so it runs without the lock.
@@ -2517,7 +2566,7 @@ impl Inner {
         for conn in self.remote.all() {
             let port = conn.handshake().0.https_port;
             match (port, own) {
-                (Some(port), Some(own)) if port != own && !conn.ended() => {
+                (Some(port), Some(own)) if port != own && !conn.mirror_dropped() => {
                     wanted.entry(port).or_default().push(conn);
                 }
                 _ => *lock(&conn.proxy_port) = None,
@@ -2824,7 +2873,12 @@ async fn watch_link(engine: std::sync::Weak<Inner>, conn: Arc<HostConn>) {
                 conn.clone(),
                 session,
             )));
-        } else if conn.ended() {
+        } else if conn.mirror_dropped() {
+            // The folders stay on disk; only their status goes with the mirror.
+            let dropped = !std::mem::take(&mut *lock(&conn.syncs)).is_empty();
+            if dropped {
+                conn.mark_changed();
+            }
             inner.announce_findings();
             inner.reconcile_box_ports().await;
             if let Some(forget) = &conn.forget
@@ -3283,6 +3337,7 @@ mod tests {
             },
             LinkState::NeedsPairing {
                 error: "the box serves only paired clients".into(),
+                reason: Some(PairingReason::Missing),
                 refused: false,
                 retry_at: None,
             },
@@ -3336,6 +3391,7 @@ mod tests {
                               short code from `devlanes daemon pair --short` on the box";
         let waiting = || LinkState::NeedsPairing {
             error: transport_text.into(),
+            reason: Some(PairingReason::Invalid),
             refused: false,
             retry_at: None,
         };

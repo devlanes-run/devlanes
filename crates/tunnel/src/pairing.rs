@@ -10,7 +10,7 @@ use devlanes_proto::{
     remote::{ClaimParams, VerifyParams},
 };
 use devlanes_transport::{
-    BoxError, ClientInfo, PairingCheck, PairingClaim, PairingGate, PairingReason,
+    BoxError, ClientInfo, PAIRING_REVOKED, PairingCheck, PairingClaim, PairingGate, PairingReason,
 };
 use serde::Deserialize;
 use tokio::time::timeout;
@@ -77,6 +77,9 @@ struct Verdict {
     paired: bool,
     #[serde(default)]
     reason: Option<PairingReason>,
+    /// The box revoked every pairing of the client.
+    #[serde(default)]
+    revoked: bool,
 }
 
 /// `remote.pairing.claim`'s answer. Not `Debug`: it holds the token.
@@ -95,7 +98,9 @@ struct Refusal {
 
 #[async_trait]
 impl PairingGate for DaemonPairing {
-    /// Asks the daemon whether `token` is `client`'s.
+    /// Asks the daemon whether `token` is `client`'s. A revoked client hears
+    /// so only when it can decode [`PairingReason::Revoked`]; others get
+    /// [`PairingReason::Invalid`].
     async fn check(
         &self,
         client: &ClientInfo,
@@ -117,6 +122,8 @@ impl PairingGate for DaemonPairing {
         let verdict: Verdict = serde_json::from_value(answer).map_err(PairingError::from)?;
         Ok(if verdict.paired {
             PairingCheck::Allowed
+        } else if verdict.revoked && client.has_feature(PAIRING_REVOKED) {
+            PairingCheck::Required(PairingReason::Revoked)
         } else {
             PairingCheck::Required(verdict.reason.unwrap_or(PairingReason::Invalid))
         })
@@ -195,6 +202,37 @@ mod tests {
                 params.address.as_deref(),
                 Some("203.0.113.4 1 198.51.100.1 22")
             );
+            Ok(())
+        })
+        .await?
+    }
+
+    /// A client the daemon reports revoked hears `revoked` only when it lists
+    /// the feature: an older client cannot decode it and gets `invalid`.
+    #[tokio::test]
+    async fn only_clients_that_can_read_it_hear_revoked() -> crate::test_daemon::TestResult {
+        tokio::time::timeout(Duration::from_secs(30), async {
+            for (features, expected) in [
+                (vec![PAIRING_REVOKED.to_owned()], PairingReason::Revoked),
+                (Vec::new(), PairingReason::Invalid),
+            ] {
+                let dir = tempfile::tempdir()?;
+                let paths = crate::test_daemon::home(dir.path())?;
+                let daemon = crate::test_daemon::answer_one(&paths, |_| Outcome::Ok {
+                    data: json!({"paired": false, "reason": "invalid", "revoked": true}),
+                })
+                .await?;
+                let client = ClientInfo {
+                    id: "dl_cid_x".into(),
+                    features,
+                    ..ClientInfo::default()
+                };
+                let check = DaemonPairing::new(paths, None)
+                    .check(&client, Some("dl_rt_y"))
+                    .await?;
+                assert_eq!(check, PairingCheck::Required(expected));
+                daemon.await??;
+            }
             Ok(())
         })
         .await?

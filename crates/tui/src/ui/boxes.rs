@@ -1257,6 +1257,9 @@ fn box_row(app: &App, host: &BoxHost, now: Option<u64>) -> BoxRow {
 
 /// A box's state in `devlanes remote ls`'s words, without its time.
 fn state_word(host: &BoxHost) -> String {
+    if host.revoked && matches!(host.state.as_str(), "needs_pairing" | "failed") {
+        return "revoked".to_owned();
+    }
     match host.state.as_str() {
         "connected" => "connected".to_owned(),
         "connecting" => match host.attempt {
@@ -2151,8 +2154,11 @@ fn detail_lines(
         "needs_pairing" => Some(format!(
             "run devlanes daemon pair --short on {name}, then press enter here"
         )),
-        // The link's own error says which: back after an absence, or no
-        // longer accepting this machine.
+        // A new link would dial a box that stopped listening for this machine.
+        "failed" if host.is_p2p() && host.revoked => Some(
+            "n pairs with a new pairing code. The box refuses this machine until then.".to_owned(),
+        ),
+        // Back after an absence: the link's own error says since when.
         "failed" if host.is_p2p() => {
             Some("enter connects again, or n pairs with a new pairing code".to_owned())
         }
