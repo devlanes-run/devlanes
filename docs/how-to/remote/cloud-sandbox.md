@@ -2,6 +2,7 @@
 title: Connect to a cloud sandbox
 description: Open the dev servers a coding agent runs in a cloud sandbox on your own machine, under the same hostnames and ports.
 kind: how-to
+publish: false
 ---
 
 Use this when a coding agent works in a cloud sandbox, a machine a provider creates for it and deletes afterwards, and you want the dev servers it starts there to open in your browser. Your machine pairs with the sandbox as a throwaway box.
