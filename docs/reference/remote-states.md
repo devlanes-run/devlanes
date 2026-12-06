@@ -35,7 +35,7 @@ A box with no direct path to this machine stays reconnecting, and the line under
 | ``the box stops your processes at logout. Run `sudo loginctl enable-linger "$USER"` there.`` | Run that command on the box. |
 | ``the box daemon stops when this SSH session ends. Run `devlanes daemon install` on the box`` | Run that command on the box. |
 | `port PORT is not mirrored because ...`, `N ports are not mirrored because ...` | The line names the cause. `devlanes remote ls BOX` gives each port's cause. Free the port, or keep the service on the box ([Choose what a box shares](../how-to/remote/what-a-box-shares.md)). |
-| `hostname HOSTNAME is not mirrored because ...` | The box serves a hostname that is not valid or does not end in a suffix this machine routes. On the box, give the service a hostname that ends in one of the suffixes the line lists. |
+| `hostname HOSTNAME is not mirrored because ...` | The box serves a hostname that is not valid or does not end in a suffix this machine routes. On the box, give the service a hostname that ends in one of the suffixes `devlanes remote ls` lists. |
 | `this machine cannot use the box's HTTPS port PORT (...). Open its hostnames on port PORT.` | Open the box's hostnames on the port the message names. |
 | `box BOX's ports.range ... overlaps box OTHER ...` | Give each box its own [`ports.range`](/docs/reference/config/user/ports/). |
 | `lane LANE is not mirrored because ...` | Another lane serves the same hostnames. The line ends with the command that switches to this one ([Work with several boxes](../how-to/remote/several-boxes.md)). |
