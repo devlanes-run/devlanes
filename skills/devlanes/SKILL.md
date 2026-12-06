@@ -1,6 +1,6 @@
 ---
 name: devlanes
-description: Start, stop, inspect and test dev services with the devlanes CLI. Use in repositories that have a devlanes.yaml, whenever you would otherwise start a dev server, watcher or other long-running command in the background with `&`, when setting devlanes up in a repository or on a machine, when writing or fixing a devlanes.yaml, and when moving a project to devlanes from mprocs, dekit, process-compose, a Procfile, pm2, tmuxinator, tmuxp, concurrently, npm-run-all, mise tasks or Docker Compose.
+description: Start, stop, inspect and test dev services with the devlanes CLI. Use in repositories that have a devlanes.yaml, whenever you would otherwise start a dev server, watcher or other long-running command in the background with `&`, when setting devlanes up in a repository or on a machine, when writing or fixing a devlanes.yaml, and when moving a project to devlanes from mprocs, dekit, process-compose, a Procfile, pm2, tmuxinator, tmuxp, concurrently, npm-run-all, portless, mise tasks or Docker Compose.
 ---
 
 # devlanes
@@ -15,7 +15,7 @@ Open a reference when the task calls for it:
 |---|---|
 | devlanes is not installed, or the repository has no `devlanes.yaml` yet | [references/setup.md](references/setup.md) |
 | Writing or changing `devlanes.yaml` or `devlanes.local.yaml`, or a failure that comes from the config | [references/configuration.md](references/configuration.md) |
-| Moving a project from mprocs, dekit, process-compose, a Procfile, pm2, tmuxinator, tmuxp, `concurrently`, npm-run-all, mise tasks or Docker Compose | [references/migration.md](references/migration.md) |
+| Moving a project from mprocs, dekit, process-compose, a Procfile, pm2, tmuxinator, tmuxp, `concurrently`, npm-run-all, portless, mise tasks or Docker Compose | [references/migration.md](references/migration.md) |
 | Registering `devlanes mcp`, or your shell cannot reach the daemon | [references/mcp.md](references/mcp.md) |
 | A box: a lane on another machine, pairing, `devlanes remote`, or a cloud sandbox whose dev servers the user wants to open | [references/remote.md](references/remote.md) |
 | A unit that fails, a ready check that never passes, a port, hostname, certificate, daemon problem, or a sandbox around your shell | [references/troubleshooting.md](references/troubleshooting.md) |

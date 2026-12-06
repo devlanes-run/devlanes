@@ -1,10 +1,10 @@
 ---
 title: Migrate from another process manager
-description: Have a coding agent turn an mprocs, Procfile, process-compose, pm2, tmuxinator, concurrently or Compose setup into a project file.
+description: Have a coding agent turn an mprocs, Procfile, process-compose, pm2, tmuxinator, concurrently, portless or Compose setup into a project file.
 kind: how-to
 ---
 
-Use this guide when mprocs, a Procfile, process-compose, pm2, tmuxinator, concurrently or Docker Compose runs your dev processes today. A coding agent with the devlanes skill does the migration; paste this into it from the repository.
+Use this guide when mprocs, a Procfile, process-compose, pm2, tmuxinator, concurrently, portless or Docker Compose runs your dev processes today. A coding agent with the devlanes skill does the migration; paste this into it from the repository.
 
 ```prompt
 Install the devlanes skill:
@@ -45,6 +45,14 @@ If Caddy, nginx or Traefik served the project until now, the devlanes proxy take
 
 ```console title="~/dev/myapp"
 $ docker compose rm -sf caddy
+$ devlanes daemon restart
+```
+
+portless runs a proxy of its own on the same ports. Stop it, and remove its startup service if you installed one, before the restart:
+
+```console
+$ portless service uninstall
+$ portless proxy stop
 $ devlanes daemon restart
 ```
 
