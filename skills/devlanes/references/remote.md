@@ -94,7 +94,7 @@ A cloud sandbox is a machine a provider creates for an agent and deletes afterwa
 - Only lanes are mirrored. Run the dev server in the sandbox as a service of `devlanes.yaml` with `devlanes start`, never with `&`.
 - A cloud sandbox you created for a task counts as a box the user asked you to connect only when the user asked to see its lanes on their machine. Otherwise ask first.
 
-Wherever `ssh my-vps` appears, use the provider's command that runs a command in the sandbox.
+Wherever `ssh my-vps` appears, use the provider's command that runs a command in the sandbox, which [Set up devlanes on a cloud sandbox provider](https://devlanes.run/docs/how-to/remote/cloud-sandbox-providers.md) links for each provider.
 
 | Your commands run | Pairing code from | `remote connect` |
 |---|---|---|
@@ -151,4 +151,4 @@ A machine that waits in `needs_pairing` (SSH or a command) needs a new short pai
 | `this machine does not accept connections because remote.allow_connections is false` | The box turns clients away | Only the box's user changes `remote.allow_connections`. |
 | DL204, DL205, DL206 pages in the browser | The box is reconnecting, needs a sign-in, or needs a pairing | `devlanes remote ls` names the command. |
 
-[Prepare a box](https://devlanes.run/docs/how-to/remote/prepare-a-box.md), [Connect to a box](https://devlanes.run/docs/how-to/remote/connect.md) and [Connect to a box over SSH](https://devlanes.run/docs/how-to/remote/connect-over-ssh.md) are the pages for the user. [Remote connection states](https://devlanes.run/docs/reference/remote-states.md) lists every state and warning.
+[Prepare a box](https://devlanes.run/docs/how-to/remote/prepare-a-box.md), [Connect to a box](https://devlanes.run/docs/how-to/remote/connect.md), [Connect to a box over SSH](https://devlanes.run/docs/how-to/remote/connect-over-ssh.md) and [Connect to a cloud sandbox](https://devlanes.run/docs/how-to/remote/cloud-sandbox.md) are the pages for the user. [Remote connection states](https://devlanes.run/docs/reference/remote-states.md) lists every state and warning.

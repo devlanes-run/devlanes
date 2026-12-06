@@ -82,6 +82,8 @@
         - how-to/remote/connect
         - how-to/remote/connect-over-ssh
         - how-to/remote/connect-by-command
+        - how-to/remote/cloud-sandbox
+        - how-to/remote/cloud-sandbox-providers
         - how-to/remote/tailscale
         - how-to/remote/cloudflare
         - how-to/remote/several-boxes
