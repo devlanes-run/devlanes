@@ -750,7 +750,7 @@ impl ConnectDialog {
                 _ => Action::Stay,
             },
             Step::Saving | Step::Waiting => Action::Stay,
-            // The app takes the sponsor note's keys before this.
+            // The app takes the sponsor notice's keys before this.
             Step::Connected => match key.code {
                 KeyCode::Enter | KeyCode::Char('q') => Action::Close,
                 _ => Action::Stay,
@@ -1088,7 +1088,7 @@ pub struct PairDialog {
     /// `remote.clients` lists it.
     pub paired: Option<PairedClient>,
     /// The selected [`crate::app::SPONSOR_CHOICES`] row while the sponsor
-    /// note shows.
+    /// notice shows.
     pub sponsor_choice: usize,
 }
 

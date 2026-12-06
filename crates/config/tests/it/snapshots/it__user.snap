@@ -91,6 +91,6 @@ expression: user
     ],
     "port_mapping": true,
     "forget_throwaway_after": "3600000ms",
-    "sponsor_note": true
+    "sponsor_notice": true
   }
 }

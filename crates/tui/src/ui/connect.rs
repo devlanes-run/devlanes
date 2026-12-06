@@ -10,7 +10,7 @@ use ratatui::{
 
 use super::dialog::{choice_row, keys};
 use super::fit;
-use crate::app::{App, SPONSOR_CHOICES, SPONSOR_NOTE_KEY};
+use crate::app::{App, SPONSOR_CHOICES, SPONSOR_NOTICE_KEY};
 use crate::connect::{
     ConnectDialog, Field, NoP2pCode, Offer, PairDialog, PairState, PairedClient, Prompt, Reach,
     Short, Step, countdown, p2p_code_shown, row_shown,
@@ -264,17 +264,17 @@ pub(super) fn connect(app: &App, dialog: &ConnectDialog, width: usize) -> Parts 
                 .map_or(host, |paired| clean(&paired.name));
             let bold = Style::new().add_modifier(Modifier::BOLD);
             let mut body = wrapped(&format!("Connected to {name}"), width, bold);
-            body.extend(sponsor_lines(theme, dialog.sponsor_choice, width));
-            ("connected".to_owned(), body, vec![sponsor_keys(theme)])
+            body.extend(sponsor_lines(theme, width));
+            let tail = sponsor_tail(theme, dialog.sponsor_choice, width);
+            ("connected".to_owned(), body, tail)
         }
     }
 }
 
-/// The sponsor notice, under the line a dialog after a
-/// pairing peer to peer starts with: the note, then `Sponsor` in pink and
-/// `star` in yellow before the address, written out for a machine without
-/// a browser, then the choices with `choice` selected.
-fn sponsor_lines(theme: &Theme, choice: usize, width: usize) -> Vec<Line<'static>> {
+/// The sponsor notice, under the line a dialog after a pairing peer to
+/// peer starts with: its text, then `Sponsor` in pink and `star` in yellow
+/// before the address, written out for a machine without a browser.
+fn sponsor_lines(theme: &Theme, width: usize) -> Vec<Line<'static>> {
     use devlanes_cli::sponsor::{ASK, SPONSOR_WORD, STAR_WORD, human, shown_url};
     let mut lines = vec![Line::from("")];
     lines.extend(wrapped(&human(), width, Style::new()));
@@ -291,21 +291,36 @@ fn sponsor_lines(theme: &Theme, choice: usize, width: usize) -> Vec<Line<'static
         Span::raw(":"),
     ]));
     lines.push(Line::raw(shown_url()));
+    lines
+}
+
+/// The sponsor notice's tail: the choices with `choice` selected, a blank
+/// line and the keys. In the tail, which a short terminal keeps whole, a
+/// row the keys act on is always drawn.
+fn sponsor_tail(theme: &Theme, choice: usize, width: usize) -> Vec<Line<'static>> {
+    let mut lines: Vec<Line<'static>> = SPONSOR_CHOICES
+        .iter()
+        .enumerate()
+        .map(|(index, label)| {
+            let mut label = vec![Span::raw(format!(" {label} "))];
+            // The key it sets, dim as the quit dialog's `(tui.on_quit)`.
+            if index == 1 {
+                label.push(Span::styled(
+                    format!("({SPONSOR_NOTICE_KEY})"),
+                    theme.quiet(),
+                ));
+            }
+            choice_row(theme, label, index == choice, width)
+        })
+        .collect();
     lines.push(Line::from(""));
-    for (index, label) in SPONSOR_CHOICES.iter().enumerate() {
-        let mut label = vec![Span::raw(format!(" {label} "))];
-        // The key it sets, dim as the quit dialog's `(tui.on_quit)`.
-        if index == 1 {
-            label.push(Span::styled(format!("({SPONSOR_NOTE_KEY})"), theme.quiet()));
-        }
-        lines.push(choice_row(theme, label, index == choice, width));
-    }
+    lines.push(sponsor_keys(theme));
     lines
 }
 
 /// `s star   d donate   ↑↓ select   enter choose`, as [`keys`] draws a key
 /// row, with `star` in yellow and `donate` in pink like the words of the
-/// note.
+/// notice.
 fn sponsor_keys(theme: &Theme) -> Line<'static> {
     let mut line = keys(
         theme,
@@ -326,14 +341,14 @@ fn sponsor_keys(theme: &Theme) -> Line<'static> {
     line
 }
 
-/// Whether `dialog` shows the sponsor note, whose border is pink.
+/// Whether `dialog` shows the sponsor notice, whose border is pink.
 pub(super) fn shows_sponsor(app: &App, dialog: &crate::app::Dialog) -> bool {
     match dialog {
         crate::app::Dialog::Connect(dialog) => dialog.step == Step::Connected,
         crate::app::Dialog::Pair(dialog) => dialog
             .paired
             .as_ref()
-            .is_some_and(|paired| paired.p2p && app.sponsor_note),
+            .is_some_and(|paired| paired.p2p && app.sponsor_notice),
         _ => false,
     }
 }
@@ -737,7 +752,7 @@ const TITLE: &str = "pairing code";
 
 /// The pairing modal once a machine paired with a code it showed: `studio is
 /// paired`, or `studio is paired and connected` once its tunnel is up. A
-/// pairing peer to peer adds the sponsor note when `sponsor` is on, with
+/// pairing peer to peer adds the sponsor notice when `sponsor` is on, with
 /// `choice` selected.
 fn paired_parts(
     theme: &Theme,
@@ -755,8 +770,12 @@ fn paired_parts(
     // A sentence, so at the left as R4 and R7 put one.
     let mut body = wrapped(&line, width, bold);
     if paired.p2p && sponsor {
-        body.extend(sponsor_lines(theme, choice, width));
-        return ("paired".to_owned(), body, vec![sponsor_keys(theme)]);
+        body.extend(sponsor_lines(theme, width));
+        return (
+            "paired".to_owned(),
+            body,
+            sponsor_tail(theme, choice, width),
+        );
     }
     (
         "paired".to_owned(),
@@ -777,7 +796,7 @@ pub(super) fn pair(app: &App, dialog: &PairDialog, width: usize) -> Parts {
         return paired_parts(
             theme,
             paired,
-            app.sponsor_note,
+            app.sponsor_notice,
             dialog.sponsor_choice,
             width,
         );

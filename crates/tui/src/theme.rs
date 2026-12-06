@@ -161,14 +161,14 @@ impl Theme {
         color.map_or_else(Style::new, |color| Style::new().fg(color))
     }
 
-    /// Pink: the sponsor note's border, its word `Sponsor` and its `donate`
+    /// Pink: the sponsor notice's border, its word `Sponsor` and its `donate`
     /// key. Magenta in 16 colors, default text without color.
     pub fn pink(&self) -> Style {
         self.rgb((0xec, 0x6c, 0xb9), (0xb8, 0x2e, 0x86), Color::Magenta)
             .map_or_else(Style::new, |color| Style::new().fg(color))
     }
 
-    /// Yellow: the sponsor note's word `star` and its `star` key, in the
+    /// Yellow: the sponsor notice's word `star` and its `star` key, in the
     /// color of focus. Default text without color.
     pub fn star(&self) -> Style {
         self.rgb((0xf5, 0xc5, 0x42), (0x9a, 0x6b, 0x00), Color::Yellow)

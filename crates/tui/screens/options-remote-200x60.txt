@@ -23,7 +23,7 @@
 │   ◉ wrk-thumbs                            │   remote.relays                 https://rel…│ away and `devlanes daemon pair` gives no codes. Connecting     │                                           │
 │   ✕ wrk-export               failed · exit│   remote.port_mapping                   true│ from this machine to a box still works. Clients already        │                                           │
 │   ◉ wrk-cron                              │   remote.forget_throwaway_after           1h│ connected stay until they disconnect. An invalid value counts  │                                           │
-│   ◉ wrk-webhooks                          │   remote.sponsor_note                   true│ as false.                                                      │                                           │
+│   ◉ wrk-webhooks                          │   remote.sponsor_notice                 true│ as false.                                                      │                                           │
 │   ◉ wrk-ledger                            │                                             │                                                                │                                           │
 │   ● stub-stripe                           │                                             │ default  true                                                  │                                           │
 │   ● stub-s3                               │                                             │ example  true, false                                           │                                           │

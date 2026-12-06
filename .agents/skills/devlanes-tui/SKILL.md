@@ -18,7 +18,7 @@ The TUI has one look. A new dialog follows these rules; a change that breaks one
 
 ## Frame and title
 
-- R3. The border has the focus color. A titled dialog carries a short lowercase noun phrase in its top border: `quit`, `keys`, `error`, `connect a box`, `pairing code`. The one exception is the sponsor note after a pairing peer to peer (`paired`, `connected`, chosen in `ui::connect::shows_sponsor`): its border is pink (`theme.pink()`), bold where the focus border is. In that note the word `Sponsor` and the key label `donate` are pink, and the word `star` and the key label `star` are yellow (`theme.star()`). No other dialog has a pink border or a colored key label.
+- R3. The border has the focus color. A titled dialog carries a short lowercase noun phrase in its top border: `quit`, `keys`, `error`, `connect a box`, `pairing code`. The one exception is the sponsor notice after a pairing peer to peer (`paired`, `connected`, chosen in `ui::connect::shows_sponsor`): its border is pink (`theme.pink()`), bold where the focus border is. In that notice the word `Sponsor` and the key label `donate` are pink, and the word `star` and the key label `star` are yellow (`theme.star()`). No other dialog has a pink border or a colored key label.
 - R13. Every confirm has a title: the action as a noun, such as `revoke`, `disconnect`, `forget`, `clean`. `Dialog::Confirm` takes it as `title`.
 
 ## Body
@@ -33,7 +33,7 @@ The TUI has one look. A new dialog follows these rules; a change that breaks one
 ## Keys and rows
 
 - R5. A destructive confirm uses `y ACTION` and `n cancel` (`strict: true`). A light one uses `enter ACTION` and `esc cancel`.
-- R6. The key row is the last line: keys bold, labels dim, three spaces apart (`dialog::keys`). The sponsor note's `star` and `donate` labels are the one exception (R3).
+- R6. The key row is the last line: keys bold, labels dim, three spaces apart (`dialog::keys`). The sponsor notice's `star` and `donate` labels are the one exception (R3).
 - R9. A selected row has the `▌` marker (`Glyph::Marker`) and the selection background (`theme.selection()`).
 - R10. Inside a selected row, a value becomes a reversed chip with `◂ ▸` only while it is being edited (`settings::editing_style`). A form row that holds one of a few values, such as Reach in the connect form, is edited whenever it has focus and changes with left and right.
 

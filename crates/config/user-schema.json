@@ -702,14 +702,14 @@
           "markdownDescription": "Serve only clients paired with this machine. Defaults to true. A client's first connection needs a one-time code from `devlanes daemon pair`, and `devlanes daemon revoke` removes a pairing. Set false to serve every client that reaches this machine over SSH or its command. An invalid value counts as true.",
           "type": "boolean"
         },
-        "sponsor_note": {
+        "sponsor_notice": {
           "default": true,
-          "description": "Show a sponsor notice after this machine pairs peer to peer. The relays devlanes runs depend on donations, and the notice links to the page where you can sponsor or star devlanes. It shows once per pairing, in the CLI, the MCP server and the TUI. It shows only while `remote.relays` keeps its default list. Defaults to true. Set false to turn it off on this machine. \"don't show this again\" in the TUI's notice sets it to false.",
+          "description": "Show a sponsor notice after this machine pairs peer to peer. The relays devlanes runs depend on donations. The notice links to the page where you can sponsor or star devlanes. It shows once per pairing, in the CLI, the MCP server and the TUI. It shows only while `remote.relays` keeps its default list. Defaults to true. Set false to turn it off on this machine. \"don't show this again\" in the TUI's notice sets it to false.",
           "examples": [
             true,
             false
           ],
-          "markdownDescription": "Show a sponsor notice after this machine pairs peer to peer. The relays devlanes runs depend on donations, and the notice links to the page where you can sponsor or star devlanes. It shows once per pairing, in the CLI, the MCP server and the TUI. It shows only while `remote.relays` keeps its default list. Defaults to true. Set false to turn it off on this machine. \"don't show this again\" in the TUI's notice sets it to false.",
+          "markdownDescription": "Show a sponsor notice after this machine pairs peer to peer. The relays devlanes runs depend on donations. The notice links to the page where you can sponsor or star devlanes. It shows once per pairing, in the CLI, the MCP server and the TUI. It shows only while `remote.relays` keeps its default list. Defaults to true. Set false to turn it off on this machine. \"don't show this again\" in the TUI's notice sets it to false.",
           "type": "boolean"
         },
         "start_daemon": {
@@ -1623,7 +1623,7 @@
           "https://relay2.devlanes.run"
         ],
         "require_pairing": true,
-        "sponsor_note": true,
+        "sponsor_notice": true,
         "start_daemon": true
       },
       "description": "Settings for `devlanes remote connect`: boxes reached through a command, and how this machine serves clients when it is a box.",

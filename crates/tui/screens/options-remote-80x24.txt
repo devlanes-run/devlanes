@@ -9,7 +9,7 @@
 │ │   remote.relays                 https:…│ connect`. Defaults to true.     │a│
 │ │   remote.port_mapping              true│ When false, every client is     │ │
 │ │   remote.forget_throwaway_after      1h│ turned away and `devlanes       │a│
-│ │   remote.sponsor_note              true│ daemon pair` gives no codes.    │ │
+│ │   remote.sponsor_notice            true│ daemon pair` gives no codes.    │ │
 │ │                                        │ Connecting from this machine to │a│
 │ │                                        │ a box still works. Clients      │ │
 │ │                                        │ already connected stay until    │a│

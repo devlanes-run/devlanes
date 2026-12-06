@@ -12,7 +12,7 @@
 │       │ github.com/devlanes-run/devlanes?sponsor=1                   │       │
 │       │                                                              │       │
 │       │ ▌ close                                                      │       │
-│       │   don't show this again (remote.sponsor_note)                │       │
+│       │   don't show this again (remote.sponsor_notice)              │       │
 │       │                                                              │       │
 │       │ s star   d donate   ↑↓ select   enter choose                 │       │
 │       └──────────────────────────────────────────────────────────────┘       │
@@ -38,7 +38,7 @@
 11: 0 darkgray, 8 bold magenta, 71 bold magenta, 79 darkgray
 12: 0 darkgray, 8 bold magenta, 71 bold magenta, 79 darkgray
 13: 0 darkgray, 8 bold magenta, 10 bold reversed yellow, 11-17 reversed, 71 bold magenta, 79 darkgray
-14: 0 darkgray, 8 bold magenta, 10 bold yellow, 34-54 dim, 71 bold magenta, 79 darkgray
+14: 0 darkgray, 8 bold magenta, 10 bold yellow, 34-56 dim, 71 bold magenta, 79 darkgray
 15: 0 darkgray, 8 bold magenta, 71 bold magenta, 79 darkgray
 16: 0 darkgray, 8 bold magenta, 10 bold, 11-15 yellow, 19 bold, 20-26 magenta, 30-31 bold, 32-38 dim, 42-46 bold, 47-53 dim, 71 bold magenta, 79 darkgray
 17: 0 darkgray, 8-71 bold magenta, 79 darkgray

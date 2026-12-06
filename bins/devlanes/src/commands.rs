@@ -613,13 +613,13 @@ async fn rpc_start(
     // What the printed events said, which the result does not say again.
     let mut streamed = devlanes_cli::Streamed::default();
     // A pairing peer to peer ends in the sponsor notice,
-    // while `remote.sponsor_note` is on and the relays are devlanes' own.
-    let sponsor_note = method == Method::Connect && {
+    // while `remote.sponsor_notice` is on and the relays are devlanes' own.
+    let sponsor_notice = method == Method::Connect && {
         let read = paths.clone();
         tokio::task::spawn_blocking(move || {
             crate::user_config::display(&read)
                 .remote
-                .shows_sponsor_note()
+                .shows_sponsor_notice()
         })
         .await
         .unwrap_or(false)
@@ -657,15 +657,15 @@ async fn rpc_start(
                         streamed.record(&event, &rendered);
                         emit(&rendered);
                     }
-                    if let Some(note) = devlanes_cli::sponsor::after_event(
+                    if let Some(notice) = devlanes_cli::sponsor::after_event(
                         method,
                         &event,
                         &mut streamed,
-                        sponsor_note,
+                        sponsor_notice,
                         runtime,
                     ) {
                         emit(&devlanes_cli::Rendered {
-                            stdout: note,
+                            stdout: notice,
                             ..devlanes_cli::Rendered::default()
                         });
                     }
@@ -674,7 +674,11 @@ async fn rpc_start(
                     tracing::debug!(events, "events received before the response");
                     return match response.result {
                         Outcome::Ok { mut data } => {
-                            devlanes_cli::sponsor::annotate_result(method, &mut data, sponsor_note);
+                            devlanes_cli::sponsor::annotate_result(
+                                method,
+                                &mut data,
+                                sponsor_notice,
+                            );
                             if method == Method::Doctor {
                                 crate::notices::annotate_doctor(Some(&mut client), &mut data).await;
                                 // Trust stores belong to this user and machine, so the

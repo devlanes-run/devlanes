@@ -808,13 +808,13 @@ fn box_settings_fall_to_the_safe_side_when_the_whole_file_fails() {
     );
 }
 
-/// The sponsor note shows only while it is on and the relays are the ones
+/// The sponsor notice shows only while it is on and the relays are the ones
 /// devlanes runs, since it asks for donations to those relays.
 #[test]
-fn the_sponsor_note_needs_the_relays_devlanes_runs() {
+fn the_sponsor_notice_needs_the_relays_devlanes_runs() {
     for (source, shows) in [
         ("", true),
-        ("remote: { sponsor_note: false }", false),
+        ("remote: { sponsor_notice: false }", false),
         (
             "remote: { relays: ['https://relay2.devlanes.run/', 'https://relay1.devlanes.run'] }",
             true,
@@ -844,7 +844,7 @@ fn the_sponsor_note_needs_the_relays_devlanes_runs() {
         ),
     ] {
         let config = parse_user(source).expect("valid");
-        assert_eq!(config.remote.shows_sponsor_note(), shows, "{source}");
+        assert_eq!(config.remote.shows_sponsor_notice(), shows, "{source}");
     }
 }
 

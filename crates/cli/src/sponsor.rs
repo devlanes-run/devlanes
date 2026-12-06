@@ -1,5 +1,5 @@
 //! The sponsor notice, shown once per pairing peer to peer
-//! (`remote.sponsor_note`). The one copy of its text and addresses: the CLI,
+//! (`remote.sponsor_notice`). The one copy of its text and addresses: the CLI,
 //! `devlanes mcp` (through the CLI's output) and the TUI read them here.
 
 use devlanes_proto::{Event, Method};
@@ -52,7 +52,7 @@ pub const AGENT: &str = concat!(
     sponsor_url!()
 );
 
-/// The key of the note in a `remote connect` result.
+/// The key of the notice in a `remote connect` result.
 pub const FIELD: &str = "sponsor_notice";
 
 /// [`SPONSOR_URL`] as written out where it cannot be a link: without its
@@ -61,9 +61,9 @@ pub fn shown_url() -> &'static str {
     SPONSOR_URL.trim_start_matches("https://")
 }
 
-/// Adds the note to the result of `method` when it is a `remote connect`
+/// Adds the notice to the result of `method` when it is a `remote connect`
 /// that paired peer to peer (it has `paired`) and is connected, and `on`
-/// (`remote.sponsor_note` with the relays devlanes runs). Only the result
+/// (`remote.sponsor_notice` with the relays devlanes runs). Only the result
 /// carries it, so JSON output and the copy `devlanes mcp` reads have it
 /// once; the agent output prints it from there.
 pub fn annotate_result(method: Method, data: &mut Value, on: bool) {
@@ -77,7 +77,7 @@ pub fn annotate_result(method: Method, data: &mut Value, on: bool) {
     }
 }
 
-/// The note for a person after `event` of an attached `remote connect`,
+/// The notice for a person after `event` of an attached `remote connect`,
 /// once: on the first `connected` state after an event printed the
 /// pairing (`streamed`, already recorded with this event), between blank
 /// lines. Nothing in output that prints no events (agent, JSON,

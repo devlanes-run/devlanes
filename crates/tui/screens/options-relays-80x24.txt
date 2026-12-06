@@ -9,7 +9,7 @@
 │ │ ▌ remote.relays       example.invalid▏ │ https://relay.example.invalid   │a│
 │ │   remote.port_mapping              true│                                 │ │
 │ │   remote.forget_throwaway_after      1h│ remote.relays                   │a│
-│ │   remote.sponsor_note              true│ Relays for peer-to-peer         │ │
+│ │   remote.sponsor_notice            true│ Relays for peer-to-peer         │ │
 │ │                                        │ connections. A relay helps two  │a│
 │ │                                        │ machines find each other and    │ │
 │ │                                        │ open a direct connection.       │a│

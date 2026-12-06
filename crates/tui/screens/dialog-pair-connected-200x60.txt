@@ -31,7 +31,7 @@
 │                                                                   │ github.com/devlanes-run/devlanes?sponsor=1                   │                                                                   │
 │                                                                   │                                                              │                                                                   │
 │                                                                   │ ▌ close                                                      │                                                                   │
-│                                                                   │   don't show this again (remote.sponsor_note)                │                                                                   │
+│                                                                   │   don't show this again (remote.sponsor_notice)              │                                                                   │
 │                                                                   │                                                              │                                                                   │
 │                                                                   │ s star   d donate   ↑↓ select   enter choose                 │                                                                   │
 │                                                                   └──────────────────────────────────────────────────────────────┘                                                                   │
@@ -93,7 +93,7 @@
 30: 0 darkgray, 68 bold magenta, 131 bold magenta, 199 darkgray
 31: 0 darkgray, 68 bold magenta, 131 bold magenta, 199 darkgray
 32: 0 darkgray, 68 bold magenta, 70 bold reversed yellow, 71-77 reversed, 131 bold magenta, 199 darkgray
-33: 0 darkgray, 68 bold magenta, 70 bold yellow, 94-114 dim, 131 bold magenta, 199 darkgray
+33: 0 darkgray, 68 bold magenta, 70 bold yellow, 94-116 dim, 131 bold magenta, 199 darkgray
 34: 0 darkgray, 68 bold magenta, 131 bold magenta, 199 darkgray
 35: 0 darkgray, 68 bold magenta, 70 bold, 71-75 yellow, 79 bold, 80-86 magenta, 90-91 bold, 92-98 dim, 102-106 bold, 107-113 dim, 131 bold magenta, 199 darkgray
 36: 0 darkgray, 68-131 bold magenta, 199 darkgray
