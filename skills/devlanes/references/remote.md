@@ -80,7 +80,8 @@ The connection belongs to the user's daemon. It reconnects after sleep, a networ
 
 On the user's machine:
 
-- `devlanes remote ls` lists each box with its state, the ports mirrored for it and warnings, such as releases that differ or a Linux box without linger. A port that a program on this machine holds is listed with that program, and is not mirrored.
+- `devlanes remote ls` prints one line per box: how it is reached, its state and how many lanes, ports and hostnames it mirrors. Problems follow as `warn` lines with the command that fixes each, such as releases that differ, a Linux box without linger or ports a program on this machine holds.
+- `devlanes remote ls my-vps` lists that box's ports, URLs and synced folders, each with its state. `--json` keeps every field.
 - `devlanes url ls` in the project's folder lists the box's hostnames next to the local ones.
 
 A lane on the user's machine with the same hostnames keeps them while it runs and while it is stopped. `devlanes remote use my-vps myapp@0` hands them to the box's lane; `devlanes remote use --local myapp@0` gives them back, and so does starting the local lane.

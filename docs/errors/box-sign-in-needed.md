@@ -10,7 +10,7 @@ sidebar:
 ## Fix
 
 ```sh
-devlanes remote ls                  # the box shows needs_auth with SSH's error
+devlanes remote ls                  # the box shows needs sign-in with SSH's error
 devlanes remote connect my-box      # shows SSH prompts in this terminal, then reconnects
 ```
 

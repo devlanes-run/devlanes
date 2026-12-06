@@ -33,7 +33,7 @@ When lanes share hostnames, as lane 0 of myapp does on both boxes, your machine 
 3. a lane on your machine that is stopped
 4. the lane of the box that connected first
 
-`devlanes remote ls` lists the lanes it skipped, each with the command that switches to it.
+`devlanes remote ls` names each lane it skipped, with the command that switches to it.
 
 ```console title="on your machine"
 $ devlanes remote ls
@@ -47,7 +47,7 @@ Choose the box that serves the lane.
 $ devlanes remote use fork-b myapp@0
 ```
 
-The switch keeps the lane's hostnames, but not its port numbers, since each box gave the lane ports from its own range. A browser follows the switch; a program that connects to a port number, such as a database client, needs the new box's port, which `devlanes remote ls` shows. The choice lasts until another one replaces it or you disconnect the box.
+The switch keeps the lane's hostnames, but not its port numbers, since each box gave the lane ports from its own range. A browser follows the switch; a program that connects to a port number, such as a database client, needs the new box's port, which `devlanes remote ls fork-b` shows. The choice lasts until another one replaces it or you disconnect the box.
 
 The browser extension's popup also switches which box serves a lane. See [Use the browser extension](../use-the-browser-extension.md#switch-which-box-serves-a-lane).
 
