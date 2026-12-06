@@ -215,6 +215,8 @@ fn main() -> ExitCode {
     };
     if args.windows(2).any(|pair| pair == ["--output", "json"]) {
         println!("{data}");
+    } else if let Some(stdout) = var("FAKE_STDOUT") {
+        print!("{stdout}");
     } else {
         println!("ran {}", args.join(" "));
     }

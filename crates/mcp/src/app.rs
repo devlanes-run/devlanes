@@ -209,7 +209,9 @@ async fn run(
                     .await
                     .map_err(io)?;
                 if output.exit_code == 0 {
-                    output.data
+                    let mut hosts = output.data;
+                    crate::address::hide_in_data(&mut hosts);
+                    hosts
                 } else {
                     Value::Null
                 }
@@ -292,10 +294,11 @@ async fn run(
                 call.default_lane(lane);
             }
             let limit = call.limit(server.default_timeout(&client));
-            let (output, notes) = match execute(&runner, &call, &cwd, limit, context).await {
+            let (mut output, notes) = match execute(&runner, &call, &cwd, limit, context).await {
                 Ok(ran) => ran,
                 Err(error) => return Ok(text_result(error, true)),
             };
+            crate::address::hide(&mut output);
             let mut text = output.stdout.clone();
             for extra in std::iter::once(&output.stderr).chain(&notes) {
                 if !extra.trim().is_empty() {

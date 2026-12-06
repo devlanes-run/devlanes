@@ -716,6 +716,44 @@ async fn a_missing_cwd_is_an_error_result() {
 }
 
 #[tokio::test]
+/// A peer-to-peer connection's address stays out of the result, in the JSON
+/// and in the text, also as the connection's `address`; its kind, scope and
+/// latency stay. An SSH client's address, which has no path, stays, and so
+/// does an address that only starts like a hidden one.
+async fn connection_addresses_stay_out_of_results() {
+    tokio::time::timeout(LIMIT, async {
+        let path = json!({"kind": "direct", "address": "192.168.1.2:41641", "scope": "local_network", "relay": null, "rtt_ms": 3});
+        let data = json!({"items": [
+            {"name": "laptop", "connections": [{"address": "192.168.1.2", "path": path}]},
+            {"name": "desk", "connections": [{"address": "192.168.1.25"}]},
+        ]});
+        let stdout = "client laptop connected for 5m from 192.168.1.2 via 192.168.1.2:41641\n\
+                      client desk connected for 2m from 192.168.1.25\n";
+        let harness = connect(TestClient::new(), Lifecycle::Initialize, |config| {
+            config.env.insert("FAKE_DATA".into(), data.to_string());
+            config.env.insert("FAKE_STDOUT".into(), stdout.into());
+        })
+        .await;
+        let result = harness.call("devlanes", &["daemon", "clients"]).await;
+        assert!(!failed(&result), "{}", text(&result));
+        assert_eq!(
+            text(&result),
+            "client laptop connected for 5m from [address hidden] via [address hidden]\n\
+             client desk connected for 2m from 192.168.1.25\n"
+        );
+        let structured = result.structured_content.expect("structured content");
+        let items = &structured["data"]["items"];
+        assert_eq!(
+            items[0]["connections"][0],
+            json!({"address": null, "path": {"kind": "direct", "address": null, "scope": "local_network", "relay": null, "rtt_ms": 3}})
+        );
+        assert_eq!(items[1]["connections"][0]["address"], "192.168.1.25");
+    })
+    .await
+    .expect("in time");
+}
+
+#[tokio::test]
 /// JSON output over 256 KiB stays out of `structuredContent`, which says so.
 async fn large_data_is_left_out() {
     tokio::time::timeout(LIMIT, async {
