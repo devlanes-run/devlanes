@@ -719,16 +719,21 @@ async fn a_missing_cwd_is_an_error_result() {
 /// A peer-to-peer connection's address stays out of the result, in the JSON
 /// and in the text, also as the connection's `address`; its kind, scope and
 /// latency stay. An SSH client's address, which has no path, stays, and so
-/// does an address that only starts like a hidden one.
+/// does an address that only starts like a hidden one. A loopback path's
+/// address leaves the JSON but not the text, where the ports a mirror binds
+/// show the same address.
 async fn connection_addresses_stay_out_of_results() {
     tokio::time::timeout(LIMIT, async {
         let path = json!({"kind": "direct", "address": "192.168.1.2:41641", "scope": "local_network", "relay": null, "rtt_ms": 3});
+        let local = json!({"kind": "direct", "address": "127.0.0.1:41642", "scope": "same_machine", "relay": null, "rtt_ms": 0});
         let data = json!({"items": [
             {"name": "laptop", "connections": [{"address": "192.168.1.2", "path": path}]},
             {"name": "desk", "connections": [{"address": "192.168.1.25"}]},
+            {"name": "here", "connections": [{"address": "127.0.0.1", "path": local}]},
         ]});
         let stdout = "client laptop connected for 5m from 192.168.1.2 via 192.168.1.2:41641\n\
-                      client desk connected for 2m from 192.168.1.25\n";
+                      client desk connected for 2m from 192.168.1.25\n\
+                      port 5432 is not mirrored because binding it on 127.0.0.1 failed\n";
         let harness = connect(TestClient::new(), Lifecycle::Initialize, |config| {
             config.env.insert("FAKE_DATA".into(), data.to_string());
             config.env.insert("FAKE_STDOUT".into(), stdout.into());
@@ -739,7 +744,8 @@ async fn connection_addresses_stay_out_of_results() {
         assert_eq!(
             text(&result),
             "client laptop connected for 5m from [address hidden] via [address hidden]\n\
-             client desk connected for 2m from 192.168.1.25\n"
+             client desk connected for 2m from 192.168.1.25\n\
+             port 5432 is not mirrored because binding it on 127.0.0.1 failed\n"
         );
         let structured = result.structured_content.expect("structured content");
         let items = &structured["data"]["items"];
@@ -748,6 +754,10 @@ async fn connection_addresses_stay_out_of_results() {
             json!({"address": null, "path": {"kind": "direct", "address": null, "scope": "local_network", "relay": null, "rtt_ms": 3}})
         );
         assert_eq!(items[1]["connections"][0]["address"], "192.168.1.25");
+        assert_eq!(
+            items[2]["connections"][0],
+            json!({"address": null, "path": {"kind": "direct", "address": null, "scope": "same_machine", "relay": null, "rtt_ms": 0}})
+        );
     })
     .await
     .expect("in time");

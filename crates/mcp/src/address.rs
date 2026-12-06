@@ -12,7 +12,8 @@ const HIDDEN: &str = "[address hidden]";
 
 /// Hides every connection address in `output`: `path.address` in its JSON
 /// and the `address` beside such a path when it is the path's IP, both set
-/// to null, and the same addresses wherever its text shows them.
+/// to null, and the same addresses wherever its text shows them, except a
+/// loopback one.
 pub(crate) fn hide(output: &mut Output) {
     let mut found = hide_in_data(&mut output.data);
     // An address with its port goes before its IP alone, which it contains.
@@ -26,7 +27,8 @@ pub(crate) fn hide(output: &mut Output) {
 }
 
 /// Sets every `path.address` in `data` to null, and the `address` next to
-/// that `path` when it holds the path's IP, and returns what it removed.
+/// that `path` when it holds the path's IP, and returns what the text must
+/// lose too: every removed address but a `same_machine` one.
 pub(crate) fn hide_in_data(data: &mut Value) -> Vec<String> {
     let mut found = Vec::new();
     hide_below(data, &mut found);
@@ -37,8 +39,11 @@ pub(crate) fn hide_in_data(data: &mut Value) -> Vec<String> {
 fn hide_below(value: &mut Value, found: &mut Vec<String>) {
     match value {
         Value::Object(map) => {
-            let address = map
-                .get_mut("path")
+            let path = map.get_mut("path");
+            let same_machine = path
+                .as_ref()
+                .is_some_and(|path| path["scope"] == "same_machine");
+            let address = path
                 .and_then(|path| path.get_mut("address"))
                 .map(Value::take);
             if let Some(Value::String(address)) = address {
@@ -48,7 +53,11 @@ fn hide_below(value: &mut Value, found: &mut Vec<String>) {
                 if map.get("address").and_then(Value::as_str) == Some(ip.as_str()) {
                     map.insert("address".into(), Value::Null);
                 }
-                found.extend([address, ip]);
+                // A loopback address tells nobody anything, and the text
+                // also shows it for the ports a mirror binds, which must stay.
+                if !same_machine {
+                    found.extend([address, ip]);
+                }
             }
             for value in map.values_mut() {
                 hide_below(value, found);
@@ -63,8 +72,10 @@ fn hide_below(value: &mut Value, found: &mut Vec<String>) {
     }
 }
 
-/// `text` with each whole occurrence of `address` replaced: not one that is
-/// part of a longer address or word, as `10.0.0.1` is of `10.0.0.12`.
+/// `text` with each occurrence of `address` replaced that has no letter or
+/// digit right before or after it, so `10.0.0.1` inside `10.0.0.12` stays.
+/// An IPv6 address followed by `:` and more groups, as `2001:db8::1` in
+/// `2001:db8::1:5`, is replaced too, which hides more than needed.
 fn hide_in_text(text: &str, address: &str) -> String {
     let mut hidden = String::with_capacity(text.len());
     let mut copied = 0;

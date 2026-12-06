@@ -154,7 +154,8 @@ pub struct PeerPath {
     pub address: Option<SocketAddr>,
     /// The relay's host (and port, when not the default) on a relay path.
     pub relay: Option<String>,
-    /// The path's round trip in milliseconds, measured on a direct path only.
+    /// The path's round trip in whole milliseconds rounded down, so `0` is
+    /// under 1 ms; measured on a direct path only.
     pub rtt_ms: Option<u32>,
 }
 
@@ -510,9 +511,9 @@ pub trait PeerEndpoint: Send + Sync {
     fn close_peer(&self, peer: &PeerId);
 
     /// How the open session (`Alpn::Tunnel`) connection with `peer` runs
-    /// now, whichever side dialed: a direct path before a relay one when
-    /// there are several connections. `None` without such a connection and
-    /// while it has no selected path. Reads memory only: never binds, sends
+    /// now, whichever side dialed: with several, the newest one that has a
+    /// selected path. `None` without such a connection and while none has
+    /// a selected path. Reads memory only: never binds, sends
     /// anything or counts as a use that keeps the endpoint bound. An
     /// endpoint that cannot tell answers `None`.
     fn path_to(&self, peer: &PeerId) -> Option<PeerPath> {

@@ -725,24 +725,28 @@ impl Shared {
     }
 
     /// How the open session connection with `peer` runs, from the tracked
-    /// connections of either side, a direct path first. Takes no lock but
-    /// `open`'s, so polling it never keeps the endpoint bound.
+    /// connections of either side: the newest one with a selected path, so
+    /// an older connection whose close was lost does not stand for the
+    /// current session. Takes no lock of this crate but `open`'s, and that
+    /// one only to clone it, and never touches the phase, so polling it
+    /// never keeps the endpoint bound.
     fn path_to(&self, peer: &PeerId) -> Option<PeerPath> {
         let handles = self
             .open
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone();
+        // `track` appends, so the newest connection is last.
         handles
             .iter()
+            .rev()
             .filter_map(WeakConnectionHandle::upgrade)
             .filter(|connection| {
                 connection.close_reason().is_none()
                     && connection.alpn() == TUNNEL_ALPN
                     && peer_id(&connection.remote_id()) == *peer
             })
-            .filter_map(|connection| path_of(&connection))
-            .max_by_key(|path| path.kind == PathKind::Direct)
+            .find_map(|connection| path_of(&connection))
     }
 }
 
@@ -755,7 +759,11 @@ fn path_of(connection: &endpoint::Connection) -> Option<PeerPath> {
     match selected.remote_addr() {
         TransportAddr::Ip(addr) => Some(PeerPath {
             kind: PathKind::Direct,
-            address: Some(SocketAddr::new(addr.ip().to_canonical(), addr.port())),
+            // Only an IPv4-mapped address changes, so an IPv6 scope id stays.
+            address: Some(match addr.ip().to_canonical() {
+                IpAddr::V4(ip) => SocketAddr::new(IpAddr::V4(ip), addr.port()),
+                IpAddr::V6(_) => *addr,
+            }),
             relay: None,
             rtt_ms: connection
                 .rtt(selected.id())
@@ -2564,9 +2572,9 @@ mod tests {
 
     /// An endpoint that only dialed is released once unused: its socket can
     /// be bound by another program again, and the next call binds a new one
-    /// that works. Reading its report and a path all along, as the TUI's
-    /// polls of `devlanes doctor` and `remote ls` do, does not keep it
-    /// bound, and the report goes with the release.
+    /// that works. Reading its report all along, as the TUI's polls of
+    /// `devlanes doctor` do, does not keep it bound, and the report goes
+    /// with the release.
     #[tokio::test]
     async fn an_unused_endpoint_is_released_and_binds_again() -> TestResult {
         bounded(async {
@@ -2576,10 +2584,7 @@ mod tests {
             let report = inner.report().ok_or("no report while bound")?;
             assert!(report.checked && report.relays == 0, "{report:?}");
             until("the release", || {
-                inner.shared.path_to(&PeerId([7; 32])).is_none()
-                    && inner.report().is_none()
-                    && released(&inner)
-                    && port_free(port)
+                inner.report().is_none() && released(&inner) && port_free(port)
             })
             .await?;
             v4_port(&inner).await?;

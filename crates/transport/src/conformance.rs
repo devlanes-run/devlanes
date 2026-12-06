@@ -517,9 +517,9 @@ async fn path_when(
     }
 }
 
-/// A session connection reports a direct path at both ends, with the other
-/// end's address and a round trip, and no path to a peer it has no
-/// connection with. Once the box's endpoint closes, neither end reports one.
+/// A session connection reports a direct path at both ends, with an address,
+/// a round trip and no relay, and the box reports no path to a peer it has
+/// no connection with. Once the box's endpoint closes, neither end reports one.
 pub async fn a_session_reports_its_direct_path_at_both_ends(peers: Peers) -> CheckResult {
     let [dialer, stranger] = &peers.dialers;
     let listener = &*peers.listener;
