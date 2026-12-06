@@ -156,7 +156,8 @@ fn misplaced(buffer: &Buffer, title: Option<&str>, shows: Option<&str>) -> Optio
 
 /// Every dialog and view of the remote work is placed from the terminal's
 /// size at any size. Resized while it is open, one terminal gets the frames
-/// as a real one does, and ends as a fresh draw at the new size would.
+/// as a real one does: one drawn before the app reads the resize must be
+/// placed right, and the one after it ends as a fresh draw would.
 #[test]
 fn remote_dialogs_and_views_fit_every_size() -> Result<(), Box<dyn Error>> {
     let mut wrong = Vec::new();
@@ -176,10 +177,16 @@ fn remote_dialogs_and_views_fit_every_size() -> Result<(), Box<dyn Error>> {
             let mut terminal = Terminal::new(TestBackend::new(200, 60))?;
             terminal.draw(|frame| ui::render(&app, frame))?;
             terminal.backend_mut().resize(width, height);
+            let at = format!("{scene} 200x60 resized to {width}x{height}");
+            // A frame can come due before the resize event is read, while
+            // the app still holds the old size: placement must not use it.
+            terminal.draw(|frame| ui::render(&app, frame))?;
+            if let Some(what) = misplaced(terminal.backend().buffer(), title, shows) {
+                wrong.push(format!("{at}, before the event: {what}"));
+            }
             app.update(Msg::Resize(width, height));
             terminal.draw(|frame| ui::render(&app, frame))?;
             let drawn = terminal.backend().buffer();
-            let at = format!("{scene} 200x60 resized to {width}x{height}");
             if *drawn != scenes::render(&app)? {
                 wrong.push(format!("{at}: differs from a fresh draw"));
             }

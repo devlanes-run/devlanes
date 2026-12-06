@@ -9,7 +9,7 @@
 │ │   proxy.via                        true│ proxy.https_port                │a│
 │ │   proxy.server_timing              true│ Port the HTTPS proxy listens    │ │
 │ │   hostnames.resolver          localhost│ on; defaults to 443. When the   │a│
-│ │   hostnames.hosts_fi…           default│ port is taken or not allowed    │ │
+│ │   hostnames.hosts_file          default│ port is taken or not allowed    │ │
 │ │   hostnames.tld                 default│ (low ports on Linux need extra  │a│
 │ │   ports.range               20000-32767│ permission), the daemon falls   │ │
 │ │   tls.ca                       devlanes│ back to 8443 and service URLs   │a│

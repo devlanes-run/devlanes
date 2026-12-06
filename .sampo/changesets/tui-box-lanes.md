@@ -3,4 +3,4 @@ cargo/devlanes: patch
 cargo/devlanes-tui: patch
 ---
 
-Changed the TUI to say `read-only` in a box lane's pane title and to mark a project that runs only on boxes with `⇄`.
+Changed the TUI to mark box-only projects with `⇄` and box lanes as `read-only`.

@@ -20,7 +20,7 @@
 │   ◉ wrk-email                             │   remote.allow_connections              true│ ✕ ftp://relay.example.invalid is not an http or https URL,     │                                           │
 │   ◉ wrk-billing                           │   remote.start_daemon                   true│ such as https://relay.example.invalid                          │                                           │
 │   ◉ wrk-index                             │   remote.require_pairing                true│                                                                │                                           │
-│   ◉ wrk-thumbs                            │ ▌ remote.relays                   .invalid▏ │ remote.relays                                                  │                                           │
+│   ◉ wrk-thumbs                            │ ▌ remote.relays         ay.example.invalid▏ │ remote.relays                                                  │                                           │
 │   ✕ wrk-export               failed · exit│   remote.port_mapping                   true│ Relays for peer-to-peer connections. A relay helps two         │                                           │
 │   ◉ wrk-cron                              │   remote.forget_throwaway_after           1h│ machines find each other and open a direct connection.         │                                           │
 │   ◉ wrk-webhooks                          │                                             │ devlanes does not keep a connection going through it. Defaults │                                           │
@@ -82,7 +82,7 @@
 19: 0 darkgray, 4-5 green, 6-14 magenta, 44 bold yellow, 46 bold yellow, 86-89 dim, 90 darkgray, 92-149 red, 155 bold yellow, 199 darkgray
 20: 0 darkgray, 4-5 green, 6-16 magenta, 44 bold yellow, 46 bold yellow, 86-89 dim, 90 darkgray, 92-128 red, 155 bold yellow, 199 darkgray
 21: 0 darkgray, 4-5 green, 6-14 magenta, 44 bold yellow, 46 bold yellow, 86-89 dim, 90 darkgray, 155 bold yellow, 199 darkgray
-22: 0 darkgray, 4-5 green, 6-15 magenta, 44 bold yellow, 46 bold reversed yellow, 47-78 reversed, 79-89 bold yellow, 90 darkgray, 92-104 bold, 155 bold yellow, 199 darkgray
+22: 0 darkgray, 4-5 green, 6-15 magenta, 44 bold yellow, 46 bold reversed yellow, 47-68 reversed, 69-89 bold yellow, 90 darkgray, 92-104 bold, 155 bold yellow, 199 darkgray
 23: 0 darkgray, 1-43 reversed, 44 bold yellow, 46 bold yellow, 86-89 dim, 90 darkgray, 155 bold yellow, 199 darkgray
 24: 0 darkgray, 4-5 green, 6-13 magenta, 44 bold yellow, 46 bold yellow, 88-89 dim, 90 darkgray, 155 bold yellow, 199 darkgray
 25: 0 darkgray, 4-5 green, 6-17 magenta, 44 bold yellow, 90 darkgray, 155 bold yellow, 199 darkgray

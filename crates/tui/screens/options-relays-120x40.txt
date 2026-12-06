@@ -10,7 +10,7 @@
 │   │   remote.allow_connections              true│ ✕ ftp://relay.example.invalid is not an http or https URL,     │53m│
 │   │   remote.start_daemon                   true│ such as https://relay.example.invalid                          │   │
 │   │   remote.require_pairing                true│                                                                │66m│
-│   │ ▌ remote.relays                   .invalid▏ │ remote.relays                                                  │   │
+│   │ ▌ remote.relays         ay.example.invalid▏ │ remote.relays                                                  │   │
 │   │   remote.port_mapping                   true│ Relays for peer-to-peer connections. A relay helps two         │79m│
 │   │   remote.forget_throwaway_after           1h│ machines find each other and open a direct connection.         │   │
 │   │                                             │ devlanes does not keep a connection going through it. Defaults │92m│
@@ -52,7 +52,7 @@
 9: 0 darkgray, 4 bold yellow, 6 bold yellow, 46-49 dim, 50 darkgray, 52-109 red, 115 bold yellow, 119 darkgray
 10: 0 darkgray, 4 bold yellow, 6 bold yellow, 46-49 dim, 50 darkgray, 52-88 red, 115 bold yellow, 119 darkgray
 11: 0 darkgray, 4 bold yellow, 6 bold yellow, 46-49 dim, 50 darkgray, 115 bold yellow, 119 darkgray
-12: 0 darkgray, 4 bold yellow, 6 bold reversed yellow, 7-38 reversed, 39-49 bold yellow, 50 darkgray, 52-64 bold, 115 bold yellow, 119 darkgray
+12: 0 darkgray, 4 bold yellow, 6 bold reversed yellow, 7-28 reversed, 29-49 bold yellow, 50 darkgray, 52-64 bold, 115 bold yellow, 119 darkgray
 13: 0 darkgray, 4 bold yellow, 6 bold yellow, 46-49 dim, 50 darkgray, 115 bold yellow, 119 darkgray
 14: 0 darkgray, 4 bold yellow, 6 bold yellow, 48-49 dim, 50 darkgray, 115 bold yellow, 119 darkgray
 15: 0 darkgray, 4 bold yellow, 50 darkgray, 115 bold yellow, 119 darkgray

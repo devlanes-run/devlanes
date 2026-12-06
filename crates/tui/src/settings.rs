@@ -1556,15 +1556,14 @@ fn render_list(
     let page = settings.index / rows;
     let width = usize::from(area.width);
     // Names give way to values only when both do not fit; the 2 is the
-    // changed mark, and while a value is edited 4 more are its ◂ ▸. A
-    // free-text list's value is clipped instead, so its URLs never cut the
-    // names short.
-    let reserve = if settings.edit.is_some() { 6 } else { 2 };
+    // changed mark. The edited row alone makes room for its ◂ ▸ below, so
+    // the other rows keep their names whole. A free-text list's value is
+    // clipped instead, so its URLs never cut the names short.
     let longest_value = category
         .items
         .iter()
         .filter(|item| item.kind != Kind::List(Vec::new()))
-        .map(|item| text::width(&settings.shown(item)) + reserve)
+        .map(|item| text::width(&settings.shown(item)) + 2)
         .max()
         .unwrap_or(0)
         .min(width / 2);
@@ -1605,6 +1604,17 @@ fn render_list(
             let mark = if ascii { "* " } else { "● " };
             value.push(Span::styled(mark, theme.tone(Tone::Attention)));
         }
+        // The edited row's value takes the 4 cells of ◂ ▸ from its own name.
+        let (value_width, name_width) = if editing.is_some() {
+            let wanted = (text::width(&settings.shown(item)) + 6).min(width / 2);
+            let value_width = value_width.max(wanted);
+            (
+                value_width,
+                name_width.min(width.saturating_sub(value_width + 3)),
+            )
+        } else {
+            (value_width, name_width)
+        };
         let mut chip = Vec::new();
         match editing {
             Some(edit) if edit.text.is_some() && !edit.defaulted => {
@@ -2001,7 +2011,7 @@ mod tests {
                 .collect::<Vec<_>>()
                 .join("\n")
         };
-        let settings = open("", "remote.allow_connections");
+        let mut settings = open("", "remote.allow_connections");
         let text = drawn(&settings, 80);
         let remote = &settings.categories[settings.tab];
         assert_eq!(remote.name, "remote");
@@ -2012,6 +2022,12 @@ mod tests {
                 item.key
             );
         }
+        // Editing one row leaves the other rows' names whole.
+        press(&mut settings, KeyCode::Enter, &mut Theme::default());
+        assert!(settings.edit.is_some());
+        let text = drawn(&settings, 80);
+        assert!(text.contains("◂ true ▸"), "{text}");
+        assert!(text.contains("remote.forget_throwaway_after "), "{text}");
         let storage = open("", "history.retention");
         let text = drawn(&storage, 50);
         assert!(text.contains("5 storage"), "{text}");

@@ -6,9 +6,9 @@
 │ │   remote.allow_connections         true│ ✕ ftp://relay.example.invalid   │ │
 │ │   remote.start_daemon              true│ is not an http or https URL,    │ │
 │ │   remote.require_pairing           true│ such as                         │─┤
-│ │ ▌ remote.relays                nvalid▏ │ https://relay.example.invalid   │a│
+│ │ ▌ remote.relays       example.invalid▏ │ https://relay.example.invalid   │a│
 │ │   remote.port_mapping              true│                                 │ │
-│ │   remote.forget_throwaway_a…         1h│ remote.relays                   │a│
+│ │   remote.forget_throwaway_after      1h│ remote.relays                   │a│
 │ │                                        │ Relays for peer-to-peer         │ │
 │ │                                        │ connections. A relay helps two  │a│
 │ │                                        │ machines find each other and    │ │
@@ -32,7 +32,7 @@
 5: 0 darkgray, 2 bold yellow, 4 bold yellow, 39-42 dim, 43 darkgray, 45-73 red, 77 bold yellow, 79 darkgray
 6: 0 darkgray, 2 bold yellow, 4 bold yellow, 39-42 dim, 43 darkgray, 45-72 red, 77 bold yellow, 79 darkgray
 7: 0 darkgray, 2 bold yellow, 4 bold yellow, 39-42 dim, 43 darkgray, 45-51 red, 77 bold yellow, 78-79 darkgray
-8: 0 darkgray, 2 bold yellow, 4 bold reversed yellow, 5-33 reversed, 34-42 bold yellow, 43 darkgray, 45-73 red, 77 bold yellow, 79 darkgray
+8: 0 darkgray, 2 bold yellow, 4 bold reversed yellow, 5-24 reversed, 25-42 bold yellow, 43 darkgray, 45-73 red, 77 bold yellow, 79 darkgray
 9: 0 darkgray, 2 bold yellow, 4 bold yellow, 39-42 dim, 43 darkgray, 77 bold yellow, 79 darkgray
 10: 0 darkgray, 2 bold yellow, 4 bold yellow, 41-42 dim, 43 darkgray, 45-57 bold, 77 bold yellow, 79 darkgray
 11: 0 darkgray, 2 bold yellow, 43 darkgray, 77 bold yellow, 79 darkgray
