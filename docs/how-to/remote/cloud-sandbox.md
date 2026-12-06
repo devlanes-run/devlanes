@@ -6,15 +6,15 @@ kind: how-to
 
 Use this when a coding agent works in a cloud sandbox, a machine a provider creates for it and deletes afterwards, and you want the dev servers it starts there to open in your browser. Your machine pairs with the sandbox as a throwaway box.
 
-An agent host that sandboxes the agent's shell on your own machine is covered in [Use devlanes from an agent sandbox](../agents/sandboxes.md). A container on your machine is a box too: see [Connect to a box through a command](connect-by-command.md).
+An agent host that sandboxes the agent's shell on your own machine is covered in [Use devlanes from an agent sandbox](../agents/sandboxes.md).
 
 ## Prepare the image
 
 Install devlanes in the image, give it ports apart from your machine's and clone the project there, as [Prepare a box](prepare-a-box.md) shows. The agent starts the project in each sandbox.
 
-The sandbox needs no `devlanes daemon install`, because any devlanes command run there starts the daemon. If the sandbox runs systemd, turn on linger in the image as Prepare a box shows, or systemd stops the daemon when the session that started it ends.
+The sandbox needs no `devlanes daemon install`. If it runs systemd, turn on linger in the image, or systemd stops the daemon when the session that started it ends.
 
-Your machine opens only the services of the sandbox's lanes, so the agent has to run its dev server under devlanes. The devlanes skill tells it to.
+Your machine opens only the services of the sandbox's lanes, so the agent has to run its dev server under devlanes, as the devlanes skill tells it to.
 
 ## Pair and connect
 
@@ -40,10 +40,11 @@ The connect fails with `no direct connection to the box formed`. Run `devlanes d
 
 ## If you start several sandboxes from one image
 
-Set a [`ports.range`](/docs/reference/config/user/ports/#ports-range) of its own in each sandbox before its first devlanes command, and choose which one serves a lane, as [Work with several boxes](several-boxes.md) shows. Make the image before anyone runs `devlanes daemon pair`, `devlanes doctor --p2p` or `devlanes remote connect` in it. The first of these creates the machine's key, and your machine keeps copies that share a key as one box.
+Set a [`ports.range`](/docs/reference/config/user/ports/#ports-range) of its own in each sandbox before its first devlanes command, and choose which one serves a lane, as [Work with several boxes](several-boxes.md) shows. Make the image before `devlanes daemon pair`, `devlanes doctor --p2p` or `devlanes remote connect` runs in it, or your machine keeps the copies as one box.
 
 ## Related
 
 - [Connect to a box](connect.md)
 - [Prepare a box](prepare-a-box.md)
+- [Connect to a box through a command](connect-by-command.md)
 - [Security](../../concepts/security.md)
