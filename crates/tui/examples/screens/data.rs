@@ -952,12 +952,13 @@ fn relayed() -> Value {
     json!({"kind": "relay", "address": null, "scope": null, "relay": "relay1.example.invalid", "rtt_ms": null})
 }
 
-/// `host.list` for the owner's first test: a Mac paired peer to peer on the
-/// local network, mirroring one lane with 73 ports and 56 hostnames.
-pub fn boxes_his_case() -> Value {
-    let mut mac = connected_box("arthurs-macbook-pro-local", "p2p", 5, 25_000, 73, 56, 14);
+/// `host.list` with one box: a Mac under a 25-character name, paired peer
+/// to peer on the local network, mirroring one lane with 73 ports and 56
+/// hostnames.
+pub fn boxes_one_box() -> Value {
+    let mut mac = connected_box("acme-studio-macbook-local", "p2p", 5, 25_000, 73, 56, 14);
     mac["address"] = json!("p2p:5e6f7a8b");
-    mac["path"] = direct("192.168.0.12:41641", "local_network", 3);
+    mac["path"] = direct("192.168.1.20:41641", "local_network", 3);
     mac["ping_ms"] = json!(3);
     json!({"items": [mac], "yielded_local_lanes": [], "truncated": false, "next_cursor": null})
 }
@@ -1065,8 +1066,8 @@ pub fn clients_this_machine() -> Value {
             {"id": "dl_cid_3f2a9c1e5b7d40a8c6e2f1b9d3a7c5e0b8f4d2a6c1e9b7d5f3a0c8e6b4d2f1a9",
              "name": "laptop", "paired": true, "pairings": 1, "transport": "p2p", "key": "1a2b3c4d",
              "paired_at_ms": NOW_MS - 604_800_000, "last_seen_ms": NOW_MS,
-             "connections": [connection(json!("192.168.0.20"),
-                                        direct("192.168.0.20:52011", "local_network", 2))]},
+             "connections": [connection(json!("192.168.1.30"),
+                                        direct("192.168.1.30:52011", "local_network", 2))]},
             {"id": "dl_cid_0b9e44d1c7a35f2e8a6d0c1b9f4e7a2d3c5b8e1f0a9d6c4b2e7f3a1d5c8b0e9f",
              "name": "phone-hotspot", "paired": true, "pairings": 1, "transport": "p2p", "key": "9f8e7d6c",
              "paired_at_ms": NOW_MS - 7_200_000, "last_seen_ms": NOW_MS,

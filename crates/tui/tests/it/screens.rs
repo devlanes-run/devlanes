@@ -74,7 +74,7 @@ const SWEPT: [(&str, Option<&str>, Option<&str>); 23] = [
     ("lanes-remote-project", None, None),
     ("boxes", None, None),
     // The selected box's name shows in its row or its detail at any size.
-    ("boxes-his-case", None, Some("arthurs-mac")),
+    ("boxes-one-box", None, Some("acme-studio")),
     ("boxes-mixed", None, Some("studio")),
     ("boxes-no-path-data", None, Some("studio")),
     ("boxes-this-machine", None, Some("laptop")),
@@ -162,8 +162,8 @@ fn misplaced(buffer: &Buffer, title: Option<&str>, shows: Option<&str>) -> Optio
 
 /// At 80 columns a long box name gives up its cells before a path is cut,
 /// so each path keeps the latency at its end: with the longest name a box
-/// can have, with the 25 characters of a Mac's default name, and with the
-/// longest name on a throwaway box, whose name is cut before its mark.
+/// can have, with a 25-character name, and with the longest name on a
+/// throwaway box, whose name is cut before its mark.
 #[test]
 fn long_box_names_leave_the_paths_whole_at_80_columns() -> Result<(), Box<dyn Error>> {
     let paths = [
@@ -174,7 +174,7 @@ fn long_box_names_leave_the_paths_whole_at_80_columns() -> Result<(), Box<dyn Er
     let longest = "acme-gpu-builder-eu-west-1-a-very-long-box-name-for-the-screens";
     for (name, throwaway) in [
         (longest, false),
-        ("arthurs-macbook-pro-local", false),
+        ("acme-studio-macbook-local", false),
         (longest, true),
     ] {
         let mut boxes = data::boxes_mixed();

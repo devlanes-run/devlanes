@@ -859,10 +859,10 @@ fn scenes() -> Vec<Scene> {
             },
         },
         Scene {
-            name: "boxes-his-case",
+            name: "boxes-one-box",
             what: "the boxes view with one box paired peer to peer on the local network, selected: the path with its address, the latency and what it mirrors",
             setup: |f| {
-                f.show_boxes(data::boxes_his_case());
+                f.show_boxes(data::boxes_one_box());
                 f.shifted('B');
             },
         },
@@ -889,7 +889,7 @@ fn scenes() -> Vec<Scene> {
             what: "this machine with three clients connected: peer to peer on the local network, peer to peer on a relay path, over SSH; laptop selected",
             setup: |f| {
                 f.clients = data::clients_this_machine();
-                f.show_boxes(data::boxes_his_case());
+                f.show_boxes(data::boxes_one_box());
                 f.shifted('B');
                 f.key(KeyCode::Char('j'));
             },

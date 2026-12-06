@@ -1,11 +1,11 @@
  devlanes  1 acme   2 billing   3 shop                                                                                                     starting feat/checkout: 4 of 8 ready  Monitor  Daemon  Boxes
 ┌ boxes ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 1 of 1 connected ┐
 │   box                        via  state              path                           now                                                                                                              │
-│ ● arthurs-macbook-pro-local  p2p  connected for 14m  direct · local network · 3 ms  1 lane · 73 of 73 ports · 56 hostnames                                                                           │
+│ ● acme-studio-macbook-local  p2p  connected for 14m  direct · local network · 3 ms  1 lane · 73 of 73 ports · 56 hostnames                                                                           │
 │                                                                                                                                                                                                      │
-│ ── arthurs-macbook-pro-local · p2p · devlanes 1.0.0 ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
+│ ── acme-studio-macbook-local · p2p · devlanes 1.0.0 ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
 │ state     connected for 14m (since 2026-10-14 17:32)                                                                                                                                                 │
-│ path      direct to 192.168.0.12:41641 on your local network                                                                                                                                         │
+│ path      direct to 192.168.1.20:41641 on your local network                                                                                                                                         │
 │ latency   3 ms                                                                                                                                                                                       │
 │ mirror    1 lane · 73 of 73 ports · 56 hostnames                                                                                                                                                     │
 │                                                                                                                                                                                                      │
@@ -53,7 +53,7 @@
 └──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
 ┌ this machine ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 3 connected · 3 paired ┐
 │   machine        id               via  address       state              path                           version  pairing  mirror                                                                      │
-│▌● laptop         dl_cid_3f2a9c1e  p2p  192.168.0.20  connected for 25m  direct · local network · 2 ms  1.0.0    paired   6 of 6 ports                                                                │
+│▌● laptop         dl_cid_3f2a9c1e  p2p  192.168.1.30  connected for 25m  direct · local network · 2 ms  1.0.0    paired   6 of 6 ports                                                                │
 │ ● phone-hotspot  dl_cid_0b9e44d1  p2p                connected for 25m  relay · finding a direct path  1.0.0    paired   6 of 6 ports                                                                │
 │ ● desktop        dl_cid_7c41e0a9  ssh  203.0.113.24  connected for 25m                                 1.0.0    paired   6 of 6 ports                                                                │
 └──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘

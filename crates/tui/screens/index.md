@@ -330,13 +330,13 @@ the boxes view with a box paired peer to peer under the longest name it can have
 - 120x40: [txt](boxes-long-name-120x40.txt) · [png](boxes-long-name-120x40.png) · [ansi](boxes-long-name-120x40.ansi)
 - 80x24: [txt](boxes-long-name-80x24.txt) · [png](boxes-long-name-80x24.png) · [ansi](boxes-long-name-80x24.ansi)
 
-## boxes-his-case
+## boxes-one-box
 
 the boxes view with one box paired peer to peer on the local network, selected: the path with its address, the latency and what it mirrors
 
-- 200x60: [txt](boxes-his-case-200x60.txt) · [png](boxes-his-case-200x60.png) · [ansi](boxes-his-case-200x60.ansi)
-- 120x40: [txt](boxes-his-case-120x40.txt) · [png](boxes-his-case-120x40.png) · [ansi](boxes-his-case-120x40.ansi)
-- 80x24: [txt](boxes-his-case-80x24.txt) · [png](boxes-his-case-80x24.png) · [ansi](boxes-his-case-80x24.ansi)
+- 200x60: [txt](boxes-one-box-200x60.txt) · [png](boxes-one-box-200x60.png) · [ansi](boxes-one-box-200x60.ansi)
+- 120x40: [txt](boxes-one-box-120x40.txt) · [png](boxes-one-box-120x40.png) · [ansi](boxes-one-box-120x40.ansi)
+- 80x24: [txt](boxes-one-box-80x24.txt) · [png](boxes-one-box-80x24.png) · [ansi](boxes-one-box-80x24.ansi)
 
 ## boxes-mixed
 

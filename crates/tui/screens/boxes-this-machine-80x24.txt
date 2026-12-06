@@ -1,11 +1,11 @@
  devlanes  1 acme   2 billing   3 shop   starting feat/checkout: …  M  D  Boxes
 ┌ boxes ───────────────────────────────────────────────────── 1 of 1 connected ┐
 │   box                        via  state      path                            │
-│ ● arthurs-macbook-pro-local  p2p  connected  direct · local network · 3 ms   │
+│ ● acme-studio-macbook-local  p2p  connected  direct · local network · 3 ms   │
 │                                                                              │
-│ ── arthurs-macbook-pro-local · p2p · devlanes 1.0.0 ──────────────────────── │
+│ ── acme-studio-macbook-local · p2p · devlanes 1.0.0 ──────────────────────── │
 │ state     connected for 14m (since 2026-10-14 17:32)                         │
-│ path      direct to 192.168.0.12:41641 on your local network                 │
+│ path      direct to 192.168.1.20:41641 on your local network                 │
 │ latency   3 ms                                                               │
 │ mirror    1 lane · 73 of 73 ports · 56 hostnames                             │
 │                                                                              │
