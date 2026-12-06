@@ -18,7 +18,7 @@ Open a reference when the task calls for it:
 | Moving a project from mprocs, dekit, process-compose, a Procfile, pm2, tmuxinator, tmuxp, `concurrently`, npm-run-all, mise tasks or Docker Compose | [references/migration.md](references/migration.md) |
 | Registering `devlanes mcp`, or your shell cannot reach the daemon | [references/mcp.md](references/mcp.md) |
 | A box: a lane on another machine, pairing, `devlanes remote`, or a cloud sandbox whose dev servers the user wants to open | [references/remote.md](references/remote.md) |
-| A unit that fails, a ready check that never passes, a port, hostname, certificate, daemon or sandbox problem | [references/troubleshooting.md](references/troubleshooting.md) |
+| A unit that fails, a ready check that never passes, a port, hostname, certificate, daemon problem, or a sandbox around your shell | [references/troubleshooting.md](references/troubleshooting.md) |
 | devlanes itself misbehaves, or the user wants a devlanes bug reported. Investigate before you work around it | [references/reporting.md](references/reporting.md) |
 
 ## Words
