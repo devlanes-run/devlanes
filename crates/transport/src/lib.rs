@@ -69,9 +69,9 @@ pub use pair::{
 };
 pub use pairing::{NoPairing, PairingCheck, PairingClaim, PairingClient, PairingGate};
 pub use peer::{
-    Admission, Alpn, NetworkReport, Obstacle, Outlook, P2pCode, P2pCodeError, P2pCodeSecret,
-    PAIR_ALPN, PeerAddr, PeerEndpoint, PeerError, PeerId, PeerIdError, PeerIncoming, PortsUnknown,
-    TUNNEL_ALPN, Unchecked,
+    AddrScope, Admission, Alpn, NetworkReport, Obstacle, Outlook, P2pCode, P2pCodeError,
+    P2pCodeSecret, PAIR_ALPN, PathKind, PeerAddr, PeerEndpoint, PeerError, PeerId, PeerIdError,
+    PeerIncoming, PeerPath, PortsUnknown, TUNNEL_ALPN, Unchecked,
 };
 pub use preamble::{PREAMBLE_LIMIT, Preamble, PreambleError, TUNNEL_PREAMBLE, read_preamble};
 pub use reconnect::{Backoff, Link, LinkError, LinkState};

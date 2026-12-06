@@ -11,8 +11,8 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use devlanes_transport::{
-    Admission, Alpn, BoxConnection, NetworkReport, PAIR_ALPN, PeerAddr, PeerEndpoint, PeerError,
-    PeerId, PeerIncoming, TUNNEL_ALPN, TransportError,
+    AddrScope, Admission, Alpn, BoxConnection, NetworkReport, PAIR_ALPN, PathKind, PeerAddr,
+    PeerEndpoint, PeerError, PeerId, PeerIncoming, PeerPath, TUNNEL_ALPN, TransportError,
 };
 use futures_util::{FutureExt, Stream, StreamExt};
 use iroh::address_lookup::{
@@ -723,6 +723,53 @@ impl Shared {
             }
         });
     }
+
+    /// How the open session connection with `peer` runs, from the tracked
+    /// connections of either side, a direct path first. Takes no lock but
+    /// `open`'s, so polling it never keeps the endpoint bound.
+    fn path_to(&self, peer: &PeerId) -> Option<PeerPath> {
+        let handles = self
+            .open
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        handles
+            .iter()
+            .filter_map(WeakConnectionHandle::upgrade)
+            .filter(|connection| {
+                connection.close_reason().is_none()
+                    && connection.alpn() == TUNNEL_ALPN
+                    && peer_id(&connection.remote_id()) == *peer
+            })
+            .filter_map(|connection| path_of(&connection))
+            .max_by_key(|path| path.kind == PathKind::Direct)
+    }
+}
+
+/// The selected path of `connection`, read from iroh's snapshot of its
+/// paths and noq's round trip estimate, neither of which sends anything.
+/// `None` while no path is selected.
+fn path_of(connection: &endpoint::Connection) -> Option<PeerPath> {
+    let paths = connection.paths();
+    let selected = paths.iter().find(|path| path.is_selected())?;
+    match selected.remote_addr() {
+        TransportAddr::Ip(addr) => Some(PeerPath {
+            kind: PathKind::Direct,
+            address: Some(SocketAddr::new(addr.ip().to_canonical(), addr.port())),
+            relay: None,
+            rtt_ms: connection
+                .rtt(selected.id())
+                .map(|rtt| u32::try_from(rtt.as_millis()).unwrap_or(u32::MAX)),
+        }),
+        TransportAddr::Relay(url) => Some(PeerPath {
+            kind: PathKind::Relay,
+            address: None,
+            relay: Some(relay_host(url.as_str())),
+            rtt_ms: None,
+        }),
+        // devlanes sets up no custom transport.
+        _ => None,
+    }
 }
 
 /// Decides right after the TLS handshake, before any stream, which incoming
@@ -807,17 +854,18 @@ fn transport_config() -> QuicTransportConfig {
         .build()
 }
 
-/// Orders addresses for a pairing code: public ones first, then private, link-local
-/// and loopback ones, each group in iroh's order.
+/// Orders addresses for a pairing code: public ones (CGNAT included) first,
+/// then private, link-local and loopback ones, each group in iroh's order.
 fn reach_rank(addr: &SocketAddr) -> u8 {
-    match addr.ip() {
-        IpAddr::V4(ip) if ip.is_loopback() => 3,
-        IpAddr::V4(ip) if ip.is_link_local() => 2,
-        IpAddr::V4(ip) if ip.is_private() => 1,
-        IpAddr::V6(ip) if ip.is_loopback() => 3,
-        IpAddr::V6(ip) if ip.is_unicast_link_local() => 2,
-        IpAddr::V6(ip) if ip.is_unique_local() => 1,
-        _ => 0,
+    let link_local = match addr.ip().to_canonical() {
+        IpAddr::V4(ip) => ip.is_link_local(),
+        IpAddr::V6(ip) => ip.is_unicast_link_local(),
+    };
+    match AddrScope::of(addr.ip()) {
+        AddrScope::SameMachine => 3,
+        AddrScope::LocalNetwork if link_local => 2,
+        AddrScope::LocalNetwork => 1,
+        AddrScope::Cgnat | AddrScope::Public => 0,
     }
 }
 
@@ -1612,6 +1660,11 @@ impl PeerEndpoint for IrohEndpoint {
     /// Closes `peer`'s session connections with the refused-key code.
     fn close_peer(&self, peer: &PeerId) {
         self.inner.close_peer(peer);
+    }
+
+    /// The selected path of `peer`'s open session connection.
+    fn path_to(&self, peer: &PeerId) -> Option<PeerPath> {
+        self.inner.shared.path_to(peer)
     }
 
     /// The findings of the bound endpoint's net report and router probe;
@@ -2500,9 +2553,9 @@ mod tests {
 
     /// An endpoint that only dialed is released once unused: its socket can
     /// be bound by another program again, and the next call binds a new one
-    /// that works. Reading its report all along, as the TUI's polls of
-    /// `devlanes doctor` do, does not keep it bound, and the report goes
-    /// with the release.
+    /// that works. Reading its report and a path all along, as the TUI's
+    /// polls of `devlanes doctor` and `remote ls` do, does not keep it
+    /// bound, and the report goes with the release.
     #[tokio::test]
     async fn an_unused_endpoint_is_released_and_binds_again() -> TestResult {
         bounded(async {
@@ -2512,7 +2565,10 @@ mod tests {
             let report = inner.report().ok_or("no report while bound")?;
             assert!(report.checked && report.relays == 0, "{report:?}");
             until("the release", || {
-                inner.report().is_none() && released(&inner) && port_free(port)
+                inner.shared.path_to(&PeerId([7; 32])).is_none()
+                    && inner.report().is_none()
+                    && released(&inner)
+                    && port_free(port)
             })
             .await?;
             v4_port(&inner).await?;

@@ -8,7 +8,7 @@
 //! that pairs with it.
 
 use std::fmt;
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
 use std::str::FromStr;
 use std::sync::Arc;
@@ -139,6 +139,84 @@ pub struct PeerIncoming {
     pub alpn: Alpn,
     /// The box's side of the connection.
     pub connection: BoxServerConnection,
+}
+
+/// How a session connection with a peer runs now, as
+/// [`PeerEndpoint::path_to`] reads it. The address is shown only to the
+/// user, in `devlanes remote ls` and `devlanes daemon clients`: never logged,
+/// put in an error or in an event.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PeerPath {
+    /// Whether the packets go straight to the peer or through a relay.
+    pub kind: PathKind,
+    /// The peer's address on a direct path, IPv4-mapped IPv6 written as
+    /// IPv4; `None` on a relay path.
+    pub address: Option<SocketAddr>,
+    /// The relay's host (and port, when not the default) on a relay path.
+    pub relay: Option<String>,
+    /// The path's round trip in milliseconds, measured on a direct path only.
+    pub rtt_ms: Option<u32>,
+}
+
+/// The two ways a connection's packets travel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PathKind {
+    /// UDP between the two machines.
+    Direct,
+    /// Through a relay server, as a connection starts and after a network
+    /// change, until a direct path forms again.
+    Relay,
+}
+
+impl PathKind {
+    /// The kind's name in JSON.
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Direct => "direct",
+            Self::Relay => "relay",
+        }
+    }
+}
+
+/// Where an address is as seen from this machine: what a user needs to tell
+/// a local network from the public internet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AddrScope {
+    /// Loopback: this machine.
+    SameMachine,
+    /// A private range (RFC 1918, IPv6 unique local) or link-local.
+    LocalNetwork,
+    /// 100.64.0.0/10: a carrier's NAT, and also Tailscale's range.
+    Cgnat,
+    /// Any other address.
+    Public,
+}
+
+impl AddrScope {
+    /// The scope of `ip`, an IPv4-mapped IPv6 address read as its IPv4 one.
+    pub fn of(ip: IpAddr) -> Self {
+        match ip.to_canonical() {
+            IpAddr::V4(ip) if ip.is_loopback() => Self::SameMachine,
+            IpAddr::V4(ip) if ip.is_private() || ip.is_link_local() => Self::LocalNetwork,
+            // `Ipv4Addr::is_shared` is not stable yet.
+            IpAddr::V4(ip) if ip.octets()[0] == 100 && ip.octets()[1] & 0xc0 == 64 => Self::Cgnat,
+            IpAddr::V6(ip) if ip.is_loopback() => Self::SameMachine,
+            IpAddr::V6(ip) if ip.is_unique_local() || ip.is_unicast_link_local() => {
+                Self::LocalNetwork
+            }
+            _ => Self::Public,
+        }
+    }
+
+    /// The scope's name in JSON.
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::SameMachine => "same_machine",
+            Self::LocalNetwork => "local_network",
+            Self::Cgnat => "cgnat",
+            Self::Public => "public",
+        }
+    }
 }
 
 /// What this machine's network allows for direct connections, as the
@@ -430,6 +508,17 @@ pub trait PeerEndpoint: Send + Sync {
     /// endpoint keeps listening, its next dial is refused as a permanent
     /// error, and a connection in the middle of its handshake is closed too.
     fn close_peer(&self, peer: &PeerId);
+
+    /// How the open session (`Alpn::Tunnel`) connection with `peer` runs
+    /// now, whichever side dialed: a direct path before a relay one when
+    /// there are several connections. `None` without such a connection and
+    /// while it has no selected path. Reads memory only: never binds, sends
+    /// anything or counts as a use that keeps the endpoint bound. An
+    /// endpoint that cannot tell answers `None`.
+    fn path_to(&self, peer: &PeerId) -> Option<PeerPath> {
+        let _ = peer;
+        None
+    }
 
     /// What the endpoint found out about the network since it last bound;
     /// `None` while it is not bound, also after an idle release. Never
@@ -1138,6 +1227,39 @@ mod tests {
         ];
         for (name, report, why) in cases {
             assert_eq!(report.ports_unknown(), why, "{name}");
+        }
+    }
+
+    /// Each address lands in the scope its range says, at the edges of the
+    /// ranges too, and an IPv4-mapped IPv6 address in its IPv4 one's.
+    #[test]
+    fn addresses_get_the_scope_of_their_range() {
+        use AddrScope::{Cgnat, LocalNetwork, Public, SameMachine};
+        let cases = [
+            ("127.0.0.1", SameMachine),
+            ("127.255.255.254", SameMachine),
+            ("::1", SameMachine),
+            ("10.0.0.1", LocalNetwork),
+            ("172.16.0.1", LocalNetwork),
+            ("172.31.255.255", LocalNetwork),
+            ("172.32.0.1", Public),
+            ("192.168.1.20", LocalNetwork),
+            ("169.254.10.1", LocalNetwork),
+            ("fd12:3456::1", LocalNetwork),
+            ("fe80::1", LocalNetwork),
+            ("100.64.0.1", Cgnat),
+            ("100.127.255.254", Cgnat),
+            ("100.63.255.255", Public),
+            ("100.128.0.1", Public),
+            ("::ffff:192.168.1.20", LocalNetwork),
+            ("::ffff:127.0.0.1", SameMachine),
+            ("::ffff:100.100.1.1", Cgnat),
+            ("203.0.113.4", Public),
+            ("2001:db8::1", Public),
+        ];
+        for (ip, scope) in cases {
+            let ip: IpAddr = ip.parse().expect("an IP address");
+            assert_eq!(AddrScope::of(ip), scope, "{ip}");
         }
     }
 

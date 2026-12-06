@@ -53,6 +53,16 @@ async fn iroh_a_closed_endpoint_ends_its_connections_cleanly() -> TestResult {
 }
 
 #[tokio::test]
+async fn iroh_a_session_reports_its_direct_path_at_both_ends() -> TestResult {
+    let home = Home::new()?;
+    bounded(
+        CHECK,
+        conformance::a_session_reports_its_direct_path_at_both_ends(iroh(&home)),
+    )
+    .await
+}
+
+#[tokio::test]
 async fn iroh_a_listener_that_stopped_accepts_nothing() -> TestResult {
     let home = Home::new()?;
     bounded(

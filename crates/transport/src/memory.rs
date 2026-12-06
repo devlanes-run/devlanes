@@ -5,6 +5,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::io;
+use std::net::SocketAddr;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
@@ -17,7 +18,8 @@ use tokio::sync::mpsc;
 
 use crate::mux::{mux_client, mux_server};
 use crate::peer::{
-    Admission, Alpn, NetworkReport, PeerAddr, PeerEndpoint, PeerError, PeerId, PeerIncoming,
+    Admission, Alpn, NetworkReport, PathKind, PeerAddr, PeerEndpoint, PeerError, PeerId,
+    PeerIncoming, PeerPath,
 };
 use crate::transport::{BoxConnection, BoxServerConnection, Transport, TransportError};
 
@@ -301,11 +303,24 @@ pub struct MemoryPeers {
     hub: Arc<Mutex<Hub>>,
 }
 
-/// The endpoints a hub knows and the ones dials cannot reach directly.
+/// The endpoints a hub knows, the ones dials cannot reach directly and the
+/// paths tests set.
 #[derive(Default)]
 struct Hub {
     peers: HashMap<PeerId, Weak<MemoryPeer>>,
     no_direct_path: HashSet<PeerId>,
+    /// What `path_to` answers for a peer instead of [`memory_path`].
+    paths: HashMap<PeerId, Option<PeerPath>>,
+}
+
+/// The path of a live memory link: direct, on this machine, with no wait.
+fn memory_path() -> PeerPath {
+    PeerPath {
+        kind: PathKind::Direct,
+        address: Some(SocketAddr::from(([127, 0, 0, 1], 0))),
+        relay: None,
+        rtt_ms: Some(0),
+    }
 }
 
 impl MemoryPeers {
@@ -347,6 +362,13 @@ impl MemoryPeers {
         } else {
             hub.no_direct_path.insert(id);
         }
+    }
+
+    /// Makes `path_to(peer)` on every endpoint of the hub answer `path`
+    /// while a session link with `peer` is live, as when the real path
+    /// changes; `None` is a connection with no selected path.
+    pub fn set_path(&self, peer: PeerId, path: Option<PeerPath>) {
+        locked(&self.hub).paths.insert(peer, path);
     }
 }
 
@@ -499,6 +521,27 @@ impl PeerEndpoint for MemoryPeer {
             {
                 locked(&gate).set(Mode::Refused);
             }
+        }
+    }
+
+    /// While a session link with `peer` is open (a frozen one too, as a
+    /// stalled network keeps its path), the path [`MemoryPeers::set_path`]
+    /// set for `peer`, else a direct one on loopback.
+    fn path_to(&self, peer: &PeerId) -> Option<PeerPath> {
+        let live = self.state().links.iter().any(|link| {
+            link.remote == *peer
+                && link.alpn == Alpn::Tunnel
+                && link
+                    .gate
+                    .upgrade()
+                    .is_some_and(|gate| matches!(locked(&gate).mode, Mode::Open | Mode::Frozen))
+        });
+        if !live {
+            return None;
+        }
+        match locked(&self.hub).paths.get(peer) {
+            Some(path) => path.clone(),
+            None => Some(memory_path()),
         }
     }
 
