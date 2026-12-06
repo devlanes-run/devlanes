@@ -232,6 +232,29 @@ fn legend_lines(legend: &[(&'static str, Style, &'static str)], max: usize) -> V
         .collect()
 }
 
+/// One row of a dialog's choice list, cut to `width`: the marker and the
+/// selection background when `selected` (R9).
+pub(super) fn choice_row(
+    theme: &Theme,
+    label: Vec<Span<'static>>,
+    selected: bool,
+    width: usize,
+) -> Line<'static> {
+    let marker = if selected {
+        theme.glyph(Glyph::Marker)
+    } else {
+        " "
+    };
+    let mut spans = vec![Span::styled(marker, theme.focus())];
+    spans.extend(label);
+    let line = fit(spans, width);
+    if selected {
+        line.patch_style(theme.selection())
+    } else {
+        line
+    }
+}
+
 /// `key action   key action`: the keys bold, the labels dim.
 pub(super) fn keys(theme: &Theme, pairs: &[(&str, &str)]) -> Line<'static> {
     let mut spans = Vec::new();
@@ -447,24 +470,12 @@ pub fn render(app: &App, dialog: &Dialog, frame: &mut Frame, area: Rect) {
             let mut body = wrapped(&prompt, narrow, Style::new().add_modifier(Modifier::BOLD));
             body.push(Line::from(""));
             for (index, choice) in crate::app::QUIT_CHOICES.iter().enumerate() {
-                let selected = index == quit.index;
-                let marker = if selected {
-                    theme.glyph(Glyph::Marker)
-                } else {
-                    " "
-                };
-                let line = fit(
-                    vec![
-                        Span::styled(marker, theme.focus()),
-                        Span::raw(format!("{choice} ")),
-                    ],
+                body.push(choice_row(
+                    theme,
+                    vec![Span::raw(format!("{choice} "))],
+                    index == quit.index,
                     narrow,
-                );
-                body.push(if selected {
-                    line.patch_style(theme.selection())
-                } else {
-                    line
-                });
+                ));
             }
             body.push(Line::from(""));
             let check = if quit.remember { "[x]" } else { "[ ]" };
@@ -676,10 +687,38 @@ pub fn render(app: &App, dialog: &Dialog, frame: &mut Frame, area: Rect) {
     );
     let rect = off_borders(frame, area, rect);
     *app.dialog_area.borrow_mut() = Some(rect);
+    // The one dialog whose border is not the focus color (R3).
+    let sponsor = super::connect::shows_sponsor(app, dialog);
+    if sponsor {
+        // Where the address is drawn, at the left of the body, for a click
+        // on it.
+        let inner = usize::from(rect.width.saturating_sub(4));
+        let address = devlanes_cli::sponsor::shown_url();
+        *app.sponsor_link.borrow_mut() = lines
+            .iter()
+            .position(|line| line.to_string() == address)
+            .and_then(|row| {
+                Some(Rect::new(
+                    rect.x + 2,
+                    rect.y + 1 + u16::try_from(row).ok()?,
+                    u16::try_from(text::width(address).min(inner)).ok()?,
+                    1,
+                ))
+            })
+            .filter(|link| link.bottom() < rect.bottom());
+    }
+    // As bold as the focus border is in this color tier.
+    let border = if sponsor {
+        theme
+            .pink()
+            .add_modifier(theme.focus().add_modifier & Modifier::BOLD)
+    } else {
+        theme.focus()
+    };
     let mut block = Block::new()
         .borders(Borders::ALL)
         .border_type(BorderType::Plain)
-        .border_style(theme.focus());
+        .border_style(border);
     if !title.is_empty() {
         block = block.title(Span::raw(format!(
             " {} ",

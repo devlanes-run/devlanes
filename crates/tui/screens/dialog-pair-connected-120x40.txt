@@ -11,20 +11,20 @@
 │                                                                                                                      │
 │                                                                                                                      │
 │                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                          ┌ paired ────────────────────────┐                                          │
-│                                          │ studio is paired and connected │                                          │
-│                                          │                                │                                          │
-│                                          │ enter close                    │                                          │
-│                                          └────────────────────────────────┘                                          │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
+│                           ┌ paired ──────────────────────────────────────────────────────┐                           │
+│                           │ studio is paired and connected                               │                           │
+│                           │                                                              │                           │
+│                           │ The relays that let your machines find each other depend on  │                           │
+│                           │ donations. Sponsors keep them online without a subscription. │                           │
+│                           │                                                              │                           │
+│                           │ Sponsor devlanes, or give it a star:                         │                           │
+│                           │ github.com/devlanes-run/devlanes?sponsor=1                   │                           │
+│                           │                                                              │                           │
+│                           │ ▌ close                                                      │                           │
+│                           │   don't show this again (remote.sponsor_notice)              │                           │
+│                           │                                                              │                           │
+│                           │ s star   d donate   ↑↓ select   enter choose                 │                           │
+│                           └──────────────────────────────────────────────────────────────┘                           │
 │                                                                                                                      │
 │                                                                                                                      │
 │                                                                                                                      │
@@ -53,20 +53,20 @@
 10: 0 darkgray, 119 darkgray
 11: 0 darkgray, 119 darkgray
 12: 0 darkgray, 119 darkgray
-13: 0 darkgray, 119 darkgray
-14: 0 darkgray, 119 darkgray
-15: 0 darkgray, 119 darkgray
-16: 0 darkgray, 119 darkgray
-17: 0 darkgray, 43-76 bold yellow, 119 darkgray
-18: 0 darkgray, 43 bold yellow, 45-74 bold, 76 bold yellow, 119 darkgray
-19: 0 darkgray, 43 bold yellow, 76 bold yellow, 119 darkgray
-20: 0 darkgray, 43 bold yellow, 45-49 bold, 50-55 dim, 76 bold yellow, 119 darkgray
-21: 0 darkgray, 43-76 bold yellow, 119 darkgray
-22: 0 darkgray, 119 darkgray
-23: 0 darkgray, 119 darkgray
-24: 0 darkgray, 119 darkgray
-25: 0 darkgray, 119 darkgray
-26: 0 darkgray, 119 darkgray
+13: 0 darkgray, 28-91 bold magenta, 119 darkgray
+14: 0 darkgray, 28 bold magenta, 30-59 bold, 91 bold magenta, 119 darkgray
+15: 0 darkgray, 28 bold magenta, 91 bold magenta, 119 darkgray
+16: 0 darkgray, 28 bold magenta, 91 bold magenta, 119 darkgray
+17: 0 darkgray, 28 bold magenta, 91 bold magenta, 119 darkgray
+18: 0 darkgray, 28 bold magenta, 91 bold magenta, 119 darkgray
+19: 0 darkgray, 28 bold magenta, 30-36 magenta, 61-64 yellow, 91 bold magenta, 119 darkgray
+20: 0 darkgray, 28 bold magenta, 91 bold magenta, 119 darkgray
+21: 0 darkgray, 28 bold magenta, 91 bold magenta, 119 darkgray
+22: 0 darkgray, 28 bold magenta, 30 bold reversed yellow, 31-37 reversed, 91 bold magenta, 119 darkgray
+23: 0 darkgray, 28 bold magenta, 30 bold yellow, 54-76 dim, 91 bold magenta, 119 darkgray
+24: 0 darkgray, 28 bold magenta, 91 bold magenta, 119 darkgray
+25: 0 darkgray, 28 bold magenta, 30 bold, 31-35 yellow, 39 bold, 40-46 magenta, 50-51 bold, 52-58 dim, 62-66 bold, 67-73 dim, 91 bold magenta, 119 darkgray
+26: 0 darkgray, 28-91 bold magenta, 119 darkgray
 27: 0 darkgray, 119 darkgray
 28: 0 darkgray, 119 darkgray
 29: 0 darkgray, 119 darkgray

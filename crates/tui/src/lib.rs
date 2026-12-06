@@ -130,6 +130,10 @@ pub struct Options {
     /// `start.restore: false` from the user config: `s` on a lane starts its
     /// default selection instead of the services it ran before.
     pub start_default: bool,
+    /// Whether a pairing peer to peer shows the sponsor notice:
+    /// `remote.sponsor_notice` with the relays devlanes runs
+    /// (`RemoteConfig::shows_sponsor_notice`); `None` shows it.
+    pub sponsor_notice: Option<bool>,
     /// The per-user service definition as `devlanes doctor` reads it
     /// (`{manager, path, installed, stop_window_s, ...}`), for the daemon
     /// page's stop-window check; `None` leaves that check out.

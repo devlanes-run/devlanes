@@ -23,7 +23,7 @@
 │   ◉ wrk-thumbs                            │   remote.relays                 https://rel…│ away and `devlanes daemon pair` gives no codes. Connecting     │                                           │
 │   ✕ wrk-export               failed · exit│   remote.port_mapping                   true│ from this machine to a box still works. Clients already        │                                           │
 │   ◉ wrk-cron                              │   remote.forget_throwaway_after           1h│ connected stay until they disconnect. An invalid value counts  │                                           │
-│   ◉ wrk-webhooks                          │                                             │ as false.                                                      │                                           │
+│   ◉ wrk-webhooks                          │   remote.sponsor_notice                 true│ as false.                                                      │                                           │
 │   ◉ wrk-ledger                            │                                             │                                                                │                                           │
 │   ● stub-stripe                           │                                             │ default  true                                                  │                                           │
 │   ● stub-s3                               │                                             │ example  true, false                                           │                                           │
@@ -85,7 +85,7 @@
 22: 0 darkgray, 4-5 green, 6-15 magenta, 44 bold yellow, 46 bold yellow, 78-89 dim, 90 darkgray, 155 bold yellow, 199 darkgray
 23: 0 darkgray, 1-43 reversed, 44 bold yellow, 46 bold yellow, 86-89 dim, 90 darkgray, 155 bold yellow, 199 darkgray
 24: 0 darkgray, 4-5 green, 6-13 magenta, 44 bold yellow, 46 bold yellow, 88-89 dim, 90 darkgray, 155 bold yellow, 199 darkgray
-25: 0 darkgray, 4-5 green, 6-17 magenta, 44 bold yellow, 90 darkgray, 155 bold yellow, 199 darkgray
+25: 0 darkgray, 4-5 green, 6-17 magenta, 44 bold yellow, 46 bold yellow, 86-89 dim, 90 darkgray, 155 bold yellow, 199 darkgray
 26: 0 darkgray, 4-5 green, 6-15 magenta, 44 bold yellow, 90 darkgray, 155 bold yellow, 199 darkgray
 27: 0 darkgray, 4-5 green, 6-16 darkgray, 44 bold yellow, 90 darkgray, 92-100 dim, 155 bold yellow, 199 darkgray
 28: 0 darkgray, 4-5 green, 6-12 darkgray, 44 bold yellow, 90 darkgray, 92-100 dim, 155 bold yellow, 199 darkgray

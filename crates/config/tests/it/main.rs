@@ -808,6 +808,46 @@ fn box_settings_fall_to_the_safe_side_when_the_whole_file_fails() {
     );
 }
 
+/// The sponsor notice shows only while it is on and the relays are the ones
+/// devlanes runs, since it asks for donations to those relays.
+#[test]
+fn the_sponsor_notice_needs_the_relays_devlanes_runs() {
+    for (source, shows) in [
+        ("", true),
+        ("remote: { sponsor_notice: false }", false),
+        (
+            "remote: { relays: ['https://relay2.devlanes.run/', 'https://relay1.devlanes.run'] }",
+            true,
+        ),
+        (
+            "remote: { relays: ['https://relay.example.invalid'] }",
+            false,
+        ),
+        (
+            "remote: { relays: ['https://relay1.devlanes.run', 'https://relay.example.invalid'] }",
+            false,
+        ),
+        ("remote: { relays: ['https://relay1.devlanes.run'] }", false),
+        ("remote: { relays: [] }", false),
+        // The same two relays as the daemon reads them.
+        (
+            "remote: { relays: ['https://relay1.devlanes.run:443', 'https://RELAY2.devlanes.run'] }",
+            true,
+        ),
+        (
+            "remote: { relays: ['https://relay1.devlanes.run', 'https://relay2.devlanes.run', 'https://relay1.devlanes.run/'] }",
+            true,
+        ),
+        (
+            "remote: { relays: ['https://relay1.devlanes.run/x', 'https://relay2.devlanes.run'] }",
+            false,
+        ),
+    ] {
+        let config = parse_user(source).expect("valid");
+        assert_eq!(config.remote.shows_sponsor_notice(), shows, "{source}");
+    }
+}
+
 /// Command boxes need a name `remote connect` can take and a program; the
 /// rest of the command is passed as written. Relays must be web URLs short
 /// enough for a pairing code, and an empty list is allowed.

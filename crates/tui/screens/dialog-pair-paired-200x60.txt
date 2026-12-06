@@ -21,20 +21,20 @@
 │                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
-│                                                                                                                                                                                                      │
-│                                                                                                                                                                                                      │
-│                                                                                                                                                                                                      │
-│                                                                                                                                                                                                      │
-│                                                                                         ┌ paired ──────────┐                                                                                         │
-│                                                                                         │ studio is paired │                                                                                         │
-│                                                                                         │                  │                                                                                         │
-│                                                                                         │ enter close      │                                                                                         │
-│                                                                                         └──────────────────┘                                                                                         │
-│                                                                                                                                                                                                      │
-│                                                                                                                                                                                                      │
-│                                                                                                                                                                                                      │
-│                                                                                                                                                                                                      │
-│                                                                                                                                                                                                      │
+│                                                                   ┌ paired ──────────────────────────────────────────────────────┐                                                                   │
+│                                                                   │ studio is paired                                             │                                                                   │
+│                                                                   │                                                              │                                                                   │
+│                                                                   │ The relays that let your machines find each other depend on  │                                                                   │
+│                                                                   │ donations. Sponsors keep them online without a subscription. │                                                                   │
+│                                                                   │                                                              │                                                                   │
+│                                                                   │ Sponsor devlanes, or give it a star:                         │                                                                   │
+│                                                                   │ github.com/devlanes-run/devlanes?sponsor=1                   │                                                                   │
+│                                                                   │                                                              │                                                                   │
+│                                                                   │ ▌ close                                                      │                                                                   │
+│                                                                   │   don't show this again (remote.sponsor_notice)              │                                                                   │
+│                                                                   │                                                              │                                                                   │
+│                                                                   │ s star   d donate   ↑↓ select   enter choose                 │                                                                   │
+│                                                                   └──────────────────────────────────────────────────────────────┘                                                                   │
 │                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
@@ -83,20 +83,20 @@
 20: 0 darkgray, 199 darkgray
 21: 0 darkgray, 199 darkgray
 22: 0 darkgray, 199 darkgray
-23: 0 darkgray, 199 darkgray
-24: 0 darkgray, 199 darkgray
-25: 0 darkgray, 199 darkgray
-26: 0 darkgray, 199 darkgray
-27: 0 darkgray, 90-109 bold yellow, 199 darkgray
-28: 0 darkgray, 90 bold yellow, 92-107 bold, 109 bold yellow, 199 darkgray
-29: 0 darkgray, 90 bold yellow, 109 bold yellow, 199 darkgray
-30: 0 darkgray, 90 bold yellow, 92-96 bold, 97-102 dim, 109 bold yellow, 199 darkgray
-31: 0 darkgray, 90-109 bold yellow, 199 darkgray
-32: 0 darkgray, 199 darkgray
-33: 0 darkgray, 199 darkgray
-34: 0 darkgray, 199 darkgray
-35: 0 darkgray, 199 darkgray
-36: 0 darkgray, 199 darkgray
+23: 0 darkgray, 68-131 bold magenta, 199 darkgray
+24: 0 darkgray, 68 bold magenta, 70-85 bold, 131 bold magenta, 199 darkgray
+25: 0 darkgray, 68 bold magenta, 131 bold magenta, 199 darkgray
+26: 0 darkgray, 68 bold magenta, 131 bold magenta, 199 darkgray
+27: 0 darkgray, 68 bold magenta, 131 bold magenta, 199 darkgray
+28: 0 darkgray, 68 bold magenta, 131 bold magenta, 199 darkgray
+29: 0 darkgray, 68 bold magenta, 70-76 magenta, 101-104 yellow, 131 bold magenta, 199 darkgray
+30: 0 darkgray, 68 bold magenta, 131 bold magenta, 199 darkgray
+31: 0 darkgray, 68 bold magenta, 131 bold magenta, 199 darkgray
+32: 0 darkgray, 68 bold magenta, 70 bold reversed yellow, 71-77 reversed, 131 bold magenta, 199 darkgray
+33: 0 darkgray, 68 bold magenta, 70 bold yellow, 94-116 dim, 131 bold magenta, 199 darkgray
+34: 0 darkgray, 68 bold magenta, 131 bold magenta, 199 darkgray
+35: 0 darkgray, 68 bold magenta, 70 bold, 71-75 yellow, 79 bold, 80-86 magenta, 90-91 bold, 92-98 dim, 102-106 bold, 107-113 dim, 131 bold magenta, 199 darkgray
+36: 0 darkgray, 68-131 bold magenta, 199 darkgray
 37: 0 darkgray, 199 darkgray
 38: 0 darkgray, 199 darkgray
 39: 0 darkgray, 199 darkgray

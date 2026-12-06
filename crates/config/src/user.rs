@@ -519,6 +519,14 @@ pub struct RemoteConfig {
     /// next daemon start.
     #[schemars(extend("examples" = ["1h","10m","1d"]))]
     pub forget_throwaway_after: ConfigDuration,
+    /// Show a sponsor notice after this machine pairs peer to peer. The relays devlanes
+    /// runs depend on donations. The notice links to the page where you can sponsor or
+    /// star devlanes. It shows once per pairing, in the CLI, the MCP server and the TUI.
+    /// It shows only while `remote.relays` keeps its default list. Defaults to true. Set
+    /// false to turn it off on this machine. "don't show this again" in the TUI's notice
+    /// sets it to false.
+    #[schemars(extend("examples" = [true,false]))]
+    pub sponsor_notice: bool,
 }
 
 /// How long a throwaway box may go unanswered when
@@ -551,7 +559,28 @@ impl Default for RemoteConfig {
             relays: DEFAULT_RELAYS.map(str::to_owned).to_vec(),
             port_mapping: true,
             forget_throwaway_after: ConfigDuration(DEFAULT_FORGET_THROWAWAY_AFTER),
+            sponsor_notice: true,
         }
+    }
+}
+
+impl RemoteConfig {
+    /// Whether a pairing peer to peer shows the sponsor notice:
+    /// `sponsor_notice` is on and `relays` is the default list. The URLs are
+    /// compared as the daemon reads them: in any order, once each, with the
+    /// case, a trailing `/` and the default port not counting.
+    pub fn shows_sponsor_notice(&self) -> bool {
+        let set = |relays: &mut dyn Iterator<Item = &str>| -> std::collections::BTreeSet<String> {
+            relays
+                .map(|relay| {
+                    url::Url::parse(relay)
+                        .map_or_else(|_| relay.to_ascii_lowercase(), |url| url.to_string())
+                })
+                .collect()
+        };
+        self.sponsor_notice
+            && set(&mut self.relays.iter().map(String::as_str))
+                == set(&mut DEFAULT_RELAYS.iter().copied())
     }
 }
 

@@ -53,12 +53,26 @@ fn screens_are_current() -> Result<(), Box<dyn Error>> {
 /// The dialogs and views the remote work draws: the title in the border of
 /// the scene's dialog when it has one, and text that must show at every
 /// size.
-const SWEPT: [(&str, Option<&str>, Option<&str>); 23] = [
+const SWEPT: [(&str, Option<&str>, Option<&str>); 24] = [
+    // The sponsor notice's choices are in the tail, kept at every size.
+    (
+        "dialog-connected",
+        Some("connected"),
+        Some("don't show this again"),
+    ),
     ("dialog-pair", Some("pairing code"), None),
     ("dialog-pair-short", Some("pairing code"), None),
     ("dialog-pair-long", Some("pairing code"), None),
-    ("dialog-pair-paired", Some("paired"), None),
-    ("dialog-pair-connected", Some("paired"), None),
+    (
+        "dialog-pair-paired",
+        Some("paired"),
+        Some("don't show this again"),
+    ),
+    (
+        "dialog-pair-connected",
+        Some("paired"),
+        Some("don't show this again"),
+    ),
     ("dialog-connect-empty", Some("connect a box"), None),
     ("dialog-connect-command", Some("connect a box"), None),
     ("dialog-revoke", Some("revoke"), None),

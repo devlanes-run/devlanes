@@ -528,6 +528,9 @@ pub enum Step {
     Prompt(Prompt),
     /// Connecting ended without a connection.
     Failed(Worded),
+    /// A pairing with a pairing code connected: the sponsor notice,
+    /// until it is closed.
+    Connected,
 }
 
 /// The connect modal: the form, then the attached `connect` with its states,
@@ -546,6 +549,9 @@ pub struct ConnectDialog {
     pub p2p: bool,
     /// What the pairing answered, once the box has a name here.
     pub paired: Option<Paired>,
+    /// The selected [`crate::app::SPONSOR_CHOICES`] row in
+    /// [`Step::Connected`].
+    pub sponsor_choice: usize,
 }
 
 /// `paired` of a `connect` with a pairing code: the name the box is kept
@@ -653,6 +659,7 @@ impl ConnectDialog {
             step: Step::Form,
             p2p: false,
             paired: None,
+            sponsor_choice: 0,
         }
     }
 
@@ -743,6 +750,11 @@ impl ConnectDialog {
                 _ => Action::Stay,
             },
             Step::Saving | Step::Waiting => Action::Stay,
+            // The app takes the sponsor notice's keys before this.
+            Step::Connected => match key.code {
+                KeyCode::Enter | KeyCode::Char('q') => Action::Close,
+                _ => Action::Stay,
+            },
         }
     }
 
@@ -1075,6 +1087,9 @@ pub struct PairDialog {
     /// The machine that paired with a code this modal showed, once
     /// `remote.clients` lists it.
     pub paired: Option<PairedClient>,
+    /// The selected [`crate::app::SPONSOR_CHOICES`] row while the sponsor
+    /// notice shows.
+    pub sponsor_choice: usize,
 }
 
 /// A machine that paired with a code the pairing modal showed.
@@ -1083,6 +1098,8 @@ pub struct PairedClient {
     pub name: String,
     /// Whether a tunnel serves it now.
     pub connected: bool,
+    /// It paired peer to peer, with the pairing code, so a relay helped.
+    pub p2p: bool,
 }
 
 /// How long `p` waits after an answer before it asks again. Each request
@@ -1140,6 +1157,7 @@ impl PairDialog {
             generation: 0,
             answered_at: None,
             paired: None,
+            sponsor_choice: 0,
         }
     }
 
@@ -1173,6 +1191,7 @@ impl PairDialog {
             self.paired = Some(PairedClient {
                 name: text::clean(&client.name),
                 connected: client.connected(),
+                p2p: client.transport.as_deref() == Some("p2p"),
             });
         }
     }

@@ -2588,7 +2588,39 @@ pub(super) fn connect(data: &Value, streamed: crate::Streamed, cx: &Ctx<'_>) -> 
         .map(|paired| paired_lines(paired, cx))
         .unwrap_or_default();
     lines.extend(super::remote::connect_summary(data, streamed.stopped, cx));
+    // The sponsor notice comes last, once (`sponsor_notice`,
+    // which the binary adds to a pairing peer to peer). An attached connect
+    // printed it after its `connected` line already.
+    if let Some(notice) = data.get(crate::sponsor::FIELD).and_then(Value::as_str)
+        && !streamed.paired
+    {
+        if cx.agent() {
+            lines.push(clean(notice));
+        } else {
+            lines.extend(sponsor_lines(cx));
+        }
+    }
     lines
+}
+
+/// The sponsor notice, for a person: a blank line, its two
+/// lines, and the address after `Sponsor` in pink and `star` in yellow.
+pub(crate) fn sponsor_lines(cx: &Ctx<'_>) -> Vec<String> {
+    use crate::sponsor::{ASK, HUMAN_LINES, SPONSOR_URL, SPONSOR_WORD, STAR_WORD};
+    // Magenta is the pink of 16 colors, which is all the CLI paints with.
+    let ask = ASK
+        .replacen(SPONSOR_WORD, &cx.paint(SPONSOR_WORD, "35"), 1)
+        .replacen(
+            &format!(" {STAR_WORD}:"),
+            &format!(" {}:", cx.paint(STAR_WORD, "33")),
+            1,
+        );
+    vec![
+        String::new(),
+        HUMAN_LINES[0].to_owned(),
+        HUMAN_LINES[1].to_owned(),
+        format!("{ask} {}", cx.link(SPONSOR_URL, SPONSOR_URL)),
+    ]
 }
 
 /// The name a box paired peer to peer is kept under (`paired: {name, kept,

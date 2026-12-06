@@ -16,7 +16,7 @@ use serde_json::Value;
 
 pub(crate) use lanes::display_url;
 pub use other::{DoctorCheck, DoctorState, doctor_checks_of, watch_line};
-pub(crate) use other::{doctor_failed, hide_env_values};
+pub(crate) use other::{doctor_failed, hide_env_values, sponsor_lines};
 pub use remote::box_of;
 pub use statusline::{StatuslineInput, statusline};
 pub(crate) use words::{EXAMPLE_CONFIG, error_message, has_wording, lane_drift, unit_drift};

@@ -6,6 +6,7 @@
 use std::sync::Arc;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+use devlanes_cli::sponsor;
 use devlanes_proto::{
     Event, RpcError,
     remote::{PAIRING_CODE_TTL_MS, PROMPT_EVENT, STATE_EVENT},
@@ -14,6 +15,7 @@ use devlanes_tui::{
     ApiError, DaemonApi,
     app::{App, Dialog, Effect, Msg, View},
     connect::{PairState, Step},
+    settings::Request,
 };
 use ratatui::style::Modifier;
 use serde_json::{Value, json};
@@ -612,11 +614,14 @@ async fn a_pairing_names_the_box_from_its_first_state() -> TestResult {
         STATE_EVENT,
         json!({"host": "acme", "state": "connected"}),
     ));
-    assert!(app.dialog.is_none());
+    // The pairing ends in the sponsor notice; the notice keeps what it does not say.
+    assert_eq!(step(&app), Some(&Step::Connected));
     assert_eq!(
         notice(&app),
         "connected to acme, its name from an earlier pairing"
     );
+    app.update(key(KeyCode::Enter));
+    assert!(app.dialog.is_none());
 
     // A pairing that fails goes back to the form for the pairing code again.
     app.update(key(KeyCode::Char('n')));
@@ -1431,12 +1436,173 @@ async fn the_pairing_modal_says_when_the_other_machine_paired() -> TestResult {
     app.update(clients(items));
     let text = screen(&render(&app)?);
     assert!(text.contains("studio is paired and connected"), "{text}");
-    // Only enter and esc do anything now.
+    // A pairing peer to peer carries the sponsor notice, whose keys are the
+    // only ones that do anything now.
+    assert!(text.contains(sponsor::shown_url()), "{text}");
     let effects = app.update(key(KeyCode::Char('p')));
     assert!(effects.is_empty(), "{effects:?}");
     assert!(matches!(app.dialog, Some(Dialog::Pair(_))));
+    app.update(key(KeyCode::Char('j')));
+    assert!(sponsor_notice_off(&app.update(key(KeyCode::Enter))));
+    assert!(app.dialog.is_none() && !app.sponsor_notice);
+
+    // Turned off, the notice is gone and enter closes.
+    app.update(key(KeyCode::Char('p')));
+    app.update(paired(
+        &app,
+        Ok(
+            json!({"p2p_code": p2p_code, "expires_at_ms": issued + 5_000 + PAIRING_CODE_TTL_MS,
+                  "valid_ms": PAIRING_CODE_TTL_MS}),
+        ),
+    ));
+    app.update(clients(vec![client(
+        "laptop",
+        Some("p2p"),
+        issued + 6_000,
+        true,
+    )]));
+    let text = screen(&render(&app)?);
+    assert!(text.contains("laptop is paired and connected"), "{text}");
+    assert!(!text.contains(sponsor::shown_url()), "{text}");
     app.update(key(KeyCode::Enter));
     assert!(app.dialog.is_none());
+    Ok(())
+}
+
+/// Whether `effects` turn `remote.sponsor_notice` off in the user config.
+fn sponsor_notice_off(effects: &[Effect]) -> bool {
+    effects.iter().any(|effect| {
+        matches!(effect, Effect::Settings(Request::Save { changes })
+            if changes == &[("remote.sponsor_notice".to_owned(), Some(json!(false)))])
+    })
+}
+
+/// The machine that pairs with a pairing code ends its connect form in the
+/// sponsor notice once the link is up: `s` and `d` open the repository and
+/// its sponsor dialog, and so does a click on the address. Enter on the
+/// selected "close" closes it; only "don't show this again", one row down,
+/// turns the sponsor notice off. A connect to a box reached over SSH closes
+/// with a header notice.
+#[tokio::test]
+async fn a_pairing_ends_in_the_sponsor_notice() -> TestResult {
+    let mut app = boxes_app(100, 30, json!([])).await;
+    let pair_and_connect = |app: &mut App| -> Result<(), String> {
+        app.update(key(KeyCode::Char('n')));
+        app.update(Msg::Paste(test_p2p_code()));
+        let generation = app
+            .update(key(KeyCode::Enter))
+            .iter()
+            .find_map(|effect| match effect {
+                Effect::ConnectP2pCode { generation, .. } => Some(*generation),
+                _ => None,
+            })
+            .ok_or("no pairing sent")?;
+        app.update(connect_event(
+            generation,
+            STATE_EVENT,
+            json!({"host": "studio", "state": "connecting", "paired": {"name": "studio"}}),
+        ));
+        app.update(connect_event(
+            generation,
+            STATE_EVENT,
+            json!({"host": "studio", "state": "connected"}),
+        ));
+        Ok(())
+    };
+    pair_and_connect(&mut app)?;
+    assert_eq!(step(&app), Some(&Step::Connected));
+    let buffer = render(&app)?;
+    let text = screen(&buffer);
+    assert!(text.contains("Connected to studio"), "{text}");
+    assert!(text.contains("give it a star:"), "{text}");
+    // On the smallest terminal the TUI draws, both choices the keys act on
+    // still show.
+    app.update(Msg::Resize(40, 8));
+    let text = screen(&render(&app)?);
+    assert!(
+        text.contains("▌ close") && text.contains("don't show this again"),
+        "{text}"
+    );
+    app.update(Msg::Resize(100, 30));
+    // The click below hits where the last frame drew the address.
+    let buffer = render(&app)?;
+    let opens = |effects: Vec<Effect>| -> Vec<String> {
+        effects
+            .into_iter()
+            .filter_map(|effect| match effect {
+                Effect::OpenUrl(url) => Some(url),
+                _ => None,
+            })
+            .collect()
+    };
+    assert_eq!(
+        opens(app.update(key(KeyCode::Char('s')))),
+        [sponsor::REPOSITORY_URL]
+    );
+    assert_eq!(
+        opens(app.update(key(KeyCode::Char('d')))),
+        [sponsor::SPONSOR_URL]
+    );
+    let (x, y) = (0..buffer.area.height)
+        .find_map(|y| {
+            let line = row(&buffer, y);
+            let at = line.find(sponsor::shown_url())?;
+            Some((u16::try_from(line[..at].chars().count()).ok()?, y))
+        })
+        .ok_or("no address")?;
+    // The address from its first cell; the cell before it is no link.
+    assert!(opens(app.update(click(x - 1, y))).is_empty());
+    assert_eq!(opens(app.update(click(x, y))), [sponsor::SPONSOR_URL]);
+    assert_eq!(step(&app), Some(&Step::Connected));
+    assert!(!sponsor_notice_off(&app.update(key(KeyCode::Char('x')))));
+    assert_eq!(step(&app), Some(&Step::Connected));
+    // Esc closes without saving, also with "don't show this again" selected.
+    app.update(key(KeyCode::Down));
+    assert!(!sponsor_notice_off(&app.update(key(KeyCode::Esc))));
+    assert!(app.dialog.is_none());
+    // The next notice opens on "close", so enter alone keeps the notice on.
+    pair_and_connect(&mut app)?;
+    assert!(!sponsor_notice_off(&app.update(key(KeyCode::Enter))));
+    assert!(app.dialog.is_none());
+    pair_and_connect(&mut app)?;
+    app.update(key(KeyCode::Down));
+    assert!(sponsor_notice_off(&app.update(key(KeyCode::Enter))));
+    assert!(app.dialog.is_none());
+
+    // Turned off, a pairing closes as any connect does.
+    pair_and_connect(&mut app)?;
+    assert!(app.dialog.is_none(), "{:?}", app.dialog);
+
+    // The user config as the options page saves it: on again, then off
+    // because the relays are not the ones devlanes runs.
+    let saved = |source: &str| {
+        Msg::Settings(devlanes_tui::settings::Reply::Loaded {
+            path: "config.yaml".into(),
+            source: Ok(source.into()),
+            error: None,
+        })
+    };
+    app.update(saved("remote:\n  sponsor_notice: true\n"));
+    pair_and_connect(&mut app)?;
+    assert_eq!(step(&app), Some(&Step::Connected));
+    app.update(key(KeyCode::Enter));
+    app.update(saved(
+        "remote:\n  relays: ['https://relay.example.invalid']\n",
+    ));
+    pair_and_connect(&mut app)?;
+    assert!(app.dialog.is_none(), "{:?}", app.dialog);
+
+    let mut app = boxes_app(100, 30, json!([])).await;
+    new_ssh_box(&mut app);
+    type_text(&mut app, "hetzner");
+    let (generation, host) = opened(&app.update(key(KeyCode::Enter))).ok_or("not sent")?;
+    app.update(connect_event(
+        generation,
+        STATE_EVENT,
+        json!({"host": host, "state": "connected"}),
+    ));
+    assert!(app.dialog.is_none(), "{:?}", app.dialog);
+    assert!(app.sponsor_notice);
     Ok(())
 }
 

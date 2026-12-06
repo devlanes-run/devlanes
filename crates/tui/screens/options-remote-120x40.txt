@@ -13,7 +13,7 @@
 │   │   remote.relays                 https://rel…│ away and `devlanes daemon pair` gives no codes. Connecting     │   │
 │   │   remote.port_mapping                   true│ from this machine to a box still works. Clients already        │79m│
 │   │   remote.forget_throwaway_after           1h│ connected stay until they disconnect. An invalid value counts  │   │
-│   │                                             │ as false.                                                      │92m│
+│   │   remote.sponsor_notice                 true│ as false.                                                      │92m│
 │   │                                             │                                                                │   │
 │   │                                             │ default  true                                                  │105│
 │   │                                             │ example  true, false                                           │   │
@@ -55,7 +55,7 @@
 12: 0 darkgray, 4 bold yellow, 6 bold yellow, 38-49 dim, 50 darkgray, 115 bold yellow, 119 darkgray
 13: 0 darkgray, 4 bold yellow, 6 bold yellow, 46-49 dim, 50 darkgray, 115 bold yellow, 119 darkgray
 14: 0 darkgray, 4 bold yellow, 6 bold yellow, 48-49 dim, 50 darkgray, 115 bold yellow, 119 darkgray
-15: 0 darkgray, 4 bold yellow, 50 darkgray, 115 bold yellow, 119 darkgray
+15: 0 darkgray, 4 bold yellow, 6 bold yellow, 46-49 dim, 50 darkgray, 115 bold yellow, 119 darkgray
 16: 0 darkgray, 4 bold yellow, 50 darkgray, 115 bold yellow, 119 darkgray
 17: 0 darkgray, 4 bold yellow, 50 darkgray, 52-60 dim, 115 bold yellow, 119 darkgray
 18: 0 darkgray, 4 bold yellow, 50 darkgray, 52-60 dim, 115 bold yellow, 119 darkgray
