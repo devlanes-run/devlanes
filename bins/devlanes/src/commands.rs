@@ -610,6 +610,9 @@ async fn rpc_start(
     let mut watch_lines: std::collections::BTreeMap<String, String> =
         std::collections::BTreeMap::new();
     let dedup_watch = method == Method::Status && runtime.mode != devlanes_cli::OutputMode::Json;
+    // An attached `remote connect` printed the box's pairing with its first
+    // state; the result, which carries it too, does not print it again.
+    let mut paired_shown = false;
     let stream = async {
         loop {
             match client.next_frame().await.map_err(rpc_error)? {
@@ -623,6 +626,11 @@ async fn rpc_start(
                     tracing::trace!(event = %event.event, seq = event.seq, "event received");
                     progress.event(&event);
                     crate::terminal::title_event(&mut title, &event);
+                    if event.event == devlanes_proto::remote::STATE_EVENT
+                        && event.data.get("paired").is_some()
+                    {
+                        paired_shown = true;
+                    }
                     if dedup_watch && event.event == devlanes_proto::events::LANE_CHANGED {
                         let lane = event.data["lane"]["reference"]
                             .as_str()
@@ -700,8 +708,7 @@ async fn rpc_start(
                             }
                             // `remote ls BOX`: the daemon lists every box.
                             if method == Method::HostList
-                                && let Some(name) =
-                                    request.params.get("host").and_then(Value::as_str)
+                                && let Some(name) = cli.remote_ls_box()
                             {
                                 match devlanes_cli::box_of(&data, name) {
                                     Ok(item) => data = item,
@@ -711,6 +718,12 @@ async fn rpc_start(
                                         return Ok(rendered.exit_code);
                                     }
                                 }
+                            }
+                            if paired_shown
+                                && runtime.mode != devlanes_cli::OutputMode::Json
+                                && let Some(fields) = data.as_object_mut()
+                            {
+                                fields.remove("paired");
                             }
                             // The counterpart of the not-running answer's `false`.
                             if method == Method::DaemonStatus && data.is_object() {
