@@ -233,7 +233,8 @@ fn legend_lines(legend: &[(&'static str, Style, &'static str)], max: usize) -> V
 }
 
 /// One row of a dialog's choice list, cut to `width`: the marker and the
-/// selection background when `selected` (R9).
+/// selection background when `selected`, then a space before the label
+/// (R9).
 pub(super) fn choice_row(
     theme: &Theme,
     label: Vec<Span<'static>>,
@@ -245,7 +246,7 @@ pub(super) fn choice_row(
     } else {
         " "
     };
-    let mut spans = vec![Span::styled(marker, theme.focus())];
+    let mut spans = vec![Span::styled(marker, theme.focus()), Span::raw(" ")];
     spans.extend(label);
     let line = fit(spans, width);
     if selected {
@@ -480,7 +481,8 @@ pub fn render(app: &App, dialog: &Dialog, frame: &mut Frame, area: Rect) {
             body.push(Line::from(""));
             let check = if quit.remember { "[x]" } else { "[ ]" };
             body.push(Line::from(vec![
-                Span::raw(format!(" {check} remember this choice ")),
+                // Under the choices' labels.
+                Span::raw(format!("  {check} remember this choice ")),
                 Span::styled("(tui.on_quit)", theme.quiet()),
             ]));
             let tail = keys(

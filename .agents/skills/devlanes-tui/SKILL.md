@@ -34,7 +34,7 @@ The TUI has one look. A new dialog follows these rules; a change that breaks one
 
 - R5. A destructive confirm uses `y ACTION` and `n cancel` (`strict: true`). A light one uses `enter ACTION` and `esc cancel`.
 - R6. The key row is the last line: keys bold, labels dim, three spaces apart (`dialog::keys`). The sponsor notice's `star` and `donate` labels are the one exception (R3).
-- R9. A selected row has the `▌` marker (`Glyph::Marker`) and the selection background (`theme.selection()`).
+- R9. A selected row has the `▌` marker (`Glyph::Marker`) and the selection background (`theme.selection()`). A space follows the marker before the row's text, as `dialog::choice_row` draws it.
 - R10. Inside a selected row, a value becomes a reversed chip with `◂ ▸` only while it is being edited (`settings::editing_style`). A form row that holds one of a few values, such as Reach in the connect form, is edited whenever it has focus and changes with left and right.
 
 ## Top bar and states

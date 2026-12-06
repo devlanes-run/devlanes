@@ -584,6 +584,14 @@ fn scenes() -> Vec<Scene> {
             setup: |f| f.lane("acme@0"),
         },
         Scene {
+            name: "dialog-quit",
+            what: "q while lanes of the project run: close and keep them running, selected, or close and stop them, and whether to remember the choice",
+            setup: |f| {
+                f.lane("acme@0");
+                f.key(KeyCode::Char('q'));
+            },
+        },
+        Scene {
             name: "lane-starting",
             what: "a lane in the middle of its start: phases in the pane, ] to reach it",
             setup: |f| {
