@@ -162,7 +162,8 @@ fn misplaced(buffer: &Buffer, title: Option<&str>, shows: Option<&str>) -> Optio
 
 /// At 80 columns a long box name gives up its cells before a path is cut,
 /// so each path keeps the latency at its end: with the longest name a box
-/// can have, and with the 25 characters of a Mac's default name.
+/// can have, with the 25 characters of a Mac's default name, and with the
+/// longest name on a throwaway box, whose name is cut before its mark.
 #[test]
 fn long_box_names_leave_the_paths_whole_at_80_columns() -> Result<(), Box<dyn Error>> {
     let paths = [
@@ -170,14 +171,17 @@ fn long_box_names_leave_the_paths_whole_at_80_columns() -> Result<(), Box<dyn Er
         "relay · finding a direct path",
         "ping 12 ms",
     ];
-    for name in [
-        "acme-gpu-builder-eu-west-1-a-very-long-box-name-for-the-screens",
-        "arthurs-macbook-pro-local",
+    let longest = "acme-gpu-builder-eu-west-1-a-very-long-box-name-for-the-screens";
+    for (name, throwaway) in [
+        (longest, false),
+        ("arthurs-macbook-pro-local", false),
+        (longest, true),
     ] {
         let mut boxes = data::boxes_mixed();
         for item in boxes["items"].as_array_mut().into_iter().flatten() {
             if item["host"] == "studio" {
                 item["host"] = serde_json::json!(name);
+                item["ephemeral"] = serde_json::json!(throwaway);
             }
         }
         let mut app = scenes::scene_at("boxes-mixed", 80, 24).ok_or("no scene")?;
@@ -193,6 +197,11 @@ fn long_box_names_leave_the_paths_whole_at_80_columns() -> Result<(), Box<dyn Er
                 text.join("\n")
             );
         }
+        // `ci-7f3a (throwaway)` fits whole; only the long name is cut.
+        let marked = text
+            .iter()
+            .any(|row| row.contains("acme-") && row.contains("… (throwaway)"));
+        assert_eq!(marked, throwaway, "{name}:\n{}", text.join("\n"));
     }
     Ok(())
 }

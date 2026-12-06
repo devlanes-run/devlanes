@@ -990,10 +990,26 @@ fn divider(app: &App, host: &BoxHost, width: usize) -> Line<'static> {
 
 // ---- the boxes table --------------------------------------------------------
 
+/// What follows a throwaway box's name.
+const THROWAWAY: &str = " (throwaway)";
+
+/// `name` and its `mark` in `width` cells: a name too long is cut before
+/// the mark, so a throwaway box still says so. A width too narrow for the
+/// mark and a few characters of the name cuts the whole cell.
+fn name_cell(name: &str, mark: &str, width: usize) -> String {
+    let whole = format!("{name}{mark}");
+    let room = width.saturating_sub(text::width(mark));
+    if mark.is_empty() || text::width(&whole) <= width || room < 4 {
+        return whole;
+    }
+    format!("{}{mark}", clip(name, room))
+}
+
 /// One box's cells, each with its style.
 struct BoxRow {
     glyph: (&'static str, Tone),
-    name: String,
+    /// The name and what follows it, ` (throwaway)` or nothing.
+    name: (String, &'static str),
     /// Its `now` cell holds the counts of what it mirrors.
     connected: bool,
     via: String,
@@ -1045,7 +1061,11 @@ fn columns(rows: &[BoxRow], width: usize) -> Columns {
             .unwrap_or(0)
             .max(text::width(header))
     };
-    let name = most(&|row| text::width(&row.name), "box").min(NAME_MOST);
+    let name = most(
+        &|row| text::width(&row.name.0) + text::width(row.name.1),
+        "box",
+    )
+    .min(NAME_MOST);
     let via = most(&|row| text::width(&row.via), "via");
     let long = most(&|row| text::width(&row.state.0), "state");
     let short = most(&|row| text::width(&row.state.1), "state");
@@ -1185,7 +1205,10 @@ fn table(app: &App, now: Option<u64>, width: usize) -> (Line<'static>, Vec<Line<
                     Span::styled(format!("{glyph} "), theme.tone(tone)),
                 ],
                 [
-                    (row.name, Style::new().add_modifier(Modifier::BOLD)),
+                    (
+                        name_cell(&row.name.0, row.name.1, columns.name),
+                        Style::new().add_modifier(Modifier::BOLD),
+                    ),
                     (row.via, quiet),
                     (state, theme.tone(row.state.2)),
                     (row.path, Style::new()),
@@ -1208,14 +1231,10 @@ fn box_row(app: &App, host: &BoxHost, now: Option<u64>) -> BoxRow {
         _ => short.clone(),
     };
     // As `devlanes remote ls` marks it.
-    let name = if host.ephemeral {
-        format!("{} (throwaway)", clean(&host.host))
-    } else {
-        clean(&host.host)
-    };
+    let mark = if host.ephemeral { THROWAWAY } else { "" };
     BoxRow {
         glyph: (glyph, tone),
-        name,
+        name: (clean(&host.host), mark),
         connected: host.connected(),
         via: host.transport.as_deref().map(clean).unwrap_or_default(),
         state: (long, short, tone),
@@ -1811,11 +1830,12 @@ fn client_cells(app: &App, client: &Client, now: Option<u64>) -> [(String, Style
         .mirror()
         .map(|mirror| {
             let ports = if mirror.ports == 1 { "port" } else { "ports" };
-            let mut text = format!("mirrors {} of {} {ports}", mirror.bound, mirror.ports);
+            // Under the `mirror` header, the counts alone.
+            let mut text = format!("{} of {} {ports}", mirror.bound, mirror.ports);
             match mirror.skipped_lanes {
                 0 => {}
-                1 => text.push_str(", 1 lane skipped"),
-                n => text.push_str(&format!(", {n} lanes skipped")),
+                1 => text.push_str(" · 1 lane skipped"),
+                n => text.push_str(&format!(" · {n} lanes skipped")),
             }
             text
         })
@@ -1825,11 +1845,10 @@ fn client_cells(app: &App, client: &Client, now: Option<u64>) -> [(String, Style
     } else {
         quiet
     };
+    // Under the `version` header, the release alone.
     let (version, version_style) = match client.version().map(clean) {
-        Some(version) if version != app.version => {
-            (format!("devlanes {version}"), theme.tone(Tone::Attention))
-        }
-        Some(version) => (format!("devlanes {version}"), quiet),
+        Some(version) if version != app.version => (version, theme.tone(Tone::Attention)),
+        Some(version) => (version, quiet),
         None => (String::new(), quiet),
     };
     // `remote.clients` has no ping per connection, so only a path gives one.

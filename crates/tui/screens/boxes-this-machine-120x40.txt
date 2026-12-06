@@ -32,10 +32,10 @@
 │                                                                                                                      │
 └──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
 ┌ this machine ──────────────────────────────────────────────────────────────────────────────── 3 connected · 3 paired ┐
-│   machine        id               via  state              path                           version         pairing     │
-│▌● laptop         dl_cid_3f2a9c1e  p2p  connected for 25m  direct · local network · 2 ms  devlanes 1.0.0  paired      │
-│ ● phone-hotspot  dl_cid_0b9e44d1  p2p  connected for 25m  relay · finding a direct path  devlanes 1.0.0  paired      │
-│ ● desktop        dl_cid_7c41e0a9  ssh  connected for 25m                                 devlanes 1.0.0  paired      │
+│   machine        id               via  state              path                           version  pairing            │
+│▌● laptop         dl_cid_3f2a9c1e  p2p  connected for 25m  direct · local network · 2 ms  1.0.0    paired             │
+│ ● phone-hotspot  dl_cid_0b9e44d1  p2p  connected for 25m  relay · finding a direct path  1.0.0    paired             │
+│ ● desktop        dl_cid_7c41e0a9  ssh  connected for 25m                                 1.0.0    paired             │
 └──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
  x revoke   n new box   p pair   j k select   esc back                                            ? all keys   q quit
 
@@ -74,9 +74,9 @@
 31: 0 darkgray, 119 darkgray
 32: 0-119 darkgray
 33: 0 bold yellow, 1-14 bold, 15-94 bold yellow, 95 bold, 96-106 bold green, 107-117 bold dim, 118 bold, 119 bold yellow
-34: 0 bold yellow, 4-113 dim, 119 bold yellow
+34: 0 bold yellow, 4-106 dim, 119 bold yellow
 35: 0 bold yellow, 1 bold reversed, 2-3 reversed, 4-18 bold reversed, 19-118 reversed, 119 bold yellow
-36: 0 bold yellow, 2-3 green, 4-18 bold, 19-40 dim, 91-112 dim, 119 bold yellow
-37: 0 bold yellow, 2-3 green, 4-18 bold, 19-40 dim, 91-112 dim, 119 bold yellow
+36: 0 bold yellow, 2-3 green, 4-18 bold, 19-40 dim, 91-105 dim, 119 bold yellow
+37: 0 bold yellow, 2-3 green, 4-18 bold, 19-40 dim, 91-105 dim, 119 bold yellow
 38: 0-119 bold yellow
 39: 1 bold, 2-11 dim, 12 bold, 13-23 dim, 24 bold, 25-32 dim, 33-35 bold, 36-45 dim, 46-48 bold, 49-56 dim, 98 bold, 99-110 dim, 111 bold, 112-119 dim

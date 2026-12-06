@@ -159,7 +159,7 @@ async fn this_machine_lists_paired_and_connected_clients() -> TestResult {
         "2 connected · 2 paired",
         "desktop  dl_cid_7c41e0a9",
         "last seen 3d ago",
-        "laptop   dl_cid_3f2a9c1e  ssh  203.0.113.24  connected for 2h 14m  2 pairings  mirrors 5 of 6 ports, 1 lane skipped",
+        "laptop   dl_cid_3f2a9c1e  ssh  203.0.113.24  connected for 2h 14m  2 pairings  5 of 6 ports · 1 lane skipped",
         "tablet   dl_cid_e5d8a1c4  ssh  198.51.100.7  connected for 5m      not paired",
         "no boxes yet",
     ] {
@@ -221,7 +221,7 @@ async fn this_machine_at_58_columns_drops_the_pairing_and_the_id() -> TestResult
         "{text}"
     );
     assert!(text.contains("desktop       last seen 3d ago"), "{text}");
-    for gone in ["dl_cid_", "pairings", "not paired", "mirrors"] {
+    for gone in ["dl_cid_", "pairings", "not paired", "lane skipped"] {
         assert!(!text.contains(gone), "{gone:?} should be dropped:\n{text}");
     }
     Ok(())
