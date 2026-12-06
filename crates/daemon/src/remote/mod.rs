@@ -3333,7 +3333,7 @@ mod tests {
     #[test]
     fn a_p2p_box_that_needs_pairing_says_what_it_needs() {
         let transport_text = "the box no longer accepts this machine's pairing and needs a new \
-                              short code from `devlanes daemon pair --short` on the box";
+                              short pairing code from `devlanes daemon pair --short` on the box";
         let waiting = || LinkState::NeedsPairing {
             error: transport_text.into(),
             refused: false,

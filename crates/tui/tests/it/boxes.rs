@@ -388,6 +388,72 @@ async fn a_box_the_restore_could_not_reopen_shows_as_failed_with_its_error() -> 
     Ok(())
 }
 
+/// A box's row keeps the first sentence of its error, without backticks,
+/// in the words of this release and in those of an older box.
+#[tokio::test]
+async fn a_box_row_shows_the_first_sentence_of_its_error() -> TestResult {
+    let api = FakeApi::with_lanes(mixed_lanes());
+    let (mut app, _) = loaded(&api, 200, 30).await;
+    app.update(shifted('B'));
+    let unreachable = "the box is not reachable (timed out)";
+    let pairing = "the box no longer accepts this machine's pairing and needs a new short";
+    for (state, error, shown, cut) in [
+        (
+            "failed",
+            "the box is not reachable (timed out). Check that its devlanes daemon is running",
+            unreachable,
+            Some("Check"),
+        ),
+        (
+            "failed",
+            "the box is not reachable (timed out); check that its devlanes daemon is running",
+            &format!("{unreachable}; check that its devlanes daemon is running"),
+            None,
+        ),
+        (
+            "failed",
+            "the command for devbox exited with code 127: sh: devlanes: not found. Check that devlanes is installed on devbox",
+            "the command for devbox exited with code 127: sh: devlanes: not found",
+            Some("Check"),
+        ),
+        (
+            "failed",
+            "the command for devbox exited with exit status: 127: sh: devlanes: not found. Check that devlanes is installed on devbox",
+            "the command for devbox exited with exit status: 127: sh: devlanes: not found",
+            Some("Check"),
+        ),
+        (
+            "needs_pairing",
+            "the box no longer accepts this machine's pairing and needs a new short pairing code from `devlanes daemon pair --short` on the box",
+            &format!("{pairing} pairing code from devlanes daemon pair --short on the box"),
+            None,
+        ),
+        (
+            "needs_pairing",
+            "the box no longer accepts this machine's pairing and needs a new short code from `devlanes daemon pair --short` on the box",
+            &format!("{pairing} code from devlanes daemon pair --short on the box"),
+            None,
+        ),
+    ] {
+        app.update(Msg::Boxes(Ok(json!({"items": [{
+            "host": "devbox", "transport": "command", "address": "devbox",
+            "daemon_version": "devlanes 0.0.1", "last_connected_ms": null,
+            "state": state, "error": error,
+        }]}))));
+        let text = screen_text(&draw(&app)?);
+        let row = text
+            .lines()
+            .find(|line| line.contains("devbox  command"))
+            .ok_or("no row")?;
+        assert!(row.contains(shown), "{error}: {row}");
+        assert!(!row.contains('`'), "{error}: {row}");
+        if let Some(cut) = cut {
+            assert!(!row.contains(cut), "{error}: {row}");
+        }
+    }
+    Ok(())
+}
+
 #[tokio::test]
 async fn sections_and_containers_of_a_box_lane_show_their_details() -> TestResult {
     let mut app = with_boxes(100, 24).await;

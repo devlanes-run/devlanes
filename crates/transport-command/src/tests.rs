@@ -87,6 +87,37 @@ fn a_missing_program_on_the_box_is_permanent_only_at_first() {
     assert!(!later.is_permanent());
 }
 
+/// The error says how the command ended in words: its code, a Windows
+/// status in hex, or the signal that killed it on Unix.
+#[test]
+fn a_failed_command_says_how_it_ended() {
+    let said = |status: ExitStatus| {
+        exited(
+            "acme",
+            "the command for acme",
+            &Exit {
+                status: Ok(status),
+                stderr: String::new(),
+            },
+            b"",
+        )
+    };
+    assert_eq!(said(status(1)), "the command for acme exited with code 1");
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::ExitStatusExt as _;
+        assert_eq!(
+            said(ExitStatus::from_raw(9)),
+            "the command for acme was killed by signal 9"
+        );
+    }
+    #[cfg(windows)]
+    assert_eq!(
+        said(status(0xc000_013a_u32.cast_signed())),
+        "the command for acme exited with code 0xc000013a"
+    );
+}
+
 /// Another protocol stops the link at any time; silence only before the
 /// first connection; a pipe that ends retries.
 #[test]

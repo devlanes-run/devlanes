@@ -409,7 +409,7 @@ fn run_fix(error: &str, fix: &str) -> String {
 fn attention(item: &Value, ports: bool, cx: &Ctx<'_>) -> Vec<String> {
     let name = text(item, "host");
     let mut lines = Vec::new();
-    let error = text(item, "error");
+    let error = bare(&text(item, "error"));
     if !error.is_empty() && text(item, "state") != "connected" {
         let mut line = sentence(&error_line(&name, &error));
         line.push_str(&run_fix(&error, &text(item, "fix")));
@@ -433,7 +433,7 @@ fn attention(item: &Value, ports: bool, cx: &Ctx<'_>) -> Vec<String> {
     for warning in list(item, "warnings") {
         let warning = display_value(warning);
         if !counted.contains(&warning) {
-            lines.push(cx.warning(&sentence(&format!("{name}: {warning}"))));
+            lines.push(cx.warning(&sentence(&format!("{name}: {}", bare(&warning)))));
         }
     }
     if ports {
@@ -499,6 +499,13 @@ fn attention(item: &Value, ports: bool, cx: &Ctx<'_>) -> Vec<String> {
         lines.push(cx.warning(&line));
     }
     lines
+}
+
+/// A daemon's text without the backticks it puts around commands, so a
+/// line that ends in a command of its own (` Run devlanes ...`) prints both
+/// the same way, as the TUI does.
+fn bare(text: &str) -> String {
+    text.replace('`', "")
 }
 
 /// `text` ending in a full stop.
@@ -848,11 +855,15 @@ pub(super) fn state_event(event: &Event, cx: &Ctx<'_>) -> Option<String> {
         phrase.push_str(&format!(" in {}", super::duration(ms)));
     }
     let mut line = cx.state_text(color, &phrase);
-    let error = text(data, "error");
+    let error = bare(&text(data, "error"));
     if !error.is_empty() {
         let shown = match about_the_box(&name, &error) {
             Some(rest) => format!("The box {rest}"),
-            None => error.clone(),
+            // `the command for NAME ...` starts a sentence here.
+            None => match error.strip_prefix("the ") {
+                Some(rest) => format!("The {rest}"),
+                None => error.clone(),
+            },
         };
         line.push_str(&format!(". {}", sentence(&shown)));
         line.push_str(&run_fix(&error, &text(data, "fix")));
