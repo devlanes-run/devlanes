@@ -14,16 +14,23 @@ workspace = true
 async-trait.workspace = true
 devlanes-transport = { path = "../transport" }
 futures-util.workspace = true
-# Default features: ring for TLS, the port mapper, metrics and the faster macOS
-# datapath. `unstable-net-report` is the only way to read the net report for
+# iroh's default features with aws-lc-rs for TLS instead of ring, so connections
+# can use the post-quantum key exchange: the port mapper, metrics and the faster
+# macOS datapath. `unstable-net-report` is the only way to read the net report for
 # `devlanes doctor`; it is outside iroh's semver promise, which the exact pin
 # in the workspace covers.
-iroh = { workspace = true, features = ["unstable-net-report"] }
+iroh = { workspace = true, features = [
+    "fast-apple-datapath",
+    "metrics",
+    "portmapper",
+    "tls-aws-lc-rs",
+    "unstable-net-report",
+] }
 # `devlanes doctor --p2p` asks every relay which IPv4 address and port it sees
 # (QUIC address discovery), which iroh's own report does not do on a network with
-# IPv4 and IPv6. `ring` gives noq's default endpoint keys, as rustls uses ring here.
+# IPv4 and IPv6. `aws-lc-rs` gives noq's default endpoint keys, as rustls uses it here.
 iroh-relay.workspace = true
-noq = { workspace = true, features = ["runtime-tokio", "rustls", "ring"] }
+noq = { workspace = true, features = ["runtime-tokio", "rustls", "aws-lc-rs"] }
 # Asks the router whether it offers a port mapping, which iroh does not report.
 portmapper.workspace = true
 # The crypto provider handed to iroh explicitly, as crates/pki and crates/proxy do,
@@ -41,5 +48,5 @@ devlanes-sys-windows = { path = "../sys-windows" }
 devlanes-transport = { path = "../transport", features = ["test-support"] }
 # A relay on loopback over plain HTTP, so no test reaches a public relay, and
 # relays with address discovery on loopback and test certificates for the port check.
-iroh-relay = { workspace = true, features = ["server", "tls-ring", "test-utils"] }
+iroh-relay = { workspace = true, features = ["server", "tls-aws-lc-rs", "test-utils"] }
 tempfile.workspace = true
