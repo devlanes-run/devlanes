@@ -14,9 +14,9 @@
 │                                                                              │
 │                                                                              │
 │                                                                              │
-│                                                                              │
 └──────────────────────────────────────────────────────────────────────────────┘
 ┌ this machine ──────────────────────────────────────── 3 connected · 3 paired ┐
+│   machine        via  state              path                                │
 │▌● laptop         p2p  connected for 25m  direct · local network · 2 ms       │
 │ ● phone-hotspot  p2p  connected for 25m  relay · finding a direct path       │
 │ ● desktop        ssh  connected for 25m                                      │
@@ -30,7 +30,7 @@
 3: 0 darkgray, 2-3 green, 4-28 bold, 31-33 dim, 36-44 green, 79 darkgray
 4: 0 darkgray, 79 darkgray
 5: 0 darkgray, 2-4 darkgray, 5-29 bold, 30-52 dim, 53-77 darkgray, 79 darkgray
-6: 0 darkgray, 2-11 dim, 79 darkgray
+6: 0 darkgray, 2-11 dim, 12-53 green, 79 darkgray
 7: 0 darkgray, 2-11 dim, 79 darkgray
 8: 0 darkgray, 2-11 dim, 79 darkgray
 9: 0 darkgray, 2-11 dim, 79 darkgray
@@ -40,9 +40,9 @@
 13: 0 darkgray, 79 darkgray
 14: 0 darkgray, 79 darkgray
 15: 0 darkgray, 79 darkgray
-16: 0 darkgray, 79 darkgray
-17: 0-79 darkgray
-18: 0 bold yellow, 1-14 bold, 15-54 bold yellow, 55 bold, 56-66 bold green, 67-77 bold dim, 78 bold, 79 bold yellow
+16: 0-79 darkgray
+17: 0 bold yellow, 1-14 bold, 15-54 bold yellow, 55 bold, 56-66 bold green, 67-77 bold dim, 78 bold, 79 bold yellow
+18: 0 bold yellow, 4-46 dim, 79 bold yellow
 19: 0 bold yellow, 1 bold reversed, 2-3 reversed, 4-18 bold reversed, 19-78 reversed, 79 bold yellow
 20: 0 bold yellow, 2-3 green, 4-18 bold, 19-23 dim, 79 bold yellow
 21: 0 bold yellow, 2-3 green, 4-18 bold, 19-23 dim, 79 bold yellow

@@ -1,10 +1,10 @@
  devlanes  1 acme   2 billing   3 shop   starting feat…  M  D  Boxes · 4 issues
 ┌ boxes ───────────────────────────────────────────────────── 1 of 4 connected ┐
-│   box      via      state                 now                                │
-│ ● hetzner  ssh      connected for 2h 14m  1 lane · 4 of 5 ports · 3 hostnames│
-│ ⠋ devbox   command  reconnecting          next try in 8s                     │
-│ ! gpu      ssh      needs sign-in         ssh to gpu failed (255): Permissio…│
-│ ✕ studio   p2p      failed                box studio has not been reachable …│
+│   box      via      state          now                                       │
+│ ● hetzner  ssh      connected      1 lane · 4 of 5 ports · 3 hostnames       │
+│ ⠋ devbox   command  reconnecting   next try in 8s                            │
+│ ! gpu      ssh      needs sign-in  ssh to gpu failed (255): Permission deni… │
+│ ✕ studio   p2p      failed         box studio has not been reachable for 24… │
 │                                                                              │
 │ ── studi┌ revoke ─────────────────────────────────────────────────┐───────── │
 │ state   │ Revoke laptop (dl_cid_3f2a9c1e)?                        │          │
@@ -14,9 +14,9 @@
 │ fix     │                                                         │          │
 │         │ y revoke   n cancel                                     │          │
 │         └─────────────────────────────────────────────────────────┘          │
-│                                                                              │
 └──────────────────────────────────────────────────────────────────────────────┘
 ┌ this machine ──────────────────────────────────────── 1 connected · 3 paired ┐
+│   machine    id               via  state                 pairing             │
 │▌● laptop     dl_cid_3f2a9c1e  ssh  connected for 2h 14m  2 pairings          │
 │ · ci-runner  dl_cid_0b9e44d1       last seen 1h ago      paired              │
 │ · desktop    dl_cid_7c41e0a9       last seen 3d ago      paired              │
@@ -26,11 +26,11 @@
 --- styles (row: columns style) ---
 0: 1-2 bold color220, 3 bold color221, 4-5 bold color214, 6 bold color215, 7-8 bold color208, 11-12 dim, 13-16 red, 20-21 dim, 22-28 yellow, 32-33 dim, 34-37 green, 57 bold, 60 bold, 63 bold underlined, 64-67 bold underlined yellow, 68-78 red
 1: 0 darkgray, 1-7 bold, 8-60 darkgray, 61-78 dim, 79 darkgray
-2: 0 darkgray, 4-10 dim, 13-19 dim, 22-41 dim, 44-46 dim, 79 darkgray
-3: 0 darkgray, 2-3 green, 4-10 bold, 13-19 dim, 22-41 green, 79 darkgray
-4: 0 darkgray, 4-10 bold, 13-19 dim, 44-57 yellow, 79 darkgray
-5: 0 darkgray, 2-3 yellow, 4-10 bold, 13-19 dim, 22-41 yellow, 44-78 yellow, 79 darkgray
-6: 0 darkgray, 2-3 red, 4-10 bold, 13-19 dim, 22-41 red, 44-78 red, 79 darkgray
+2: 0 darkgray, 4-10 dim, 13-19 dim, 22-34 dim, 37-39 dim, 79 darkgray
+3: 0 darkgray, 2-3 green, 4-10 bold, 13-19 dim, 22-34 green, 79 darkgray
+4: 0 darkgray, 4-10 bold, 13-19 dim, 37-50 yellow, 79 darkgray
+5: 0 darkgray, 2-3 yellow, 4-10 bold, 13-19 dim, 22-34 yellow, 37-77 yellow, 79 darkgray
+6: 0 darkgray, 2-3 red, 4-10 bold, 13-19 dim, 22-34 red, 37-77 red, 79 darkgray
 7: 0 darkgray, 79 darkgray
 8: 0 darkgray, 2-4 darkgray, 5-9 bold, 10-68 bold yellow, 69-77 darkgray, 79 darkgray
 9: 0 darkgray, 2-9 dim, 10 bold yellow, 12-43 bold, 68 bold yellow, 79 darkgray
@@ -40,9 +40,9 @@
 13: 0 darkgray, 2-9 dim, 10 bold yellow, 68 bold yellow, 79 darkgray
 14: 0 darkgray, 10 bold yellow, 12 bold, 13-19 dim, 23 bold, 24-30 dim, 68 bold yellow, 79 darkgray
 15: 0 darkgray, 10-68 bold yellow, 79 darkgray
-16: 0 darkgray, 79 darkgray
-17: 0-79 darkgray
-18: 0 bold yellow, 1-14 bold, 15-54 bold yellow, 55 bold, 56-66 bold green, 67-77 bold dim, 78 bold, 79 bold yellow
+16: 0-79 darkgray
+17: 0 bold yellow, 1-14 bold, 15-54 bold yellow, 55 bold, 56-66 bold green, 67-77 bold dim, 78 bold, 79 bold yellow
+18: 0 bold yellow, 4-65 dim, 79 bold yellow
 19: 0 bold yellow, 1 bold reversed, 2-3 reversed, 4-14 bold reversed, 15-78 reversed, 79 bold yellow
 20: 0 bold yellow, 2-3 dim, 4-14 bold, 15-64 dim, 79 bold yellow
 21: 0 bold yellow, 2-3 dim, 4-14 bold, 15-64 dim, 79 bold yellow

@@ -7,7 +7,7 @@
 │▌✕ studio   p2p      failed                box studio has not been reachable for 24 hours, so devlanes stopped trying                                                                                 │
 │                                                                                                                                                                                                      │
 │ ── studio · p2p ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
-│ state     failed, so nothing is mirrored                                                                                                                                                             │
+│ state     failed                                                                                                                                                                                     │
 │ error     box studio has not been reachable for 24 hours, so devlanes stopped trying. Run devlanes remote connect studio once it is back.                                                            │
 │ fix       enter connects again, or n pairs with a new pairing code                                                                                                                                   │
 │                                                                                                                                                                                                      │
@@ -69,7 +69,7 @@
 6: 0 bold yellow, 1 bold reversed, 2-3 reversed, 4-10 bold reversed, 11-198 reversed, 199 bold yellow
 7: 0 bold yellow, 199 bold yellow
 8: 0 bold yellow, 2-4 darkgray, 5-10 bold, 11-16 dim, 17-197 darkgray, 199 bold yellow
-9: 0 bold yellow, 2-11 dim, 12-41 red, 199 bold yellow
+9: 0 bold yellow, 2-11 dim, 12-17 red, 199 bold yellow
 10: 0 bold yellow, 2-11 dim, 12-138 red, 199 bold yellow
 11: 0 bold yellow, 2-11 dim, 12-67 bold, 199 bold yellow
 12: 0 bold yellow, 199 bold yellow

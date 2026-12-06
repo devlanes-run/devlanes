@@ -805,7 +805,10 @@ pub(super) fn render(app: &App, frame: &mut Frame, area: Rect) {
     let clients = clients_content(app, usize::from(area.width.saturating_sub(2)));
     // This machine takes what it needs, up to half of the page; the boxes
     // get the rest.
-    let needs = (clients.note.len() + clients.rows.len().max(clients.empty.len())).max(1);
+    let needs = (clients.note.len()
+        + usize::from(clients.header.is_some())
+        + clients.rows.len().max(clients.empty.len()))
+    .max(1);
     let bottom = u16::try_from(needs + 2)
         .unwrap_or(u16::MAX)
         .min((area.height / 2).max(4))
@@ -855,7 +858,8 @@ fn render_hosts(app: &App, frame: &mut Frame, area: Rect) {
     let focused = app.boxes.part == BoxPart::Hosts;
     let selected = app.boxes.host.min(hosts.len() - 1);
     let now = daemon_now(app);
-    let (header, mut rows) = table(app, now, width);
+    // One cell before the right border, as the detail keeps.
+    let (header, mut rows) = table(app, now, width.saturating_sub(1).max(1));
     if focused {
         let marker = Span::styled(theme.glyph(Glyph::Marker), theme.focus());
         if let Some(row) = rows.get_mut(selected) {
@@ -990,6 +994,8 @@ fn divider(app: &App, host: &BoxHost, width: usize) -> Line<'static> {
 struct BoxRow {
     glyph: (&'static str, Tone),
     name: String,
+    /// Its `now` cell holds the counts of what it mirrors.
+    connected: bool,
     via: String,
     /// The state with its time, `connected for 2h 14m`, and without it.
     state: (String, String, Tone),
@@ -1015,20 +1021,22 @@ const LEAD: usize = 3;
 const GAP: usize = 2;
 /// The `now` column shows when it gets this many cells, or all it needs.
 const NOW_LEAST: usize = 20;
-/// The path keeps this many cells before the name and state give up theirs.
+/// The path keeps this many cells before `via` drops.
 const PATH_LEAST: usize = 14;
-/// The narrowest a name gets before the state drops its time.
+/// The narrowest a name gets to leave the path whole.
 const NAME_LEAST: usize = 12;
 /// The widest a name gets: the 63 characters a box can have would take the
 /// row.
 const NAME_MOST: usize = 32;
 
-/// The table's columns in `width` cells. At their natural widths, `now`
-/// shows when it gets [`NOW_LEAST`] cells, cut with `…`. Without it, the
-/// path is last and takes the rest of the row: the state drops its time
-/// when the whole path would not fit, and the path is cut with `…`. When
-/// the path would get fewer than [`PATH_LEAST`] cells, the name is cut to
-/// [`NAME_LEAST`], then `via` drops, and last the path drops.
+/// The table's columns in `width` cells. With the other columns at their
+/// natural widths, `now` shows when the counts of every connected box fit
+/// whole in it, and it gets [`NOW_LEAST`] cells at least; a reason or a
+/// countdown longer than that is cut with `…`. When it fits only once the
+/// state drops its time, the state does. Without it, the path is last. When the whole path does not fit, the state drops its time, then
+/// the name gives up the cells the path lacks, down to [`NAME_LEAST`].
+/// Only then is the path cut with `…`, to [`PATH_LEAST`] cells at least,
+/// then `via` drops, and last the path drops.
 fn columns(rows: &[BoxRow], width: usize) -> Columns {
     let most = |cell: &dyn Fn(&BoxRow) -> usize, header: &str| {
         rows.iter()
@@ -1059,39 +1067,50 @@ fn columns(rows: &[BoxRow], width: usize) -> Columns {
             + columns.state
             + columns.path.map_or(0, |path| path + GAP)
     };
-    let rest = width.saturating_sub(used(&columns) + GAP);
-    if rest >= now.min(NOW_LEAST) {
-        columns.now = Some(now.min(rest));
-        return columns;
+    // The detail has the counts too, so a cut count drops the column. The
+    // state's time, which the detail has as well, goes first to keep it.
+    let counts = rows
+        .iter()
+        .filter(|row| row.connected)
+        .map(|row| text::width(&row.now.0))
+        .max()
+        .unwrap_or(0);
+    for long_state in [true, false] {
+        let mut tried = Columns {
+            long_state,
+            state: if long_state { long } else { short },
+            ..columns
+        };
+        let rest = width.saturating_sub(used(&tried) + GAP);
+        if rest >= counts.max(now.min(NOW_LEAST)) {
+            tried.now = Some(now.min(rest));
+            return tried;
+        }
     }
     // The path is last now and takes what is left.
     let before = |columns: &Columns| {
         LEAD + columns.name + columns.via.map_or(0, |via| via + GAP) + GAP + columns.state
     };
-    // The state's time, which the detail repeats, goes before the path is
-    // cut.
-    if any_path && before(&columns) + GAP + path > width {
+    let whole = if any_path { GAP + path } else { 0 };
+    // The state's time, which the detail repeats, goes first.
+    if before(&columns) + whole > width {
         columns.long_state = false;
         columns.state = short;
     }
+    // Then a long name gives up what the path lacks, so the latency at its
+    // end stays.
+    let lacks = (before(&columns) + whole).saturating_sub(width);
+    columns.name = columns
+        .name
+        .saturating_sub(lacks)
+        .max(columns.name.min(NAME_LEAST));
     let least = if any_path {
         GAP + path.min(PATH_LEAST)
     } else {
         0
     };
-    let steps: [fn(&mut Columns, usize); 3] = [
-        |columns, short| {
-            columns.long_state = false;
-            columns.state = short;
-        },
-        |columns, _| columns.name = columns.name.min(NAME_LEAST),
-        |columns, _| columns.via = None,
-    ];
-    for step in steps {
-        if before(&columns) + least <= width {
-            break;
-        }
-        step(&mut columns, short);
+    if before(&columns) + least > width {
+        columns.via = None;
     }
     let room = width.saturating_sub(before(&columns) + GAP);
     columns.path = (any_path && room >= path.min(6)).then_some(path.min(room));
@@ -1188,9 +1207,16 @@ fn box_row(app: &App, host: &BoxHost, now: Option<u64>) -> BoxRow {
         }
         _ => short.clone(),
     };
+    // As `devlanes remote ls` marks it.
+    let name = if host.ephemeral {
+        format!("{} (throwaway)", clean(&host.host))
+    } else {
+        clean(&host.host)
+    };
     BoxRow {
         glyph: (glyph, tone),
-        name: clean(&host.host),
+        name,
+        connected: host.connected(),
         via: host.transport.as_deref().map(clean).unwrap_or_default(),
         state: (long, short, tone),
         path: path_column(host),
@@ -1213,14 +1239,10 @@ fn state_word(host: &BoxHost) -> String {
     }
 }
 
-/// The column whose meaning follows the kind: `throwaway` for a throwaway
-/// box, the SSH name when it is not the box's name, then how the
-/// connection runs ([`path_words`]).
+/// The column whose meaning follows the kind: the SSH name when it is not
+/// the box's name, then how the connection runs ([`path_words`]).
 fn path_column(host: &BoxHost) -> String {
     let mut parts = Vec::new();
-    if host.ephemeral {
-        parts.push("throwaway".to_owned());
-    }
     if host.transport.as_deref() == Some("ssh")
         && let Some(address) = host.address.as_deref().filter(|a| *a != host.host)
     {
@@ -1424,10 +1446,7 @@ fn now_cell(app: &App, host: &BoxHost, now: Option<u64>) -> (String, Style) {
     });
     match host.state.as_str() {
         "connected" => (counts(host).unwrap_or_else(|| "–".to_owned()), Style::new()),
-        "reconnecting" => (
-            crate::connect::next_try(host.retry_in_ms, app.boxes.age),
-            theme.tone(Tone::Attention),
-        ),
+        "reconnecting" => (next_try(app, host), theme.tone(Tone::Attention)),
         "connecting" => (counts(host).unwrap_or_default(), quiet),
         "needs_auth" | "needs_pairing" => (
             error.unwrap_or_else(|| counts(host).unwrap_or_default()),
@@ -1442,6 +1461,18 @@ fn now_cell(app: &App, host: &BoxHost, now: Option<u64>) -> (String, Style) {
             };
             (last, quiet)
         }
+    }
+}
+
+/// `next try in 1m 40s`, or `trying again now` once the wait is over: the
+/// wait of a box that reconnects, counted down since `host.list` answered.
+fn next_try(app: &App, host: &BoxHost) -> String {
+    let left = host
+        .retry_in_ms
+        .map(|ms| ms.saturating_sub(app.boxes.age * 1000));
+    match left {
+        Some(ms) if ms > 0 => format!("next try in {}", crate::connect::countdown(ms)),
+        _ => "trying again now".into(),
     }
 }
 
@@ -1489,6 +1520,8 @@ fn empty_lines(theme: &Theme, width: usize) -> Vec<Line<'static>> {
 /// what to do while there is none.
 struct ClientLines {
     note: Vec<Line<'static>>,
+    /// The column names over the rows, while there are rows.
+    header: Option<Line<'static>>,
     rows: Vec<Line<'static>>,
     /// Shown instead of rows while no client is listed.
     empty: Vec<Line<'static>>,
@@ -1511,6 +1544,7 @@ fn clients_content(app: &App, width: usize) -> ClientLines {
     let off = list.and_then(|list| list.allow_connections) == Some(false);
     let mut lines = ClientLines {
         note: Vec::new(),
+        header: None,
         rows: Vec::new(),
         empty: Vec::new(),
         counts: Vec::new(),
@@ -1532,7 +1566,8 @@ fn clients_content(app: &App, width: usize) -> ClientLines {
     }
     match list {
         Some(list) if !list.items.is_empty() => {
-            let (rows, counts) = clients_rows(app, list, width);
+            let (header, rows, counts) = clients_rows(app, list, width);
+            lines.header = Some(header);
             lines.rows = rows;
             lines.counts = counts;
         }
@@ -1565,7 +1600,13 @@ fn render_clients(app: &App, frame: &mut Frame, area: Rect, content: ClientLines
     let notes = u16::try_from(content.note.len())
         .unwrap_or(u16::MAX)
         .min(inner.height);
-    let rows = Rect::new(inner.x, inner.y + notes, inner.width, inner.height - notes);
+    let mut rows = Rect::new(inner.x, inner.y + notes, inner.width, inner.height - notes);
+    // The header goes first when there is no room for it and a row.
+    let header = content.header.filter(|_| rows.height >= 2);
+    let header_at = Rect::new(rows.x, rows.y, rows.width, 1);
+    if header.is_some() {
+        rows = Rect::new(rows.x, rows.y + 1, rows.width, rows.height - 1);
+    }
     let room = usize::from(rows.height);
     let count = content.rows.len();
     let selected = app.boxes.clients.selected.min(count.saturating_sub(1));
@@ -1597,6 +1638,9 @@ fn render_clients(app: &App, frame: &mut Frame, area: Rect, content: ClientLines
         Paragraph::new(content.note),
         Rect::new(inner.x, inner.y, inner.width, notes),
     );
+    if let Some(header) = header {
+        frame.render_widget(Paragraph::new(header), header_at);
+    }
     let shown: Vec<Line> = if count == 0 {
         content.empty
     } else {
@@ -1627,12 +1671,13 @@ fn render_clients(app: &App, frame: &mut Frame, area: Rect, content: ClientLines
 
 /// `● laptop  dl_cid_3f2a9c1e  p2p  192.168.0.20  connected for 2h 14m
 /// direct · local network · 3 ms  2 pairings  mirrors 5 of 6 ports`: one
-/// aligned row per client in `width` cells, and the counts for the title.
+/// aligned row per client in `width` cells under a header row, and the
+/// counts for the title.
 fn clients_rows(
     app: &App,
     list: &crate::clients::Clients,
     width: usize,
-) -> (Vec<Line<'static>>, Vec<Span<'static>>) {
+) -> (Line<'static>, Vec<Line<'static>>, Vec<Span<'static>>) {
     let theme = &app.theme;
     let quiet = theme.quiet();
     let mut counts = Vec::new();
@@ -1657,6 +1702,13 @@ fn clients_rows(
         .iter()
         .map(|client| client_cells(app, client, now))
         .collect();
+    const HEADERS: [&str; 9] = [
+        "machine", "id", "via", "address", "state", "path", "version", "pairing", "mirror",
+    ];
+    // A column nobody has a value for is left out, header and all.
+    let filled: Vec<bool> = (0..9)
+        .map(|column| cells.iter().any(|row| !row[column].0.is_empty()))
+        .collect();
     let widths: Vec<usize> = (0..9)
         .map(|column| {
             cells
@@ -1664,12 +1716,14 @@ fn clients_rows(
                 .map(|row| text::width(&row[column].0))
                 .max()
                 .unwrap_or(0)
+                .max(text::width(HEADERS[column]))
         })
         .collect();
-    // A blank column and the glyph take three cells, and two spaces follow
-    // every cell but the last: 3 + the cells + 2 per cell - 2.
-    let total = |keep: &[usize]| 1 + keep.iter().map(|c| widths[*c] + 2).sum::<usize>();
-    let mut keep: Vec<usize> = (0..9).filter(|c| widths[*c] > 0).collect();
+    // A blank column and the glyph take three cells, two spaces follow
+    // every cell but the last, and one cell stays before the border:
+    // 3 + the cells + 2 per cell - 2 + 1.
+    let total = |keep: &[usize]| 2 + keep.iter().map(|c| widths[*c] + 2).sum::<usize>();
+    let mut keep: Vec<usize> = (0..9).filter(|c| filled[*c]).collect();
     // A narrow box drops the address, whose kind the path names, then
     // the mirror, version, pairing, id and how it connects. The path stays.
     for drop in [3, 8, 6, 7, 1, 2] {
@@ -1678,6 +1732,24 @@ fn clients_rows(
         }
         keep.retain(|c| *c != drop);
     }
+    let width = width.saturating_sub(1).max(1);
+    let line = |mut spans: Vec<Span<'static>>, row: &[(String, Style)]| {
+        for (place, column) in keep.iter().enumerate() {
+            let (cell, style) = &row[*column];
+            // The last cell needs no padding.
+            let shown = if place + 1 == keep.len() {
+                cell.clone()
+            } else {
+                format!("{cell:<pad$}  ", pad = widths[*column])
+            };
+            spans.push(Span::styled(shown, *style));
+        }
+        fit(spans, width)
+    };
+    let header = line(
+        vec![Span::raw("   ")],
+        &HEADERS.map(|word| (word.to_owned(), quiet)),
+    );
     let rows = list
         .items
         .iter()
@@ -1688,24 +1760,16 @@ fn clients_rows(
             } else {
                 (theme.glyph(Glyph::Stopped), Tone::Quiet)
             };
-            let mut spans = vec![
-                Span::raw(" "),
-                Span::styled(format!("{glyph} "), theme.tone(tone)),
-            ];
-            for (place, column) in keep.iter().enumerate() {
-                let (cell, style) = &row[*column];
-                // The last cell needs no padding.
-                let shown = if place + 1 == keep.len() {
-                    cell.clone()
-                } else {
-                    format!("{cell:<pad$}  ", pad = widths[*column])
-                };
-                spans.push(Span::styled(shown, *style));
-            }
-            fit(spans, width)
+            line(
+                vec![
+                    Span::raw(" "),
+                    Span::styled(format!("{glyph} "), theme.tone(tone)),
+                ],
+                row,
+            )
         })
         .collect();
-    (rows, counts)
+    (header, rows, counts)
 }
 
 /// One client's cells, each with its style: name, short id, how it
@@ -1787,15 +1851,17 @@ fn client_cells(app: &App, client: &Client, now: Option<u64>) -> [(String, Style
     ]
 }
 
-/// `40s`, `5m`, `2h 14m` or `3d 2h` for `elapsed` milliseconds: whole
-/// minutes under an hour, as `devlanes daemon clients` counts them.
+/// `40s`, `5m`, `1h`, `2h 14m`, `3d` or `3d 2h` for `elapsed` milliseconds:
+/// whole minutes under an hour, as `devlanes daemon clients` counts them.
 fn connected_for(elapsed: u64) -> String {
     let seconds = elapsed / 1000;
     let (days, hours, minutes) = (seconds / 86_400, seconds / 3600 % 24, seconds / 60 % 60);
     match (days, hours, minutes) {
         (0, 0, 0) => format!("{seconds}s"),
         (0, 0, m) => format!("{m}m"),
+        (0, h, 0) => format!("{h}h"),
         (0, h, m) => format!("{h}h {m}m"),
+        (d, 0, _) => format!("{d}d"),
         (d, h, _) => format!("{d}d {h}h"),
     }
 }
@@ -1845,59 +1911,34 @@ fn detail_lines(
 ) -> (Vec<Line<'static>>, Vec<std::ops::Range<usize>>) {
     let theme = &app.theme;
     let plain = Style::new();
-    let quiet = theme.quiet();
     let name = clean(&host.host);
     let mut lines = Vec::new();
     let fact = |label: &str, value: &str, style: Style| field(theme, label, value, width, style);
     let elapsed = |ms: u64| now.map(|now| now.saturating_sub(ms));
-    let state = match host.state.as_str() {
-        "connected" => {
-            let text = match host.connected_since_ms {
-                Some(ms) => match elapsed(ms) {
-                    Some(elapsed) => format!(
-                        "connected for {} (since {})",
-                        connected_for(elapsed),
-                        when(app, ms)
-                    ),
-                    None => format!("connected since {}", when(app, ms)),
-                },
-                None => "connected".to_owned(),
-            };
-            (text, plain)
-        }
-        "connecting" => (state_word(host), theme.tone(Tone::Busy)),
-        "reconnecting" => (
-            format!(
-                "reconnecting ({})",
-                crate::connect::next_try(host.retry_in_ms, app.boxes.age)
+    // The table's word for the state, with the time the daemon gives.
+    let word = state_word(host);
+    let state = match (
+        host.state.as_str(),
+        host.connected_since_ms,
+        host.last_connected_ms,
+    ) {
+        ("connected", Some(ms), _) => match elapsed(ms) {
+            Some(elapsed) => format!(
+                "{word} for {} (since {})",
+                connected_for(elapsed),
+                when(app, ms)
             ),
-            theme.tone(Tone::Attention),
-        ),
-        "needs_auth" => (
-            "waiting for you to sign in again, with ports and hostnames kept".to_owned(),
-            theme.tone(Tone::Attention),
-        ),
-        "needs_pairing" if host.is_p2p() => (
-            "waiting for a new pairing code, with ports and hostnames kept".to_owned(),
-            theme.tone(Tone::Attention),
-        ),
-        "needs_pairing" => (
-            "waiting for a new short pairing code, with ports and hostnames kept".to_owned(),
-            theme.tone(Tone::Attention),
-        ),
-        "failed" => (
-            "failed, so nothing is mirrored".to_owned(),
-            theme.tone(Tone::Failure),
-        ),
-        _ => {
-            let text = match host.last_connected_ms {
-                Some(ms) => format!("disconnected since {}", when(app, ms)),
-                None => "disconnected".to_owned(),
-            };
-            (text, quiet)
-        }
+            None => format!("{word} since {}", when(app, ms)),
+        },
+        ("reconnecting", _, _) => format!("{word} ({})", next_try(app, host)),
+        ("disconnected" | "stopped", _, Some(ms)) => match elapsed(ms) {
+            Some(elapsed) => format!("{word} (last connected {})", ago(elapsed)),
+            None => format!("{word} (last connected {})", when(app, ms)),
+        },
+        _ => word,
     };
-    lines.extend(fact("state", &state.0, state.1));
+    let (_, tone) = link_look(theme, host, app.spin);
+    lines.extend(fact("state", &state, theme.tone(tone)));
     // Why it is down and what to do come first, so a short terminal shows
     // them.
     if let Some(error) = &host.error {
@@ -1929,11 +1970,12 @@ fn detail_lines(
     if let Some(fix) = fix {
         lines.extend(fact("fix", &fix, theme.key()));
     }
+    // Plain: it warns that a key deletes folders.
     if host.ephemeral {
         lines.extend(fact(
             "throwaway",
             "d forgets it and deletes the folders synced from it",
-            quiet,
+            plain,
         ));
     }
     if host.transport.as_deref() == Some("ssh")

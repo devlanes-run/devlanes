@@ -877,7 +877,7 @@ fn scenes() -> Vec<Scene> {
         },
         Scene {
             name: "boxes-no-path-data",
-            what: "the boxes of boxes-mixed from a daemon that sends no path and no ping: the path column says only what the box is",
+            what: "the boxes of boxes-mixed from a daemon that sends no path and no ping: the table has no path column",
             setup: |f| {
                 f.show_boxes(data::boxes_no_path_data());
                 f.shifted('B');

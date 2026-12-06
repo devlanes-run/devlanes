@@ -1,11 +1,11 @@
  devlanes  1 acme   2 billing   3 shop                     starting feat/checkout: 4 of 8 ready  Monitor  Daemon  Boxes
 ┌ boxes ───────────────────────────────────────────────────────────────────────────────────────────── 2 of 2 connected ┐
-│   box     via  state                now                                                                              │
-│ ● fork-a  ssh  connected for 1h 0m  1 lane · 2 of 2 ports · 2 hostnames                                              │
-│▌● fork-b  ssh  connected for 1h 0m  –                                                                                │
+│   box     via  state             now                                                                                 │
+│ ● fork-a  ssh  connected for 1h  1 lane · 2 of 2 ports · 2 hostnames                                                 │
+│▌● fork-b  ssh  connected for 1h  –                                                                                   │
 │                                                                                                                      │
 │ ── fork-b · ssh · devlanes 1.0.0 ─────────────────────────────────────────────────────────────────────────────────── │
-│ state     connected for 1h 0m (since 2026-10-14 16:46)                                                               │
+│ state     connected for 1h (since 2026-10-14 16:46)                                                                  │
 │ skipped   shop@0: fork-a's shop@0 is in use. Press m to use this one.                                                │
 │ ! ports.range 31000-31999 overlaps box fork-a (31000-31999). Lanes that only one of them runs can get the same       │
 │   ports, and then only one is mirrored here. Give each box its own ports.range before such lanes get their ports.    │
@@ -42,12 +42,12 @@
 --- styles (row: columns style) ---
 0: 1-2 bold color220, 3 bold color221, 4-5 bold color214, 6 bold color215, 7-8 bold color208, 11-12 dim, 13-16 red, 20-21 dim, 22-28 yellow, 32-33 dim, 34-37 green, 97 bold, 98-103 dim, 106 bold, 107-111 dim, 114 bold underlined, 115-118 bold underlined yellow
 1: 0 bold yellow, 1-7 bold, 8-100 bold yellow, 101-118 bold dim, 119 bold yellow
-2: 0 bold yellow, 4-9 dim, 12-14 dim, 17-35 dim, 38-40 dim, 119 bold yellow
-3: 0 bold yellow, 2-3 green, 4-9 bold, 12-14 dim, 17-35 green, 119 bold yellow
-4: 0-1 bold yellow, 2-3 green, 4-9 bold, 12-14 dim, 17-35 green, 119 bold yellow
+2: 0 bold yellow, 4-9 dim, 12-14 dim, 17-32 dim, 35-37 dim, 119 bold yellow
+3: 0 bold yellow, 2-3 green, 4-9 bold, 12-14 dim, 17-32 green, 119 bold yellow
+4: 0-1 bold yellow, 2-3 green, 4-9 bold, 12-14 dim, 17-32 green, 119 bold yellow
 5: 0 bold yellow, 119 bold yellow
 6: 0 bold yellow, 2-4 darkgray, 5-10 bold, 11-33 dim, 34-117 darkgray, 119 bold yellow
-7: 0 bold yellow, 2-11 dim, 119 bold yellow
+7: 0 bold yellow, 2-11 dim, 12-52 green, 119 bold yellow
 8: 0 bold yellow, 2-117 reversed, 119 bold yellow
 9: 0 bold yellow, 2-111 yellow, 119 bold yellow
 10: 0 bold yellow, 4-114 yellow, 119 bold yellow

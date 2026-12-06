@@ -32,10 +32,10 @@
 │                                                                                                                      │
 │                                                                                                                      │
 │                                                                                                                      │
-│                                                                                                                      │
 └──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
 ┌ this machine ────────────────────────────────────────────────────────────────────────────────────────────── 1 paired ┐
-│▌· studio  dl_cid_9a1c3e5b  last seen just now  paired                                                                │
+│   machine  id               state               pairing                                                              │
+│▌· studio   dl_cid_9a1c3e5b  last seen just now  paired                                                               │
 └──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
  x revoke   n new box   p pair   esc back                                                         ? all keys   q quit
 
@@ -74,9 +74,9 @@
 31: 0 darkgray, 119 darkgray
 32: 0 darkgray, 119 darkgray
 33: 0 darkgray, 119 darkgray
-34: 0 darkgray, 119 darkgray
-35: 0-119 darkgray
-36: 0 bold yellow, 1-14 bold, 15-108 bold yellow, 109 bold, 110-117 bold dim, 118 bold, 119 bold yellow
-37: 0 bold yellow, 1 bold reversed, 2-3 reversed, 4-11 bold reversed, 12-118 reversed, 119 bold yellow
+34: 0-119 darkgray
+35: 0 bold yellow, 1-14 bold, 15-108 bold yellow, 109 bold, 110-117 bold dim, 118 bold, 119 bold yellow
+36: 0 bold yellow, 4-56 dim, 119 bold yellow
+37: 0 bold yellow, 1 bold reversed, 2-3 reversed, 4-12 bold reversed, 13-118 reversed, 119 bold yellow
 38: 0-119 bold yellow
 39: 1 bold, 2-11 dim, 12 bold, 13-23 dim, 24 bold, 25-32 dim, 33-35 bold, 36-43 dim, 98 bold, 99-110 dim, 111 bold, 112-119 dim

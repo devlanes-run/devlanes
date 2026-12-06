@@ -49,7 +49,7 @@
 6: 0 bold yellow, 2-3 red, 4-10 bold, 13-19 dim, 22-41 red, 44-117 red, 119 bold yellow
 7: 0 bold yellow, 119 bold yellow
 8: 0 bold yellow, 2-4 darkgray, 5-10 bold, 11-37 dim, 38-117 darkgray, 119 bold yellow
-9: 0 bold yellow, 2-11 dim, 12-40 yellow, 119 bold yellow
+9: 0 bold yellow, 2-11 dim, 119 bold yellow
 10: 0 bold yellow, 2-11 dim, 12-92 yellow, 119 bold yellow
 11: 0 bold yellow, 2-11 dim, 119 bold yellow
 12: 0 bold yellow, 119 bold yellow

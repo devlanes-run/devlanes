@@ -7,7 +7,7 @@
 │▌✕ acme-gpu-builder-eu-west-1-a-ve…  p2p      failed                          │
 │                                                                              │
 │ ── acme-gpu-builder-eu-west-1-a-very-long-box-name-for-the-screens · p2p ─── │
-│ state     failed, so nothing is mirrored                                     │
+│ state     failed                                                             │
 │ error     box                                                                │
 │           acme-gpu-builder-eu-west-1-a-very-long-box-name-for-the-screens    │
 │           has not been reachable for 24 hours, so devlanes stopped trying.   │
@@ -33,7 +33,7 @@
 6: 0 bold yellow, 1 bold reversed, 2-3 reversed, 4-35 bold reversed, 36-78 reversed, 79 bold yellow
 7: 0 bold yellow, 79 bold yellow
 8: 0 bold yellow, 2-4 darkgray, 5-67 bold, 68-73 dim, 74-77 darkgray, 79 bold yellow
-9: 0 bold yellow, 2-11 dim, 12-41 red, 79 bold yellow
+9: 0 bold yellow, 2-11 dim, 12-17 red, 79 bold yellow
 10: 0 bold yellow, 2-11 dim, 12-14 red, 79 bold yellow
 11: 0 bold yellow, 2-11 dim, 12-74 red, 79 bold yellow
 12: 0 bold yellow, 2-11 dim, 12-75 red, 79 bold yellow

@@ -1,12 +1,12 @@
  devlanes  1 acme   2 billing   3 shop   starting feat…  M  D  Boxes · 3 issues
 ┌ boxes ───────────────────────────────────────────────────── 3 of 6 connected ┐
-│   box      via      state                 path       now                     │
-│ ⠋ ci-7f3a  p2p      reconnecting          throwaway  next try in 100s        │
-│ ✕ devbox   command  failed                           the command for devbox …│
-│ ! gpu      ssh      needs sign-in                    ssh to gpu failed (255)…│
-│ ● hetzner  ssh      connected for 2h 14m             1 lane · 5 of 5 ports ·…│
-│ ● nas      p2p      connected for 40m                1 lane · 2 of 2 ports ·…│
-│▌● studio   p2p      connected for 3h 12m             1 lane · 6 of 6 ports ·…│
+│   box                  via      state                                        │
+│ ⠋ ci-7f3a (throwaway)  p2p      reconnecting                                 │
+│ ✕ devbox               command  failed                                       │
+│ ! gpu                  ssh      needs sign-in                                │
+│ ● hetzner              ssh      connected for 2h 14m                         │
+│ ● nas                  p2p      connected for 40m                            │
+│▌● studio               p2p      connected for 3h 12m                         │
 │                                                                              │
 │ ── studio · p2p · devlanes 1.0.0 ─────────────────────────────────────────── │
 │ state     connected for 3h 12m (since 2026-10-14 14:34)                      │
@@ -26,16 +26,16 @@
 --- styles (row: columns style) ---
 0: 1-2 bold color220, 3 bold color221, 4-5 bold color214, 6 bold color215, 7-8 bold color208, 11-12 dim, 13-16 red, 20-21 dim, 22-28 yellow, 32-33 dim, 34-37 green, 57 bold, 60 bold, 63 bold underlined, 64-67 bold underlined yellow, 68-78 red
 1: 0 bold yellow, 1-7 bold, 8-60 bold yellow, 61-78 bold dim, 79 bold yellow
-2: 0 bold yellow, 4-10 dim, 13-19 dim, 22-41 dim, 44-52 dim, 55-57 dim, 79 bold yellow
-3: 0 bold yellow, 4-10 bold, 13-19 dim, 55-70 yellow, 79 bold yellow
-4: 0 bold yellow, 2-3 red, 4-10 bold, 13-19 dim, 22-41 red, 55-78 red, 79 bold yellow
-5: 0 bold yellow, 2-3 yellow, 4-10 bold, 13-19 dim, 22-41 yellow, 55-78 yellow, 79 bold yellow
-6: 0 bold yellow, 2-3 green, 4-10 bold, 13-19 dim, 22-41 green, 79 bold yellow
-7: 0 bold yellow, 2-3 green, 4-10 bold, 13-19 dim, 22-41 green, 79 bold yellow
-8: 0 bold yellow, 1 bold reversed, 2-3 reversed, 4-10 bold reversed, 11-78 reversed, 79 bold yellow
+2: 0 bold yellow, 4-22 dim, 25-31 dim, 34-38 dim, 79 bold yellow
+3: 0 bold yellow, 4-22 bold, 25-31 dim, 79 bold yellow
+4: 0 bold yellow, 2-3 red, 4-22 bold, 25-31 dim, 34-39 red, 79 bold yellow
+5: 0 bold yellow, 2-3 yellow, 4-22 bold, 25-31 dim, 34-46 yellow, 79 bold yellow
+6: 0 bold yellow, 2-3 green, 4-22 bold, 25-31 dim, 34-53 green, 79 bold yellow
+7: 0 bold yellow, 2-3 green, 4-22 bold, 25-31 dim, 34-50 green, 79 bold yellow
+8: 0 bold yellow, 1 bold reversed, 2-3 reversed, 4-22 bold reversed, 23-78 reversed, 79 bold yellow
 9: 0 bold yellow, 79 bold yellow
 10: 0 bold yellow, 2-4 darkgray, 5-10 bold, 11-33 dim, 34-77 darkgray, 79 bold yellow
-11: 0 bold yellow, 2-11 dim, 79 bold yellow
+11: 0 bold yellow, 2-11 dim, 12-56 green, 79 bold yellow
 12: 0 bold yellow, 2-11 dim, 79 bold yellow
 13: 0 bold yellow, 79 bold yellow
 14: 0 bold yellow, 79 bold yellow

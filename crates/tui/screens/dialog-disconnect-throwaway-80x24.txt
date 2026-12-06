@@ -1,10 +1,10 @@
  devlanes  1 acme   2 billing   3 shop   starting feat…  M  D  Boxes · 2 issues
 ┌ boxes ───────────────────────────────────────────────────── 1 of 4 connected ┐
-│   box      via      state                 path       now                     │
-│ ● hetzner  ssh      connected for 2h 14m             1 lane · 4 of 5 ports ·…│
-│ · devbox   command  disconnected                     last connected 14d ago  │
-│ ! gpu      ssh      needs sign-in                    ssh to gpu failed (255)…│
-│▌· studio   p2p      disconnected          throwaway  last connected 14d ago  │
+│   box                 via      state                                         │
+│ ● hetzner             ssh      connected for 2h 14m                          │
+│ · devbox              command  disconnected                                  │
+│ ! gpu                 ssh      needs sign-in                                 │
+│▌· studio (throwaway)  p2p      disconnected                                  │
 │                                                                              │
 │ ── studio · p2p ┌ forget ──────────────────────────────────┐──────────────── │
 │ state     discon│ Disconnect and forget studio?            │                 │
@@ -26,15 +26,15 @@
 --- styles (row: columns style) ---
 0: 1-2 bold color220, 3 bold color221, 4-5 bold color214, 6 bold color215, 7-8 bold color208, 11-12 dim, 13-16 red, 20-21 dim, 22-28 yellow, 32-33 dim, 34-37 green, 57 bold, 60 bold, 63 bold underlined, 64-67 bold underlined yellow, 68-78 yellow
 1: 0 bold yellow, 1-7 bold, 8-60 bold yellow, 61-78 bold dim, 79 bold yellow
-2: 0 bold yellow, 4-10 dim, 13-19 dim, 22-41 dim, 44-52 dim, 55-57 dim, 79 bold yellow
-3: 0 bold yellow, 2-3 green, 4-10 bold, 13-19 dim, 22-41 green, 79 bold yellow
-4: 0 bold yellow, 2-3 dim, 4-10 bold, 13-19 dim, 22-41 dim, 55-76 dim, 79 bold yellow
-5: 0 bold yellow, 2-3 yellow, 4-10 bold, 13-19 dim, 22-41 yellow, 55-78 yellow, 79 bold yellow
-6: 0 bold yellow, 1 bold reversed, 2-3 reversed, 4-10 bold reversed, 11-78 reversed, 79 bold yellow
+2: 0 bold yellow, 4-21 dim, 24-30 dim, 33-37 dim, 79 bold yellow
+3: 0 bold yellow, 2-3 green, 4-21 bold, 24-30 dim, 33-52 green, 79 bold yellow
+4: 0 bold yellow, 2-3 dim, 4-21 bold, 24-30 dim, 33-44 dim, 79 bold yellow
+5: 0 bold yellow, 2-3 yellow, 4-21 bold, 24-30 dim, 33-45 yellow, 79 bold yellow
+6: 0 bold yellow, 1 bold reversed, 2-3 reversed, 4-21 bold reversed, 22-78 reversed, 79 bold yellow
 7: 0 bold yellow, 79 bold yellow
 8: 0 bold yellow, 2-4 darkgray, 5-10 bold, 11-16 dim, 17 darkgray, 18-61 bold yellow, 62-77 darkgray, 79 bold yellow
 9: 0 bold yellow, 2-17 dim, 18 bold yellow, 20-48 bold, 61 bold yellow, 79 bold yellow
-10: 0 bold yellow, 2-17 dim, 18 bold yellow, 61 bold yellow, 62 dim, 79 bold yellow
+10: 0 bold yellow, 2-11 dim, 18 bold yellow, 61 bold yellow, 79 bold yellow
 11: 0 bold yellow, 18 bold yellow, 61 bold yellow, 79 bold yellow
 12: 0 bold yellow, 18 bold yellow, 61 bold yellow, 79 bold yellow
 13: 0 bold yellow, 18 bold yellow, 61 bold yellow, 79 bold yellow

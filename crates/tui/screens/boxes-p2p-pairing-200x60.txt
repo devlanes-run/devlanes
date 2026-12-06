@@ -7,7 +7,7 @@
 │▌! studio   p2p      needs pairing         box studio no longer accepts this machine's pairing                                                                                                        │
 │                                                                                                                                                                                                      │
 │ ── studio · p2p ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
-│ state     waiting for a new pairing code, with ports and hostnames kept                                                                                                                              │
+│ state     needs pairing                                                                                                                                                                              │
 │ error     box studio no longer accepts this machine's pairing. Run devlanes daemon pair on the box, then devlanes remote connect <pairing-code> here.                                                │
 │ fix       press p in the Boxes view on studio, then press enter here and paste the pairing code                                                                                                      │
 │                                                                                                                                                                                                      │
@@ -69,7 +69,7 @@
 6: 0 bold yellow, 1 bold reversed, 2-3 reversed, 4-10 bold reversed, 11-198 reversed, 199 bold yellow
 7: 0 bold yellow, 199 bold yellow
 8: 0 bold yellow, 2-4 darkgray, 5-10 bold, 11-16 dim, 17-197 darkgray, 199 bold yellow
-9: 0 bold yellow, 2-11 dim, 12-72 yellow, 199 bold yellow
+9: 0 bold yellow, 2-11 dim, 12-24 yellow, 199 bold yellow
 10: 0 bold yellow, 2-11 dim, 12-150 yellow, 199 bold yellow
 11: 0 bold yellow, 2-11 dim, 12-96 bold, 199 bold yellow
 12: 0 bold yellow, 199 bold yellow

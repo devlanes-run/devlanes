@@ -1,10 +1,10 @@
  devlanes  1 acme   2 billing   3 shop   starting feat…  M  D  Boxes · 4 issues
 ┌ boxes ───────────────────────────────────────────────────── 1 of 4 connected ┐
-│   box      via      state                 now                                │
-│▌● hetzner  ssh      connected for 2h 14m  1 lane · 4 of 5 ports · 3 hostnames│
-│ ⠋ devbox   command  reconnecting          next try in 8s                     │
-│ ! gpu      ssh      needs sign-in         ssh to gpu failed (255): Permissio…│
-│ ✕ studio   p2p      failed                box studio has not been reachable …│
+│   box      via      state          now                                       │
+│▌● hetzner  ssh      connected      1 lane · 4 of 5 ports · 3 hostnames       │
+│ ⠋ devbox   command  reconnecting   next try in 8s                            │
+│ ! gpu      ssh      needs sign-in  ssh to gpu failed (255): Permission deni… │
+│ ✕ studio   p2p      failed         box studio has not been reachable for 24… │
 │ ── he┌ connect studio ────────────────────────────────────────────────┐───── │
 │ state│ ⠋ connecting…                                                  │      │
 │ mirro│ This machine was paired with the box before and keeps its name │      │
@@ -26,11 +26,11 @@
 --- styles (row: columns style) ---
 0: 1-2 bold color220, 3 bold color221, 4-5 bold color214, 6 bold color215, 7-8 bold color208, 11-12 dim, 13-16 red, 20-21 dim, 22-28 yellow, 32-33 dim, 34-37 green, 57 bold, 60 bold, 63 bold underlined, 64-67 bold underlined yellow, 68-78 red
 1: 0 bold yellow, 1-7 bold, 8-60 bold yellow, 61-78 bold dim, 79 bold yellow
-2: 0 bold yellow, 4-10 dim, 13-19 dim, 22-41 dim, 44-46 dim, 79 bold yellow
+2: 0 bold yellow, 4-10 dim, 13-19 dim, 22-34 dim, 37-39 dim, 79 bold yellow
 3: 0 bold yellow, 1 bold reversed, 2-3 reversed, 4-10 bold reversed, 11-78 reversed, 79 bold yellow
-4: 0 bold yellow, 4-10 bold, 13-19 dim, 44-57 yellow, 79 bold yellow
-5: 0 bold yellow, 2-3 yellow, 4-10 bold, 13-19 dim, 22-41 yellow, 44-78 yellow, 79 bold yellow
-6: 0 bold yellow, 2-3 red, 4-10 bold, 13-19 dim, 22-41 red, 44-78 red, 79 bold yellow
+4: 0 bold yellow, 4-10 bold, 13-19 dim, 37-50 yellow, 79 bold yellow
+5: 0 bold yellow, 2-3 yellow, 4-10 bold, 13-19 dim, 22-34 yellow, 37-77 yellow, 79 bold yellow
+6: 0 bold yellow, 2-3 red, 4-10 bold, 13-19 dim, 22-34 red, 37-77 red, 79 bold yellow
 7: 0 bold yellow, 2-4 darkgray, 5-6 bold, 7-72 bold yellow, 73-77 darkgray, 79 bold yellow
 8: 0 bold yellow, 2-6 dim, 7 bold yellow, 72 bold yellow, 79 bold yellow
 9: 0 bold yellow, 2-6 dim, 7 bold yellow, 72 bold yellow, 79 bold yellow

@@ -375,7 +375,7 @@ async fn a_box_the_restore_could_not_reopen_shows_as_failed_with_its_error() -> 
     for expected in [
         "Boxes · 1 issue",
         "devbox  command  failed",
-        "failed, so nothing is mirrored",
+        "state     failed",
         "remote.boxes.devbox.command",
     ] {
         assert!(text.contains(expected), "{expected}: {text}");

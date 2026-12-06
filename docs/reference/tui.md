@@ -76,7 +76,7 @@ The daemon's checks and its log.
 
 The boxes this machine connects to, and the machines connected to this one.
 
-Each box has a row with its state and the path its connection takes. A path reads `direct` with where the box is and the round trip, such as `direct · local network · 3 ms`. It reads `relay` for a few seconds after a network change. A box reached over SSH or through a command shows its ping instead. The detail under the table shows the selected box's address in use. Under this machine, each machine connected peer to peer shows its path the same way. [Remote connection states](remote-states.md) explains each state.
+Each box has a row with its state and the path its connection takes, such as `direct · local network · 3 ms`. The path reads `relay · finding a direct path` while devlanes looks for a direct path again after a network change. A box reached over SSH or through a command shows its ping instead. The detail under the table shows the selected box's address. Under this machine, each machine connected peer to peer shows its path the same way. [Remote connection states](remote-states.md) explains each state.
 
 | Key | Action |
 |---|---|

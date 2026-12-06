@@ -4,7 +4,7 @@
 │▌● hetzner  ssh      connected for 2h 14m  ping 12 ms  1 lane · 4 of 6 ports · 3 hostnames                            │
 │ ⠋ devbox   command  reconnecting                      next try in 8s                                                 │
 │ ! gpu      ssh      needs sign-in                     ssh to gpu failed (255): Permission denied (publickey)         │
-│ ✕ studio   p2p      failed                            box studio has not been reachable for 24 hours, so devlanes st…│
+│ ✕ studio   p2p      failed                            box studio has not been reachable for 24 hours, so devlanes s… │
 │                                                                                                                      │
 │ ── hetzner · ssh · devlanes 0.9.2 ────────────────────────────────────────────────────────────────────────────────── │
 │ state     connected for 2h 14m (since 2026-10-14 15:32)                                                              │
@@ -46,10 +46,10 @@
 3: 0 bold yellow, 1 bold reversed, 2-3 reversed, 4-10 bold reversed, 11-118 reversed, 119 bold yellow
 4: 0 bold yellow, 4-10 bold, 13-19 dim, 56-69 yellow, 119 bold yellow
 5: 0 bold yellow, 2-3 yellow, 4-10 bold, 13-19 dim, 22-41 yellow, 56-109 yellow, 119 bold yellow
-6: 0 bold yellow, 2-3 red, 4-10 bold, 13-19 dim, 22-41 red, 56-118 red, 119 bold yellow
+6: 0 bold yellow, 2-3 red, 4-10 bold, 13-19 dim, 22-41 red, 56-117 red, 119 bold yellow
 7: 0 bold yellow, 119 bold yellow
 8: 0 bold yellow, 2-4 darkgray, 5-11 bold, 12-20 dim, 21-34 yellow, 35-117 darkgray, 119 bold yellow
-9: 0 bold yellow, 2-11 dim, 119 bold yellow
+9: 0 bold yellow, 2-11 dim, 12-56 green, 119 bold yellow
 10: 0 bold yellow, 2-11 dim, 119 bold yellow
 11: 0 bold yellow, 2-11 dim, 119 bold yellow
 12: 0 bold yellow, 2-11 dim, 12-81 yellow, 119 bold yellow

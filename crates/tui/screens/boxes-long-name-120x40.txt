@@ -3,11 +3,11 @@
 │   box                               via      state                 now                                               │
 │ ● hetzner                           ssh      connected for 2h 14m  1 lane · 4 of 5 ports · 3 hostnames               │
 │ ⠋ devbox                            command  reconnecting          next try in 8s                                    │
-│ ! gpu                               ssh      needs sign-in         ssh to gpu failed (255): Permission denied (publi…│
-│▌✕ acme-gpu-builder-eu-west-1-a-ve…  p2p      failed                box acme-gpu-builder-eu-west-1-a-very-long-box-na…│
+│ ! gpu                               ssh      needs sign-in         ssh to gpu failed (255): Permission denied (publ… │
+│▌✕ acme-gpu-builder-eu-west-1-a-ve…  p2p      failed                box acme-gpu-builder-eu-west-1-a-very-long-box-n… │
 │                                                                                                                      │
 │ ── acme-gpu-builder-eu-west-1-a-very-long-box-name-for-the-screens · p2p ─────────────────────────────────────────── │
-│ state     failed, so nothing is mirrored                                                                             │
+│ state     failed                                                                                                     │
 │ error     box acme-gpu-builder-eu-west-1-a-very-long-box-name-for-the-screens has not been reachable for 24 hours,   │
 │           so devlanes stopped trying. Run devlanes remote connect                                                    │
 │           acme-gpu-builder-eu-west-1-a-very-long-box-name-for-the-screens once it is back.                           │
@@ -45,11 +45,11 @@
 2: 0 bold yellow, 4-35 dim, 38-44 dim, 47-66 dim, 69-71 dim, 119 bold yellow
 3: 0 bold yellow, 2-3 green, 4-35 bold, 38-44 dim, 47-66 green, 119 bold yellow
 4: 0 bold yellow, 4-35 bold, 38-44 dim, 69-82 yellow, 119 bold yellow
-5: 0 bold yellow, 2-3 yellow, 4-35 bold, 38-44 dim, 47-66 yellow, 69-118 yellow, 119 bold yellow
+5: 0 bold yellow, 2-3 yellow, 4-35 bold, 38-44 dim, 47-66 yellow, 69-117 yellow, 119 bold yellow
 6: 0 bold yellow, 1 bold reversed, 2-3 reversed, 4-35 bold reversed, 36-118 reversed, 119 bold yellow
 7: 0 bold yellow, 119 bold yellow
 8: 0 bold yellow, 2-4 darkgray, 5-67 bold, 68-73 dim, 74-117 darkgray, 119 bold yellow
-9: 0 bold yellow, 2-11 dim, 12-41 red, 119 bold yellow
+9: 0 bold yellow, 2-11 dim, 12-17 red, 119 bold yellow
 10: 0 bold yellow, 2-11 dim, 12-115 red, 119 bold yellow
 11: 0 bold yellow, 2-11 dim, 12-66 red, 119 bold yellow
 12: 0 bold yellow, 2-11 dim, 12-91 red, 119 bold yellow

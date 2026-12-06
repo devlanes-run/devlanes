@@ -30,7 +30,7 @@
 3: 0 bold yellow, 1 bold reversed, 2-3 reversed, 4-28 bold reversed, 29-78 reversed, 79 bold yellow
 4: 0 bold yellow, 79 bold yellow
 5: 0 bold yellow, 2-4 darkgray, 5-29 bold, 30-52 dim, 53-77 darkgray, 79 bold yellow
-6: 0 bold yellow, 2-11 dim, 79 bold yellow
+6: 0 bold yellow, 2-11 dim, 12-53 green, 79 bold yellow
 7: 0 bold yellow, 2-11 dim, 79 bold yellow
 8: 0 bold yellow, 2-11 dim, 79 bold yellow
 9: 0 bold yellow, 2-11 dim, 79 bold yellow

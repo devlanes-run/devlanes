@@ -50,9 +50,9 @@
 │                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
-│                                                                                                                                                                                                      │
 └──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
 ┌ this machine ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 1 connected · 3 paired ┐
+│   machine    id               via  address       state                 version         pairing     mirror                                                                                            │
 │ ● laptop     dl_cid_3f2a9c1e  ssh  203.0.113.24  connected for 2h 14m  devlanes 1.0.0  2 pairings  mirrors 5 of 6 ports, 1 lane skipped                                                              │
 │ · ci-runner  dl_cid_0b9e44d1                     last seen 1h ago                      paired                                                                                                        │
 │ · desktop    dl_cid_7c41e0a9                     last seen 3d ago                      paired                                                                                                        │
@@ -69,7 +69,7 @@
 6: 0 bold yellow, 2-3 red, 4-10 bold, 13-19 dim, 22-41 red, 44-117 red, 199 bold yellow
 7: 0 bold yellow, 199 bold yellow
 8: 0 bold yellow, 2-4 darkgray, 5-11 bold, 12-20 dim, 21-34 yellow, 35-197 darkgray, 199 bold yellow
-9: 0 bold yellow, 2-11 dim, 199 bold yellow
+9: 0 bold yellow, 2-11 dim, 12-56 green, 199 bold yellow
 10: 0 bold yellow, 2-11 dim, 199 bold yellow
 11: 0 bold yellow, 2-11 dim, 12-81 yellow, 199 bold yellow
 12: 0 bold yellow, 2-11 dim, 12-67 yellow, 199 bold yellow
@@ -112,9 +112,9 @@
 49: 0 bold yellow, 199 bold yellow
 50: 0 bold yellow, 199 bold yellow
 51: 0 bold yellow, 199 bold yellow
-52: 0 bold yellow, 199 bold yellow
-53: 0-199 bold yellow
-54: 0 darkgray, 1-14 bold, 15-174 darkgray, 176-186 green, 187-197 dim, 199 darkgray
+52: 0-199 bold yellow
+53: 0 darkgray, 1-14 bold, 15-174 darkgray, 176-186 green, 187-197 dim, 199 darkgray
+54: 0 darkgray, 4-106 dim, 199 darkgray
 55: 0 darkgray, 2-3 green, 4-14 bold, 15-50 dim, 73-136 dim, 199 darkgray
 56: 0 darkgray, 2-3 dim, 4-14 bold, 15-100 dim, 199 darkgray
 57: 0 darkgray, 2-3 dim, 4-14 bold, 15-100 dim, 199 darkgray

@@ -348,7 +348,7 @@ the boxes view with a box of each kind and state: a direct path over the interne
 
 ## boxes-no-path-data
 
-the boxes of boxes-mixed from a daemon that sends no path and no ping: the path column says only what the box is
+the boxes of boxes-mixed from a daemon that sends no path and no ping: the table has no path column
 
 - 200x60: [txt](boxes-no-path-data-200x60.txt) · [png](boxes-no-path-data-200x60.png) · [ansi](boxes-no-path-data-200x60.ansi)
 - 120x40: [txt](boxes-no-path-data-120x40.txt) · [png](boxes-no-path-data-120x40.png) · [ansi](boxes-no-path-data-120x40.ansi)

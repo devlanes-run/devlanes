@@ -160,6 +160,43 @@ fn misplaced(buffer: &Buffer, title: Option<&str>, shows: Option<&str>) -> Optio
     None
 }
 
+/// At 80 columns a long box name gives up its cells before a path is cut,
+/// so each path keeps the latency at its end: with the longest name a box
+/// can have, and with the 25 characters of a Mac's default name.
+#[test]
+fn long_box_names_leave_the_paths_whole_at_80_columns() -> Result<(), Box<dyn Error>> {
+    let paths = [
+        "direct · internet · 41 ms",
+        "relay · finding a direct path",
+        "ping 12 ms",
+    ];
+    for name in [
+        "acme-gpu-builder-eu-west-1-a-very-long-box-name-for-the-screens",
+        "arthurs-macbook-pro-local",
+    ] {
+        let mut boxes = data::boxes_mixed();
+        for item in boxes["items"].as_array_mut().into_iter().flatten() {
+            if item["host"] == "studio" {
+                item["host"] = serde_json::json!(name);
+            }
+        }
+        let mut app = scenes::scene_at("boxes-mixed", 80, 24).ok_or("no scene")?;
+        app.update(Msg::Boxes(Ok(boxes)));
+        let buffer = scenes::render(&app)?;
+        let text: Vec<String> = (0..buffer.area.height)
+            .map(|y| cells(&buffer, y).concat())
+            .collect();
+        for path in paths {
+            assert!(
+                text.iter().any(|row| row.contains(path)),
+                "{name}: {path:?} is cut:\n{}",
+                text.join("\n")
+            );
+        }
+    }
+    Ok(())
+}
+
 /// Every dialog and view of the remote work is placed from the terminal's
 /// size at any size. Resized while it is open, one terminal gets the frames
 /// as a real one does: one drawn before the app reads the resize must be
