@@ -89,7 +89,7 @@ A lane on the user's machine with the same hostnames keeps them while it runs an
 
 A cloud sandbox is a machine a provider creates for an agent and deletes afterwards. It is a throwaway box: pair it with `devlanes daemon pair --ephemeral`. It is not the agent host's sandbox around your shell (`auto-spawn refused in sandbox`), which [setup.md](setup.md) covers.
 
-- Install devlanes in the sandbox as in "Prepare a box". Skip `devlanes daemon install`, also when the output of `daemon pair` suggests it: any devlanes command starts the daemon. Keep the linger step when the sandbox runs systemd; `the box stops your processes at logout` in `devlanes remote ls` means it is missing.
+- Install devlanes in the sandbox as in "Prepare a box". Skip `devlanes daemon install`, also when the output of `daemon pair` suggests it: the next devlanes command that needs the daemon, such as `devlanes start`, starts it. Keep the linger step when the sandbox runs systemd; `the box stops your processes at logout` in `devlanes remote ls` means it is missing.
 - Only lanes are mirrored. Run the dev server in the sandbox as a service of `devlanes.yaml` with `devlanes start`, never with `&`.
 - A cloud sandbox you created for a task counts as a box the user asked you to connect only when the user asked to see its lanes on their machine. Otherwise ask first.
 
