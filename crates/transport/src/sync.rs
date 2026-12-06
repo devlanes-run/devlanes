@@ -28,7 +28,7 @@ const ZSTD_LEVEL: i32 = 3;
 /// Data shorter than this goes raw without trying: compressing it saves at most
 /// a couple of hundred bytes, little next to the header each frame carries
 /// anyway, and a tree of small files would pay a blocking-pool trip per file.
-const MIN_COMPRESSED: usize = 256;
+pub(crate) const MIN_COMPRESSED: usize = 256;
 
 /// The write half of a sync stream.
 type SyncSink = SplitSink<Channel<BoxDuplex>, wire::Frame>;
@@ -295,7 +295,7 @@ impl ChunkEncoder {
 /// `data` as zstd when that is smaller; `None` when it isn't or the compressor
 /// failed, so the raw bytes go instead. Compression runs on the blocking pool: a
 /// 1 MiB chunk takes milliseconds of CPU.
-async fn deflate(data: Bytes) -> Option<Bytes> {
+pub(crate) async fn deflate(data: Bytes) -> Option<Bytes> {
     let input = data.clone();
     let compressed =
         tokio::task::spawn_blocking(move || zstd::bulk::compress(&input, ZSTD_LEVEL)).await;
@@ -332,7 +332,7 @@ async fn input_value(
 /// Decompresses data declared to be `size` bytes long. Allocates at most `size`,
 /// itself bounded by the frame limit, so a peer cannot make this end hold more
 /// than a raw frame would; data of any other length is an error.
-fn inflate(payload: &[u8], size: u64) -> Result<Bytes, String> {
+pub(crate) fn inflate(payload: &[u8], size: u64) -> Result<Bytes, String> {
     let size = usize::try_from(size)
         .ok()
         .filter(|size| *size <= MAX_FRAME_LEN)
@@ -381,8 +381,8 @@ async fn input_frame(value: Value) -> Result<(SyncClientFrame, Bytes), WireError
     encoded.unwrap_or_else(|error| Err(WireError::Io(std::io::Error::other(error))))
 }
 
-/// Aborts the client reader when the subscription ends.
-struct AbortOnDrop(tokio::task::JoinHandle<()>);
+/// Aborts a stream's reader task when the stream ends.
+pub(crate) struct AbortOnDrop(pub(crate) tokio::task::JoinHandle<()>);
 
 impl Drop for AbortOnDrop {
     /// Stops reading the client.
@@ -658,12 +658,12 @@ mod tests {
         box_features: &[&str],
         files: Files,
     ) -> JoinHandle<()> {
-        let services = BoxServices {
-            registry: Arc::new(SharedRegistry::new(RegistrySnapshot::default(), 4)),
-            dialer: Arc::new(LoopbackDialer),
-            sync: Arc::new(TestSource { files }),
-            pairing: Arc::new(crate::NoPairing),
-        };
+        let services = BoxServices::new(
+            Arc::new(SharedRegistry::new(RegistrySnapshot::default(), 4)),
+            Arc::new(LoopbackDialer),
+            Arc::new(TestSource { files }),
+            Arc::new(crate::NoPairing),
+        );
         let mut options = ServeOptions::new("box");
         options.features = names(box_features);
         tokio::spawn(async move {

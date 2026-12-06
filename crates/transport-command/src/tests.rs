@@ -215,12 +215,12 @@ async fn a_stopped_box_daemon_retries_until_it_runs() -> Result<(), Box<dyn std:
         let (box_side, mut listener) = devlanes_transport::memory::memory_transport();
         let serving = tokio::spawn(async move {
             while let Some(stream) = listener.accept().await {
-                let services = BoxServices {
-                    registry: Arc::new(SharedRegistry::new(RegistrySnapshot::default(), 4)),
-                    dialer: Arc::new(LoopbackDialer),
-                    sync: Arc::new(NoSync),
-                    pairing: Arc::new(devlanes_transport::NoPairing),
-                };
+                let services = BoxServices::new(
+                    Arc::new(SharedRegistry::new(RegistrySnapshot::default(), 4)),
+                    Arc::new(LoopbackDialer),
+                    Arc::new(NoSync),
+                    Arc::new(devlanes_transport::NoPairing),
+                );
                 tokio::spawn(devlanes_transport::serve(
                     stream,
                     services,

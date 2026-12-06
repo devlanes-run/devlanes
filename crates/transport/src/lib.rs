@@ -15,7 +15,11 @@
 //! - sync subscriptions ([`Session::subscribe_sync`]). With [`SYNC_ZSTD`], the
 //!   box compresses file chunks and the client its input values where zstd
 //!   makes them smaller, and the other end decompresses them, so sync sources
-//!   and their clients only see file bytes and values.
+//!   and their clients only see file bytes and values;
+//! - with [`UNIT_LOGS`], log streams of one service or task each
+//!   ([`Session::open_logs`], [`LogSource`]), at most [`MAX_LOG_STREAMS`] per
+//!   session. The box serves only units its registry shows the client, and
+//!   ends a stream when its unit goes away or becomes hidden.
 //!
 //! [`PROTOCOL_VERSION`] must match exactly on both ends and changes only for
 //! breaking changes. Anything additive is a named feature instead: each end
@@ -48,6 +52,7 @@
 
 #[cfg(feature = "test-support")]
 pub mod conformance;
+mod logs;
 pub mod memory;
 mod mux;
 mod pair;
@@ -63,6 +68,10 @@ mod sync;
 mod transport;
 mod wire;
 
+pub use logs::{
+    LINES_BATCH_BYTES, LogEntry, LogError, LogEvent, LogFeed, LogRequest, LogSource, LogStream,
+    LogStreamError, MAX_LOG_STREAMS, MAX_PAGE_BYTES, MAX_TAIL, NoLogs,
+};
 pub use mux::{mux_client, mux_server};
 pub use pair::{
     PAIR_FRAME_LIMIT, PairAnswer, PairDesk, PairError, PairRequest, answer_pairing, request_pairing,
@@ -97,5 +106,5 @@ pub use transport::{
 };
 pub use wire::{
     BoxInfo, DialTarget, EXTERNAL_UNITS, FEATURES, MIRROR_REPORT, PAIRING_REVOKED,
-    PROTOCOL_VERSION, PairingReason, Prefixed, RejectReason, SYNC_ZSTD, WireError,
+    PROTOCOL_VERSION, PairingReason, Prefixed, RejectReason, SYNC_ZSTD, UNIT_LOGS, WireError,
 };

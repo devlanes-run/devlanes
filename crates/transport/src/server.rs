@@ -14,14 +14,17 @@ use tokio::task::JoinSet;
 use tokio::time::{Instant, timeout};
 use tokio_util::sync::CancellationToken;
 
+use crate::logs::{self, LogError, LogRequest, LogSource, MAX_LOG_STREAMS, NoLogs};
 use crate::pairing::{PairingCheck, PairingClaim, PairingGate};
+use crate::registry::UnitKey;
 use crate::registry::{AuthorizedTarget, Registry, RegistrySource, RegistryUpdate};
 use crate::session::Timing;
 use crate::sync::{self, SyncSource};
 use crate::transport::{BoxDuplex, BoxError, BoxServerConnection};
 use crate::wire::{
     self, BoxControl, BoxInfo, Channel, ClientControl, DialTarget, FEATURES, MIRROR_REPORT,
-    OpenReply, OpenRequest, PROTOCOL_VERSION, RejectReason, SYNC_ZSTD, WireError, negotiate,
+    OpenReply, OpenRequest, PROTOCOL_VERSION, RejectReason, SYNC_ZSTD, UNIT_LOGS, WireError,
+    negotiate,
 };
 
 /// Connects to an authorized endpoint on the box.
@@ -60,6 +63,32 @@ pub struct BoxServices {
     pub sync: Arc<dyn SyncSource>,
     /// Which clients are served; use [`crate::NoPairing`] to serve every one.
     pub pairing: Arc<dyn PairingGate>,
+    /// Unit logs for clients with [`crate::UNIT_LOGS`]; [`NoLogs`] refuses them.
+    pub logs: Arc<dyn LogSource>,
+}
+
+impl BoxServices {
+    /// Services without logs ([`NoLogs`]); add them with [`Self::with_logs`].
+    pub fn new(
+        registry: Arc<dyn RegistrySource>,
+        dialer: Arc<dyn Dialer>,
+        sync: Arc<dyn SyncSource>,
+        pairing: Arc<dyn PairingGate>,
+    ) -> Self {
+        Self {
+            registry,
+            dialer,
+            sync,
+            pairing,
+            logs: Arc::new(NoLogs),
+        }
+    }
+
+    /// These services with `logs` as the log source.
+    pub fn with_logs(mut self, logs: Arc<dyn LogSource>) -> Self {
+        self.logs = logs;
+        self
+    }
 }
 
 /// Box-side session settings.
@@ -177,10 +206,16 @@ struct StreamContext {
     /// Open data streams, closed when their target stops being authorized.
     open: Mutex<HashMap<u64, (DialTarget, CancellationToken)>>,
     next_stream: AtomicU64,
+    /// Whether this client negotiated [`UNIT_LOGS`].
+    unit_logs: bool,
+    /// Open log streams, at most [`MAX_LOG_STREAMS`], closed when their unit
+    /// stops being shared.
+    logs: Mutex<HashMap<u64, (UnitKey, CancellationToken)>>,
 }
 
 impl StreamContext {
-    /// Closes data streams whose unit was hidden, removed or stopped.
+    /// Closes data streams whose unit was hidden, removed or stopped, and log
+    /// streams whose unit was hidden or removed.
     fn revoke(&self) {
         let registry = self.registry.read().unwrap_or_else(PoisonError::into_inner);
         for (target, cancel) in self
@@ -193,6 +228,33 @@ impl StreamContext {
                 cancel.cancel();
             }
         }
+        for (unit, cancel) in self
+            .logs
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .values()
+        {
+            if !logs::shared(&registry, unit) {
+                cancel.cancel();
+            }
+        }
+    }
+}
+
+/// Removes a log stream from [`StreamContext::logs`] when it ends.
+struct LogGuard<'a> {
+    context: &'a StreamContext,
+    id: u64,
+}
+
+impl Drop for LogGuard<'_> {
+    /// Forgets the stream, freeing its slot.
+    fn drop(&mut self) {
+        self.context
+            .logs
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&self.id);
     }
 }
 
@@ -399,6 +461,8 @@ pub async fn serve(
         sync_zstd: peer.has_feature(SYNC_ZSTD),
         open: Mutex::new(HashMap::new()),
         next_stream: AtomicU64::new(0),
+        unit_logs: peer.has_feature(UNIT_LOGS),
+        logs: Mutex::new(HashMap::new()),
     });
     let idle_limit = timing.ping_interval + timing.ping_timeout;
     let mut deadline = Instant::now() + idle_limit;
@@ -618,7 +682,51 @@ async fn handle_stream(stream: BoxDuplex, context: Arc<StreamContext>) {
             sync::serve_subscription(channel, request, source, context.sync_zstd).await;
         }
         OpenRequest::Data { target } => serve_data(channel, target, &context).await,
+        OpenRequest::Logs { request } => serve_logs(channel, request, &context).await,
     }
+}
+
+/// Authorizes one log stream, counts it against the session's limit and
+/// serves it until it ends or its unit stops being shared.
+async fn serve_logs(channel: Channel<BoxDuplex>, request: LogRequest, context: &StreamContext) {
+    if !context.unit_logs {
+        let error = LogError::new(LogError::UNSUPPORTED, "the client did not ask for logs");
+        logs::refuse(channel, error).await;
+        return;
+    }
+    let id = context.next_stream.fetch_add(1, Ordering::Relaxed);
+    let cancel = CancellationToken::new();
+    // Checked and registered under one read lock: a registry change either
+    // lands before the check or revokes the stream after it.
+    let admitted = {
+        let registry = context
+            .registry
+            .read()
+            .unwrap_or_else(PoisonError::into_inner);
+        let mut open = context.logs.lock().unwrap_or_else(PoisonError::into_inner);
+        if !logs::shared(&registry, &request.unit) {
+            if registry.unit(&request.unit).is_some() {
+                // The box's log keeps why; the client hears the same as for
+                // a unit that does not exist.
+                tracing::info!(unit = %request.unit.name, "refused the log of a hidden unit or one that is not a service or task");
+            }
+            Err(LogError::not_registered())
+        } else if open.len() >= MAX_LOG_STREAMS {
+            Err(LogError::new(
+                LogError::TOO_MANY_STREAMS,
+                format!("at most {MAX_LOG_STREAMS} log streams per client; close one and retry"),
+            ))
+        } else {
+            open.insert(id, (request.unit.clone(), cancel.clone()));
+            Ok(())
+        }
+    };
+    if let Err(error) = admitted {
+        logs::refuse(channel, error).await;
+        return;
+    }
+    let _open = LogGuard { context, id };
+    logs::serve_stream(channel, request, context.services.logs.clone(), cancel).await;
 }
 
 /// What a client hears for a port no unit it may reach lists.
@@ -794,12 +902,12 @@ mod tests {
                 64,
             );
             let sync = Arc::new(CountingSync::default());
-            let services = BoxServices {
-                registry: Arc::new(registry.clone()),
-                dialer: Arc::new(LoopbackDialer),
-                sync: sync.clone(),
-                pairing: Arc::new(crate::NoPairing),
-            };
+            let services = BoxServices::new(
+                Arc::new(registry.clone()),
+                Arc::new(LoopbackDialer),
+                sync.clone(),
+                Arc::new(crate::NoPairing),
+            );
             let (client_io, box_io) = tokio::io::duplex(1024 * 1024);
             let server = tokio::spawn(serve(
                 mux_server(Box::new(box_io)),

@@ -71,12 +71,12 @@ fn out(bytes: &[u8]) {
 
 /// Serves a box without lanes over stdio.
 async fn serve() {
-    let services = BoxServices {
-        registry: Arc::new(SharedRegistry::new(RegistrySnapshot::default(), 4)),
-        dialer: Arc::new(LoopbackDialer),
-        sync: Arc::new(NoSync),
-        pairing: Arc::new(devlanes_transport::NoPairing),
-    };
+    let services = BoxServices::new(
+        Arc::new(SharedRegistry::new(RegistrySnapshot::default(), 4)),
+        Arc::new(LoopbackDialer),
+        Arc::new(NoSync),
+        Arc::new(devlanes_transport::NoPairing),
+    );
     let served = devlanes_transport::serve(
         devlanes_transport::mux_server(Box::new(devlanes_transport::stdio())),
         services,

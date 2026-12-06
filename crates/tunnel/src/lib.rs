@@ -108,16 +108,16 @@ pub fn services(paths: Paths, client: RemoteClient, require_pairing: bool) -> Bo
     } else {
         Arc::new(NoPairing)
     };
-    BoxServices {
-        registry: Arc::new(registry::DaemonRegistry::new(
+    BoxServices::new(
+        Arc::new(registry::DaemonRegistry::new(
             paths.clone(),
             client,
             require_pairing,
         )),
-        dialer: Arc::new(LoopbackDialer),
-        sync: Arc::new(sync::DaemonSync::new(paths)),
+        Arc::new(LoopbackDialer),
+        Arc::new(sync::DaemonSync::new(paths)),
         pairing,
-    }
+    )
 }
 
 /// What the handshake label adds when the box daemon this tunnel started

@@ -568,15 +568,15 @@ mod tests {
         let acceptor = tokio::spawn(async move {
             while let Some(stream) = listener.accept().await {
                 counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                let services = crate::BoxServices {
-                    registry: Arc::new(crate::SharedRegistry::new(
+                let services = crate::BoxServices::new(
+                    Arc::new(crate::SharedRegistry::new(
                         crate::RegistrySnapshot::default(),
                         4,
                     )),
-                    dialer: Arc::new(crate::LoopbackDialer),
-                    sync: Arc::new(crate::NoSync),
-                    pairing: Arc::new(Unpaired(reason)),
-                };
+                    Arc::new(crate::LoopbackDialer),
+                    Arc::new(crate::NoSync),
+                    Arc::new(Unpaired(reason)),
+                );
                 tokio::spawn(crate::serve(
                     stream,
                     services,
@@ -735,15 +735,15 @@ mod tests {
         tokio::spawn(async move {
             let mut served = tokio::task::JoinSet::new();
             while let Some(stream) = listener.accept().await {
-                let services = crate::BoxServices {
-                    registry: Arc::new(crate::SharedRegistry::new(
+                let services = crate::BoxServices::new(
+                    Arc::new(crate::SharedRegistry::new(
                         crate::RegistrySnapshot::default(),
                         4,
                     )),
-                    dialer: Arc::new(crate::LoopbackDialer),
-                    sync: Arc::new(crate::NoSync),
-                    pairing: Arc::new(crate::NoPairing),
-                };
+                    Arc::new(crate::LoopbackDialer),
+                    Arc::new(crate::NoSync),
+                    Arc::new(crate::NoPairing),
+                );
                 served.spawn(crate::serve(
                     stream,
                     services,
