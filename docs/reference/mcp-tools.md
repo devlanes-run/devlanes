@@ -45,3 +45,5 @@ Each tool runs the devlanes command of the same name and takes that command's op
 `lane_clean`, `daemon_pair`, `doctor` with `p2p` and other commands that delete data or reach other machines ask you before they run. Commands that need a terminal, such as `ui` and `setup`, are refused.
 
 Calls that wait, such as `start` and `wait`, stop a little before the agent's own time limit and return what is ready so far; another `wait` call continues.
+
+Tool results replace a peer-to-peer connection's address with `[address hidden]` and keep its `kind`, `scope` and latencies ([Remote connection states](remote-states.md#path-and-latency)).

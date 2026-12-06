@@ -1,6 +1,6 @@
 ---
 title: Remote connection states
-description: The states and warnings devlanes remote ls shows for a box, and what to do about each.
+description: The states and warnings devlanes remote ls shows for a box, what to do about each, and the path of each connection.
 kind: reference
 ---
 
@@ -25,11 +25,11 @@ A box with no direct path to this machine stays `reconnecting` with that reason 
 
 ## Path and latency
 
-For a connected box, `devlanes remote ls --json` gives `ping_ms`, the round trip of the connection's latest check, taken every 10 seconds. A box paired peer to peer also gives `path`, the way its connection runs now:
+For a connected box, `devlanes remote ls --json` gives `ping_ms`, the connection's latest round trip in milliseconds. A box paired peer to peer also gives `path`, the way its connection runs now:
 
 | `path.kind` | Meaning |
 |---|---|
-| `direct` | Packets go straight between the two machines. `address` is the box's address, and `rtt_ms` the round trip on it. |
+| `direct` | Packets go straight between the two machines. `address` is the box's IP address and port, and `rtt_ms` the round trip on that path in milliseconds. |
 | `relay` | Packets go through the relay in `relay`, as for a few seconds after a network change, until devlanes connects again on a direct path. |
 
 `scope` says where a direct address is:
@@ -41,7 +41,9 @@ For a connected box, `devlanes remote ls --json` gives `ping_ms`, the round trip
 | `cgnat` | behind a carrier's NAT, or on a VPN such as Tailscale |
 | `public` | on the public internet |
 
-`devlanes daemon clients --json` on the box gives the same `path` for each connection of a machine paired peer to peer, and shows the address of a direct path. Results from `devlanes mcp` leave the address out.
+A box with no path yet has no `path`, and `ping_ms` is null until the first round trip. Times are whole milliseconds, so `0` means under 1 ms.
+
+On the box, `devlanes daemon clients --json` gives the same `path` for each connection of a machine paired peer to peer. Its `address`, also in `devlanes daemon clients`, is the IP of a direct path.
 
 ## Warnings
 

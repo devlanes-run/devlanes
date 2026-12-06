@@ -7,4 +7,4 @@ cargo/devlanes-proto: patch
 cargo/devlanes-mcp: patch
 ---
 
-Added the connection's path and latency to `devlanes remote ls` and `devlanes daemon clients`.
+Added the connection's path and latency to `devlanes remote ls` and to `devlanes daemon clients --json`.

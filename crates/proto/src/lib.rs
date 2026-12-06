@@ -408,15 +408,16 @@ pub enum Method {
     ///
     /// A connected box has `ping_ms`, the round trip of the session's latest
     /// ping (one every 10 s), null before the first answer. A connected box
-    /// paired peer to peer also has `path`, how its connection runs now, or
-    /// null while it has no selected path: `{kind, address, scope, relay,
-    /// rtt_ms}`. `kind` is `direct` or `relay`. A direct path has `address`
+    /// paired peer to peer also has `path`, how its connection runs now, and
+    /// no `path` while it has no selected path: `{kind, address, scope,
+    /// relay, rtt_ms}`. `kind` is `direct` or `relay`. A direct path has `address`
     /// (the box's IP and port), `scope` (`same_machine`, `local_network`,
     /// `cgnat` or `public`) and `rtt_ms`, and `relay: null`. A relay path,
     /// as after a network change until the connection is made again, has
-    /// `relay` (the relay's host) and null for the other three. Both are
-    /// read when the list is asked for and never sent in `remote.state`
-    /// events.
+    /// `relay` (the relay's host) and null for the other three. `ping_ms`
+    /// and `rtt_ms` are whole milliseconds rounded down, so `0` means under
+    /// 1 ms. Both fields are read when the list is asked for and never sent
+    /// in `remote.state` events.
     #[serde(rename = "host.list")]
     HostList,
     /// Client side, for `devlanes remote use` and the TUI: chooses which lane
@@ -517,8 +518,8 @@ pub enum Method {
     /// `pairings` counts each token pairing and each key paired peer to
     /// peer. A client with a key also has `transport: "p2p"` and `key`, the
     /// first 8 hex digits of the key it used last. A connection paired
-    /// peer to peer has `path`, as in [`Method::HostList`] (null while it has
-    /// no selected path), and its `address` is the IP of a direct path.
+    /// peer to peer has `path`, as in [`Method::HostList`] (absent while it
+    /// has no selected path), and its `address` is the IP of a direct path.
     /// `now_ms` is the daemon's clock, which the times are measured against.
     /// [`remote::CLIENTS_EVENT`] announces changes.
     #[serde(rename = "remote.clients")]

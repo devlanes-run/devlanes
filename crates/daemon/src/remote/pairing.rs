@@ -802,8 +802,8 @@ impl Inner {
                     "skipped_lanes": report.skipped_lanes.len(),
                 })),
             });
-            if peer.is_some() {
-                connection["path"] = super::path_json(path.as_ref());
+            if let Some(path) = &path {
+                connection["path"] = super::path_json(path);
             }
             let existing = match &key {
                 ClientKey::Id(id) => items.iter_mut().find(|item| item["id"] == id.as_str()),

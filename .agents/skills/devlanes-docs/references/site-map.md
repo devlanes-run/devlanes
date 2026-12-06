@@ -150,7 +150,7 @@ Read in order. One project, myapp, from one service to lanes on a box.
 | `states-and-exit-codes.md` (skill) | States and exit codes | Unit and lane states, exit codes, output modes. |
 | `tui.md` | The TUI | The views and the keys a person uses. |
 | `mcp-tools.md` (skill) | MCP tools | The tools `devlanes mcp` offers and its options. |
-| `remote-states.md` | Remote connection states | The states and warnings of `devlanes remote ls` and what to do about each. |
+| `remote-states.md` | Remote connection states | The states and warnings of `devlanes remote ls`, what to do about each, and the path of each connection. |
 | `files.md` | Files and folders | Where the home, the logs, the CA, the user config and a project's files are. |
 | `windows.md` | Windows | What a person on Windows has to know or do differently. |
 | `limits.md` | Limits | What devlanes does not do, each with its issue. |

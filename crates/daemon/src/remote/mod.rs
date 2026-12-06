@@ -1331,12 +1331,9 @@ fn p2p_address(key: &str) -> String {
 }
 
 /// The `path` of a connection paired peer to peer in `remote ls` and
-/// `remote.clients`: `{kind, address, scope, relay, rtt_ms}`, null without a
-/// selected path.
-fn path_json(path: Option<&PeerPath>) -> Value {
-    let Some(path) = path else {
-        return Value::Null;
-    };
+/// `remote.clients`: `{kind, address, scope, relay, rtt_ms}`. A connection
+/// without a selected path gets no `path` key.
+fn path_json(path: &PeerPath) -> Value {
     json!({
         "kind": path.kind.code(),
         "address": path.address.map(|address| address.to_string()),
@@ -2191,12 +2188,13 @@ impl Inner {
                     "ping_ms".into(),
                     json!(session.round_trip().map(pairing::millis)),
                 );
-                if conn.kind == P2P {
-                    let path = conn
-                        .peer
-                        .zip(self.integ.peer.as_ref())
-                        .and_then(|(key, endpoint)| endpoint.path_to(&key));
-                    map.insert("path".into(), path_json(path.as_ref()));
+                let path = conn
+                    .peer
+                    .filter(|_| conn.kind == P2P)
+                    .zip(self.integ.peer.as_ref())
+                    .and_then(|(key, endpoint)| endpoint.path_to(&key));
+                if let Some(path) = path {
+                    map.insert("path".into(), path_json(&path));
                 }
             }
             if let (Some(stored), Some(map)) = (items.get(&conn.name), status.as_object_mut()) {
