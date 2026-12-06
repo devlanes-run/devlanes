@@ -610,6 +610,8 @@ async fn rpc_start(
     let mut watch_lines: std::collections::BTreeMap<String, String> =
         std::collections::BTreeMap::new();
     let dedup_watch = method == Method::Status && runtime.mode != devlanes_cli::OutputMode::Json;
+    // What the printed events said, which the result does not say again.
+    let mut streamed = devlanes_cli::Streamed::default();
     let stream = async {
         loop {
             match client.next_frame().await.map_err(rpc_error)? {
@@ -640,6 +642,7 @@ async fn rpc_start(
                     };
                     if let Ok(mut rendered) = rendered {
                         phases.rewrite(&event, &mut rendered.stdout);
+                        streamed.record(&event, &rendered);
                         emit(&rendered);
                     }
                 }
@@ -698,6 +701,19 @@ async fn rpc_start(
                                     return Ok(rendered.exit_code);
                                 }
                             }
+                            // `remote ls BOX`: the daemon lists every box.
+                            if method == Method::HostList
+                                && let Some(name) = cli.remote_ls_box()
+                            {
+                                match devlanes_cli::box_of(&data, name) {
+                                    Ok(item) => data = item,
+                                    Err(error) => {
+                                        let rendered = reporter.error(&error, None);
+                                        emit(&rendered);
+                                        return Ok(rendered.exit_code);
+                                    }
+                                }
+                            }
                             // The counterpart of the not-running answer's `false`.
                             if method == Method::DaemonStatus && data.is_object() {
                                 data["running"] = json!(true);
@@ -709,7 +725,7 @@ async fn rpc_start(
                             {
                                 data["log_tail"] = json!(stream.hidden_tail());
                             }
-                            let mut report = Report::new(method, &data);
+                            let mut report = Report::new(method, &data).with_streamed(streamed);
                             if let Some(more) = more_hint(method, &request) {
                                 report = report.with_more(more);
                             }

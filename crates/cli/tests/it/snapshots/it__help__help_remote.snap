@@ -10,7 +10,7 @@ Commands:
   connect     Connect to a box and mirror its lanes, ports and hostnames here
   disconnect  Disconnect from a box and remove its mirrored ports and hostnames
   ls          List known boxes and their connection state
-  sync        List the synced folders of running lanes
+  sync        List the synced folders of lanes here and of boxes
   use         Choose which box serves a lane that clashes with others
   help        Print this message or the help of the given subcommand(s)
 

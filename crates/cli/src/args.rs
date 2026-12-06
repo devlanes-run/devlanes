@@ -851,8 +851,15 @@ pub enum RemoteCommand {
         forget: bool,
     },
     /// List known boxes and their connection state
-    Ls,
-    /// List the synced folders of running lanes
+    ///
+    /// Prints one line per box and lists problems under the table. With a box
+    /// name, it prints that box's ports, URLs and synced folders.
+    Ls {
+        /// Box to show in detail [default: every box, one line each]
+        #[arg(id = "ls_host", value_name = "BOX")]
+        host: Option<String>,
+    },
+    /// List the synced folders of lanes here and of boxes
     Sync,
     /// Choose which box serves a lane that clashes with others
     #[command(
@@ -1706,7 +1713,8 @@ impl Cli {
                         json!({"host": host})
                     },
                 ),
-                RemoteCommand::Ls => (Method::HostList, json!({})),
+                // A named box is kept by the client (`Cli::remote_ls_box`).
+                RemoteCommand::Ls { .. } => (Method::HostList, json!({})),
                 RemoteCommand::Sync => (Method::SyncStatus, json!({})),
                 RemoteCommand::Use { host, lane, local } => (
                     Method::RemoteUse,
@@ -1902,6 +1910,17 @@ impl Cli {
                 },
             ) => SendsEnv::Always,
             _ => SendsEnv::No,
+        }
+    }
+
+    /// The box `devlanes remote ls BOX` names. The daemon lists every box,
+    /// and the client keeps this one ([`crate::box_of`]).
+    pub fn remote_ls_box(&self) -> Option<&str> {
+        match &self.command {
+            Some(Command::Remote {
+                command: RemoteCommand::Ls { host },
+            }) => host.as_deref(),
+            _ => None,
         }
     }
 
@@ -2121,7 +2140,7 @@ impl Command {
                 ConfigCommand::Set { .. } | ConfigCommand::Unset { .. } => false,
             },
             Self::Remote { command } => match command {
-                RemoteCommand::Ls | RemoteCommand::Sync => true,
+                RemoteCommand::Ls { .. } | RemoteCommand::Sync => true,
                 RemoteCommand::Connect { .. }
                 | RemoteCommand::Disconnect { .. }
                 | RemoteCommand::Use { .. } => false,

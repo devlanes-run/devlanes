@@ -7,7 +7,7 @@ use devlanes_proto::{
     Event, LogLine, Method, RpcError, events,
     remote::{UseOutcome, WaitsFor},
 };
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use super::{
     Ctx, Outcome, age, bytes, cap_line, clean, compact_fields, display_value, duration,
@@ -2429,154 +2429,6 @@ fn old_copy_checks(copies: &Value) -> Vec<Check> {
     checks
 }
 
-/// `remote ls`: the generic tree, with each mirrored port's `last_error` on one
-/// line (`last_error: <message> (<reason>, 5m ago)`) and left out when there is none.
-/// The box's `registry`, `box`, `proxy` and `suffixes` are for the TUI and
-/// `--json`: the tree has its mirrored ports, routes and warnings already.
-/// `connected_since_ms` reads `connected_since: 5m ago`. A skipped lane gets
-/// a `note` naming the lane in use and how to switch, `chosen_lanes` reads
-/// `chosen`, and this machine's lanes a box lane is in use instead of are
-/// listed with a note.
-pub(super) fn host_list(data: &Value) -> Vec<String> {
-    let mut data = data.clone();
-    if let Some(fields) = data.as_object_mut()
-        && let Some(yielded) = fields.remove("yielded_local_lanes")
-    {
-        let notes: Vec<Value> = yielded
-            .as_array()
-            .into_iter()
-            .flatten()
-            .map(|entry| {
-                let lane = text(entry, "lane");
-                json!({
-                    "lane": lane,
-                    "note": format!(
-                        "{}'s lane is in use instead. devlanes remote use --local {lane} switches back.",
-                        text(entry, "winner")
-                    ),
-                })
-            })
-            .collect();
-        if !notes.is_empty() {
-            fields.insert("local_lanes_not_in_use".into(), Value::Array(notes));
-        }
-    }
-    for item in data
-        .get_mut("items")
-        .and_then(Value::as_array_mut)
-        .into_iter()
-        .flatten()
-    {
-        let host = text(item, "host");
-        let Some(fields) = item.as_object_mut() else {
-            continue;
-        };
-        // The box's devlanes release is the one fact of its handshake worth a line.
-        if let Some(version) = fields
-            .get("box")
-            .and_then(|about| about.get("version"))
-            .and_then(Value::as_str)
-            .map(|version| Value::String(format!("devlanes {version}")))
-        {
-            fields.insert("version".into(), version);
-        }
-        for key in ["registry", "box", "proxy", "suffixes"] {
-            fields.remove(key);
-        }
-        if let Some(chosen) = fields.remove("chosen_lanes")
-            && chosen.as_array().is_some_and(|lanes| !lanes.is_empty())
-        {
-            fields.insert("chosen".into(), chosen);
-        }
-        for skipped in fields
-            .get_mut("skipped_lanes")
-            .and_then(Value::as_array_mut)
-            .into_iter()
-            .flatten()
-        {
-            let note = skipped_note(&host, skipped);
-            if let Some(entry) = skipped.as_object_mut() {
-                // The note says all of these in words.
-                for key in [
-                    "box",
-                    "reason",
-                    "cause",
-                    "winner",
-                    "winner_lane",
-                    "can_use",
-                    "holds",
-                    "compose_project",
-                    "containers",
-                ] {
-                    entry.remove(key);
-                }
-                entry.insert("note".into(), Value::String(note));
-            }
-        }
-        if let Some(since) = fields.remove("connected_since_ms")
-            && let Some(ms) = since.as_u64()
-        {
-            fields.insert("connected_since".into(), Value::String(ago(ms)));
-        }
-        // A time, so the wait is right whenever this runs.
-        if let Some(at) = fields.remove("pairing_retry_at_ms")
-            && let Some(wait) = until(&at)
-        {
-            fields.insert(
-                "pairing_paused".into(),
-                Value::String(format!("the box takes codes again in {wait}")),
-            );
-        }
-    }
-    let ports = data
-        .get_mut("items")
-        .and_then(Value::as_array_mut)
-        .into_iter()
-        .flatten()
-        .filter_map(|item| item.get_mut("ports").and_then(Value::as_array_mut))
-        .flatten();
-    for port in ports {
-        let Some(fields) = port.as_object_mut() else {
-            continue;
-        };
-        let Some(error) = fields.remove("last_error").filter(Value::is_object) else {
-            continue;
-        };
-        let mut about = vec![text(&error, "reason")];
-        about.extend(error.get("at_ms").and_then(Value::as_u64).map(ago));
-        about.retain(|part| !part.is_empty());
-        let line = if about.is_empty() {
-            text(&error, "message")
-        } else {
-            format!("{} ({})", text(&error, "message"), about.join(", "))
-        };
-        fields.insert("last_error".into(), Value::String(line));
-    }
-    tree(&data)
-}
-
-/// The `remote ls` note of a lane box `host` skips: why, from the daemon's
-/// `reason`, and the command that switches to it, or what to do first while
-/// a lane running here keeps the hostnames.
-fn skipped_note(host: &str, skipped: &Value) -> String {
-    let lane = crate::shell_quote(&text(skipped, "lane"));
-    let host = crate::shell_quote(host);
-    let reason = super::clean(&text(skipped, "reason"));
-    match skipped.get("can_use").and_then(Value::as_bool) {
-        Some(true) => {
-            format!("not mirrored because {reason}. devlanes remote use {host} {lane} switches.")
-        }
-        Some(false) => {
-            let (_, stop) = super::words::local_hold(skipped, &text(skipped, "winner_lane"));
-            format!(
-                "not mirrored because {reason}. {stop} Then run devlanes remote use {host} {lane}."
-            )
-        }
-        // A daemon from before lane choices.
-        None => format!("not mirrored because {reason}"),
-    }
-}
-
 /// `remote disconnect`: the boxes disconnected, and for each one forgotten
 /// what happened to its synced folders and what its name now means. A
 /// box's name comes from its host name, which often resolves on a LAN, so
@@ -2727,17 +2579,15 @@ pub(super) fn remote_use(data: &Value, cx: &Ctx<'_>) -> Vec<String> {
 }
 
 /// `remote connect`: after pairing with a pairing code, the name the box is
-/// kept under, then the link's state.
-pub(super) fn connect(data: &Value, cx: &Ctx<'_>) -> Vec<String> {
-    let Some(paired) = data.get("paired") else {
-        return tree(data);
-    };
-    let mut lines = paired_lines(paired, cx);
-    let mut state = data.clone();
-    if let Some(fields) = state.as_object_mut() {
-        fields.remove("paired");
-    }
-    lines.extend(tree(&state));
+/// kept under, then the box in one line and what needs attention. What an
+/// attached connect's events printed already (`streamed`) is not repeated.
+pub(super) fn connect(data: &Value, streamed: crate::Streamed, cx: &Ctx<'_>) -> Vec<String> {
+    let mut lines = data
+        .get("paired")
+        .filter(|_| !streamed.paired)
+        .map(|paired| paired_lines(paired, cx))
+        .unwrap_or_default();
+    lines.extend(super::remote::connect_summary(data, streamed.stopped, cx));
     lines
 }
 
@@ -3061,7 +2911,7 @@ pub(super) fn until(at: &Value) -> Option<String> {
 }
 
 /// A past epoch-milliseconds time as `5m ago`, `3h ago` or `2d ago`.
-fn ago(ms: u64) -> String {
+pub(super) fn ago(ms: u64) -> String {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|elapsed| u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX))

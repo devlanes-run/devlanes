@@ -26,7 +26,7 @@ For clients on this machine requesting `localhost`, an IP address or a `.localho
 ```sh
 devlanes url ls          # the project's routed hostnames with lane, service and state; every project's outside one
 devlanes config check
-devlanes remote ls       # lanes on a box
+devlanes remote ls BOX   # a box's ports and URLs, with their lanes
 devlanes doctor
 ```
 

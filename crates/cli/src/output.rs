@@ -55,6 +55,32 @@ pub struct Report<'a> {
     /// The command to run next, printed as `next:` after a text result. Only
     /// the action knows it: `lane new` gets one, `lane new --start` does not.
     pub next: Option<Hint>,
+    /// What the request's streamed events already printed.
+    pub streamed: Streamed,
+}
+
+/// What the printed events of a request said, so its text result does not
+/// say it again. The data keeps every field, for `--json` and the copy
+/// `devlanes mcp` reads.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Streamed {
+    /// A `remote.state` line named the box a pairing code paired with.
+    pub paired: bool,
+    /// A `remote.state` line said the link stopped.
+    pub stopped: bool,
+}
+
+impl Streamed {
+    /// Records `event` once its rendering printed something: output modes
+    /// that print no events (agent, `--quiet`) record nothing, so their
+    /// result says it all.
+    pub fn record(&mut self, event: &Event, printed: &Rendered) {
+        if event.event != devlanes_proto::remote::STATE_EVENT || printed.stdout.is_empty() {
+            return;
+        }
+        self.paired |= event.data.get("paired").is_some();
+        self.stopped |= event.data.get("state").and_then(Value::as_str) == Some("stopped");
+    }
 }
 
 impl<'a> Report<'a> {
@@ -65,7 +91,14 @@ impl<'a> Report<'a> {
             data,
             more: None,
             next: None,
+            streamed: Streamed::default(),
         }
+    }
+
+    /// Adds what the request's events already printed (see [`Streamed`]).
+    pub fn with_streamed(mut self, streamed: Streamed) -> Self {
+        self.streamed = streamed;
+        self
     }
 
     /// Adds the exact cursor/query command when the transport handler has that context.
@@ -106,6 +139,7 @@ pub trait Reporter: Send + Sync {
                 data: &hidden,
                 more: report.more.clone(),
                 next: report.next.clone(),
+                streamed: report.streamed,
             }
         } else {
             report
@@ -144,7 +178,7 @@ pub trait Reporter: Send + Sync {
             color: self.runtime().color,
             runtime: self.runtime(),
         };
-        let mut lines = render::result(report.method, report.data, &cx);
+        let mut lines = render::result(report.method, report.data, report.streamed, &cx);
         if let Some(next) = &report.next {
             lines.push(format!("next: {}", next.0));
         }

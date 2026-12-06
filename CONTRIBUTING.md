@@ -149,7 +149,8 @@ To use `dl remote connect` by hand you need a box with `devlanes` installed (on 
 ```sh
 ssh mybox devlanes daemon pair   # a one-time code; or set remote.require_pairing: false on the box
 dl remote connect mybox      # asks for the code, then streams connection status; Ctrl-C detaches, the connection stays up
-dl remote ls                 # mirrored ports, routes, syncs and warnings
+dl remote ls                 # one line per box, then its warnings
+dl remote ls mybox           # its mirrored ports, URLs and syncs
 ssh mybox devlanes status    # lanes are managed on the box itself
 dl remote disconnect mybox
 ```
