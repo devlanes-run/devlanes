@@ -56,8 +56,8 @@ On the box, `devlanes daemon clients --json` gives the same `path` for each conn
 | Warning | What to do |
 |---|---|
 | `the box runs devlanes VERSION and this machine VERSION. Install the same release on both.` | Update the machine that is behind ([Update and uninstall](../how-to/update.md)). |
-| ``the box stops your processes at logout. Run `sudo loginctl enable-linger "$USER"` there.`` | Run that command on the box. |
-| ``the box daemon stops when this SSH session ends. Run `devlanes daemon install` on the box`` | Run that command on the box. |
+| `the box stops your processes at logout. Run sudo loginctl enable-linger "$USER" there.` | Run that command on the box. |
+| `the box daemon stops when this SSH session ends. Run devlanes daemon install on the box` | Run that command on the box. |
 | `port PORT is not mirrored because ...`, `N ports are not mirrored because ...` | The line names the cause. `devlanes remote ls BOX` gives each port's cause. Free the port, or keep the service on the box ([Choose what a box shares](../how-to/remote/what-a-box-shares.md)). |
 | `hostname HOSTNAME is not mirrored because ...` | The box serves a hostname that is not valid or does not end in a suffix this machine routes. On the box, give the service a hostname that ends in one of the suffixes `devlanes remote ls` lists. |
 | `this machine cannot use the box's HTTPS port PORT (...). Open its hostnames on port PORT.` | Open the box's hostnames on the port the message names. |
