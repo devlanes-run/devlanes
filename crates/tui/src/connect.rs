@@ -528,8 +528,8 @@ pub enum Step {
     Prompt(Prompt),
     /// Connecting ended without a connection.
     Failed(Worded),
-    /// A pairing with a pairing code connected: the note on who pays for
-    /// the relays, until it is closed.
+    /// A pairing with a pairing code connected: the sponsor notice,
+    /// until it is closed.
     Connected,
 }
 

@@ -704,12 +704,12 @@
         },
         "sponsor_note": {
           "default": true,
-          "description": "Show a note on who pays for the relays after this machine pairs peer to peer. The note links to the page where you can sponsor or star devlanes. It shows once per pairing, in the CLI, the MCP server and the TUI. It shows only while `remote.relays` keeps its default list. Defaults to true. Set false to turn it off on this machine. `x` in the TUI's note sets it to false.",
+          "description": "Show a sponsor notice after this machine pairs peer to peer. The relays devlanes runs depend on donations, and the notice links to the page where you can sponsor or star devlanes. It shows once per pairing, in the CLI, the MCP server and the TUI. It shows only while `remote.relays` keeps its default list. Defaults to true. Set false to turn it off on this machine. `x` in the TUI's notice sets it to false.",
           "examples": [
             true,
             false
           ],
-          "markdownDescription": "Show a note on who pays for the relays after this machine pairs peer to peer. The note links to the page where you can sponsor or star devlanes. It shows once per pairing, in the CLI, the MCP server and the TUI. It shows only while `remote.relays` keeps its default list. Defaults to true. Set false to turn it off on this machine. `x` in the TUI's note sets it to false.",
+          "markdownDescription": "Show a sponsor notice after this machine pairs peer to peer. The relays devlanes runs depend on donations, and the notice links to the page where you can sponsor or star devlanes. It shows once per pairing, in the CLI, the MCP server and the TUI. It shows only while `remote.relays` keeps its default list. Defaults to true. Set false to turn it off on this machine. `x` in the TUI's notice sets it to false.",
           "type": "boolean"
         },
         "start_daemon": {

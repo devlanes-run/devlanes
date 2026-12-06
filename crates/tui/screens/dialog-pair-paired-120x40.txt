@@ -12,17 +12,17 @@
 │                                                                                                                      │
 │                                                                                                                      │
 │                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                 ┌ paired ──────────┐                                                 │
-│                                                 │ studio is paired │                                                 │
-│                                                 │                  │                                                 │
-│                                                 │ enter close      │                                                 │
-│                                                 └──────────────────┘                                                 │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
+│                           ┌ paired ──────────────────────────────────────────────────────┐                           │
+│                           │ studio is paired                                             │                           │
+│                           │                                                              │                           │
+│                           │ The relays that let your machines find each other depend on  │                           │
+│                           │ donations. Sponsors keep them online without a subscription. │                           │
+│                           │                                                              │                           │
+│                           │ Sponsor devlanes, or give it a star:                         │                           │
+│                           │ github.com/devlanes-run/devlanes?sponsor=1                   │                           │
+│                           │                                                              │                           │
+│                           │ s star   d donate   x don't show again   enter close         │                           │
+│                           └──────────────────────────────────────────────────────────────┘                           │
 │                                                                                                                      │
 │                                                                                                                      │
 │                                                                                                                      │
@@ -54,17 +54,17 @@
 11: 0 darkgray, 119 darkgray
 12: 0 darkgray, 119 darkgray
 13: 0 darkgray, 119 darkgray
-14: 0 darkgray, 119 darkgray
-15: 0 darkgray, 119 darkgray
-16: 0 darkgray, 119 darkgray
-17: 0 darkgray, 50-69 bold yellow, 119 darkgray
-18: 0 darkgray, 50 bold yellow, 52-67 bold, 69 bold yellow, 119 darkgray
-19: 0 darkgray, 50 bold yellow, 69 bold yellow, 119 darkgray
-20: 0 darkgray, 50 bold yellow, 52-56 bold, 57-62 dim, 69 bold yellow, 119 darkgray
-21: 0 darkgray, 50-69 bold yellow, 119 darkgray
-22: 0 darkgray, 119 darkgray
-23: 0 darkgray, 119 darkgray
-24: 0 darkgray, 119 darkgray
+14: 0 darkgray, 28-91 bold magenta, 119 darkgray
+15: 0 darkgray, 28 bold magenta, 30-45 bold, 91 bold magenta, 119 darkgray
+16: 0 darkgray, 28 bold magenta, 91 bold magenta, 119 darkgray
+17: 0 darkgray, 28 bold magenta, 91 bold magenta, 119 darkgray
+18: 0 darkgray, 28 bold magenta, 91 bold magenta, 119 darkgray
+19: 0 darkgray, 28 bold magenta, 91 bold magenta, 119 darkgray
+20: 0 darkgray, 28 bold magenta, 30-36 magenta, 61-64 yellow, 91 bold magenta, 119 darkgray
+21: 0 darkgray, 28 bold magenta, 91 bold magenta, 119 darkgray
+22: 0 darkgray, 28 bold magenta, 91 bold magenta, 119 darkgray
+23: 0 darkgray, 28 bold magenta, 30 bold, 31-35 yellow, 39 bold, 40-46 magenta, 50 bold, 51-67 dim, 71-75 bold, 76-81 dim, 91 bold magenta, 119 darkgray
+24: 0 darkgray, 28-91 bold magenta, 119 darkgray
 25: 0 darkgray, 119 darkgray
 26: 0 darkgray, 119 darkgray
 27: 0 darkgray, 119 darkgray

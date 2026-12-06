@@ -519,11 +519,12 @@ pub struct RemoteConfig {
     /// next daemon start.
     #[schemars(extend("examples" = ["1h","10m","1d"]))]
     pub forget_throwaway_after: ConfigDuration,
-    /// Show a note on who pays for the relays after this machine pairs peer to peer.
-    /// The note links to the page where you can sponsor or star devlanes. It shows once
-    /// per pairing, in the CLI, the MCP server and the TUI. It shows only while
-    /// `remote.relays` keeps its default list. Defaults to true. Set false to turn it
-    /// off on this machine. `x` in the TUI's note sets it to false.
+    /// Show a sponsor notice after this machine pairs peer to peer. The relays devlanes
+    /// runs depend on donations, and the notice links to the page where you can sponsor
+    /// or star devlanes. It shows once per pairing, in the CLI, the MCP server and the
+    /// TUI. It shows only while `remote.relays` keeps its default list. Defaults to
+    /// true. Set false to turn it off on this machine. `x` in the TUI's notice sets it
+    /// to false.
     #[schemars(extend("examples" = [true,false]))]
     pub sponsor_note: bool,
 }
@@ -564,11 +565,11 @@ impl Default for RemoteConfig {
 }
 
 impl RemoteConfig {
-    /// Whether a pairing peer to peer shows the note on who pays for the
-    /// relays: `sponsor_note` is on and `relays` is the default list. The
-    /// URLs are compared as the daemon reads them: in any order, once each,
-    /// with the case, a trailing `/` and the default port not counting. With
-    /// other relays the note would not be true.
+    /// Whether a pairing peer to peer shows the sponsor notice:
+    /// `sponsor_note` is on and `relays` is the default list. The URLs are
+    /// compared as the daemon reads them: in any order, once each, with the
+    /// case, a trailing `/` and the default port not counting. With other
+    /// relays the notice asks for relays this machine does not use.
     pub fn shows_sponsor_note(&self) -> bool {
         let set = |relays: &mut dyn Iterator<Item = &str>| -> std::collections::BTreeSet<String> {
             relays

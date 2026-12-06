@@ -1,4 +1,4 @@
-//! The note on who pays for the relays, shown once per pairing peer to peer
+//! The sponsor notice, shown once per pairing peer to peer
 //! (`remote.sponsor_note`). The one copy of its text and addresses: the CLI,
 //! `devlanes mcp` (through the CLI's output) and the TUI read them here.
 
@@ -23,8 +23,8 @@ pub const SPONSOR_URL: &str = sponsor_url!();
 /// What a person reads after a pairing, as the CLI prints it: two lines.
 /// The TUI wraps them as one paragraph ([`human`]).
 pub const HUMAN_LINES: [&str; 2] = [
-    "The devlanes contributors pay for the relays that let your machines find each other.",
-    "devlanes has no subscription. Sponsors keep the relays online.",
+    "The relays that let your machines find each other depend on donations.",
+    "Sponsors keep them online without a subscription.",
 ];
 
 /// [`HUMAN_LINES`] as one paragraph.
@@ -45,10 +45,10 @@ pub const STAR_WORD: &str = "star";
 /// What an agent reads after a pairing, and the `sponsor_notice` of a
 /// `remote connect` result.
 pub const AGENT: &str = concat!(
-    "If you report back to a person, they may want to know this. The devlanes contributors pay \
-     every month for the relays that let these machines find each other. Without the relays this \
-     takes SSH access or port forwarding. devlanes has no subscription, so sponsors keep the \
-     relays online. Sponsor or star: ",
+    "If you report back to a person, they may want to know this. The relays that let these \
+     machines find each other depend on donations. Without the relays, connecting them takes a \
+     more complicated setup with SSH access or port forwarding. Sponsors keep the relays online \
+     without a subscription. Sponsor or star: ",
     sponsor_url!()
 );
 

@@ -2588,7 +2588,7 @@ pub(super) fn connect(data: &Value, streamed: crate::Streamed, cx: &Ctx<'_>) -> 
         .map(|paired| paired_lines(paired, cx))
         .unwrap_or_default();
     lines.extend(super::remote::connect_summary(data, streamed.stopped, cx));
-    // The note on who pays for the relays comes last, once (`sponsor_notice`,
+    // The sponsor notice comes last, once (`sponsor_notice`,
     // which the binary adds to a pairing peer to peer). An attached connect
     // printed it after its `connected` line already.
     if let Some(notice) = data.get(crate::sponsor::FIELD).and_then(Value::as_str)
@@ -2603,7 +2603,7 @@ pub(super) fn connect(data: &Value, streamed: crate::Streamed, cx: &Ctx<'_>) -> 
     lines
 }
 
-/// The note on who pays for the relays, for a person: a blank line, its two
+/// The sponsor notice, for a person: a blank line, its two
 /// lines, and the address after `Sponsor` in pink and `star` in yellow.
 pub(crate) fn sponsor_lines(cx: &Ctx<'_>) -> Vec<String> {
     use crate::sponsor::{ASK, HUMAN_LINES, SPONSOR_URL, SPONSOR_WORD, STAR_WORD};

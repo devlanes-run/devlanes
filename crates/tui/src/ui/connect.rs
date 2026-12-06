@@ -270,7 +270,7 @@ pub(super) fn connect(app: &App, dialog: &ConnectDialog, width: usize) -> Parts 
     }
 }
 
-/// The note on who pays for the relays, under the line a dialog after a
+/// The sponsor notice, under the line a dialog after a
 /// pairing peer to peer starts with: the note, then `Sponsor` in pink and
 /// `star` in yellow before the address, written out for a machine without
 /// a browser.

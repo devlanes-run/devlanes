@@ -1,7 +1,10 @@
  devlanes  1 acme   2 billing   3 shop                     starting feat/checkout: 4 of 8 ready  Monitor  Daemon  Boxes
 ┌ boxes ───────────────────────────────────────────────────────────────────────────────────────────── 1 of 1 connected ┐
-│ ● studio                                                                                             connected · p2p │
-│   link      connected since 2026-10-14 17:46                                                                         │
+│   box     via  state             now                                                                                 │
+│▌● studio  p2p  connected for 0s  –                                                                                   │
+│                                                                                                                      │
+│ ── studio · p2p ──────────────────────────────────────────────────────────────────────────────────────────────────── │
+│ state     connected for 0s (since 2026-10-14 17:46)                                                                  │
 │                                                                                                                      │
 │                                                                                                                      │
 │                                                                                                                      │
@@ -9,21 +12,18 @@
 │                                                                                                                      │
 │                                                                                                                      │
 │                                                                                                                      │
+│                           ┌ connected ───────────────────────────────────────────────────┐                           │
+│                           │ Connected to studio                                          │                           │
+│                           │                                                              │                           │
+│                           │ The relays that let your machines find each other depend on  │                           │
+│                           │ donations. Sponsors keep them online without a subscription. │                           │
+│                           │                                                              │                           │
+│                           │ Sponsor devlanes, or give it a star:                         │                           │
+│                           │ github.com/devlanes-run/devlanes?sponsor=1                   │                           │
+│                           │                                                              │                           │
+│                           │ s star   d donate   x don't show again   enter close         │                           │
+│                           └──────────────────────────────────────────────────────────────┘                           │
 │                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                         ┌ connected ───────────────────────────────────────────────────────┐                         │
-│                         │ Connected to studio                                              │                         │
-│                         │                                                                  │                         │
-│                         │ The devlanes contributors pay for the relays that let your       │                         │
-│                         │ machines find each other. devlanes has no subscription. Sponsors │                         │
-│                         │ keep the relays online.                                          │                         │
-│                         │                                                                  │                         │
-│                         │ Sponsor devlanes, or give it a star:                             │                         │
-│                         │ github.com/devlanes-run/devlanes?sponsor=1                       │                         │
-│                         │                                                                  │                         │
-│                         │ s star   d donate   x don't show again   enter close             │                         │
-│                         └──────────────────────────────────────────────────────────────────┘                         │
 │                                                                                                                      │
 │                                                                                                                      │
 │                                                                                                                      │
@@ -42,11 +42,11 @@
 --- styles (row: columns style) ---
 0: 1-2 bold color220, 3 bold color221, 4-5 bold color214, 6 bold color215, 7-8 bold color208, 11-12 dim, 13-16 red, 20-21 dim, 22-28 yellow, 32-33 dim, 34-37 green, 97 bold, 98-103 dim, 106 bold, 107-111 dim, 114 bold underlined, 115-118 bold underlined yellow
 1: 0 bold yellow, 1-7 bold, 8-100 bold yellow, 101-118 bold dim, 119 bold yellow
-2: 0 bold yellow, 2-3 reversed, 4-9 bold reversed, 10-117 reversed, 119 bold yellow
-3: 0 bold yellow, 4-13 dim, 119 bold yellow
+2: 0 bold yellow, 4-9 dim, 12-14 dim, 17-32 dim, 35-37 dim, 119 bold yellow
+3: 0 bold yellow, 1 bold reversed, 2-3 reversed, 4-9 bold reversed, 10-118 reversed, 119 bold yellow
 4: 0 bold yellow, 119 bold yellow
-5: 0 bold yellow, 119 bold yellow
-6: 0 bold yellow, 119 bold yellow
+5: 0 bold yellow, 2-4 darkgray, 5-10 bold, 11-16 dim, 17-117 darkgray, 119 bold yellow
+6: 0 bold yellow, 2-11 dim, 12-52 green, 119 bold yellow
 7: 0 bold yellow, 119 bold yellow
 8: 0 bold yellow, 119 bold yellow
 9: 0 bold yellow, 119 bold yellow
@@ -54,18 +54,18 @@
 11: 0 bold yellow, 119 bold yellow
 12: 0 bold yellow, 119 bold yellow
 13: 0 bold yellow, 119 bold yellow
-14: 0 bold yellow, 26-93 bold magenta, 119 bold yellow
-15: 0 bold yellow, 26 bold magenta, 28-46 bold, 93 bold magenta, 119 bold yellow
-16: 0 bold yellow, 26 bold magenta, 93 bold magenta, 119 bold yellow
-17: 0 bold yellow, 26 bold magenta, 93 bold magenta, 119 bold yellow
-18: 0 bold yellow, 26 bold magenta, 93 bold magenta, 119 bold yellow
-19: 0 bold yellow, 26 bold magenta, 93 bold magenta, 119 bold yellow
-20: 0 bold yellow, 26 bold magenta, 93 bold magenta, 119 bold yellow
-21: 0 bold yellow, 26 bold magenta, 28-34 magenta, 59-62 yellow, 93 bold magenta, 119 bold yellow
-22: 0 bold yellow, 26 bold magenta, 93 bold magenta, 119 bold yellow
-23: 0 bold yellow, 26 bold magenta, 93 bold magenta, 119 bold yellow
-24: 0 bold yellow, 26 bold magenta, 28 bold, 29-33 yellow, 37 bold, 38-44 magenta, 48 bold, 49-65 dim, 69-73 bold, 74-79 dim, 93 bold magenta, 119 bold yellow
-25: 0 bold yellow, 26-93 bold magenta, 119 bold yellow
+14: 0 bold yellow, 28-91 bold magenta, 119 bold yellow
+15: 0 bold yellow, 28 bold magenta, 30-48 bold, 91 bold magenta, 119 bold yellow
+16: 0 bold yellow, 28 bold magenta, 91 bold magenta, 119 bold yellow
+17: 0 bold yellow, 28 bold magenta, 91 bold magenta, 119 bold yellow
+18: 0 bold yellow, 28 bold magenta, 91 bold magenta, 119 bold yellow
+19: 0 bold yellow, 28 bold magenta, 91 bold magenta, 119 bold yellow
+20: 0 bold yellow, 28 bold magenta, 30-36 magenta, 61-64 yellow, 91 bold magenta, 119 bold yellow
+21: 0 bold yellow, 28 bold magenta, 91 bold magenta, 119 bold yellow
+22: 0 bold yellow, 28 bold magenta, 91 bold magenta, 119 bold yellow
+23: 0 bold yellow, 28 bold magenta, 30 bold, 31-35 yellow, 39 bold, 40-46 magenta, 50 bold, 51-67 dim, 71-75 bold, 76-81 dim, 91 bold magenta, 119 bold yellow
+24: 0 bold yellow, 28-91 bold magenta, 119 bold yellow
+25: 0 bold yellow, 119 bold yellow
 26: 0 bold yellow, 119 bold yellow
 27: 0 bold yellow, 119 bold yellow
 28: 0 bold yellow, 119 bold yellow

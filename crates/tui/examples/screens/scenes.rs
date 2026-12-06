@@ -967,7 +967,7 @@ fn scenes() -> Vec<Scene> {
         },
         Scene {
             name: "dialog-connected",
-            what: "a first pairing with a pasted pairing code of studio, once the link is up: the form ends in the note on who pays for the relays, s and d open the repository, x turns the note off",
+            what: "a first pairing with a pasted pairing code of studio, once the link is up: the form ends in the sponsor notice, s and d open the repository, x turns the note off",
             setup: |f| {
                 f.paired = json!({"name": "studio", "kept": false, "name_ignored": false});
                 f.shifted('B');

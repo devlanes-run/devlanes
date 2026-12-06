@@ -1,7 +1,10 @@
  devlanes  1 acme   2 billing   3 shop                                                                                                     starting feat/checkout: 4 of 8 ready  Monitor  Daemon  Boxes
 ┌ boxes ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 1 of 1 connected ┐
-│ ● studio                                                                                                                                                                             connected · p2p │
-│   link      connected since 2026-10-14 17:46                                                                                                                                                         │
+│   box     via  state             now                                                                                                                                                                 │
+│▌● studio  p2p  connected for 0s  –                                                                                                                                                                   │
+│                                                                                                                                                                                                      │
+│ ── studio · p2p ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
+│ state     connected for 0s (since 2026-10-14 17:46)                                                                                                                                                  │
 │                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
@@ -19,21 +22,18 @@
 │                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
+│                                                                   ┌ connected ───────────────────────────────────────────────────┐                                                                   │
+│                                                                   │ Connected to studio                                          │                                                                   │
+│                                                                   │                                                              │                                                                   │
+│                                                                   │ The relays that let your machines find each other depend on  │                                                                   │
+│                                                                   │ donations. Sponsors keep them online without a subscription. │                                                                   │
+│                                                                   │                                                              │                                                                   │
+│                                                                   │ Sponsor devlanes, or give it a star:                         │                                                                   │
+│                                                                   │ github.com/devlanes-run/devlanes?sponsor=1                   │                                                                   │
+│                                                                   │                                                              │                                                                   │
+│                                                                   │ s star   d donate   x don't show again   enter close         │                                                                   │
+│                                                                   └──────────────────────────────────────────────────────────────┘                                                                   │
 │                                                                                                                                                                                                      │
-│                                                                                                                                                                                                      │
-│                                                                                                                                                                                                      │
-│                                                                 ┌ connected ───────────────────────────────────────────────────────┐                                                                 │
-│                                                                 │ Connected to studio                                              │                                                                 │
-│                                                                 │                                                                  │                                                                 │
-│                                                                 │ The devlanes contributors pay for the relays that let your       │                                                                 │
-│                                                                 │ machines find each other. devlanes has no subscription. Sponsors │                                                                 │
-│                                                                 │ keep the relays online.                                          │                                                                 │
-│                                                                 │                                                                  │                                                                 │
-│                                                                 │ Sponsor devlanes, or give it a star:                             │                                                                 │
-│                                                                 │ github.com/devlanes-run/devlanes?sponsor=1                       │                                                                 │
-│                                                                 │                                                                  │                                                                 │
-│                                                                 │ s star   d donate   x don't show again   enter close             │                                                                 │
-│                                                                 └──────────────────────────────────────────────────────────────────┘                                                                 │
 │                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
@@ -62,11 +62,11 @@
 --- styles (row: columns style) ---
 0: 1-2 bold color220, 3 bold color221, 4-5 bold color214, 6 bold color215, 7-8 bold color208, 11-12 dim, 13-16 red, 20-21 dim, 22-28 yellow, 32-33 dim, 34-37 green, 177 bold, 178-183 dim, 186 bold, 187-191 dim, 194 bold underlined, 195-198 bold underlined yellow
 1: 0 bold yellow, 1-7 bold, 8-180 bold yellow, 181-198 bold dim, 199 bold yellow
-2: 0 bold yellow, 2-3 reversed, 4-9 bold reversed, 10-197 reversed, 199 bold yellow
-3: 0 bold yellow, 4-13 dim, 199 bold yellow
+2: 0 bold yellow, 4-9 dim, 12-14 dim, 17-32 dim, 35-37 dim, 199 bold yellow
+3: 0 bold yellow, 1 bold reversed, 2-3 reversed, 4-9 bold reversed, 10-198 reversed, 199 bold yellow
 4: 0 bold yellow, 199 bold yellow
-5: 0 bold yellow, 199 bold yellow
-6: 0 bold yellow, 199 bold yellow
+5: 0 bold yellow, 2-4 darkgray, 5-10 bold, 11-16 dim, 17-197 darkgray, 199 bold yellow
+6: 0 bold yellow, 2-11 dim, 12-52 green, 199 bold yellow
 7: 0 bold yellow, 199 bold yellow
 8: 0 bold yellow, 199 bold yellow
 9: 0 bold yellow, 199 bold yellow
@@ -84,18 +84,18 @@
 21: 0 bold yellow, 199 bold yellow
 22: 0 bold yellow, 199 bold yellow
 23: 0 bold yellow, 199 bold yellow
-24: 0 bold yellow, 66-133 bold magenta, 199 bold yellow
-25: 0 bold yellow, 66 bold magenta, 68-86 bold, 133 bold magenta, 199 bold yellow
-26: 0 bold yellow, 66 bold magenta, 133 bold magenta, 199 bold yellow
-27: 0 bold yellow, 66 bold magenta, 133 bold magenta, 199 bold yellow
-28: 0 bold yellow, 66 bold magenta, 133 bold magenta, 199 bold yellow
-29: 0 bold yellow, 66 bold magenta, 133 bold magenta, 199 bold yellow
-30: 0 bold yellow, 66 bold magenta, 133 bold magenta, 199 bold yellow
-31: 0 bold yellow, 66 bold magenta, 68-74 magenta, 99-102 yellow, 133 bold magenta, 199 bold yellow
-32: 0 bold yellow, 66 bold magenta, 133 bold magenta, 199 bold yellow
-33: 0 bold yellow, 66 bold magenta, 133 bold magenta, 199 bold yellow
-34: 0 bold yellow, 66 bold magenta, 68 bold, 69-73 yellow, 77 bold, 78-84 magenta, 88 bold, 89-105 dim, 109-113 bold, 114-119 dim, 133 bold magenta, 199 bold yellow
-35: 0 bold yellow, 66-133 bold magenta, 199 bold yellow
+24: 0 bold yellow, 68-131 bold magenta, 199 bold yellow
+25: 0 bold yellow, 68 bold magenta, 70-88 bold, 131 bold magenta, 199 bold yellow
+26: 0 bold yellow, 68 bold magenta, 131 bold magenta, 199 bold yellow
+27: 0 bold yellow, 68 bold magenta, 131 bold magenta, 199 bold yellow
+28: 0 bold yellow, 68 bold magenta, 131 bold magenta, 199 bold yellow
+29: 0 bold yellow, 68 bold magenta, 131 bold magenta, 199 bold yellow
+30: 0 bold yellow, 68 bold magenta, 70-76 magenta, 101-104 yellow, 131 bold magenta, 199 bold yellow
+31: 0 bold yellow, 68 bold magenta, 131 bold magenta, 199 bold yellow
+32: 0 bold yellow, 68 bold magenta, 131 bold magenta, 199 bold yellow
+33: 0 bold yellow, 68 bold magenta, 70 bold, 71-75 yellow, 79 bold, 80-86 magenta, 90 bold, 91-107 dim, 111-115 bold, 116-121 dim, 131 bold magenta, 199 bold yellow
+34: 0 bold yellow, 68-131 bold magenta, 199 bold yellow
+35: 0 bold yellow, 199 bold yellow
 36: 0 bold yellow, 199 bold yellow
 37: 0 bold yellow, 199 bold yellow
 38: 0 bold yellow, 199 bold yellow

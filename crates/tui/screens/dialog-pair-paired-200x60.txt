@@ -22,17 +22,17 @@
 │                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
-│                                                                                                                                                                                                      │
-│                                                                                                                                                                                                      │
-│                                                                                                                                                                                                      │
-│                                                                                         ┌ paired ──────────┐                                                                                         │
-│                                                                                         │ studio is paired │                                                                                         │
-│                                                                                         │                  │                                                                                         │
-│                                                                                         │ enter close      │                                                                                         │
-│                                                                                         └──────────────────┘                                                                                         │
-│                                                                                                                                                                                                      │
-│                                                                                                                                                                                                      │
-│                                                                                                                                                                                                      │
+│                                                                   ┌ paired ──────────────────────────────────────────────────────┐                                                                   │
+│                                                                   │ studio is paired                                             │                                                                   │
+│                                                                   │                                                              │                                                                   │
+│                                                                   │ The relays that let your machines find each other depend on  │                                                                   │
+│                                                                   │ donations. Sponsors keep them online without a subscription. │                                                                   │
+│                                                                   │                                                              │                                                                   │
+│                                                                   │ Sponsor devlanes, or give it a star:                         │                                                                   │
+│                                                                   │ github.com/devlanes-run/devlanes?sponsor=1                   │                                                                   │
+│                                                                   │                                                              │                                                                   │
+│                                                                   │ s star   d donate   x don't show again   enter close         │                                                                   │
+│                                                                   └──────────────────────────────────────────────────────────────┘                                                                   │
 │                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
@@ -84,17 +84,17 @@
 21: 0 darkgray, 199 darkgray
 22: 0 darkgray, 199 darkgray
 23: 0 darkgray, 199 darkgray
-24: 0 darkgray, 199 darkgray
-25: 0 darkgray, 199 darkgray
-26: 0 darkgray, 199 darkgray
-27: 0 darkgray, 90-109 bold yellow, 199 darkgray
-28: 0 darkgray, 90 bold yellow, 92-107 bold, 109 bold yellow, 199 darkgray
-29: 0 darkgray, 90 bold yellow, 109 bold yellow, 199 darkgray
-30: 0 darkgray, 90 bold yellow, 92-96 bold, 97-102 dim, 109 bold yellow, 199 darkgray
-31: 0 darkgray, 90-109 bold yellow, 199 darkgray
-32: 0 darkgray, 199 darkgray
-33: 0 darkgray, 199 darkgray
-34: 0 darkgray, 199 darkgray
+24: 0 darkgray, 68-131 bold magenta, 199 darkgray
+25: 0 darkgray, 68 bold magenta, 70-85 bold, 131 bold magenta, 199 darkgray
+26: 0 darkgray, 68 bold magenta, 131 bold magenta, 199 darkgray
+27: 0 darkgray, 68 bold magenta, 131 bold magenta, 199 darkgray
+28: 0 darkgray, 68 bold magenta, 131 bold magenta, 199 darkgray
+29: 0 darkgray, 68 bold magenta, 131 bold magenta, 199 darkgray
+30: 0 darkgray, 68 bold magenta, 70-76 magenta, 101-104 yellow, 131 bold magenta, 199 darkgray
+31: 0 darkgray, 68 bold magenta, 131 bold magenta, 199 darkgray
+32: 0 darkgray, 68 bold magenta, 131 bold magenta, 199 darkgray
+33: 0 darkgray, 68 bold magenta, 70 bold, 71-75 yellow, 79 bold, 80-86 magenta, 90 bold, 91-107 dim, 111-115 bold, 116-121 dim, 131 bold magenta, 199 darkgray
+34: 0 darkgray, 68-131 bold magenta, 199 darkgray
 35: 0 darkgray, 199 darkgray
 36: 0 darkgray, 199 darkgray
 37: 0 darkgray, 199 darkgray

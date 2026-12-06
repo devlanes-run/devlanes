@@ -3,6 +3,7 @@
 
 use std::time::Duration;
 
+use devlanes_cli::sponsor::AGENT;
 use rmcp::{
     model::{
         CallToolRequestParams, ClientRequest, NumberOrString, ProgressToken, Request,
@@ -722,7 +723,8 @@ async fn a_missing_cwd_is_an_error_result() {
 /// does an address that only starts like a hidden one. A loopback path's
 /// address leaves the JSON but not the text, where the ports a mirror binds
 /// show the same address. Only the address decides that: one that is not
-/// loopback leaves the text even when its `scope` says `same_machine`.
+/// loopback leaves the text even when its `scope` says `same_machine`. The
+/// sponsor notice of a pairing keeps its address in both.
 async fn connection_addresses_stay_out_of_results() {
     tokio::time::timeout(LIMIT, async {
         let path = json!({"kind": "direct", "address": "192.168.1.2:41641", "scope": "local_network", "relay": null, "rtt_ms": 3});
@@ -733,26 +735,31 @@ async fn connection_addresses_stay_out_of_results() {
             {"name": "desk", "connections": [{"address": "192.168.1.25"}]},
             {"name": "here", "connections": [{"address": "127.0.0.1", "path": local}]},
             {"name": "mislabelled", "connections": [{"address": "192.168.1.30", "path": mislabelled}]},
-        ]});
-        let stdout = "client laptop connected for 5m from 192.168.1.2 via 192.168.1.2:41641\n\
-                      client desk connected for 2m from 192.168.1.25\n\
-                      port 5432 is not mirrored because binding it on 127.0.0.1 failed\n\
-                      client mislabelled connected for 1m from 192.168.1.30\n";
+        ], "sponsor_notice": AGENT});
+        let stdout = format!(
+            "client laptop connected for 5m from 192.168.1.2 via 192.168.1.2:41641\n\
+             client desk connected for 2m from 192.168.1.25\n\
+             port 5432 is not mirrored because binding it on 127.0.0.1 failed\n\
+             client mislabelled connected for 1m from 192.168.1.30\n{AGENT}\n"
+        );
         let harness = connect(TestClient::new(), Lifecycle::Initialize, |config| {
             config.env.insert("FAKE_DATA".into(), data.to_string());
-            config.env.insert("FAKE_STDOUT".into(), stdout.into());
+            config.env.insert("FAKE_STDOUT".into(), stdout);
         })
         .await;
         let result = harness.call("devlanes", &["daemon", "clients"]).await;
         assert!(!failed(&result), "{}", text(&result));
         assert_eq!(
             text(&result),
-            "client laptop connected for 5m from [address hidden] via [address hidden]\n\
-             client desk connected for 2m from 192.168.1.25\n\
-             port 5432 is not mirrored because binding it on 127.0.0.1 failed\n\
-             client mislabelled connected for 1m from [address hidden]\n"
+            format!(
+                "client laptop connected for 5m from [address hidden] via [address hidden]\n\
+                 client desk connected for 2m from 192.168.1.25\n\
+                 port 5432 is not mirrored because binding it on 127.0.0.1 failed\n\
+                 client mislabelled connected for 1m from [address hidden]\n{AGENT}\n"
+            )
         );
         let structured = result.structured_content.expect("structured content");
+        assert_eq!(structured["data"]["sponsor_notice"], AGENT);
         let items = &structured["data"]["items"];
         assert_eq!(
             items[0]["connections"][0],

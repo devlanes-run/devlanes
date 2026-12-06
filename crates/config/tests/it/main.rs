@@ -809,7 +809,7 @@ fn box_settings_fall_to_the_safe_side_when_the_whole_file_fails() {
 }
 
 /// The sponsor note shows only while it is on and the relays are the ones
-/// devlanes runs, since it says the devlanes contributors pay for them.
+/// devlanes runs, since it asks for donations to those relays.
 #[test]
 fn the_sponsor_note_needs_the_relays_devlanes_runs() {
     for (source, shows) in [

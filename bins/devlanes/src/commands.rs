@@ -612,7 +612,7 @@ async fn rpc_start(
     let dedup_watch = method == Method::Status && runtime.mode != devlanes_cli::OutputMode::Json;
     // What the printed events said, which the result does not say again.
     let mut streamed = devlanes_cli::Streamed::default();
-    // A pairing peer to peer ends in the note on who pays for the relays,
+    // A pairing peer to peer ends in the sponsor notice,
     // while `remote.sponsor_note` is on and the relays are devlanes' own.
     let sponsor_note = method == Method::Connect && {
         let read = paths.clone();

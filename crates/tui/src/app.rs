@@ -1441,8 +1441,8 @@ pub struct App {
     pub on_quit: OnQuit,
     /// `start.restore: false`: `s` on a lane starts its default selection.
     pub start_default: bool,
-    /// `remote.sponsor_note`: a pairing peer to peer ends in the note on
-    /// who pays for the relays. `x` in that note turns it off.
+    /// `remote.sponsor_note`: a pairing peer to peer ends in the
+    /// sponsor notice. `x` in that notice turns it off.
     pub sponsor_note: bool,
     /// Where daemon.log times are shown: UTC until the runtime sets the
     /// system's zone, so tests draw the same everywhere.
