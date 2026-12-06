@@ -14,14 +14,14 @@
 │                                                                                                                      │
 │                                                                                                                      │
 │                                                                                                                      │
-│                          ┌ pair another machine ─────────────────────────────────────────┐                           │
-│                          │ This pairing code expired. Press p for a new one.             │                           │
-│                          │                                                               │                           │
-│                          │ A machine that reaches this one over SSH or through a command │                           │
-│                          │ needs a short pairing code. Press s to get one.               │                           │
-│                          │                                                               │                           │
-│                          │ s short code   p new code   esc close                         │                           │
-│                          └───────────────────────────────────────────────────────────────┘                           │
+│                                                                                                                      │
+│                                      ┌ pairing code ─────────────────────────┐                                       │
+│                                      │      This pairing code expired.       │                                       │
+│                                      │                                       │                                       │
+│                                      │ s short code   p new code   esc close │                                       │
+│                                      └───────────────────────────────────────┘                                       │
+│                                                                                                                      │
+│                                                                                                                      │
 │                                                                                                                      │
 │                                                                                                                      │
 │                                                                                                                      │
@@ -56,14 +56,14 @@
 13: 0 darkgray, 119 darkgray
 14: 0 darkgray, 119 darkgray
 15: 0 darkgray, 119 darkgray
-16: 0 darkgray, 27-91 bold yellow, 119 darkgray
-17: 0 darkgray, 27 bold yellow, 29-77 bold, 91 bold yellow, 119 darkgray
-18: 0 darkgray, 27 bold yellow, 91 bold yellow, 119 darkgray
-19: 0 darkgray, 27 bold yellow, 29-89 dim, 91 bold yellow, 119 darkgray
-20: 0 darkgray, 27 bold yellow, 29-75 dim, 91 bold yellow, 119 darkgray
-21: 0 darkgray, 27 bold yellow, 91 bold yellow, 119 darkgray
-22: 0 darkgray, 27 bold yellow, 29 bold, 30-40 dim, 44 bold, 45-53 dim, 57-59 bold, 60-65 dim, 91 bold yellow, 119 darkgray
-23: 0 darkgray, 27-91 bold yellow, 119 darkgray
+16: 0 darkgray, 119 darkgray
+17: 0 darkgray, 39-79 bold yellow, 119 darkgray
+18: 0 darkgray, 39 bold yellow, 46-71 bold, 79 bold yellow, 119 darkgray
+19: 0 darkgray, 39 bold yellow, 79 bold yellow, 119 darkgray
+20: 0 darkgray, 39 bold yellow, 41 bold, 42-52 dim, 56 bold, 57-65 dim, 69-71 bold, 72-77 dim, 79 bold yellow, 119 darkgray
+21: 0 darkgray, 39-79 bold yellow, 119 darkgray
+22: 0 darkgray, 119 darkgray
+23: 0 darkgray, 119 darkgray
 24: 0 darkgray, 119 darkgray
 25: 0 darkgray, 119 darkgray
 26: 0 darkgray, 119 darkgray

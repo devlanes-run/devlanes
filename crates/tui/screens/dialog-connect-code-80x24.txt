@@ -33,8 +33,8 @@
 6: 0 darkgray, 2-77 dim, 79 darkgray
 7: 0 darkgray, 2-5 dim, 6-73 bold yellow, 79 darkgray
 8: 0 darkgray, 6 bold yellow, 8-42 bold, 73 bold yellow, 79 darkgray
-9: 0 darkgray, 6 bold yellow, 8-54 dim, 73 bold yellow, 79 darkgray
-10: 0 darkgray, 6 bold yellow, 8-49 dim, 73 bold yellow, 79 darkgray
+9: 0 darkgray, 6 bold yellow, 73 bold yellow, 79 darkgray
+10: 0 darkgray, 6 bold yellow, 73 bold yellow, 79 darkgray
 11: 0 darkgray, 6 bold yellow, 73 bold yellow, 79 darkgray
 12: 0 darkgray, 6 bold yellow, 8 bold reversed yellow, 9-19 reversed, 20-71 bold yellow, 73 bold yellow, 79 darkgray
 13: 0 darkgray, 6 bold yellow, 73 bold yellow, 79 darkgray

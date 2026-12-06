@@ -160,10 +160,9 @@ async fn a_box_unit_shows_its_details_instead_of_a_terminal() -> TestResult {
     assert!(app.attached.is_none());
     let text = screen_text(&draw(&app)?);
     assert!(text.contains("in use here by postgres"), "{text}");
-    // The footer's note in the form that fits.
-    let footer = text.lines().last().unwrap_or_default();
-    assert!(footer.contains("   read-only"), "{footer}");
-    assert!(!footer.contains('…'), "the note is never cut: {footer}");
+    // Read-only is said once, in the pane's title beside the box.
+    assert!(text.contains("read-only on hetzner"), "{text}");
+    assert!(!text.contains("Read-only"), "{text}");
     assert_screen!("box_unit", draw(&app)?.backend());
     select(&mut app, Selected::unit("acme@1 @hetzner", "web"));
     // The URL that opens it here is a link like every unit URL.
@@ -239,8 +238,8 @@ async fn actions_on_box_units_do_nothing_and_name_the_command_for_the_box() -> T
         assert!(app.dialog.is_none(), "{shown} opened a dialog");
         assert_eq!(
             notice(&app),
-            format!("on hetzner: {command}"),
-            "{shown}: the header's short form"
+            "",
+            "{shown}: the pane says it, the header not"
         );
         assert_eq!(
             refusal(&app),
@@ -257,16 +256,19 @@ async fn actions_on_box_units_do_nothing_and_name_the_command_for_the_box() -> T
     select(&mut app, Selected::unit("acme@1 @hetzner", "migrate"));
     app.update(key(KeyCode::Char('r')));
     assert_eq!(
-        notice(&app),
-        "on hetzner: devlanes run migrate --lane acme@1"
+        refusal(&app),
+        "r does not run it again here. On hetzner: ssh hetzner, then devlanes run migrate \
+         --lane acme@1"
     );
-    assert!(refusal(&app).starts_with("r does not run it again here."));
     select(&mut app, Selected::lane("acme@1 @hetzner"));
     let effects = app.update(key(KeyCode::Char('x')));
     assert!(!acts(&effects), "{effects:?}");
-    assert_eq!(notice(&app), "on hetzner: devlanes stop --lane acme@1");
-    assert!(refusal(&app).starts_with("x does not stop the lane here."));
-    // The line goes with the notice.
+    assert_eq!(
+        refusal(&app),
+        "x does not stop the lane here. On hetzner: ssh hetzner, then devlanes stop --lane \
+         acme@1"
+    );
+    // The line goes when a notice would.
     for _ in 0..10 {
         app.update(Msg::Tick);
     }
@@ -419,9 +421,16 @@ async fn sections_and_containers_of_a_box_lane_show_their_details() -> TestResul
         "a failed bind shows the daemon's words: {text}"
     );
     assert!(!text.contains("in use here"), "{text}");
-    assert!(text.contains("Read-only here."), "{text}");
+    assert!(
+        text.contains("On hetzner: ssh hetzner, then devlanes status acme@1"),
+        "{text}"
+    );
     app.update(key(KeyCode::Char('s')));
-    assert_eq!(notice(&app), "on hetzner: devlanes start --lane acme@1");
+    assert!(
+        refusal(&app).ends_with("devlanes start --lane acme@1"),
+        "{}",
+        refusal(&app)
+    );
     Ok(())
 }
 

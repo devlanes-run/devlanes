@@ -35,10 +35,11 @@ pub(super) fn pane(
 ) {
     let theme = &app.theme;
     let width = usize::from(area.width).max(1);
-    let right = vec![Span::styled(
-        format!("on {}", clean(&host.host)),
-        theme.quiet(),
-    )];
+    // Said once, where the box is named: nothing here changes the lane.
+    let right = vec![
+        Span::styled("read-only", theme.tone(Tone::Attention)),
+        Span::styled(format!(" on {}", clean(&host.host)), theme.quiet()),
+    ];
     let mut lines = notes(app, host, box_lane, &lane.reference, width);
     match app.selected_id().cloned() {
         Some(RowId::Unit(name)) => {
@@ -77,8 +78,7 @@ pub(super) fn pane(
                 lines.extend(endpoint_lines(app, host, box_lane, registered, width));
             }
             let command = format!("devlanes logs {box_lane}:{name}");
-            let text = format!("Read-only here. On {}: {}", host.host, host.there(&command));
-            lines.extend(read_only(theme, &text, width));
+            lines.extend(read_only(host, &command, width));
         }
         Some(RowId::Container(name)) => {
             let container = lane.containers.iter().find(|c| c.name == name);
@@ -93,8 +93,7 @@ pub(super) fn pane(
                 lines.extend(endpoint_lines(app, host, box_lane, registered, width));
             }
             let command = format!("devlanes status {box_lane}");
-            let text = format!("Read-only here. On {}: {}", host.host, host.there(&command));
-            lines.extend(read_only(theme, &text, width));
+            lines.extend(read_only(host, &command, width));
         }
         Some(RowId::Section(_) | RowId::Group(..)) => {
             let label = match app.selected_id() {
@@ -122,8 +121,7 @@ pub(super) fn pane(
             );
             lines.extend(lane_lines(app, host, box_lane, lane, width));
             let command = format!("devlanes status {box_lane}");
-            let text = format!("Read-only here. On {}: {}", host.host, host.there(&command));
-            lines.extend(read_only(theme, &text, width));
+            lines.extend(read_only(host, &command, width));
         }
     }
     details(frame, lines, area, app);
@@ -286,10 +284,13 @@ fn skip_reason(app: &App, skipped: &crate::boxes::SkippedLane) -> String {
     }
 }
 
-/// The last lines of a box pane: `Read-only here.` and where to act instead.
-fn read_only(theme: &Theme, text: &str, width: usize) -> Vec<Line<'static>> {
+/// The last lines of a box pane: where to run `command` instead, `On
+/// hetzner: ssh hetzner, then devlanes logs acme@4:web`. The pane's title
+/// says the lane is read-only.
+fn read_only(host: &BoxHost, command: &str, width: usize) -> Vec<Line<'static>> {
+    let text = format!("On {}: {}", host.host, host.there(command));
     let mut lines = vec![Line::from("")];
-    lines.extend(sentence(text, width, Vec::new(), theme.quiet()));
+    lines.extend(sentence(&text, width, Vec::new(), Style::new()));
     lines
 }
 

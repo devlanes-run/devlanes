@@ -12,7 +12,7 @@
 │   · typecheck                        not run ││ tasks     7 not run                                                  │
 │   · test-e2e                         not run ││                                                                      │
 │   · codegen                          not run ││ lanes in acme                                                        │
-│   · clean-cache                 ┌─────────────────────────────────────────────────┐ · 1 starting · 34 up             │
+│   · clean-cache                 ┌ clean ──────────────────────────────────────────┐ · 1 starting · 34 up             │
 │                                 │ Clean fix/cache (acme@2)?                       │ · 4 of 8 ready                   │
 │ ▾ infra                         │                                                 │ing                               │
 │   ▾ shared                      │ It stops every unit in the lane, then:          │ missing                          │

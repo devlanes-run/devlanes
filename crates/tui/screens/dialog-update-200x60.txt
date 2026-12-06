@@ -21,7 +21,7 @@
 │   ◉ wrk-billing                              ││                                                                                                                                                      │
 │   ◉ wrk-index                                ││                                                                                                                                                      │
 │   ◉ wrk-thumbs                               ││                                                                                                                                                      │
-│   ✕ wrk-export               failed · exit 1 ││                   ┌─────────────────────────────────────────────────────────────┐                                                                    │
+│   ✕ wrk-export               failed · exit 1 ││                   ┌ update ─────────────────────────────────────────────────────┐                                                                    │
 │   ◉ wrk-cron                                 ││                   │ Update devlanes to 1.1.0?                                   │                                                                    │
 │   ◉ wrk-webhooks                             ││                   │                                                             │                                                                    │
 │   ◉ wrk-ledger                               ││                   │   Changed lanes.hosts_file to default to auto.              │                                                                    │

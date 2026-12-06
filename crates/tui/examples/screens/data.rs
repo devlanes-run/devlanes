@@ -991,6 +991,53 @@ pub fn clients() -> Value {
     })
 }
 
+/// `remote.clients` once `studio` paired peer to peer with the pairing code
+/// [`pair_code`] gave, a second after it was issued; `connected` when its
+/// tunnel is up too.
+pub fn clients_just_paired(connected: bool) -> Value {
+    let connections = if connected {
+        json!([{"address": null, "since_ms": NOW_MS + 2_000, "version": VERSION,
+                "mirror": null}])
+    } else {
+        json!([])
+    };
+    json!({
+        "now_ms": NOW_MS + 2_000,
+        "require_pairing": true,
+        "allow_connections": true,
+        "items": [
+            {"id": "dl_cid_9a1c3e5b7d0f2a4c6e8b1d3f5a7c9e0b2d4f6a8c1e3b5d7f9a0c2e4b6d8f1a3c",
+             "name": "studio", "paired": true, "pairings": 1, "transport": "p2p",
+             "key": "5e6f7a8b",
+             "paired_at_ms": NOW_MS + 1_000, "last_seen_ms": NOW_MS + 2_000,
+             "connections": connections},
+        ],
+    })
+}
+
+/// [`boxes`] with `hetzner` also running `wiki@0`, a project this machine
+/// has no lane of.
+pub fn boxes_remote_project() -> Value {
+    let mut list = boxes();
+    let hetzner = list["items"]
+        .as_array_mut()
+        .and_then(|items| items.iter_mut().find(|item| item["host"] == "hetzner"));
+    if let Some(hetzner) = hetzner {
+        let key = json!({"project": "wiki", "lane": "0"});
+        if let Some(lanes) = hetzner["registry"]["lanes"].as_array_mut() {
+            lanes.push(json!({"key": key, "index": 0, "domain": "wiki.localhost"}));
+        }
+        if let Some(units) = hetzner["registry"]["units"].as_array_mut() {
+            units.push(json!({
+                "key": {"lane": key, "kind": "service", "name": "web"},
+                "hidden": false, "state": "ready",
+                "ports": [{"name": "default", "port": 24_200}], "hosts": [],
+            }));
+        }
+    }
+    list
+}
+
 /// [`clients`] on a box with `remote.require_pairing: false`: a tablet on an
 /// older release is connected without pairing, listed after the laptop with
 /// the connected.

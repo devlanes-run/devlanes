@@ -13,16 +13,16 @@
 │                                                                                                                      │
 │ ⠋ devbox                                                                     reconnecting · command · devlanes 1.0.0 │
 │   link      next try in 8s                                                                                           │
-│   error     docker exec ex┌──────────────────────────────────────────────────────────────┐ing                        │
-│   box       proxy on 9443 │ Forget studio?                                               │                           │
-│   proxy     this machine s│                                                              │                           │
-│   mirror    1 lane · no po│ To connect to it again, you need a new pairing code from the │                           │
-│                           │ box.                                                         │                           │
-│ ! gpu                     │ Its lanes keep running on the box.                           │     needs a sign-in · ssh │
-│   link      waiting for yo│ Folders synced from it stay here.                            │                           │
-│   error     ssh to gpu fai│                                                              │                           │
-│   fix       enter signs in│ y forget   n cancel                                          │                           │
-│                           └──────────────────────────────────────────────────────────────┘                           │
+│   error     docker exec exited 1: Error response from daemon: container devbox is not running                        │
+│   box       proxy on 9443 ┌ forget ─────────────────────────────────────────────────────┐                            │
+│   proxy     this machine s│ Forget studio?                                              │                            │
+│   mirror    1 lane · no po│                                                             │                            │
+│                           │ To connect again, you need a new pairing code from the box. │                            │
+│ ! gpu                     │ Folders synced from it stay here.                           │      needs a sign-in · ssh │
+│   link      waiting for yo│                                                             │                            │
+│   error     ssh to gpu fai│ y forget   n cancel                                         │                            │
+│   fix       enter signs in└─────────────────────────────────────────────────────────────┘                            │
+│                                                                                                                      │
 │ ✕ studio                                                                                                failed · p2p │
 │   link      failed, so nothing is mirrored                                                                           │
 │   error     box studio has not been reachable for 24 hours, so devlanes stopped trying. Run devlanes remote connect  │
@@ -55,16 +55,16 @@
 12: 0 bold yellow, 119 bold yellow
 13: 0 bold yellow, 4-9 bold, 91-117 dim, 119 bold yellow
 14: 0 bold yellow, 4-13 dim, 14-27 yellow, 119 bold yellow
-15: 0 bold yellow, 4-13 dim, 14-27 yellow, 28-91 bold yellow, 92-94 yellow, 119 bold yellow
-16: 0 bold yellow, 4-13 dim, 28 bold yellow, 30-43 bold, 91 bold yellow, 119 bold yellow
-17: 0 bold yellow, 4-13 dim, 28 bold yellow, 91 bold yellow, 119 bold yellow
-18: 0 bold yellow, 4-13 dim, 28 bold yellow, 91 bold yellow, 119 bold yellow
-19: 0 bold yellow, 28 bold yellow, 91 bold yellow, 119 bold yellow
-20: 0 bold yellow, 2-3 yellow, 4-6 bold, 28 bold yellow, 91 bold yellow, 97-111 yellow, 112-117 dim, 119 bold yellow
-21: 0 bold yellow, 4-13 dim, 14-27 yellow, 28 bold yellow, 91 bold yellow, 119 bold yellow
-22: 0 bold yellow, 4-13 dim, 14-27 yellow, 28 bold yellow, 91 bold yellow, 119 bold yellow
-23: 0 bold yellow, 4-13 dim, 14-27 bold, 28 bold yellow, 30 bold, 31-37 dim, 41 bold, 42-48 dim, 91 bold yellow, 119 bold yellow
-24: 0 bold yellow, 28-91 bold yellow, 119 bold yellow
+15: 0 bold yellow, 4-13 dim, 14-94 yellow, 119 bold yellow
+16: 0 bold yellow, 4-13 dim, 28-90 bold yellow, 119 bold yellow
+17: 0 bold yellow, 4-13 dim, 28 bold yellow, 30-43 bold, 90 bold yellow, 119 bold yellow
+18: 0 bold yellow, 4-13 dim, 28 bold yellow, 90 bold yellow, 119 bold yellow
+19: 0 bold yellow, 28 bold yellow, 90 bold yellow, 119 bold yellow
+20: 0 bold yellow, 2-3 yellow, 4-6 bold, 28 bold yellow, 90 bold yellow, 97-111 yellow, 112-117 dim, 119 bold yellow
+21: 0 bold yellow, 4-13 dim, 14-27 yellow, 28 bold yellow, 90 bold yellow, 119 bold yellow
+22: 0 bold yellow, 4-13 dim, 14-27 yellow, 28 bold yellow, 30 bold, 31-37 dim, 41 bold, 42-48 dim, 90 bold yellow, 119 bold yellow
+23: 0 bold yellow, 4-13 dim, 14-27 bold, 28-90 bold yellow, 119 bold yellow
+24: 0 bold yellow, 119 bold yellow
 25: 0 bold yellow, 2-3 reversed, 4-9 bold reversed, 10-117 reversed, 119 bold yellow
 26: 0 bold yellow, 4-13 dim, 14-43 red, 119 bold yellow
 27: 0 bold yellow, 4-13 dim, 14-116 red, 119 bold yellow

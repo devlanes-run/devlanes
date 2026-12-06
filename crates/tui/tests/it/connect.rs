@@ -364,10 +364,7 @@ async fn a_paste_as_key_presses_runs_no_bindings() -> TestResult {
     assert!(acts(&effects).is_empty(), "{effects:?}");
     // The question its `d` opened closes again, and the notice says why.
     assert!(app.dialog.is_none(), "{:?}", app.dialog);
-    assert_eq!(
-        notice(&app),
-        "Pasted text goes only into a text field. To pair, press n, then paste the code."
-    );
+    assert_eq!(notice(&app), "to pair, press n and paste");
     assert_eq!(app.view, View::Boxes);
     // A key typed afterwards works as before.
     app.update(key(KeyCode::Char('d')));
@@ -470,6 +467,7 @@ async fn a_question_waits_before_it_takes_an_answer() -> TestResult {
     render(&app)?;
     wait(&mut app, 500);
     app.dialog = Some(Dialog::Confirm {
+        title: "forget",
         prompt: "Forget studio?".into(),
         detail: Vec::new(),
         action: "forget",
@@ -864,11 +862,7 @@ async fn a_p2p_box_pairs_again_and_is_forgotten() -> TestResult {
     let effects = app.update(key(KeyCode::Char('f')));
     assert!(app.dialog.is_none(), "{:?}", app.dialog);
     assert!(effects.is_empty(), "{effects:?}");
-    assert_eq!(
-        notice(&app),
-        "f forgets a box paired peer to peer. hetzner is reached over SSH. Press d to disconnect \
-         it."
-    );
+    assert_eq!(notice(&app), "f forgets p2p boxes only");
     Ok(())
 }
 
@@ -1064,10 +1058,7 @@ async fn a_forgotten_box_says_what_happened_to_its_folders() -> TestResult {
         host: "studio".into(),
         result: Ok(json!({"disconnected": ["studio"], "forgotten": ["studio"]})),
     });
-    assert_eq!(
-        notice(&app),
-        "forgot studio. Connecting to it again needs a new pairing code."
-    );
+    assert_eq!(notice(&app), "forgot studio");
     Ok(())
 }
 
@@ -1086,9 +1077,8 @@ async fn d_forgets_a_throwaway_box_after_asking() -> TestResult {
             assert_eq!(
                 detail,
                 &[
-                    "This is a throwaway box. Disconnecting forgets it.".to_owned(),
+                    "This is a throwaway box.".to_owned(),
                     "Folders synced from it are deleted here.".to_owned(),
-                    "To connect again, you need a new pairing code from the box.".to_owned(),
                 ]
             );
         }
@@ -1265,9 +1255,9 @@ async fn the_pairing_code_modal() -> TestResult {
     let text = screen(&buffer);
     for expected in [
         &p2p_code[..40],
-        "Press y to copy this pairing code.",
-        "It works once and expires in 10m.",
-        "Press s to get one.",
+        "Press n in the other machine's Boxes view and paste this code.",
+        "works once, expires in 10m",
+        "s short code",
     ] {
         assert!(text.contains(expected), "missing {expected:?}:\n{text}");
     }
@@ -1301,29 +1291,6 @@ async fn the_pairing_code_modal() -> TestResult {
     ] {
         assert!(text.contains(expected), "missing {expected:?}:\n{text}");
     }
-    // The short code is bold and in the attention color; without color it
-    // is bold only.
-    let code_style = |app: &App| -> Result<ratatui::style::Style, Box<dyn std::error::Error>> {
-        let buffer = render(app)?;
-        let y = (0..buffer.area.height)
-            .find(|y| row(&buffer, *y).contains("Short pairing code: K7QM"))
-            .ok_or("no code row")?;
-        let line = row(&buffer, y);
-        let at = line.find("K7QM-3XWD").ok_or("no code")?;
-        let x = u16::try_from(line[..at].chars().count())?;
-        Ok(buffer[(x, y)].style())
-    };
-    let style = code_style(&app)?;
-    assert_eq!(style.fg, Some(ratatui::style::Color::Yellow), "{style:?}");
-    assert!(style.add_modifier.contains(Modifier::BOLD), "{style:?}");
-    app.theme.tier = devlanes_tui::theme::Tier::Plain;
-    let plain = code_style(&app)?;
-    assert!(
-        matches!(plain.fg, None | Some(ratatui::style::Color::Reset)),
-        "{plain:?}"
-    );
-    assert!(plain.add_modifier.contains(Modifier::BOLD), "{plain:?}");
-    app.theme.tier = devlanes_tui::theme::Tier::Ansi;
     let effects = app.update(key(KeyCode::Char('c')));
     assert!(
         effects
@@ -1338,7 +1305,7 @@ async fn the_pairing_code_modal() -> TestResult {
     }
     let text = screen(&render(&app)?);
     assert!(
-        text.contains("This pairing code expired. Press p for a new one."),
+        text.contains("This pairing code expired.") && text.contains("p new code"),
         "{text}"
     );
     assert!(!text.contains(&p2p_code[..40]), "{text}");
@@ -1353,7 +1320,7 @@ async fn the_pairing_code_modal() -> TestResult {
     app.update(Msg::Tick);
     let text = screen(&render(&app)?);
     assert!(
-        text.contains("This short pairing code expired. Press s for a new one."),
+        text.contains("This short pairing code expired.") && text.contains("s short code"),
         "{text}"
     );
     let effects = app.update(key(KeyCode::Char('y')));
@@ -1376,7 +1343,7 @@ async fn the_pairing_code_modal() -> TestResult {
         text.contains("Short pairing codes are paused after 5 wrong codes."),
         "{text}"
     );
-    assert!(text.contains("Press s again in 4m 12s."), "{text}");
+    assert!(text.contains("s works again in 4m 12s."), "{text}");
 
     // A daemon older than this devlanes answers a short code, which shows
     // as the short pairing code under the reason there is no pairing code.
@@ -1410,6 +1377,66 @@ async fn the_pairing_code_modal() -> TestResult {
     app.update(key(KeyCode::Esc));
     assert!(app.dialog.is_none());
     assert_eq!(app.view, View::Boxes);
+    Ok(())
+}
+
+/// The pairing modal says when the machine it showed a code to paired: a
+/// client paired peer to peer since the pairing code was issued, by the
+/// daemon's clock. A client paired before it, or since it with a short
+/// pairing code that was never shown, is another machine.
+#[tokio::test]
+async fn the_pairing_modal_says_when_the_other_machine_paired() -> TestResult {
+    let p2p_code = test_p2p_code();
+    let mut app = boxes_app(100, 40, json!([])).await;
+    app.update(key(KeyCode::Char('p')));
+    let issued: u64 = 1_800_000_000_000;
+    app.update(paired(
+        &app,
+        Ok(
+            json!({"p2p_code": p2p_code, "expires_at_ms": issued + PAIRING_CODE_TTL_MS,
+                  "valid_ms": PAIRING_CODE_TTL_MS}),
+        ),
+    ));
+    let client = |name: &str, transport: Option<&str>, at: u64, connected: bool| {
+        let connections = if connected {
+            json!([{"address": null, "since_ms": at}])
+        } else {
+            json!([])
+        };
+        json!({"id": format!("dl_cid_{name}"), "name": name, "paired": true, "pairings": 1,
+               "transport": transport, "paired_at_ms": at, "connections": connections})
+    };
+    let clients =
+        |items: Vec<Value>| Msg::Clients(Ok(json!({"items": items, "now_ms": issued + 9_000})));
+    let others = vec![
+        client("desktop", Some("p2p"), issued - 1, true),
+        client("ci", None, issued + 1_000, true),
+    ];
+    app.update(clients(others.clone()));
+    let text = screen(&render(&app)?);
+    assert!(text.contains(&p2p_code[..40]), "{text}");
+
+    let mut items = others.clone();
+    items.push(client("studio", Some("p2p"), issued + 2_000, false));
+    app.update(clients(items));
+    let text = screen(&render(&app)?);
+    assert!(text.contains("studio is paired"), "{text}");
+    assert!(
+        !text.contains("and connected") && !text.contains(&p2p_code[..40]),
+        "{text}"
+    );
+
+    let mut items = others;
+    items.push(client("studio", Some("p2p"), issued + 2_000, true));
+    app.update(clients(items));
+    let text = screen(&render(&app)?);
+    assert!(text.contains("studio is paired and connected"), "{text}");
+    // Only enter and esc do anything now.
+    let effects = app.update(key(KeyCode::Char('p')));
+    assert!(effects.is_empty(), "{effects:?}");
+    assert!(matches!(app.dialog, Some(Dialog::Pair(_))));
+    app.update(key(KeyCode::Enter));
+    assert!(app.dialog.is_none());
     Ok(())
 }
 

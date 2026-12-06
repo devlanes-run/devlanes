@@ -24,14 +24,14 @@
 │                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
-│                                                                  ┌ pair another machine ─────────────────────────────────────────┐                                                                   │
-│                                                                  │ This pairing code expired. Press p for a new one.             │                                                                   │
-│                                                                  │                                                               │                                                                   │
-│                                                                  │ A machine that reaches this one over SSH or through a command │                                                                   │
-│                                                                  │ needs a short pairing code. Press s to get one.               │                                                                   │
-│                                                                  │                                                               │                                                                   │
-│                                                                  │ s short code   p new code   esc close                         │                                                                   │
-│                                                                  └───────────────────────────────────────────────────────────────┘                                                                   │
+│                                                                                                                                                                                                      │
+│                                                                              ┌ pairing code ─────────────────────────┐                                                                               │
+│                                                                              │      This pairing code expired.       │                                                                               │
+│                                                                              │                                       │                                                                               │
+│                                                                              │ s short code   p new code   esc close │                                                                               │
+│                                                                              └───────────────────────────────────────┘                                                                               │
+│                                                                                                                                                                                                      │
+│                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
@@ -86,14 +86,14 @@
 23: 0 darkgray, 199 darkgray
 24: 0 darkgray, 199 darkgray
 25: 0 darkgray, 199 darkgray
-26: 0 darkgray, 67-131 bold yellow, 199 darkgray
-27: 0 darkgray, 67 bold yellow, 69-117 bold, 131 bold yellow, 199 darkgray
-28: 0 darkgray, 67 bold yellow, 131 bold yellow, 199 darkgray
-29: 0 darkgray, 67 bold yellow, 69-129 dim, 131 bold yellow, 199 darkgray
-30: 0 darkgray, 67 bold yellow, 69-115 dim, 131 bold yellow, 199 darkgray
-31: 0 darkgray, 67 bold yellow, 131 bold yellow, 199 darkgray
-32: 0 darkgray, 67 bold yellow, 69 bold, 70-80 dim, 84 bold, 85-93 dim, 97-99 bold, 100-105 dim, 131 bold yellow, 199 darkgray
-33: 0 darkgray, 67-131 bold yellow, 199 darkgray
+26: 0 darkgray, 199 darkgray
+27: 0 darkgray, 79-119 bold yellow, 199 darkgray
+28: 0 darkgray, 79 bold yellow, 86-111 bold, 119 bold yellow, 199 darkgray
+29: 0 darkgray, 79 bold yellow, 119 bold yellow, 199 darkgray
+30: 0 darkgray, 79 bold yellow, 81 bold, 82-92 dim, 96 bold, 97-105 dim, 109-111 bold, 112-117 dim, 119 bold yellow, 199 darkgray
+31: 0 darkgray, 79-119 bold yellow, 199 darkgray
+32: 0 darkgray, 199 darkgray
+33: 0 darkgray, 199 darkgray
 34: 0 darkgray, 199 darkgray
 35: 0 darkgray, 199 darkgray
 36: 0 darkgray, 199 darkgray

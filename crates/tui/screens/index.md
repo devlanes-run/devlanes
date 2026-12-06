@@ -266,6 +266,14 @@ r on a box service: nothing restarts; the pane's first line says why and what to
 - 120x40: [txt](box-refused-120x40.txt) · [png](box-refused-120x40.png) · [ansi](box-refused-120x40.ansi)
 - 80x24: [txt](box-refused-80x24.txt) · [png](box-refused-80x24.png) · [ansi](box-refused-80x24.ansi)
 
+## lanes-remote-project
+
+wiki runs only on hetzner, so its tab carries the remote mark; acme has lanes here and on hetzner and carries none
+
+- 200x60: [txt](lanes-remote-project-200x60.txt) · [png](lanes-remote-project-200x60.png) · [ansi](lanes-remote-project-200x60.ansi)
+- 120x40: [txt](lanes-remote-project-120x40.txt) · [png](lanes-remote-project-120x40.png) · [ansi](lanes-remote-project-120x40.ansi)
+- 80x24: [txt](lanes-remote-project-80x24.txt) · [png](lanes-remote-project-80x24.png) · [ansi](lanes-remote-project-80x24.ansi)
+
 ## boxes
 
 the boxes view (B): link state, errors and fixes, box info, proxy port, skipped lanes and hostnames, syncs, warnings; this machine's clients below; hetzner selected, so enter disconnects
@@ -449,6 +457,22 @@ pairing another machine (p): the pairing code with its countdown and what to do 
 - 200x60: [txt](dialog-pair-200x60.txt) · [png](dialog-pair-200x60.png) · [ansi](dialog-pair-200x60.ansi)
 - 120x40: [txt](dialog-pair-120x40.txt) · [png](dialog-pair-120x40.png) · [ansi](dialog-pair-120x40.ansi)
 - 80x24: [txt](dialog-pair-80x24.txt) · [png](dialog-pair-80x24.png) · [ansi](dialog-pair-80x24.ansi)
+
+## dialog-pair-paired
+
+the pairing modal once studio paired with its pairing code: it says so, enter closes
+
+- 200x60: [txt](dialog-pair-paired-200x60.txt) · [png](dialog-pair-paired-200x60.png) · [ansi](dialog-pair-paired-200x60.ansi)
+- 120x40: [txt](dialog-pair-paired-120x40.txt) · [png](dialog-pair-paired-120x40.png) · [ansi](dialog-pair-paired-120x40.ansi)
+- 80x24: [txt](dialog-pair-paired-80x24.txt) · [png](dialog-pair-paired-80x24.png) · [ansi](dialog-pair-paired-80x24.ansi)
+
+## dialog-pair-connected
+
+the pairing modal once studio paired with its pairing code and connected
+
+- 200x60: [txt](dialog-pair-connected-200x60.txt) · [png](dialog-pair-connected-200x60.png) · [ansi](dialog-pair-connected-200x60.ansi)
+- 120x40: [txt](dialog-pair-connected-120x40.txt) · [png](dialog-pair-connected-120x40.png) · [ansi](dialog-pair-connected-120x40.ansi)
+- 80x24: [txt](dialog-pair-connected-80x24.txt) · [png](dialog-pair-connected-80x24.png) · [ansi](dialog-pair-connected-80x24.ansi)
 
 ## dialog-pair-long
 
@@ -858,6 +882,14 @@ remote.relays typed as a list the config refuses: the relay that is not an http 
 - 120x40: [txt](options-relays-120x40.txt) · [png](options-relays-120x40.png) · [ansi](options-relays-120x40.ansi)
 - 80x24: [txt](options-relays-80x24.txt) · [png](options-relays-80x24.png) · [ansi](options-relays-80x24.ansi)
 
+## options-remote
+
+the remote tab of options (3): the remote.* keys, which connect boxes and pair machines
+
+- 200x60: [txt](options-remote-200x60.txt) · [png](options-remote-200x60.png) · [ansi](options-remote-200x60.ansi)
+- 120x40: [txt](options-remote-120x40.txt) · [png](options-remote-120x40.png) · [ansi](options-remote-120x40.ansi)
+- 80x24: [txt](options-remote-80x24.txt) · [png](options-remote-80x24.png) · [ansi](options-remote-80x24.ansi)
+
 ## options-preview
 
 tui.theme in edit mode (Enter, →): light previews before saving
@@ -892,7 +924,7 @@ after s: what was saved and the daemon restart it needs, R to restart
 
 ## options-editing
 
-typing a duration on the storage tab (4, Enter)
+typing a duration on the storage tab (5, Enter)
 
 - 200x60: [txt](options-editing-200x60.txt) · [png](options-editing-200x60.png) · [ansi](options-editing-200x60.ansi)
 - 120x40: [txt](options-editing-120x40.txt) · [png](options-editing-120x40.png) · [ansi](options-editing-120x40.ansi)

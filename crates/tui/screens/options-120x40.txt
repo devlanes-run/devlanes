@@ -5,7 +5,7 @@
 │   ● Gateway API                              ││ next      r restarts it                                              │
 │   ● api-auth                                 ││           devlanes logs acme@0:wrk-export prints the whole log       │
 │   ┌ options ──────────────────────────────────────────────────────────────────────────── ~/.devlanes/config.yaml ┐───┤
-│   │ 1 general   2 network   3 startup   4 storage                                                                │40m│
+│   │ 1 general   2 network   3 remote   4 startup   5 storage                                                     │40m│
 │   │ ──────────────────────────────────────────────────────────────────────────────────────────────────────────── │   │
 │   │   tui.open_on_start                     true│ tui.theme                                                      │53m│
 │   │ ▌ tui.theme                             dark│ Color palette of the TUI; defaults to `auto`, which picks one  │   │
@@ -47,7 +47,7 @@
 4: 0 darkgray, 4-5 green, 6-16 blue, 47-48 darkgray, 50-59 dim, 119 darkgray
 5: 0 darkgray, 4-5 green, 6-13 blue, 47-48 darkgray, 50-111 dim, 119 darkgray
 6: 0 darkgray, 4-89 bold yellow, 90-114 bold dim yellow, 115 bold yellow, 116-119 darkgray
-7: 0 darkgray, 4 bold yellow, 6-7 dim, 8-14 bold underlined yellow, 18-19 dim, 30-31 dim, 42-43 dim, 115 bold yellow, 119 darkgray
+7: 0 darkgray, 4 bold yellow, 6-7 dim, 8-14 bold underlined yellow, 18-19 dim, 30-31 dim, 41-42 dim, 53-54 dim, 115 bold yellow, 119 darkgray
 8: 0 darkgray, 4 bold yellow, 6-113 darkgray, 115 bold yellow, 119 darkgray
 9: 0 darkgray, 4 bold yellow, 6 bold yellow, 46-49 dim, 50 darkgray, 52-60 bold, 115 bold yellow, 119 darkgray
 10: 0 darkgray, 4 bold yellow, 6 bold reversed yellow, 7-49 reversed, 50 darkgray, 115 bold yellow, 119 darkgray

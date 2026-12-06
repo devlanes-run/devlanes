@@ -22,16 +22,16 @@
 │                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
+│                                                                                                                                                                                                      │
 │                                                                 ┌ connect a box ───────────────────────────────────────────────────┐                                                                 │
-│                                                                 │ ▌ Reach  (•) peer to peer  ( ) over SSH  ( ) through a command   │                                                                 │
+│                                                                 │ ▌ Reach     ◂ peer to peer ▸                                     │                                                                 │
 │                                                                 │   Code       paste it here                                       │                                                                 │
 │                                                                 │   Name       optional, the box's own name if empty               │                                                                 │
 │                                                                 │                                                                  │                                                                 │
 │                                                                 │ Press p in the box's Boxes view to get a pairing code, or run    │                                                                 │
 │                                                                 │ devlanes daemon pair there.                                      │                                                                 │
-│                                                                 │ devlanes pairs with the box and connects to it without SSH.      │                                                                 │
 │                                                                 │                                                                  │                                                                 │
-│                                                                 │ tab next field   space switch   enter pair   esc cancel          │                                                                 │
+│                                                                 │ tab next field   ←→ change   enter pair   esc cancel             │                                                                 │
 │                                                                 └──────────────────────────────────────────────────────────────────┘                                                                 │
 │                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
@@ -84,16 +84,16 @@
 21: 0 darkgray, 199 darkgray
 22: 0 darkgray, 199 darkgray
 23: 0 darkgray, 199 darkgray
-24: 0 darkgray, 66-133 bold yellow, 199 darkgray
-25: 0 darkgray, 66 bold yellow, 68 bold reversed yellow, 69-76 reversed, 77-92 bold yellow, 93-131 reversed, 133 bold yellow, 199 darkgray
-26: 0 darkgray, 66 bold yellow, 68 bold yellow, 81-93 dim italic, 133 bold yellow, 199 darkgray
-27: 0 darkgray, 66 bold yellow, 68 bold yellow, 81-117 dim italic, 133 bold yellow, 199 darkgray
-28: 0 darkgray, 66 bold yellow, 133 bold yellow, 199 darkgray
-29: 0 darkgray, 66 bold yellow, 68-128 dim, 133 bold yellow, 199 darkgray
-30: 0 darkgray, 66 bold yellow, 68-94 dim, 133 bold yellow, 199 darkgray
-31: 0 darkgray, 66 bold yellow, 68-126 dim, 133 bold yellow, 199 darkgray
+24: 0 darkgray, 199 darkgray
+25: 0 darkgray, 66-133 bold yellow, 199 darkgray
+26: 0 darkgray, 66 bold yellow, 68 bold reversed yellow, 69-79 reversed, 80-95 bold yellow, 96-131 reversed, 133 bold yellow, 199 darkgray
+27: 0 darkgray, 66 bold yellow, 68 bold yellow, 81-93 dim italic, 133 bold yellow, 199 darkgray
+28: 0 darkgray, 66 bold yellow, 68 bold yellow, 81-117 dim italic, 133 bold yellow, 199 darkgray
+29: 0 darkgray, 66 bold yellow, 133 bold yellow, 199 darkgray
+30: 0 darkgray, 66 bold yellow, 133 bold yellow, 199 darkgray
+31: 0 darkgray, 66 bold yellow, 133 bold yellow, 199 darkgray
 32: 0 darkgray, 66 bold yellow, 133 bold yellow, 199 darkgray
-33: 0 darkgray, 66 bold yellow, 68-70 bold, 71-81 dim, 85-89 bold, 90-96 dim, 100-104 bold, 105-109 dim, 113-115 bold, 116-122 dim, 133 bold yellow, 199 darkgray
+33: 0 darkgray, 66 bold yellow, 68-70 bold, 71-81 dim, 85-86 bold, 87-93 dim, 97-101 bold, 102-106 dim, 110-112 bold, 113-119 dim, 133 bold yellow, 199 darkgray
 34: 0 darkgray, 66-133 bold yellow, 199 darkgray
 35: 0 darkgray, 199 darkgray
 36: 0 darkgray, 199 darkgray

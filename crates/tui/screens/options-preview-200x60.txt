@@ -15,7 +15,7 @@
 │   ● web-app                                  ││ 2026-10-21T10:41:49Z INFO job done queue=default id=job_8127 took=131ms                                                                              │
 │   ● web-admin                                ││ 2026-10-21T10:41:56Z INFO job done queue=default id=job_8128 took=144ms                                                                              │
 │   ● web-docs                              ┌ options ● 1 unsaved change ───────────────────────────────────────────────────────── ~/.devlanes/config.yaml ┐                                           │
-│   · web-storybook                         │ 1 general   2 network   3 startup   4 storage                                                                │                                           │
+│   · web-storybook                         │ 1 general   2 network   3 remote   4 startup   5 storage                                                     │                                           │
 │   ● web-landing                           │ ──────────────────────────────────────────────────────────────────────────────────────────────────────────── │                                           │
 │   ◉ wrk-email                             │   tui.open_on_start                     true│ tui.theme                                                      │                                           │
 │   ◉ wrk-billing                           │ ▌ tui.theme                      ● ◂ light ▸│ Color palette of the TUI; defaults to `auto`, which picks one  │                                           │
@@ -77,7 +77,7 @@
 14: 0 #8f8a7f, 4-5 #1d7a46, 6-12 green, 47-48 #8f8a7f, 50-69 dim, 71-74 color2, 199 #8f8a7f
 15: 0 #8f8a7f, 4-5 #1d7a46, 6-14 green, 47-48 #8f8a7f, 50-69 dim, 71-74 color2, 199 #8f8a7f
 16: 0 #8f8a7f, 4-5 #1d7a46, 6-13 green, 44-53 #9a6b00, 54-72 #a35a00, 73-129 #9a6b00, 130-154 dim #9a6b00, 155 #9a6b00, 199 #8f8a7f
-17: 0 #8f8a7f, 4-5 dim, 6-18 dim green, 44 #9a6b00, 46-47 dim, 48-54 bold underlined #9a6b00, 58-59 dim, 70-71 dim, 82-83 dim, 155 #9a6b00, 199 #8f8a7f
+17: 0 #8f8a7f, 4-5 dim, 6-18 dim green, 44 #9a6b00, 46-47 dim, 48-54 bold underlined #9a6b00, 58-59 dim, 70-71 dim, 81-82 dim, 93-94 dim, 155 #9a6b00, 199 #8f8a7f
 18: 0 #8f8a7f, 4-5 #1d7a46, 6-16 green, 44 #9a6b00, 46-153 #8f8a7f, 155 #9a6b00, 199 #8f8a7f
 19: 0 #8f8a7f, 4-5 #1d7a46, 6-14 magenta, 44 #9a6b00, 46 #9a6b00, 86-89 dim, 90 #8f8a7f, 92-100 bold, 155 #9a6b00, 199 #8f8a7f
 20: 0 #8f8a7f, 4-5 #1d7a46, 6-16 magenta, 44 #9a6b00, 46 #9a6b00 on #f7e7b4, 47-78 on #f7e7b4, 79-80 #a35a00 on #f7e7b4, 81-89 bold reversed #9a6b00 on #f7e7b4, 90 #8f8a7f, 155 #9a6b00, 199 #8f8a7f

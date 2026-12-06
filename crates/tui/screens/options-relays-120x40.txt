@@ -5,25 +5,25 @@
 │   ● Gateway API                              ││ next      r restarts it                                              │
 │   ● api-auth                                 ││           devlanes logs acme@0:wrk-export prints the whole log       │
 │   ┌ options ──────────────────────────────────────────────────────────────────────────── ~/.devlanes/config.yaml ┐───┤
-│   │ 1 general   2 network   3 startup   4 storage                                                                │40m│
+│   │ 1 general   2 network   3 remote   4 startup   5 storage                                                     │40m│
 │   │ ──────────────────────────────────────────────────────────────────────────────────────────────────────────── │   │
-│   │   proxy.https_port                      8443│ ✕ ftp://relay.example.invalid is not an http or https URL,     │53m│
-│   │   proxy.http_port                       8080│ such as https://relay.example.invalid                          │   │
-│   │   proxy.lan                            false│                                                                │66m│
-│   │   proxy.via                             true│ remote.relays                                                  │   │
-│   │   proxy.server_timing                   true│ Relays for peer-to-peer connections. A relay helps two         │79m│
-│   │   hostnames.resolver               localhost│ machines find each other and open a direct connection.         │   │
-│   │   hostnames.hosts_file               default│ devlanes does not keep a connection going through it. Defaults │92m│
-│   │   hostnames.tld                      default│ to `https://relay1.devlanes.run` and                           │   │
-│   │   ports.range                    20000-32767│ `https://relay2.devlanes.run`. The daemon contacts only these  │105│
-│   │   tls.ca                            devlanes│ relays. A box writes the one it uses into its pairing codes. A │   │
-│   │   tls.trust                             none│ box on a relay that is not in this list is reached only at the │118│
-│   │   remote.allow_connections              true│ addresses in its pairing code, so to reach a box on your own   │   │
-│   │   remote.start_daemon                   true│ relay, list that relay here too. Up to 8 entries, each an      │131│
-│   │   remote.require_pairing                true│ `http` or `https` URL of at most 200 bytes with no user name,  │   │
-│   │ ▌ remote.relays              ample.invalid▏ │ password, query or fragment. An empty list turns off relays    │144│
-│   │   remote.port_mapping                   true│ and the lookup of boxes by key in n0's DNS (`dns.iroh.link`).  │   │
-│   │   remote.forget_throwaway…                1h│ Boxes are then reached only at the addresses in their pairing  │157│
+│   │   remote.allow_connections              true│ ✕ ftp://relay.example.invalid is not an http or https URL,     │53m│
+│   │   remote.start_daemon                   true│ such as https://relay.example.invalid                          │   │
+│   │   remote.require_pairing                true│                                                                │66m│
+│   │ ▌ remote.relays                   .invalid▏ │ remote.relays                                                  │   │
+│   │   remote.port_mapping                   true│ Relays for peer-to-peer connections. A relay helps two         │79m│
+│   │   remote.forget_throwaway_after           1h│ machines find each other and open a direct connection.         │   │
+│   │                                             │ devlanes does not keep a connection going through it. Defaults │92m│
+│   │                                             │ to `https://relay1.devlanes.run` and                           │   │
+│   │                                             │ `https://relay2.devlanes.run`. The daemon contacts only these  │105│
+│   │                                             │ relays. A box writes the one it uses into its pairing codes. A │   │
+│   │                                             │ box on a relay that is not in this list is reached only at the │118│
+│   │                                             │ addresses in its pairing code, so to reach a box on your own   │   │
+│   │                                             │ relay, list that relay here too. Up to 8 entries, each an      │131│
+│   │                                             │ `http` or `https` URL of at most 200 bytes with no user name,  │   │
+│   │                                             │ password, query or fragment. An empty list turns off relays    │144│
+│   │                                             │ and the lookup of boxes by key in n0's DNS (`dns.iroh.link`).  │   │
+│   │                                             │ Boxes are then reached only at the addresses in their pairing  │157│
 │   │                                             │ code, such as on the same network. Applies when the daemon     │   │
 │   │                                             │ starts.                                                        │170│
 │   │                                             │ Separate the relays with commas. Type none for no relay. Boxes │   │
@@ -47,25 +47,25 @@
 4: 0 darkgray, 4-5 green, 6-16 blue, 47-48 darkgray, 50-59 dim, 119 darkgray
 5: 0 darkgray, 4-5 green, 6-13 blue, 47-48 darkgray, 50-111 dim, 119 darkgray
 6: 0 darkgray, 4-89 bold yellow, 90-114 bold dim yellow, 115 bold yellow, 116-119 darkgray
-7: 0 darkgray, 4 bold yellow, 6-7 dim, 18-19 dim, 20-26 bold underlined yellow, 30-31 dim, 42-43 dim, 115 bold yellow, 119 darkgray
+7: 0 darkgray, 4 bold yellow, 6-7 dim, 18-19 dim, 30-31 dim, 32-37 bold underlined yellow, 41-42 dim, 53-54 dim, 115 bold yellow, 119 darkgray
 8: 0 darkgray, 4 bold yellow, 6-113 darkgray, 115 bold yellow, 119 darkgray
-9: 0 darkgray, 4 bold yellow, 6 bold yellow, 50 darkgray, 52-109 red, 115 bold yellow, 119 darkgray
-10: 0 darkgray, 4 bold yellow, 6 bold yellow, 50 darkgray, 52-88 red, 115 bold yellow, 119 darkgray
-11: 0 darkgray, 4 bold yellow, 6 bold yellow, 45-49 dim, 50 darkgray, 115 bold yellow, 119 darkgray
-12: 0 darkgray, 4 bold yellow, 6 bold yellow, 46-49 dim, 50 darkgray, 52-64 bold, 115 bold yellow, 119 darkgray
+9: 0 darkgray, 4 bold yellow, 6 bold yellow, 46-49 dim, 50 darkgray, 52-109 red, 115 bold yellow, 119 darkgray
+10: 0 darkgray, 4 bold yellow, 6 bold yellow, 46-49 dim, 50 darkgray, 52-88 red, 115 bold yellow, 119 darkgray
+11: 0 darkgray, 4 bold yellow, 6 bold yellow, 46-49 dim, 50 darkgray, 115 bold yellow, 119 darkgray
+12: 0 darkgray, 4 bold yellow, 6 bold reversed yellow, 7-38 reversed, 39-49 bold yellow, 50 darkgray, 52-64 bold, 115 bold yellow, 119 darkgray
 13: 0 darkgray, 4 bold yellow, 6 bold yellow, 46-49 dim, 50 darkgray, 115 bold yellow, 119 darkgray
-14: 0 darkgray, 4 bold yellow, 6 bold yellow, 41-49 dim, 50 darkgray, 115 bold yellow, 119 darkgray
-15: 0 darkgray, 4 bold yellow, 6 bold yellow, 43-49 dim, 50 darkgray, 115 bold yellow, 119 darkgray
-16: 0 darkgray, 4 bold yellow, 6 bold yellow, 43-49 dim, 50 darkgray, 115 bold yellow, 119 darkgray
-17: 0 darkgray, 4 bold yellow, 6 bold yellow, 39-49 dim, 50 darkgray, 115 bold yellow, 119 darkgray
-18: 0 darkgray, 4 bold yellow, 6 bold yellow, 42-49 dim, 50 darkgray, 115 bold yellow, 119 darkgray
-19: 0 darkgray, 4 bold yellow, 6 bold yellow, 46-49 dim, 50 darkgray, 115 bold yellow, 119 darkgray
-20: 0 darkgray, 4 bold yellow, 6 bold yellow, 46-49 dim, 50 darkgray, 115 bold yellow, 119 darkgray
-21: 0 darkgray, 4 bold yellow, 6 bold yellow, 46-49 dim, 50 darkgray, 115 bold yellow, 119 darkgray
-22: 0 darkgray, 4 bold yellow, 6 bold yellow, 46-49 dim, 50 darkgray, 115 bold yellow, 119 darkgray
-23: 0 darkgray, 1-3 reversed, 4 bold yellow, 6 bold reversed yellow, 7-33 reversed, 34-49 bold yellow, 50 darkgray, 115 bold yellow, 119 darkgray
-24: 0 darkgray, 4 bold yellow, 6 bold yellow, 46-49 dim, 50 darkgray, 115 bold yellow, 119 darkgray
-25: 0 darkgray, 4 bold yellow, 6 bold yellow, 48-49 dim, 50 darkgray, 115 bold yellow, 119 darkgray
+14: 0 darkgray, 4 bold yellow, 6 bold yellow, 48-49 dim, 50 darkgray, 115 bold yellow, 119 darkgray
+15: 0 darkgray, 4 bold yellow, 50 darkgray, 115 bold yellow, 119 darkgray
+16: 0 darkgray, 4 bold yellow, 50 darkgray, 115 bold yellow, 119 darkgray
+17: 0 darkgray, 4 bold yellow, 50 darkgray, 115 bold yellow, 119 darkgray
+18: 0 darkgray, 4 bold yellow, 50 darkgray, 115 bold yellow, 119 darkgray
+19: 0 darkgray, 4 bold yellow, 50 darkgray, 115 bold yellow, 119 darkgray
+20: 0 darkgray, 4 bold yellow, 50 darkgray, 115 bold yellow, 119 darkgray
+21: 0 darkgray, 4 bold yellow, 50 darkgray, 115 bold yellow, 119 darkgray
+22: 0 darkgray, 4 bold yellow, 50 darkgray, 115 bold yellow, 119 darkgray
+23: 0 darkgray, 1-3 reversed, 4 bold yellow, 50 darkgray, 115 bold yellow, 119 darkgray
+24: 0 darkgray, 4 bold yellow, 50 darkgray, 115 bold yellow, 119 darkgray
+25: 0 darkgray, 4 bold yellow, 50 darkgray, 115 bold yellow, 119 darkgray
 26: 0 darkgray, 4 bold yellow, 50 darkgray, 115 bold yellow, 119 darkgray
 27: 0 darkgray, 4 bold yellow, 50 darkgray, 115 bold yellow, 119 darkgray
 28: 0 darkgray, 4 bold yellow, 50 darkgray, 52-113 dim, 115 bold yellow, 119 darkgray

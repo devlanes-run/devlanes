@@ -6,7 +6,7 @@
 │   mirror    1 lane · 4 of 5 ports bound here · 3 hostnames routed            │
 │   skipped   acme@0 also runs on this machine. Press m to stop it and use     │
 │             this one.                                                        │
-│             ext┌────────────────────────────────────────────┐calhost         │
+│             ext┌ disconnect ────────────────────────────────┐calhost         │
 │   syncs     acm│ Disconnect hetzner?                        │                │
 │   ! the box run│                                            │ll the same     │
 │     release on │ Its ports and hostnames stop working here. │                │

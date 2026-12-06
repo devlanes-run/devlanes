@@ -87,8 +87,8 @@
 24: 0 darkgray, 199 darkgray
 25: 0 darkgray, 66-133 bold yellow, 199 darkgray
 26: 0 darkgray, 66 bold yellow, 68-102 bold, 133 bold yellow, 199 darkgray
-27: 0 darkgray, 66 bold yellow, 68-114 dim, 133 bold yellow, 199 darkgray
-28: 0 darkgray, 66 bold yellow, 68-109 dim, 133 bold yellow, 199 darkgray
+27: 0 darkgray, 66 bold yellow, 133 bold yellow, 199 darkgray
+28: 0 darkgray, 66 bold yellow, 133 bold yellow, 199 darkgray
 29: 0 darkgray, 66 bold yellow, 133 bold yellow, 199 darkgray
 30: 0 darkgray, 66 bold yellow, 68 bold reversed yellow, 69-79 reversed, 80-131 bold yellow, 133 bold yellow, 199 darkgray
 31: 0 darkgray, 66 bold yellow, 133 bold yellow, 199 darkgray

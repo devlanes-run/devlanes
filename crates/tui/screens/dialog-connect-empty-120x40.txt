@@ -12,16 +12,16 @@
 │                                                                                                                      │
 │                                                                                                                      │
 │                                                                                                                      │
+│                                                                                                                      │
 │                         ┌ connect a box ───────────────────────────────────────────────────┐                         │
-│                         │ ▌ Reach  (•) peer to peer  ( ) over SSH  ( ) through a command   │                         │
+│                         │ ▌ Reach     ◂ peer to peer ▸                                     │                         │
 │                         │   Code       paste it here                                       │                         │
 │                         │   Name       optional, the box's own name if empty               │                         │
 │                         │                                                                  │                         │
 │                         │ Press p in the box's Boxes view to get a pairing code, or run    │                         │
 │                         │ devlanes daemon pair there.                                      │                         │
-│                         │ devlanes pairs with the box and connects to it without SSH.      │                         │
 │                         │                                                                  │                         │
-│                         │ tab next field   space switch   enter pair   esc cancel          │                         │
+│                         │ tab next field   ←→ change   enter pair   esc cancel             │                         │
 │                         └──────────────────────────────────────────────────────────────────┘                         │
 │                                                                                                                      │
 │                                                                                                                      │
@@ -54,16 +54,16 @@
 11: 0 darkgray, 119 darkgray
 12: 0 darkgray, 119 darkgray
 13: 0 darkgray, 119 darkgray
-14: 0 darkgray, 26-93 bold yellow, 119 darkgray
-15: 0 darkgray, 26 bold yellow, 28 bold reversed yellow, 29-36 reversed, 37-52 bold yellow, 53-91 reversed, 93 bold yellow, 119 darkgray
-16: 0 darkgray, 26 bold yellow, 28 bold yellow, 41-53 dim italic, 93 bold yellow, 119 darkgray
-17: 0 darkgray, 26 bold yellow, 28 bold yellow, 41-77 dim italic, 93 bold yellow, 119 darkgray
-18: 0 darkgray, 26 bold yellow, 93 bold yellow, 119 darkgray
-19: 0 darkgray, 26 bold yellow, 28-88 dim, 93 bold yellow, 119 darkgray
-20: 0 darkgray, 26 bold yellow, 28-54 dim, 93 bold yellow, 119 darkgray
-21: 0 darkgray, 26 bold yellow, 28-86 dim, 93 bold yellow, 119 darkgray
+14: 0 darkgray, 119 darkgray
+15: 0 darkgray, 26-93 bold yellow, 119 darkgray
+16: 0 darkgray, 26 bold yellow, 28 bold reversed yellow, 29-39 reversed, 40-55 bold yellow, 56-91 reversed, 93 bold yellow, 119 darkgray
+17: 0 darkgray, 26 bold yellow, 28 bold yellow, 41-53 dim italic, 93 bold yellow, 119 darkgray
+18: 0 darkgray, 26 bold yellow, 28 bold yellow, 41-77 dim italic, 93 bold yellow, 119 darkgray
+19: 0 darkgray, 26 bold yellow, 93 bold yellow, 119 darkgray
+20: 0 darkgray, 26 bold yellow, 93 bold yellow, 119 darkgray
+21: 0 darkgray, 26 bold yellow, 93 bold yellow, 119 darkgray
 22: 0 darkgray, 26 bold yellow, 93 bold yellow, 119 darkgray
-23: 0 darkgray, 26 bold yellow, 28-30 bold, 31-41 dim, 45-49 bold, 50-56 dim, 60-64 bold, 65-69 dim, 73-75 bold, 76-82 dim, 93 bold yellow, 119 darkgray
+23: 0 darkgray, 26 bold yellow, 28-30 bold, 31-41 dim, 45-46 bold, 47-53 dim, 57-61 bold, 62-66 dim, 70-72 bold, 73-79 dim, 93 bold yellow, 119 darkgray
 24: 0 darkgray, 26-93 bold yellow, 119 darkgray
 25: 0 darkgray, 119 darkgray
 26: 0 darkgray, 119 darkgray

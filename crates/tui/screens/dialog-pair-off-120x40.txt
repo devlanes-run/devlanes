@@ -15,7 +15,7 @@
 │                                                                                                                      │
 │                                                                                                                      │
 │                                                                                                                      │
-│                            ┌ pair another machine ─────────────────────────────────────┐                             │
+│                            ┌ pairing code ─────────────────────────────────────────────┐                             │
 │                            │ Connections to this machine are off.                      │                             │
 │                            │ Turn on remote.allow_connections to pair another machine. │                             │
 │                            │                                                           │                             │

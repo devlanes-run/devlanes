@@ -1,6 +1,6 @@
  devlanes  1 acme x   2 billing !   3 shop *             Monitor  Daemon  Boxes
  lanes  1 (@0)  2 @0 fork-a *  3 (@0 fork-b)  4 @1 -    1-9 or [ ] switch lanes
-+ @0 fork-a · 2/2 up ----------++ shop@0  running · 2 up ----------- on fork-a +
++ @0 fork-a · 2/2 up ----------++ shop@0  running -------- read-only on fork-a +
 | v services                 2 || box       fork-a · ssh · devlanes 1.0.0      |
 |   * storefront               || domain    shop.localhost                     |
 |   * checkout-api             || services  2 of 2 up                          |
@@ -9,8 +9,8 @@
 |                              ||   https://storefront.shop.localhost:8443     |
 |                              ||   https://checkout.shop.localhost:8443       |
 |                              ||                                              |
-|                              || Read-only here. On fork-a: ssh fork-a, then  |
-|                              || devlanes status shop@0                       |
+|                              || On fork-a: ssh fork-a, then devlanes status  |
+|                              || shop@0                                       |
 |                              ||                                              |
 |                              ||                                              |
 |                              ||                                              |
@@ -35,8 +35,8 @@
 8: 0 dim, 31-32 dim, 79 dim
 9: 0 dim, 31-32 dim, 79 dim
 10: 0 dim, 31-32 dim, 79 dim
-11: 0 dim, 31-32 dim, 34-76 dim, 79 dim
-12: 0 dim, 31-32 dim, 34-55 dim, 79 dim
+11: 0 dim, 31-32 dim, 79 dim
+12: 0 dim, 31-32 dim, 79 dim
 13: 0 dim, 31-32 dim, 79 dim
 14: 0 dim, 31-32 dim, 79 dim
 15: 0 dim, 31-32 dim, 79 dim

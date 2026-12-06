@@ -24,7 +24,7 @@
 │   fix       enter signs in again                                                                                                                                                                     │
 │                                                                                                                                                                                                      │
 │ ✕ studio                                                                                                                                                                                failed · p2p │
-│   link      failed, so nothing is mirrored                                 ┌────────────────────────────────────────────┐                                                                            │
+│   link      failed, so nothing is mirrored                                 ┌ disconnect ────────────────────────────────┐                                                                            │
 │   error     box studio has not been reachable for 24 hours, so devlanes sto│ Disconnect hetzner?                        │o once it is back.                                                          │
 │   fix       enter connects again, or n pairs with a new pairing code       │                                            │                                                                            │
 │                                                                            │ Its ports and hostnames stop working here. │                                                                            │

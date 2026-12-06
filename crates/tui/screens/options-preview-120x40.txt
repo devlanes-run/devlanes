@@ -5,7 +5,7 @@
 │   ● Gateway API                              ││ next      r restarts it                                              │
 │   ● api-auth                                 ││           devlanes logs acme@0:wrk-export prints the whole log       │
 │   ┌ options ● 1 unsaved change ───────────────────────────────────────────────────────── ~/.devlanes/config.yaml ┐───┤
-│   │ 1 general   2 network   3 startup   4 storage                                                                │40m│
+│   │ 1 general   2 network   3 remote   4 startup   5 storage                                                     │40m│
 │   │ ──────────────────────────────────────────────────────────────────────────────────────────────────────────── │   │
 │   │   tui.open_on_start                     true│ tui.theme                                                      │53m│
 │   │ ▌ tui.theme                      ● ◂ light ▸│ Color palette of the TUI; defaults to `auto`, which picks one  │   │
@@ -47,7 +47,7 @@
 4: 0 #8f8a7f, 4-5 #1d7a46, 6-16 blue, 47-48 #8f8a7f, 50-59 dim, 119 #8f8a7f
 5: 0 #8f8a7f, 4-5 #1d7a46, 6-13 blue, 47-48 #8f8a7f, 50-111 dim, 119 #8f8a7f
 6: 0 #8f8a7f, 4-13 #9a6b00, 14-32 #a35a00, 33-89 #9a6b00, 90-114 dim #9a6b00, 115 #9a6b00, 116-119 #8f8a7f
-7: 0 #8f8a7f, 4 #9a6b00, 6-7 dim, 8-14 bold underlined #9a6b00, 18-19 dim, 30-31 dim, 42-43 dim, 115 #9a6b00, 119 #8f8a7f
+7: 0 #8f8a7f, 4 #9a6b00, 6-7 dim, 8-14 bold underlined #9a6b00, 18-19 dim, 30-31 dim, 41-42 dim, 53-54 dim, 115 #9a6b00, 119 #8f8a7f
 8: 0 #8f8a7f, 4 #9a6b00, 6-113 #8f8a7f, 115 #9a6b00, 119 #8f8a7f
 9: 0 #8f8a7f, 4 #9a6b00, 6 #9a6b00, 46-49 dim, 50 #8f8a7f, 52-60 bold, 115 #9a6b00, 119 #8f8a7f
 10: 0 #8f8a7f, 4 #9a6b00, 6 #9a6b00 on #f7e7b4, 7-38 on #f7e7b4, 39-40 #a35a00 on #f7e7b4, 41-49 bold reversed #9a6b00 on #f7e7b4, 50 #8f8a7f, 115 #9a6b00, 119 #8f8a7f

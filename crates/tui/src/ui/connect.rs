@@ -12,8 +12,8 @@ use super::dialog::keys;
 use super::fit;
 use crate::app::App;
 use crate::connect::{
-    ConnectDialog, Field, NoP2pCode, Offer, PairDialog, PairState, Prompt, Reach, Short, Step,
-    countdown, p2p_code_shown, row_shown,
+    ConnectDialog, Field, NoP2pCode, Offer, PairDialog, PairState, PairedClient, Prompt, Reach,
+    Short, Step, countdown, p2p_code_shown, row_shown,
 };
 use crate::text::{self, clean};
 use crate::theme::{Glyph, Glyphs, Theme, Tone};
@@ -125,57 +125,38 @@ fn input_row(
     fit(spans, width)
 }
 
-/// `▌ Reach  (•) peer to peer  ( ) over SSH  ( ) through a command`: how the box is
-/// reached, the choice in bold. While the row has the keys it is selected and the choice
-/// is cut out of the selection like a field.
+/// `▌ Reach      ◂ peer to peer ▸`: how the box is reached, one value that
+/// left and right change, as the options page draws a value. While the row
+/// has the keys it is selected whole and the value is the edited chip;
+/// otherwise the value reads like a typed one.
 fn reach_row(theme: &Theme, reach: Reach, focused: bool, width: usize) -> Line<'static> {
-    let ascii = theme.glyphs == Glyphs::Ascii;
-    // A label column of its own, narrower than the text rows', so the
-    // three choices fit the form at 80 columns.
-    let marker = if focused {
-        theme.glyph(Glyph::Marker)
-    } else {
-        " "
+    let value = match reach {
+        Reach::P2p => "peer to peer",
+        Reach::Ssh => "over SSH",
+        Reach::Command => "through a command",
     };
-    let mut spans = vec![Span::styled(marker, theme.focus()), Span::raw(" Reach")];
-    if focused {
-        spans = selected(theme, spans);
+    let spans = label_spans(theme, "Reach", focused);
+    if !focused {
+        let mut spans = spans;
+        spans.push(Span::raw(format!(" {value}")));
+        return pad(spans, width);
     }
-    let pick = if focused {
-        crate::settings::editing_style(theme)
+    let (less, more) = if theme.glyphs == Glyphs::Ascii {
+        ("<", ">")
     } else {
-        Style::new().add_modifier(Modifier::BOLD)
+        ("◂", "▸")
     };
-    let other = if focused {
-        theme.selection()
-    } else {
-        theme.quiet()
-    };
-    for (option, label) in [
-        (Reach::P2p, "peer to peer"),
-        (Reach::Ssh, "over SSH"),
-        (Reach::Command, "through a command"),
-    ] {
-        let on = option == reach;
-        let mark = match (on, ascii) {
-            (true, false) => "(•)",
-            (true, true) => "(*)",
-            (false, _) => "( )",
-        };
-        spans.push(Span::styled("  ", other));
-        spans.push(Span::styled(
-            format!("{mark} {label}"),
-            if on { pick } else { other },
-        ));
-    }
-    if focused {
-        let used = super::spans_width(&spans);
-        spans.push(Span::styled(
-            " ".repeat(width.saturating_sub(used)),
-            theme.selection(),
-        ));
-    }
-    pad(spans, width)
+    let mut spans = selected(theme, spans);
+    spans.push(Span::styled(
+        format!("{less} {value} {more}"),
+        crate::settings::editing_style(theme),
+    ));
+    let used = super::spans_width(&spans);
+    spans.push(Span::styled(
+        " ".repeat(width.saturating_sub(used)),
+        theme.selection(),
+    ));
+    fit(spans, width)
 }
 
 /// `spans` in the selection's colors, as a selected row of the options page.
@@ -332,7 +313,6 @@ fn form(theme: &Theme, dialog: &ConnectDialog, width: usize) -> Parts {
             "Press p in the box's Boxes view to get a pairing code, or run devlanes daemon \
              pair there."
                 .to_owned(),
-            "devlanes pairs with the box and connects to it without SSH.".to_owned(),
         ],
         Reach::Ssh => vec![format!(
             "devlanes runs ssh {name}, so your SSH config applies."
@@ -343,7 +323,7 @@ fn form(theme: &Theme, dialog: &ConnectDialog, width: usize) -> Parts {
         ],
     };
     for line in about {
-        body.extend(wrapped(&line, width, theme.quiet()));
+        body.extend(wrapped(&line, width, Style::new()));
     }
     if form.configured().is_some() {
         body.push(Line::from(""));
@@ -371,7 +351,7 @@ fn form(theme: &Theme, dialog: &ConnectDialog, width: usize) -> Parts {
     }
     let mut pairs = vec![("tab", "next field")];
     if focused {
-        pairs.push(("space", "switch"));
+        pairs.push(("←→", "change"));
     }
     let enter = if form.reach == Reach::P2p {
         "pair"
@@ -446,7 +426,7 @@ fn question(theme: &Theme, host: &str, prompt: &Prompt, width: usize) -> Parts {
             format!("On {host}, press p, then s, in its Boxes view."),
             "Or run devlanes daemon pair --short there.".to_owned(),
         ] {
-            body.extend(wrapped(&line, width, theme.quiet()));
+            body.extend(wrapped(&line, width, Style::new()));
         }
         "Code"
     } else {
@@ -475,35 +455,46 @@ fn question(theme: &Theme, host: &str, prompt: &Prompt, width: usize) -> Parts {
     (format!("connect {host}"), body, tail)
 }
 
+/// `lines` centered in the dialog.
+fn centered(lines: Vec<Line<'static>>) -> Vec<Line<'static>> {
+    lines.into_iter().map(Line::centered).collect()
+}
+
+/// `code` in lines of one length, as few as fit `width`: a code of 180
+/// characters in 64 columns reads as three lines of 60. No spaces go
+/// inside, so a copy of one line is part of the code.
+fn even_lines(code: &str, width: usize) -> Vec<String> {
+    let chars: Vec<char> = code.chars().collect();
+    let rows = chars.len().div_ceil(width.max(1)).max(1);
+    let per = chars.len().div_ceil(rows).max(1);
+    chars
+        .chunks(per)
+        .map(|chunk| chunk.iter().collect())
+        .collect()
+}
+
+/// `works once, expires in 9m 59s`, centered.
+fn expiry(left: u64) -> Line<'static> {
+    Line::raw(format!("works once, expires in {}", countdown(left))).centered()
+}
+
 /// The short pairing code with its countdown and what to run on the other
 /// machine.
-fn short_code_lines(theme: &Theme, code: &str, left: u64, width: usize) -> Vec<Line<'static>> {
+fn short_code_lines(code: &str, left: u64, width: usize) -> Vec<Line<'static>> {
     let bold = Style::new().add_modifier(Modifier::BOLD);
-    // The code is what the person reads out or types, so it stands in the
-    // attention color.
-    let mut body = vec![Line::from(vec![
-        Span::raw("Short pairing code: "),
-        Span::styled(code.to_owned(), bold.patch(theme.tone(Tone::Attention))),
-    ])];
+    let mut body = centered(wrapped(&format!("Short pairing code: {code}"), width, bold));
+    body.push(expiry(left));
+    body.push(Line::from(""));
+    // The command on a line of its own, so a wrap never splits it.
     body.extend(wrapped(
-        &format!("It works once and expires in {}.", countdown(left)),
-        width,
-        theme.quiet(),
-    ));
-    body.extend(wrapped(
-        "On a machine that reaches this one over SSH or through a command, run:",
+        "Over SSH or through a command, run:",
         width,
         Style::new(),
     ));
     body.extend(wrapped(
         &format!("  devlanes remote connect <box> --code {code}"),
         width,
-        theme.key(),
-    ));
-    body.extend(wrapped(
-        "<box> is this machine's SSH name there.",
-        width,
-        theme.quiet(),
+        Style::new(),
     ));
     body
 }
@@ -519,30 +510,26 @@ fn short_lines(
     let theme = &app.theme;
     let bold = Style::new().add_modifier(Modifier::BOLD);
     match short {
-        None => wrapped(
-            "A machine that reaches this one over SSH or through a command needs a short pairing \
-             code. Press s to get one.",
-            width,
-            theme.quiet(),
-        ),
-        Some(Short::Asking) => vec![Line::from(vec![
-            Span::styled(
-                format!("{} ", theme.spinner(app.spin)),
-                theme.tone(Tone::Busy),
-            ),
-            Span::styled("getting a short pairing code…", theme.quiet()),
-        ])],
+        // The key row offers `s`; docs/reference/tui.md says who needs it.
+        None => Vec::new(),
+        Some(Short::Asking) => vec![
+            Line::from(vec![
+                Span::styled(
+                    format!("{} ", theme.spinner(app.spin)),
+                    theme.tone(Tone::Busy),
+                ),
+                Span::raw("getting a short pairing code…"),
+            ])
+            .centered(),
+        ],
         Some(Short::Code {
             code,
             valid_ms,
             since,
+            ..
         }) => match dialog.short_code() {
-            Some(_) => short_code_lines(theme, code, dialog.left_since(*valid_ms, *since), width),
-            None => wrapped(
-                "This short pairing code expired. Press s for a new one.",
-                width,
-                bold,
-            ),
+            Some(_) => short_code_lines(code, dialog.left_since(*valid_ms, *since), width),
+            None => centered(wrapped("This short pairing code expired.", width, bold)),
         },
         Some(Short::Paused { wait_ms, since }) => {
             let left = dialog.left_since(*wait_ms, *since);
@@ -551,12 +538,13 @@ fn short_lines(
                 width,
                 theme.tone(Tone::Attention),
             );
-            let again = if left > 0 {
-                format!("Press s again in {}.", countdown(left))
-            } else {
-                "Press s to get one now.".to_owned()
-            };
-            lines.extend(wrapped(&again, width, theme.quiet()));
+            if left > 0 {
+                lines.extend(wrapped(
+                    &format!("s works again in {}.", countdown(left)),
+                    width,
+                    Style::new(),
+                ));
+            }
             lines
         }
         Some(Short::Failed(worded)) => {
@@ -566,7 +554,7 @@ fn short_lines(
                 theme.tone(Tone::Failure),
             );
             for detail in &worded.detail {
-                lines.extend(wrapped(detail, width, theme.quiet()));
+                lines.extend(wrapped(detail, width, Style::new()));
             }
             lines
         }
@@ -592,7 +580,7 @@ fn no_p2p_code_lines(theme: &Theme, no_p2p_code: &NoP2pCode, width: usize) -> Ve
     };
     let mut lines = wrapped(&why, width, attention);
     if let Some(fix) = fix {
-        lines.extend(wrapped(&fix, width, theme.quiet()));
+        lines.extend(wrapped(&fix, width, Style::new()));
     }
     lines
 }
@@ -607,58 +595,31 @@ fn offer(app: &App, dialog: &PairDialog, offer: &Offer, width: usize) -> Parts {
     let short = dialog.short_code();
     let mut body = Vec::new();
     if let (Some(text), Some(offered)) = (p2p_code, &offer.p2p_code) {
-        // A mouse copy of the wrapped code brings the modal's borders and
-        // line breaks, which the connect form drops; `y` copies it whole.
         body.extend(wrapped(
-            "Press y to copy this pairing code.",
-            width,
-            Style::new(),
-        ));
-        body.extend(wrapped(
-            "On the other machine, press n in its Boxes view and paste it. Or paste it after \
-             devlanes remote connect in a shell there.",
+            "Press n in the other machine's Boxes view and paste this code.",
             width,
             Style::new(),
         ));
         body.push(Line::from(""));
-        body.extend(wrapped(
-            text,
-            width,
-            bold.patch(theme.tone(Tone::Attention)),
-        ));
-        body.push(Line::from(""));
-        body.extend(wrapped(
-            &format!(
-                "It works once and expires in {}.",
-                countdown(dialog.left(offered.valid_ms))
-            ),
-            width,
-            theme.quiet(),
-        ));
-        // One row at 80 columns, so the modal with both codes stays off the
-        // footer.
-        body.extend(wrapped(
-            "The other machine reaches this one only while this daemon runs.",
-            width,
-            theme.quiet(),
-        ));
-        body.extend(wrapped(
-            "If y does not copy, run devlanes daemon pair in a shell here.",
-            width,
-            theme.quiet(),
-        ));
+        // A mouse copy brings the modal's borders and line breaks, which
+        // the connect form drops; `y` copies the code whole.
+        body.extend(
+            even_lines(text, width)
+                .into_iter()
+                .map(|line| Line::styled(line, bold).centered()),
+        );
+        body.push(expiry(dialog.left(offered.valid_ms)));
     } else if offer.p2p_code.is_some() {
-        body.extend(wrapped(
-            "This pairing code expired. Press p for a new one.",
-            width,
-            bold,
-        ));
+        body.extend(centered(wrapped("This pairing code expired.", width, bold)));
     }
     if let Some(no_p2p_code) = &offer.no_p2p_code {
         body.extend(no_p2p_code_lines(theme, no_p2p_code, width));
     }
-    body.push(Line::from(""));
-    body.extend(short_lines(app, dialog, offer.short.as_ref(), width));
+    let short_body = short_lines(app, dialog, offer.short.as_ref(), width);
+    if !short_body.is_empty() {
+        body.push(Line::from(""));
+        body.extend(short_body);
+    }
     let mut pairs = Vec::new();
     match (p2p_code.is_some(), short.is_some()) {
         (true, true) => pairs.extend([("y", "copy"), ("c", "copy short")]),
@@ -678,25 +639,40 @@ fn offer(app: &App, dialog: &PairDialog, offer: &Offer, width: usize) -> Parts {
         ));
     }
     pairs.extend([("p", "new code"), ("esc", "close")]);
-    (
-        "pair another machine".to_owned(),
-        body,
-        vec![keys(theme, &pairs)],
-    )
+    (TITLE.to_owned(), body, vec![keys(theme, &pairs)])
 }
 
-/// The pairing modal: the pairing code with its countdown and what to run
+/// The pairing modal's title.
+const TITLE: &str = "pairing code";
+
+/// The pairing modal once a machine paired with a code it showed: `studio is
+/// paired`, or `studio is paired and connected` once its tunnel is up. Its
+/// lines and keys are lists, so more can follow them.
+fn paired_parts(theme: &Theme, paired: &PairedClient, width: usize) -> Parts {
+    let bold = Style::new().add_modifier(Modifier::BOLD);
+    let line = if paired.connected {
+        format!("{} is paired and connected", paired.name)
+    } else {
+        format!("{} is paired", paired.name)
+    };
+    let body = centered(wrapped(&line, width, bold));
+    let pairs = vec![("enter", "close")];
+    ("paired".to_owned(), body, vec![keys(theme, &pairs)])
+}
+
+/// The pairing modal: the pairing code with its countdown and what to do
 /// on the other machine, the short pairing code once asked for, or why this
-/// machine gives none.
+/// machine gives none. Once a machine paired with a code it showed, only
+/// that.
 pub(super) fn pair(app: &App, dialog: &PairDialog, width: usize) -> Parts {
     let theme = &app.theme;
     let bold = Style::new().add_modifier(Modifier::BOLD);
     let close = ("esc", "close");
+    if let Some(paired) = &dialog.paired {
+        return paired_parts(theme, paired, width);
+    }
     let (body, pairs) = match &dialog.state {
-        PairState::Loading => (
-            vec![Line::styled("getting a pairing code…", theme.quiet())],
-            vec![close],
-        ),
+        PairState::Loading => (vec![Line::raw("getting a pairing code…")], vec![close]),
         PairState::Offer(state) => return offer(app, dialog, state, width),
         PairState::Off { invalid } => {
             let mut body = wrapped("Connections to this machine are off.", width, bold);
@@ -711,14 +687,10 @@ pub(super) fn pair(app: &App, dialog: &PairDialog, width: usize) -> Parts {
         PairState::Failed(worded) => {
             let mut body = wrapped(&worded.summary, width, theme.tone(Tone::Failure));
             for detail in &worded.detail {
-                body.extend(wrapped(detail, width, theme.quiet()));
+                body.extend(wrapped(detail, width, Style::new()));
             }
             (body, vec![("p", "try again"), close])
         }
     };
-    (
-        "pair another machine".to_owned(),
-        body,
-        vec![keys(theme, &pairs)],
-    )
+    (TITLE.to_owned(), body, vec![keys(theme, &pairs)])
 }

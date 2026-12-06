@@ -30,9 +30,10 @@ use crate::ui::{fit, spans_width, spread};
 
 /// Tabs and the config sections they hold, in order. Sections not listed
 /// here join the first tab.
-const CATEGORIES: [(&str, &[&str]); 4] = [
+const CATEGORIES: [(&str, &[&str]); 5] = [
     ("general", &["tui", "terminal", "updates"]),
-    ("network", &["proxy", "hostnames", "ports", "tls", "remote"]),
+    ("network", &["proxy", "hostnames", "ports", "tls"]),
+    ("remote", &["remote"]),
     ("startup", &["start", "startup"]),
     ("storage", &["logs", "metrics", "history", "state"]),
 ];
@@ -1961,7 +1962,10 @@ mod tests {
     fn the_catalog_covers_the_user_config() {
         let categories = catalog();
         let names: Vec<_> = categories.iter().map(|c| c.name).collect();
-        assert_eq!(names, ["general", "network", "startup", "storage"]);
+        assert_eq!(
+            names,
+            ["general", "network", "remote", "startup", "storage"]
+        );
         let keys: Vec<&str> = categories
             .iter()
             .flat_map(|c| c.items.iter().map(|item| item.key.as_str()))
@@ -2011,7 +2015,7 @@ mod tests {
         // The reserved public resolver is not offered.
         assert!(choices.iter().all(|choice| choice.value != "public"));
         // The tunnel reads it at each connection, so no daemon restart.
-        let start_daemon = categories[1]
+        let start_daemon = categories[2]
             .items
             .iter()
             .find(|item| item.key == "remote.start_daemon")
@@ -2026,14 +2030,14 @@ mod tests {
             .expect("updates.highlights");
         assert_eq!(highlights.kind, Kind::Bool);
         assert_eq!(highlights.applies, Applies::NextCommand);
-        let pairing = categories[1]
+        let pairing = categories[2]
             .items
             .iter()
             .find(|item| item.key == "remote.require_pairing")
             .expect("remote.require_pairing");
         assert_eq!(pairing.kind, Kind::Bool);
         assert_eq!(pairing.applies, Applies::NextCommand);
-        let allow = categories[1]
+        let allow = categories[2]
             .items
             .iter()
             .find(|item| item.key == "remote.allow_connections")
@@ -2113,7 +2117,7 @@ mod tests {
         press(&mut settings, KeyCode::Left, &mut theme);
         press(&mut settings, KeyCode::Left, &mut theme);
         assert_eq!(settings.categories[settings.tab].name, "storage");
-        press(&mut settings, KeyCode::Char('3'), &mut theme);
+        press(&mut settings, KeyCode::Char('4'), &mut theme);
         assert_eq!(settings.categories[settings.tab].name, "startup");
         press(&mut settings, KeyCode::BackTab, &mut theme);
         press(&mut settings, KeyCode::Tab, &mut theme);

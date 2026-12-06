@@ -46,8 +46,11 @@ const KEYS: &[(&str, &[(&str, &str)])] = &[
                 "p  C",
                 "start the lane with profiles, clean it (asks first)",
             ),
-            ("o", "open the unit's address in a browser"),
-            ("m", "use a grey lane instead of the one in use"),
+            // One line for both, so the remote mark's legend row still fits 60 rows.
+            (
+                "o  m",
+                "open the unit's address; use a grey lane instead of the one in use",
+            ),
             ("/", "filter by name or +tag; enter keeps, esc clears"),
         ],
     ),
@@ -345,8 +348,8 @@ pub fn render(app: &App, dialog: &Dialog, frame: &mut Frame, area: Rect) {
         }
         Dialog::Connect(dialog) => super::connect::connect(app, dialog, narrow),
         Dialog::Pair(dialog) => super::connect::pair(app, dialog, narrow),
-        // No border title: the bold prompt already says what it is about.
         Dialog::Confirm {
+            title,
             prompt,
             detail,
             action,
@@ -382,7 +385,7 @@ pub fn render(app: &App, dialog: &Dialog, frame: &mut Frame, area: Rect) {
             } else {
                 keys(theme, &[("enter", action), ("esc", "cancel")])
             };
-            (String::new(), body, vec![tail])
+            ((*title).to_owned(), body, vec![tail])
         }
         Dialog::Targets(picker) => {
             let width = max.min(56);
@@ -627,6 +630,11 @@ pub fn render(app: &App, dialog: &Dialog, frame: &mut Frame, area: Rect) {
                     unmirrored(theme),
                     theme.quiet(),
                     "not in use here, m uses it",
+                ),
+                (
+                    theme.glyph(Glyph::Remote),
+                    theme.quiet(),
+                    "project only on boxes",
                 ),
             ];
             let mut body = vec![Line::styled("glyphs", theme.quiet())];

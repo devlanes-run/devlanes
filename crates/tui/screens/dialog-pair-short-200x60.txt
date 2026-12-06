@@ -17,28 +17,28 @@
 │                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
-│                                                                 ┌ pair another machine ────────────────────────────────────────────┐                                                                 │
-│                                                                 │ Press y to copy this pairing code.                               │                                                                 │
-│                                                                 │ On the other machine, press n in its Boxes view and paste it. Or │                                                                 │
-│                                                                 │ paste it after devlanes remote connect in a shell there.         │                                                                 │
-│                                                                 │                                                                  │                                                                 │
-│                                                                 │ dlp1q7xkexamplem2vz4h3dexamplew6yr5jtnexamplepq7xkexamplem2vz4h3 │                                                                 │
-│                                                                 │ dexamplew6yr5jtnexamplepq7xkexamplem2vz4h3dexamplew6yr5jtnexampl │                                                                 │
-│                                                                 │ epq7xkexamplem2vz4h3dexamplew6yr5jtnexamplepq7xkexam             │                                                                 │
-│                                                                 │                                                                  │                                                                 │
-│                                                                 │ It works once and expires in 9m 59s.                             │                                                                 │
-│                                                                 │ The other machine reaches this one only while this daemon runs.  │                                                                 │
-│                                                                 │ If y does not copy, run devlanes daemon pair in a shell here.    │                                                                 │
-│                                                                 │                                                                  │                                                                 │
-│                                                                 │ Short pairing code: K7QM-3XWD                                    │                                                                 │
-│                                                                 │ It works once and expires in 10m.                                │                                                                 │
-│                                                                 │ On a machine that reaches this one over SSH or through a         │                                                                 │
-│                                                                 │ command, run:                                                    │                                                                 │
-│                                                                 │   devlanes remote connect <box> --code K7QM-3XWD                 │                                                                 │
-│                                                                 │ <box> is this machine's SSH name there.                          │                                                                 │
-│                                                                 │                                                                  │                                                                 │
-│                                                                 │ y copy   c copy short   s new short   p new code   esc close     │                                                                 │
-│                                                                 └──────────────────────────────────────────────────────────────────┘                                                                 │
+│                                                                                                                                                                                                      │
+│                                                                                                                                                                                                      │
+│                                                                                                                                                                                                      │
+│                                                                  ┌ pairing code ──────────────────────────────────────────────────┐                                                                  │
+│                                                                  │ Press n in the other machine's Boxes view and paste this code. │                                                                  │
+│                                                                  │                                                                │                                                                  │
+│                                                                  │  dlp1q7xkexamplem2vz4h3dexamplew6yr5jtnexamplepq7xkexamplem2v  │                                                                  │
+│                                                                  │  z4h3dexamplew6yr5jtnexamplepq7xkexamplem2vz4h3dexamplew6yr5j  │                                                                  │
+│                                                                  │  tnexamplepq7xkexamplem2vz4h3dexamplew6yr5jtnexamplepq7xkexam  │                                                                  │
+│                                                                  │                  works once, expires in 9m 59s                 │                                                                  │
+│                                                                  │                                                                │                                                                  │
+│                                                                  │                  Short pairing code: K7QM-3XWD                 │                                                                  │
+│                                                                  │                   works once, expires in 10m                   │                                                                  │
+│                                                                  │                                                                │                                                                  │
+│                                                                  │ Over SSH or through a command, run:                            │                                                                  │
+│                                                                  │   devlanes remote connect <box> --code K7QM-3XWD               │                                                                  │
+│                                                                  │                                                                │                                                                  │
+│                                                                  │ y copy   c copy short   s new short   p new code   esc close   │                                                                  │
+│                                                                  └────────────────────────────────────────────────────────────────┘                                                                  │
+│                                                                                                                                                                                                      │
+│                                                                                                                                                                                                      │
+│                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
@@ -79,28 +79,28 @@
 16: 0 darkgray, 199 darkgray
 17: 0 darkgray, 199 darkgray
 18: 0 darkgray, 199 darkgray
-19: 0 darkgray, 66-133 bold yellow, 199 darkgray
-20: 0 darkgray, 66 bold yellow, 133 bold yellow, 199 darkgray
-21: 0 darkgray, 66 bold yellow, 133 bold yellow, 199 darkgray
-22: 0 darkgray, 66 bold yellow, 133 bold yellow, 199 darkgray
-23: 0 darkgray, 66 bold yellow, 133 bold yellow, 199 darkgray
-24: 0 darkgray, 66 bold yellow, 68-131 bold yellow, 133 bold yellow, 199 darkgray
-25: 0 darkgray, 66 bold yellow, 68-131 bold yellow, 133 bold yellow, 199 darkgray
-26: 0 darkgray, 66 bold yellow, 68-119 bold yellow, 133 bold yellow, 199 darkgray
-27: 0 darkgray, 66 bold yellow, 133 bold yellow, 199 darkgray
-28: 0 darkgray, 66 bold yellow, 68-103 dim, 133 bold yellow, 199 darkgray
-29: 0 darkgray, 66 bold yellow, 68-130 dim, 133 bold yellow, 199 darkgray
-30: 0 darkgray, 66 bold yellow, 68-128 dim, 133 bold yellow, 199 darkgray
-31: 0 darkgray, 66 bold yellow, 133 bold yellow, 199 darkgray
-32: 0 darkgray, 66 bold yellow, 88-96 bold yellow, 133 bold yellow, 199 darkgray
-33: 0 darkgray, 66 bold yellow, 68-100 dim, 133 bold yellow, 199 darkgray
-34: 0 darkgray, 66 bold yellow, 133 bold yellow, 199 darkgray
-35: 0 darkgray, 66 bold yellow, 133 bold yellow, 199 darkgray
-36: 0 darkgray, 66 bold yellow, 68-115 bold, 133 bold yellow, 199 darkgray
-37: 0 darkgray, 66 bold yellow, 68-106 dim, 133 bold yellow, 199 darkgray
-38: 0 darkgray, 66 bold yellow, 133 bold yellow, 199 darkgray
-39: 0 darkgray, 66 bold yellow, 68 bold, 69-73 dim, 77 bold, 78-88 dim, 92 bold, 93-102 dim, 106 bold, 107-115 dim, 119-121 bold, 122-127 dim, 133 bold yellow, 199 darkgray
-40: 0 darkgray, 66-133 bold yellow, 199 darkgray
+19: 0 darkgray, 199 darkgray
+20: 0 darkgray, 199 darkgray
+21: 0 darkgray, 199 darkgray
+22: 0 darkgray, 67-132 bold yellow, 199 darkgray
+23: 0 darkgray, 67 bold yellow, 132 bold yellow, 199 darkgray
+24: 0 darkgray, 67 bold yellow, 132 bold yellow, 199 darkgray
+25: 0 darkgray, 67 bold yellow, 70-129 bold, 132 bold yellow, 199 darkgray
+26: 0 darkgray, 67 bold yellow, 70-129 bold, 132 bold yellow, 199 darkgray
+27: 0 darkgray, 67 bold yellow, 70-129 bold, 132 bold yellow, 199 darkgray
+28: 0 darkgray, 67 bold yellow, 132 bold yellow, 199 darkgray
+29: 0 darkgray, 67 bold yellow, 132 bold yellow, 199 darkgray
+30: 0 darkgray, 67 bold yellow, 86-114 bold, 132 bold yellow, 199 darkgray
+31: 0 darkgray, 67 bold yellow, 132 bold yellow, 199 darkgray
+32: 0 darkgray, 67 bold yellow, 132 bold yellow, 199 darkgray
+33: 0 darkgray, 67 bold yellow, 132 bold yellow, 199 darkgray
+34: 0 darkgray, 67 bold yellow, 132 bold yellow, 199 darkgray
+35: 0 darkgray, 67 bold yellow, 132 bold yellow, 199 darkgray
+36: 0 darkgray, 67 bold yellow, 69 bold, 70-74 dim, 78 bold, 79-89 dim, 93 bold, 94-103 dim, 107 bold, 108-116 dim, 120-122 bold, 123-128 dim, 132 bold yellow, 199 darkgray
+37: 0 darkgray, 67-132 bold yellow, 199 darkgray
+38: 0 darkgray, 199 darkgray
+39: 0 darkgray, 199 darkgray
+40: 0 darkgray, 199 darkgray
 41: 0 darkgray, 199 darkgray
 42: 0 darkgray, 199 darkgray
 43: 0 darkgray, 199 darkgray

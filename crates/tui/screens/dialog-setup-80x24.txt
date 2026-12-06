@@ -3,7 +3,7 @@
 ┌ @0 · 34/38 up ───────────────┐┌ wrk-export  failed · exit 1 ─────────────────┐
 │   ● api-auth                 ││ failed    exited with code 1                 │
 │   ● api-users                ││ next      r restarts it                      │
-│   ● a┌────────────────────────────────────────────────────────────────┐rt    │
+│   ● a┌ setup ─────────────────────────────────────────────────────────┐rt    │
 │   ● a│ Set up HTTPS and hostnames?                                    │      │
 │   ● a│                                                                │──────┤
 │   ● a│ HTTPS: the devlanes CA is not trusted, so browsers warn on     │e=defa│

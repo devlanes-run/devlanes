@@ -14,7 +14,7 @@
 │ ⠋ devbox                                                                     reconnecting · command · devlanes 1.0.0 │
 │   link      next try in 8s                                                                                           │
 │   error     docker exec exited 1: Error response from daemon: container devbox is not running                        │
-│   box       proxy on 944┌──────────────────────────────────────────────────────────────────┐                         │
+│   box       proxy on 944┌ revoke ──────────────────────────────────────────────────────────┐                         │
 │   proxy     this machine│ Revoke laptop (dl_cid_3f2a9c1e)?                                 │                         │
 │   mirror    1 lane · no │                                                                  │                         │
 │                         │ It deletes the machine's 2 pairings and ends its connection now. │                         │

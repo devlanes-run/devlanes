@@ -6,7 +6,7 @@
 │                                                                              │
 │ A box is another machine that runs devlanes. Its projects show up in the top │
 │ bar. Their ports and hostnames work on this machine.                         │
-│     ┌──────────────────────────────────────────────────────────────────┐     │
+│     ┌ revoke ──────────────────────────────────────────────────────────┐     │
 │     │ Revoke laptop (dl_cid_3f2a9c1e)?                                 │     │
 │     │                                                                  │     │
 │     │ It deletes the machine's 2 pairings and ends its connection now. │     │

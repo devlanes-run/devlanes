@@ -6,7 +6,7 @@
 │   fix       enter signs in again                                             │
 │                                                                              │
 │ ✕ studio                                                        failed · p2p │
-│   li┌──────────────────────────────────────────────────────────────────┐     │
+│   li┌ revoke ──────────────────────────────────────────────────────────┐     │
 │   er│ Revoke laptop (dl_cid_3f2a9c1e)?                                 │     │
 │     │                                                                  │s    │
 │     │ It deletes the machine's 2 pairings and ends its connection now. │     │
