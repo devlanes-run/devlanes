@@ -49,7 +49,7 @@ A box paired peer to peer also gives `path`, the way its connection runs now:
 
 While a connection has no path, `path` is absent. `ping_ms` is null until the first round trip. Times are whole milliseconds rounded down, so `0` means under 1 ms.
 
-On the box, `devlanes daemon clients --json` gives the same `path` for each connection of a machine paired peer to peer. Each connection's `address`, also shown by `devlanes daemon clients`, is the IP of a direct path.
+On the box, `devlanes daemon clients --json` gives the same `path` for each connection of a machine paired peer to peer. Each connection's `address`, also shown by `devlanes daemon clients`, is the IP of a direct path. Each connection's `transport` is `p2p`, `ssh` or `command`.
 
 ## Warnings
 

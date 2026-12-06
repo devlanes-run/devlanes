@@ -2814,7 +2814,14 @@ pub(super) fn daemon_clients(data: &Value, cx: &Ctx<'_>) -> Vec<String> {
                         .map(age)
                         .unwrap_or_default();
                     let from = text(connection, "address");
-                    let mut word = format!("connected for {since}");
+                    // Older daemons do not say how a client connects.
+                    let how = match text(connection, "transport").as_str() {
+                        "p2p" => " peer to peer",
+                        "ssh" => " over SSH",
+                        "command" => " through a command",
+                        _ => "",
+                    };
+                    let mut word = format!("connected{how} for {since}");
                     if !from.is_empty() {
                         word.push_str(&format!(" from {from}"));
                     }

@@ -1469,6 +1469,48 @@ async fn the_pairing_modal_says_when_the_other_machine_paired() -> TestResult {
     Ok(())
 }
 
+/// A machine paired before the modal opened that pairs again with the
+/// pairing code shown is the one that used it, with the sponsor notice. An
+/// older daemon reports only its first pairing, so the modal keeps the
+/// code, and so it does for a pairing again with a short pairing code it
+/// never showed.
+#[tokio::test]
+async fn the_pairing_modal_sees_a_known_machine_pair_again() -> TestResult {
+    let p2p_code = test_p2p_code();
+    let mut app = boxes_app(100, 40, json!([])).await;
+    app.update(key(KeyCode::Char('p')));
+    let issued: u64 = 1_800_000_000_000;
+    app.update(paired(
+        &app,
+        Ok(
+            json!({"p2p_code": p2p_code, "expires_at_ms": issued + PAIRING_CODE_TTL_MS,
+                  "valid_ms": PAIRING_CODE_TTL_MS}),
+        ),
+    ));
+    let studio = |newest: Value| {
+        let mut item = json!({"id": "dl_cid_studio", "name": "studio", "paired": true,
+                              "pairings": 2, "transport": "p2p",
+                              "paired_at_ms": issued - 86_400_000,
+                              "connections": [{"address": null, "since_ms": issued + 2_000}]});
+        if let (Some(item), Some(newest)) = (item.as_object_mut(), newest.as_object()) {
+            item.extend(newest.clone());
+        }
+        Msg::Clients(Ok(json!({"items": [item], "now_ms": issued + 9_000})))
+    };
+    for newest in [json!({}), json!({"last_paired_at_ms": issued + 2_000})] {
+        app.update(studio(newest.clone()));
+        let text = screen(&render(&app)?);
+        assert!(text.contains(&p2p_code[..40]), "{newest}: {text}");
+        assert!(!text.contains("studio is paired"), "{newest}: {text}");
+    }
+    app.update(studio(json!({"last_paired_at_ms": issued + 2_000,
+                              "last_paired_transport": "p2p"})));
+    let text = screen(&render(&app)?);
+    assert!(text.contains("studio is paired and connected"), "{text}");
+    assert!(text.contains(sponsor::shown_url()), "{text}");
+    Ok(())
+}
+
 /// Whether `effects` turn `remote.sponsor_notice` off in the user config.
 fn sponsor_notice_off(effects: &[Effect]) -> bool {
     effects.iter().any(|effect| {

@@ -890,9 +890,19 @@ fn scenes() -> Vec<Scene> {
         },
         Scene {
             name: "boxes-this-machine",
-            what: "this machine with three clients connected: peer to peer on the local network, peer to peer on a relay path, over SSH; laptop selected",
+            what: "this machine with four clients connected: peer to peer on the local network, peer to peer on a relay path, over SSH, and through a command for a machine paired peer to peer before; laptop selected",
             setup: |f| {
                 f.clients = data::clients_this_machine();
+                f.show_boxes(data::boxes_one_box());
+                f.shifted('B');
+                f.key(KeyCode::Char('j'));
+            },
+        },
+        Scene {
+            name: "boxes-this-machine-older",
+            what: "the same four clients from a daemon that does not say how each connects: the view guesses, and takes the machine paired peer to peer before as connected peer to peer",
+            setup: |f| {
+                f.clients = data::clients_this_machine_older();
                 f.show_boxes(data::boxes_one_box());
                 f.shifted('B');
                 f.key(KeyCode::Char('j'));

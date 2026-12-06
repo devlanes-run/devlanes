@@ -33,7 +33,12 @@ pub struct Client {
     pub paired: bool,
     /// How many pairings it has: one per box name it paired under.
     pub pairings: u64,
+    /// When its first pairing was made.
     pub paired_at_ms: Option<u64>,
+    /// When its newest pairing was made; `None` from older daemons.
+    pub last_paired_at_ms: Option<u64>,
+    /// `p2p` when its newest pairing is peer to peer.
+    pub last_paired_transport: Option<String>,
     pub last_seen_ms: Option<u64>,
     pub connections: Vec<Connection>,
     /// `p2p` when one of its pairings is peer to peer.
@@ -44,6 +49,9 @@ pub struct Client {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(default)]
 pub struct Connection {
+    /// How it reaches this machine, `p2p`, `ssh` or `command`, as the
+    /// daemon knows it; `None` from older daemons.
+    pub transport: Option<String>,
     /// The client's address from `$SSH_CONNECTION`, or the IP of a direct
     /// path peer to peer; `None` over a command.
     pub address: Option<String>,
@@ -119,6 +127,16 @@ impl Client {
         self.paired && !self.id.is_empty()
     }
 
+    /// When its newest pairing was made and whether it is peer to peer. An
+    /// older daemon sends only the first pairing and whether any is peer to
+    /// peer, so a pairing again does not show there.
+    pub fn newest_pairing(&self) -> Option<(u64, bool)> {
+        match self.last_paired_at_ms {
+            Some(at) => Some((at, self.last_paired_transport.as_deref() == Some("p2p"))),
+            None => Some((self.paired_at_ms?, self.transport.as_deref() == Some("p2p"))),
+        }
+    }
+
     /// When its oldest live connection began.
     pub fn connected_since(&self) -> Option<u64> {
         self.connections.iter().filter_map(|c| c.since_ms).min()
@@ -139,11 +157,25 @@ impl Client {
         self.connections.iter().find_map(|c| c.path.as_ref())
     }
 
-    /// How its first live connection reaches this machine: `p2p` with a
-    /// path or for a client paired peer to peer, `ssh` with an address from
-    /// `$SSH_CONNECTION`, else `command`. `None` while it is not connected.
+    /// How the connection whose path or address a row shows reaches this
+    /// machine: the daemon's word for it, or from an older daemon `p2p`
+    /// with a path or for a client paired peer to peer, `ssh` with an
+    /// address from `$SSH_CONNECTION`, else `command`. `None` while it is
+    /// not connected.
     pub fn via(&self) -> Option<&'static str> {
-        let connection = self.connections.first()?;
+        let connection = self
+            .connections
+            .iter()
+            .find(|c| c.path.is_some())
+            .or_else(|| self.connections.iter().find(|c| c.address.is_some()))
+            .or_else(|| self.connections.first())?;
+        // A word this release does not know falls back to the guess.
+        match connection.transport.as_deref() {
+            Some("p2p") => return Some("p2p"),
+            Some("ssh") => return Some("ssh"),
+            Some("command") => return Some("command"),
+            _ => {}
+        }
         Some(
             if connection.path.is_some()
                 || (self.transport.as_deref() == Some("p2p") && connection.address.is_none())
@@ -216,5 +248,38 @@ mod tests {
         assert_eq!(short_id(&laptop.id), "dl_cid_01234567");
         assert!(!parsed.items[1].revocable());
         assert_eq!(parse(&json!({})), Clients::default());
+    }
+
+    /// The daemon's kind wins over the guess, which takes a client paired
+    /// peer to peer without an address for one connected peer to peer. With
+    /// several connections, the one with the address the row shows decides.
+    #[test]
+    fn the_daemon_says_how_a_client_connects() {
+        let via = |connections: Value| {
+            let client: Client = serde_json::from_value(json!({
+                "name": "mac", "paired": true, "transport": "p2p", "connections": connections,
+            }))
+            .expect("client");
+            client.via()
+        };
+        for (connections, expected) in [
+            (json!([{"address": null}]), "p2p"),
+            (
+                json!([{"address": null, "transport": "command"}]),
+                "command",
+            ),
+            (json!([{"address": null, "transport": "later"}]), "p2p"),
+            (
+                json!([{"address": null, "transport": "command"},
+                       {"address": "198.51.100.7", "transport": "ssh"}]),
+                "ssh",
+            ),
+            (
+                json!([{"address": null}, {"address": "198.51.100.7"}]),
+                "ssh",
+            ),
+        ] {
+            assert_eq!(via(connections.clone()), Some(expected), "{connections}");
+        }
     }
 }

@@ -429,9 +429,14 @@ async fn connected_boxes_list_how_their_connection_runs() {
         );
         peers.set_path(client_key, None);
         let pathless = connection().await.expect("still connected");
+        // Without a path, the connection still says it runs peer to peer.
         assert_eq!(
-            (pathless.get("path"), &pathless["address"]),
-            (None, &Value::Null),
+            (
+                pathless.get("path"),
+                &pathless["address"],
+                &pathless["transport"]
+            ),
+            (None, &Value::Null, &json!("p2p")),
             "{pathless}"
         );
 

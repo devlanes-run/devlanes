@@ -1162,7 +1162,8 @@ impl PairDialog {
     }
 
     /// Takes `remote.clients`' answer while the modal is open: a client
-    /// paired since the pairing code shown was issued, peer to peer, or
+    /// whose newest pairing was made since the pairing code shown was
+    /// issued, peer to peer, or
     /// since the short pairing code was, over SSH or through a command, is
     /// the machine that used it. The newest such pairing wins.
     pub fn saw_clients(&mut self, clients: &crate::clients::Clients) {
@@ -1178,20 +1179,17 @@ impl PairDialog {
             .items
             .iter()
             .filter(|client| client.paired)
-            .filter(|client| {
-                let since = if client.transport.as_deref() == Some("p2p") {
-                    p2p_since
-                } else {
-                    short_since
-                };
-                matches!((client.paired_at_ms, since), (Some(at), Some(since)) if at >= since)
+            .filter_map(|client| {
+                let (at, p2p) = client.newest_pairing()?;
+                let since = if p2p { p2p_since } else { short_since }?;
+                (at >= since).then_some((client, at, p2p))
             })
-            .max_by_key(|client| client.paired_at_ms);
-        if let Some(client) = found {
+            .max_by_key(|(_, at, _)| *at);
+        if let Some((client, _, p2p)) = found {
             self.paired = Some(PairedClient {
                 name: text::clean(&client.name),
                 connected: client.connected(),
-                p2p: client.transport.as_deref() == Some("p2p"),
+                p2p,
             });
         }
     }

@@ -3754,7 +3754,7 @@ fn daemon_clients_and_revoke_name_each_client() {
     let clients = json!({"items": [
         {"id": id, "name": "laptop", "paired": true, "pairings": 1,
          "paired_at_ms": now - 86_400_000,
-         "last_seen_ms": now, "connections": [{"address": "203.0.113.4",
+         "last_seen_ms": now, "connections": [{"transport": "ssh", "address": "203.0.113.4",
          "since_ms": now - 5 * 60_000, "version": "0.9.0",
          "mirror": {"ports": 4, "bound": 3, "skipped_lanes": 0}}]},
         {"id": format!("dl_cid_{}", "cd34".repeat(16)), "name": "desk", "paired": true,
@@ -3768,11 +3768,21 @@ fn daemon_clients_and_revoke_name_each_client() {
     // The state column is as wide as the peer-to-peer client's.
     assert!(
         text.contains(&format!(
-            "laptop  dl_cid_ab12ab12  {:<38}  connected for 5m from 203.0.113.4  devlanes 0.9.0  \
-             mirrors 3 of 4 ports",
+            "laptop  dl_cid_ab12ab12  {:<38}  connected over SSH for 5m from 203.0.113.4  devlanes \
+             0.9.0  mirrors 3 of 4 ports",
             "paired"
         )),
         "{text}"
+    );
+    // An older daemon does not say how the client connects.
+    let mut older = clients.clone();
+    older["items"][0]["connections"][0]
+        .as_object_mut()
+        .map(|connection| connection.remove("transport"));
+    let older = render_text(Method::RemoteClients, &older);
+    assert!(
+        older.contains("connected for 5m from 203.0.113.4  devlanes 0.9.0"),
+        "{older}"
     );
     assert!(
         text.contains(&format!(
