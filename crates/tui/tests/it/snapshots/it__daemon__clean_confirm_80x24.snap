@@ -17,7 +17,7 @@ expression: screen(&render(&app)?)
 "│             │   frees its ports and setup records             │              │"
 "│             │ Files in /work/acme/main stay as they are.      │              │"
 "│             │                                                 │              │"
-"│             │ enter clean   esc cancel                        │              │"
+"│             │ y clean   n cancel                              │              │"
 "│             └─────────────────────────────────────────────────┘              │"
 "│                              ││                                              │"
 "│                              ││                                              │"

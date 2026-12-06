@@ -7,7 +7,7 @@
 │ │   logs.retention.max_size          5GiB│ How long records of finished    │ │
 │ │   metrics.retention                  7d│ service and task runs (start    │─┤
 │ │ ▌ history.retention                 21d│ and end times, exit status) are │a│
-│ │   history.remote_hosts_re…          90d│ kept after the run ends;        │ │
+│ │   history.remote_hosts_retent…      90d│ kept after the run ends;        │ │
 │ │   state.max_size                 512MiB│ defaults to `7d` and must be    │a│
 │ │                                        │ longer than `0s`. A run that    │ │
 │ │                                        │ still has log index entries or  │a│

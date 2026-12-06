@@ -8,13 +8,13 @@
 │                                              ││ domain    shop.localhost                                             │
 │                                              ││ services  2 of 2 up                                                  │
 │                                              ││                                                                      │
-│                                              ││ On fork-b: ssh fork-b, then devlanes status shop@0                   │
+│                                              ││ Status on fork-b: ssh fork-b, then devlanes status shop@0            │
 │                                              ││                                                                      │
 │                                              ││                                                                      │
 │                                              ││                                                                      │
 │                                              ││                                                                      │
 │                          ┌ stop ─────────────────────────────────────────────────────────┐                           │
-│                          │ shop@0 runs on this machine. Stop it?                         │                           │
+│                          │ Stop shop@0 on this machine?                                  │                           │
 │                          │                                                               │                           │
 │                          │ shop@0's own containers keep its ports. Stop them with docker │                           │
 │                          │ compose -p shop-lane0 stop and docker stop                    │                           │
@@ -56,7 +56,7 @@
 13: 0 darkgray, 47-48 darkgray, 119 darkgray
 14: 0 darkgray, 47-48 darkgray, 119 darkgray
 15: 0 darkgray, 27-91 bold yellow, 119 darkgray
-16: 0 darkgray, 27 bold yellow, 29-65 bold, 91 bold yellow, 119 darkgray
+16: 0 darkgray, 27 bold yellow, 29-56 bold, 91 bold yellow, 119 darkgray
 17: 0 darkgray, 27 bold yellow, 91 bold yellow, 119 darkgray
 18: 0 darkgray, 27 bold yellow, 91 bold yellow, 119 darkgray
 19: 0 darkgray, 27 bold yellow, 91 bold yellow, 119 darkgray

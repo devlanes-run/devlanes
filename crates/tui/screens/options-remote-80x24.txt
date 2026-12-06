@@ -6,9 +6,9 @@
 │ │ ▌ remote.allow_connections         true│ remote.allow_connections        │ │
 │ │   remote.start_daemon              true│ Let other machines connect to   │ │
 │ │   remote.require_pairing           true│ this one with `devlanes remote  │─┤
-│ │   remote.relays              https://r…│ connect`. Defaults to true.     │a│
+│ │   remote.relays                 https:…│ connect`. Defaults to true.     │a│
 │ │   remote.port_mapping              true│ When false, every client is     │ │
-│ │   remote.forget_throwaway_a…         1h│ turned away and `devlanes       │a│
+│ │   remote.forget_throwaway_after      1h│ turned away and `devlanes       │a│
 │ │                                        │ daemon pair` gives no codes.    │ │
 │ │                                        │ Connecting from this machine to │a│
 │ │                                        │ a box still works. Clients      │ │
@@ -32,7 +32,7 @@
 5: 0 darkgray, 2 bold yellow, 4 bold reversed yellow, 5-38 reversed, 39-42 dim reversed, 43 darkgray, 45-68 bold, 77 bold yellow, 79 darkgray
 6: 0 darkgray, 2 bold yellow, 4 bold yellow, 39-42 dim, 43 darkgray, 77 bold yellow, 79 darkgray
 7: 0 darkgray, 2 bold yellow, 4 bold yellow, 39-42 dim, 43 darkgray, 77 bold yellow, 78-79 darkgray
-8: 0 darkgray, 2 bold yellow, 4 bold yellow, 33-42 dim, 43 darkgray, 77 bold yellow, 79 darkgray
+8: 0 darkgray, 2 bold yellow, 4 bold yellow, 36-42 dim, 43 darkgray, 77 bold yellow, 79 darkgray
 9: 0 darkgray, 2 bold yellow, 4 bold yellow, 39-42 dim, 43 darkgray, 77 bold yellow, 79 darkgray
 10: 0 darkgray, 2 bold yellow, 4 bold yellow, 41-42 dim, 43 darkgray, 77 bold yellow, 79 darkgray
 11: 0 darkgray, 2 bold yellow, 43 darkgray, 77 bold yellow, 79 darkgray

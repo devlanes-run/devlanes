@@ -6,7 +6,7 @@
 │   ● web-app                                  ││                          hostnames still open it                     │
 │   ◉ wrk-email                                ││ hosts     https://app.acme4.localhost:8443                           │
 │   ● api-admin                                ││                                                                      │
-│   · web-docs                                 ││ On hetzner: ssh hetzner, then devlanes logs acme@4:web-app           │
+│   · web-docs                                 ││ Logs on hetzner: ssh hetzner, then devlanes logs acme@4:web-app      │
 │   ● ext-build                                ││                                                                      │
 │                                              ││                                                                      │
 │ ▾ tasks                                    1 ││                                                                      │

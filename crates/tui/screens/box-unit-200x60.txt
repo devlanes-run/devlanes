@@ -5,7 +5,7 @@
 │   ● api-gateway                              ││ ports     default 24101  in use here by node (pid 9131), but its hostnames still open it                                                             │
 │   ● web-app                                  ││ hosts     https://app.acme4.localhost:8443                                                                                                           │
 │   ◉ wrk-email                                ││                                                                                                                                                      │
-│   ● api-admin                                ││ On hetzner: ssh hetzner, then devlanes logs acme@4:web-app                                                                                           │
+│   ● api-admin                                ││ Logs on hetzner: ssh hetzner, then devlanes logs acme@4:web-app                                                                                      │
 │   · web-docs                                 ││                                                                                                                                                      │
 │   ● ext-build                                ││                                                                                                                                                      │
 │                                              ││                                                                                                                                                      │

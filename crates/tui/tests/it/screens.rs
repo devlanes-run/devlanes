@@ -9,8 +9,8 @@ mod scenes;
 
 use std::{error::Error, fs, path::Path};
 
-use devlanes_tui::app::{App, Msg};
-use ratatui::buffer::Buffer;
+use devlanes_tui::{app::Msg, ui};
+use ratatui::{Terminal, backend::TestBackend, buffer::Buffer};
 
 /// Fails when a committed screen is stale, missing or no longer drawn;
 /// `DEVLANES_BLESS=1` rewrites them.
@@ -50,30 +50,33 @@ fn screens_are_current() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-/// The dialogs and views the remote work draws, each with the title in the
-/// border of its dialog when it has one.
-const SWEPT: [(&str, Option<&str>); 17] = [
-    ("dialog-pair", Some("pairing code")),
-    ("dialog-pair-short", Some("pairing code")),
-    ("dialog-pair-long", Some("pairing code")),
-    ("dialog-pair-paired", Some("paired")),
-    ("dialog-pair-connected", Some("paired")),
-    ("dialog-connect-empty", Some("connect a box")),
-    ("dialog-connect-command", Some("connect a box")),
-    ("dialog-revoke", Some("revoke")),
-    ("dialog-disconnect", Some("disconnect")),
-    ("dialog-forget", Some("forget")),
-    ("dialog-disconnect-throwaway", Some("forget")),
-    ("dialog-clean", Some("clean")),
-    ("options-remote", Some("options")),
-    ("box-lane", None),
-    ("box-refused", None),
-    ("lanes-remote-project", None),
-    ("boxes", None),
+/// The dialogs and views the remote work draws: the title in the border of
+/// the scene's dialog when it has one, and text that must show at every
+/// size.
+const SWEPT: [(&str, Option<&str>, Option<&str>); 18] = [
+    ("dialog-pair", Some("pairing code"), None),
+    ("dialog-pair-short", Some("pairing code"), None),
+    ("dialog-pair-long", Some("pairing code"), None),
+    ("dialog-pair-paired", Some("paired"), None),
+    ("dialog-pair-connected", Some("paired"), None),
+    ("dialog-connect-empty", Some("connect a box"), None),
+    ("dialog-connect-command", Some("connect a box"), None),
+    ("dialog-revoke", Some("revoke"), None),
+    ("dialog-disconnect", Some("disconnect"), None),
+    ("dialog-forget", Some("forget"), None),
+    ("dialog-disconnect-throwaway", Some("forget"), None),
+    ("dialog-clean", Some("clean"), None),
+    // The selected tab stays on the options page's tab row.
+    ("options-remote", Some("options"), Some("3 remote")),
+    ("options-editing", Some("options"), Some("5 storage")),
+    ("box-lane", None, None),
+    ("box-refused", None, None),
+    ("lanes-remote-project", None, None),
+    ("boxes", None, None),
 ];
 
 /// Narrow to very wide, short to tall, from the smallest size the TUI draws.
-const WIDTHS: [u16; 6] = [40, 57, 80, 101, 160, 250];
+const WIDTHS: [u16; 7] = [40, 50, 57, 80, 101, 160, 250];
 const HEIGHTS: [u16; 5] = [8, 15, 24, 41, 80];
 
 /// Row `y` as one symbol per cell.
@@ -108,26 +111,28 @@ fn top_bar_wrong(buffer: &Buffer) -> Option<String> {
     None
 }
 
-/// What is wrong with `app` drawn on its terminal, if anything: a dialog
-/// whose box is not centered on the whole terminal or not inside it, or a
-/// top bar that is not the brand, then the rest, then the view buttons at
-/// the right edge.
-fn misplaced(app: &App, title: Option<&str>) -> Result<Option<String>, Box<dyn Error>> {
-    let buffer = scenes::render(app)?;
+/// What is wrong with a drawn screen, if anything: a dialog whose box is not
+/// centered on the whole terminal, text in `shows` missing, or a top bar
+/// that is not the brand, then the rest, then the view buttons at the right
+/// edge.
+fn misplaced(buffer: &Buffer, title: Option<&str>, shows: Option<&str>) -> Option<String> {
     let (width, height) = (buffer.area.width, buffer.area.height);
     // A tall dialog on a short terminal covers the top bar.
-    let top = cells(&buffer, 0).concat();
+    let top = cells(buffer, 0).concat();
     if !top.contains('┌')
-        && let Some(what) = top_bar_wrong(&buffer)
+        && let Some(what) = top_bar_wrong(buffer)
     {
-        return Ok(Some(what));
+        return Some(what);
     }
-    let Some(title) = title else {
-        return Ok(None);
-    };
+    if let Some(shows) = shows
+        && !(0..height).any(|y| cells(buffer, y).concat().contains(shows))
+    {
+        return Some(format!("{shows:?} does not show"));
+    }
+    let title = title?;
     let corner = format!("┌ {title} ");
     let found = (0..height).find_map(|y| {
-        let row = cells(&buffer, y);
+        let row = cells(buffer, y);
         let text = row.concat();
         let at = text.find(&corner)?;
         let left = text[..at].chars().count();
@@ -136,41 +141,50 @@ fn misplaced(app: &App, title: Option<&str>) -> Result<Option<String>, Box<dyn E
         Some((left as u16, right as u16, y, bottom))
     });
     let Some((left, right, top_row, bottom)) = found else {
-        return Ok(Some(format!("no dialog titled {title:?}")));
+        return Some(format!("no dialog titled {title:?}"));
     };
     let (margin_left, margin_right) = (left, width - 1 - right);
     // A dialog moves up to two rows off a border under it.
     let (margin_top, margin_bottom) = (top_row, height - 1 - bottom);
     if margin_left.abs_diff(margin_right) > 1 || margin_top.abs_diff(margin_bottom) > 5 {
-        return Ok(Some(format!(
+        return Some(format!(
             "{title:?} at columns {left}-{right}, rows {top_row}-{bottom}: not centered"
-        )));
+        ));
     }
-    Ok(None)
+    None
 }
 
 /// Every dialog and view of the remote work is placed from the terminal's
-/// size at any size, and again after a resize while it is open.
+/// size at any size. Resized while it is open, one terminal gets the frames
+/// as a real one does, and ends as a fresh draw at the new size would.
 #[test]
 fn remote_dialogs_and_views_fit_every_size() -> Result<(), Box<dyn Error>> {
     let mut wrong = Vec::new();
-    for (scene, title) in SWEPT {
+    for (scene, title, shows) in SWEPT {
         for width in WIDTHS {
             for height in HEIGHTS {
                 let app = scenes::scene_at(scene, width, height).ok_or(scene)?;
-                if let Some(what) = misplaced(&app, title)? {
+                // Below 10 rows the options page has no room for its tabs.
+                let shows = shows.filter(|_| height >= 10);
+                if let Some(what) = misplaced(&scenes::render(&app)?, title, shows) {
                     wrong.push(format!("{scene} {width}x{height}: {what}"));
                 }
             }
         }
         for (width, height) in [(60, 20), (250, 80), (80, 24)] {
             let mut app = scenes::scene_at(scene, 200, 60).ok_or(scene)?;
-            scenes::render(&app)?;
+            let mut terminal = Terminal::new(TestBackend::new(200, 60))?;
+            terminal.draw(|frame| ui::render(&app, frame))?;
+            terminal.backend_mut().resize(width, height);
             app.update(Msg::Resize(width, height));
-            if let Some(what) = misplaced(&app, title)? {
-                wrong.push(format!(
-                    "{scene} 200x60 resized to {width}x{height}: {what}"
-                ));
+            terminal.draw(|frame| ui::render(&app, frame))?;
+            let drawn = terminal.backend().buffer();
+            let at = format!("{scene} 200x60 resized to {width}x{height}");
+            if *drawn != scenes::render(&app)? {
+                wrong.push(format!("{at}: differs from a fresh draw"));
+            }
+            if let Some(what) = misplaced(drawn, title, shows) {
+                wrong.push(format!("{at}: {what}"));
             }
         }
     }

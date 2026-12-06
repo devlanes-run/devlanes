@@ -1444,11 +1444,50 @@ fn render_tabs(
     inner: Rect,
     hits: &mut Hits,
 ) {
+    let labels: Vec<String> = settings
+        .categories
+        .iter()
+        .enumerate()
+        .map(|(index, category)| format!("{} {}", index + 1, category.name))
+        .collect();
+    let room = usize::from(inner.width);
+    // As the top bar does with its project tabs, the row starts later (`‹`)
+    // when the selected tab would not fit otherwise.
+    let span = |from: usize| -> usize {
+        let tabs: usize = labels[from..=settings.tab.min(labels.len().saturating_sub(1))]
+            .iter()
+            .map(|label| text::width(label) + 3)
+            .sum();
+        tabs + if from > 0 { 2 } else { 0 }
+    };
+    let mut first = 0;
+    while first < settings.tab && span(first) > room + 3 {
+        first += 1;
+    }
     let mut x = inner.x;
+    if first > 0 {
+        frame.render_widget(
+            Paragraph::new(Span::styled("‹ ", theme.quiet())),
+            Rect::new(x, inner.y, 2.min(inner.width), 1),
+        );
+        x += 2;
+    }
     for (index, category) in settings.categories.iter().enumerate() {
-        let label = format!("{} {}", index + 1, category.name);
-        let width = u16::try_from(text::width(&label)).unwrap_or(0);
+        if index < first {
+            // Keeps `hits.tabs` indexed by tab.
+            hits.tabs.push(Rect::default());
+            continue;
+        }
+        let label = &labels[index];
+        let width = u16::try_from(text::width(label)).unwrap_or(0);
         if x + width > inner.right() {
+            // In the gap after the last tab drawn.
+            if x > inner.x + 2 {
+                frame.render_widget(
+                    Paragraph::new(Span::styled("›", theme.quiet())),
+                    Rect::new(x.saturating_sub(2), inner.y, 1, 1),
+                );
+            }
             break;
         }
         let style = if index == settings.tab {
@@ -1516,14 +1555,16 @@ fn render_list(
     let pages = category.items.len().div_ceil(rows).max(1);
     let page = settings.index / rows;
     let width = usize::from(area.width);
-    // Names give way to values only when both do not fit; the 6 is ◂ ▸ and
-    // the changed mark. A free-text list's value is clipped instead, so its
-    // URLs never cut the names short.
+    // Names give way to values only when both do not fit; the 2 is the
+    // changed mark, and while a value is edited 4 more are its ◂ ▸. A
+    // free-text list's value is clipped instead, so its URLs never cut the
+    // names short.
+    let reserve = if settings.edit.is_some() { 6 } else { 2 };
     let longest_value = category
         .items
         .iter()
         .filter(|item| item.kind != Kind::List(Vec::new()))
-        .map(|item| text::width(&settings.shown(item)) + 6)
+        .map(|item| text::width(&settings.shown(item)) + reserve)
         .max()
         .unwrap_or(0)
         .min(width / 2);
@@ -1935,6 +1976,45 @@ mod tests {
         });
         assert!(settings.select(key), "no setting {key}");
         settings
+    }
+
+    /// On an 80-column terminal the remote tab shows every key whole while
+    /// nothing is edited. On a narrow one the selected tab stays on the tab
+    /// row.
+    #[test]
+    fn the_remote_tab_shows_its_keys_whole() {
+        let theme = Theme::default();
+        let drawn = |settings: &Settings, width: u16| -> String {
+            let mut terminal =
+                ratatui::Terminal::new(ratatui::backend::TestBackend::new(width, 24))
+                    .expect("terminal");
+            terminal
+                .draw(|frame| render(&theme, settings, frame, frame.area()))
+                .expect("draw");
+            let buffer = terminal.backend().buffer();
+            (0..buffer.area.height)
+                .map(|y| {
+                    (0..buffer.area.width)
+                        .map(|x| buffer[(x, y)].symbol())
+                        .collect::<String>()
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        let settings = open("", "remote.allow_connections");
+        let text = drawn(&settings, 80);
+        let remote = &settings.categories[settings.tab];
+        assert_eq!(remote.name, "remote");
+        for item in &remote.items {
+            assert!(
+                text.contains(&format!("{} ", item.key)),
+                "{}:\n{text}",
+                item.key
+            );
+        }
+        let storage = open("", "history.retention");
+        let text = drawn(&storage, 50);
+        assert!(text.contains("5 storage"), "{text}");
     }
 
     /// The changes of the save request in `effects`.

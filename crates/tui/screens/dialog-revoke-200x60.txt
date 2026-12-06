@@ -24,14 +24,14 @@
 │   fix       enter signs in again                                                                                                                                                                     │
 │                                                                                                                                                                                                      │
 │ ✕ studio                                                                                                                                                                                failed · p2p │
-│   link      failed, so nothing is mirrored                      ┌ revoke ──────────────────────────────────────────────────────────┐                                                                 │
-│   error     box studio has not been reachable for 24 hours, so d│ Revoke laptop (dl_cid_3f2a9c1e)?                                 │s back.                                                          │
-│   fix       enter connects again, or n pairs with a new pairing │                                                                  │                                                                 │
-│                                                                 │ It deletes the machine's 2 pairings and ends its connection now. │                                                                 │
-│                                                                 │ It needs a new short pairing code to connect again.              │                                                                 │
-│                                                                 │                                                                  │                                                                 │
-│                                                                 │ y revoke   n cancel                                              │                                                                 │
-│                                                                 └──────────────────────────────────────────────────────────────────┘                                                                 │
+│   link      failed, so nothing is mirrored                          ┌ revoke ─────────────────────────────────────────────────┐                                                                      │
+│   error     box studio has not been reachable for 24 hours, so devla│ Revoke laptop (dl_cid_3f2a9c1e)?                        │ it is back.                                                          │
+│   fix       enter connects again, or n pairs with a new pairing code│                                                         │                                                                      │
+│                                                                     │ It deletes laptop's 2 pairings and ends its connection. │                                                                      │
+│                                                                     │ laptop needs a new short pairing code to connect again. │                                                                      │
+│                                                                     │                                                         │                                                                      │
+│                                                                     │ y revoke   n cancel                                     │                                                                      │
+│                                                                     └─────────────────────────────────────────────────────────┘                                                                      │
 │                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
@@ -86,14 +86,14 @@
 23: 0 darkgray, 4-13 dim, 14-33 bold, 199 darkgray
 24: 0 darkgray, 199 darkgray
 25: 0 darkgray, 2-3 red, 4-9 bold, 186-191 red, 192-197 dim, 199 darkgray
-26: 0 darkgray, 4-13 dim, 14-43 red, 66-133 bold yellow, 199 darkgray
-27: 0 darkgray, 4-13 dim, 14-65 red, 66 bold yellow, 68-99 bold, 133 bold yellow, 134-140 red, 199 darkgray
-28: 0 darkgray, 4-13 dim, 14-65 bold, 66 bold yellow, 133 bold yellow, 199 darkgray
-29: 0 darkgray, 66 bold yellow, 133 bold yellow, 199 darkgray
-30: 0 darkgray, 66 bold yellow, 133 bold yellow, 199 darkgray
-31: 0 darkgray, 66 bold yellow, 133 bold yellow, 199 darkgray
-32: 0 darkgray, 66 bold yellow, 68 bold, 69-75 dim, 79 bold, 80-86 dim, 133 bold yellow, 199 darkgray
-33: 0 darkgray, 66-133 bold yellow, 199 darkgray
+26: 0 darkgray, 4-13 dim, 14-43 red, 70-128 bold yellow, 199 darkgray
+27: 0 darkgray, 4-13 dim, 14-69 red, 70 bold yellow, 72-103 bold, 128 bold yellow, 129-140 red, 199 darkgray
+28: 0 darkgray, 4-13 dim, 14-69 bold, 70 bold yellow, 128 bold yellow, 199 darkgray
+29: 0 darkgray, 70 bold yellow, 128 bold yellow, 199 darkgray
+30: 0 darkgray, 70 bold yellow, 128 bold yellow, 199 darkgray
+31: 0 darkgray, 70 bold yellow, 128 bold yellow, 199 darkgray
+32: 0 darkgray, 70 bold yellow, 72 bold, 73-79 dim, 83 bold, 84-90 dim, 128 bold yellow, 199 darkgray
+33: 0 darkgray, 70-128 bold yellow, 199 darkgray
 34: 0 darkgray, 199 darkgray
 35: 0 darkgray, 199 darkgray
 36: 0 darkgray, 199 darkgray

@@ -6,9 +6,9 @@
 │   ● checkout-api             ││                                              │
 │                              ││ box       fork-b · ssh · devlanes 1.0.0      │
 │      ┌ stop ─────────────────────────────────────────────────────────┐       │
-│      │ shop@0 runs on this machine. Stop it?                         │       │
+│      │ Stop shop@0 on this machine?                                  │       │
 │      │                                                               │       │
-│      │ shop@0's own containers keep its ports. Stop them with docker │tatus  │
+│      │ shop@0's own containers keep its ports. Stop them with docker │lanes  │
 │      │ compose -p shop-lane0 stop and docker stop                    │       │
 │      │ devlanes-shop-lane0-cache, then press m again.                │       │
 │      │                                                               │       │
@@ -32,7 +32,7 @@
 5: 0 darkgray, 4-5 green, 6-17 blue, 31-32 darkgray, 79 darkgray
 6: 0 darkgray, 31-32 darkgray, 34-43 dim, 79 darkgray
 7: 0 darkgray, 7-71 bold yellow, 79 darkgray
-8: 0 darkgray, 7 bold yellow, 9-45 bold, 71 bold yellow, 79 darkgray
+8: 0 darkgray, 7 bold yellow, 9-36 bold, 71 bold yellow, 79 darkgray
 9: 0 darkgray, 7 bold yellow, 71 bold yellow, 79 darkgray
 10: 0 darkgray, 7 bold yellow, 71 bold yellow, 79 darkgray
 11: 0 darkgray, 7 bold yellow, 71 bold yellow, 79 darkgray

@@ -7,7 +7,7 @@
 │                                              ││ ports     default 31000  lane not mirrored                                                                                                           │
 │                                              ││ hosts     storefront.shop.localhost  not routed here (lane not mirrored)                                                                             │
 │                                              ││                                                                                                                                                      │
-│                                              ││ On fork-b: ssh fork-b, then devlanes logs shop@0:storefront                                                                                          │
+│                                              ││ Logs on fork-b: ssh fork-b, then devlanes logs shop@0:storefront                                                                                     │
 │                                              ││                                                                                                                                                      │
 │                                              ││                                                                                                                                                      │
 │                                              ││                                                                                                                                                      │

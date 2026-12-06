@@ -13,8 +13,8 @@
 │   ■ migrate            ended ││ hosts                                        │
 │                              ││   https://gateway.acme4.localhost:8443       │
 │ ▾ infra                      ││                                              │
-│   ▾ containers          1 up ││ On hetzner: ssh hetzner, then devlanes logs  │
-│     ● postgres               ││ acme@4:api-gateway                           │
+│   ▾ containers          1 up ││                                              │
+│     ● postgres               ││                                              │
 │                              ││                                              │
 │                              ││                                              │
 │                              ││                                              │

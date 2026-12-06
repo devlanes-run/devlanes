@@ -8,8 +8,8 @@
 │                              ││ ports     default 30001  mirrored once it    │
 │                              ││                          runs                │
 │                              ││                                              │
-│                              ││ On devbox: devlanes logs shop@0:checkout-api │
-│                              ││                                              │
+│                              ││ Logs on devbox: devlanes logs                │
+│                              ││ shop@0:checkout-api                          │
 │                              ││                                              │
 │                              ││                                              │
 │                              ││                                              │

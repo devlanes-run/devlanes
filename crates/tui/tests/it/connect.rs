@@ -862,7 +862,7 @@ async fn a_p2p_box_pairs_again_and_is_forgotten() -> TestResult {
     let effects = app.update(key(KeyCode::Char('f')));
     assert!(app.dialog.is_none(), "{:?}", app.dialog);
     assert!(effects.is_empty(), "{effects:?}");
-    assert_eq!(notice(&app), "f forgets p2p boxes only");
+    assert_eq!(notice(&app), "f forgets boxes paired peer to peer");
     Ok(())
 }
 

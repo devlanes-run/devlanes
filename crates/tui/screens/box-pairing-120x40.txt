@@ -11,7 +11,7 @@
 │                                              ││                          hostnames still open it                     │
 │ ▾ tasks                                    1 ││ hosts     https://app.acme4.localhost:8443 (pairing needed)          │
 │   ■ migrate                            ended ││                                                                      │
-│                                              ││ On hetzner: ssh hetzner, then devlanes logs acme@4:web-app           │
+│                                              ││ Logs on hetzner: ssh hetzner, then devlanes logs acme@4:web-app      │
 │ ▾ infra                                      ││                                                                      │
 │   ▾ containers                          1 up ││                                                                      │
 │     ● postgres                               ││                                                                      │

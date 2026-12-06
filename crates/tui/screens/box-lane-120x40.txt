@@ -15,7 +15,7 @@
 │ ▾ infra                                      ││           https://docs.acme4.localhost:8443                          │
 │   ▾ containers                          1 up ││ syncs     ext-build  up to date, following changes                   │
 │     ● postgres                               ││                                                                      │
-│                                              ││ On hetzner: ssh hetzner, then devlanes status acme@4                 │
+│                                              ││ Status on hetzner: ssh hetzner, then devlanes status acme@4          │
 │                                              ││                                                                      │
 │                                              ││                                                                      │
 │                                              ││                                                                      │

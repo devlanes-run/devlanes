@@ -8,7 +8,7 @@
 │   ● api-admin                                ││                          last try: nothing on the box accepted it (connection refused)                                                               │
 │   · web-docs                                 ││ hosts     https://gateway.acme4.localhost:8443                                                                                                       │
 │   ● ext-build                                ││                                                                                                                                                      │
-│                                              ││ On hetzner: ssh hetzner, then devlanes logs acme@4:api-gateway                                                                                       │
+│                                              ││                                                                                                                                                      │
 │ ▾ tasks                                    1 ││                                                                                                                                                      │
 │   ■ migrate                            ended ││                                                                                                                                                      │
 │                                              ││                                                                                                                                                      │

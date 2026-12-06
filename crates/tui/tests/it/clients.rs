@@ -335,8 +335,9 @@ async fn x_asks_before_revoking_the_selected_client() -> TestResult {
             assert_eq!(
                 detail,
                 &[
-                    "It deletes the machine's 2 pairings and ends its connection now.".to_owned(),
-                    "remote.require_pairing is false here, so it can reconnect without a code."
+                    "It deletes laptop's 2 pairings and ends its connection.".to_owned(),
+                    "laptop can connect again without a code while remote.require_pairing is \
+                     false."
                         .to_owned()
                 ]
             );
@@ -365,7 +366,7 @@ async fn x_asks_before_revoking_the_selected_client() -> TestResult {
         Some(Dialog::Confirm { detail, .. }) => {
             assert_eq!(
                 detail[1],
-                "It needs a new short pairing code to connect again."
+                "laptop needs a new short pairing code to connect again."
             );
         }
         other => return Err(format!("no confirm dialog: {other:?}").into()),
@@ -374,7 +375,7 @@ async fn x_asks_before_revoking_the_selected_client() -> TestResult {
     assert_clean(&buffer, "revoke dialog at 80x24");
     let text = screen(&buffer);
     assert!(
-        text.contains("It needs a new short pairing code to connect again."),
+        text.contains("laptop needs a new short pairing code to connect again."),
         "{text}"
     );
     Ok(())

@@ -8,7 +8,7 @@
 │                                              ││ urls      https://storefront.shop.localhost:8443                                                                                                     │
 │                                              ││           https://checkout.shop.localhost:8443                                                                                                       │
 │                                              ││                                                                                                                                                      │
-│                                              ││ On fork-a: ssh fork-a, then devlanes status shop@0                                                                                                   │
+│                                              ││ Status on fork-a: ssh fork-a, then devlanes status shop@0                                                                                            │
 │                                              ││                                                                                                                                                      │
 │                                              ││                                                                                                                                                      │
 │                                              ││                                                                                                                                                      │

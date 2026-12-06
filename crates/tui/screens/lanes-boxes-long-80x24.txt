@@ -8,7 +8,7 @@
 │                              ││ domain    shop.localhost                     │
 │                              ││ services  2 of 2 up                          │
 │                              ││                                              │
-│                              ││ On acme-fork-b: ssh acme-fork-b, then        │
+│                              ││ Status on acme-fork-b: ssh acme-fork-b, then │
 │                              ││ devlanes status shop@0                       │
 │                              ││                                              │
 │                              ││                                              │

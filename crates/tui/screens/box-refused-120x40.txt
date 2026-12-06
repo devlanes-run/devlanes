@@ -10,7 +10,7 @@
 │   ● ext-build                                ││                          (connection refused)                        │
 │                                              ││ hosts     https://gateway.acme4.localhost:8443                       │
 │ ▾ tasks                                    1 ││                                                                      │
-│   ■ migrate                            ended ││ On hetzner: ssh hetzner, then devlanes logs acme@4:api-gateway       │
+│   ■ migrate                            ended ││                                                                      │
 │                                              ││                                                                      │
 │ ▾ infra                                      ││                                                                      │
 │   ▾ containers                          1 up ││                                                                      │

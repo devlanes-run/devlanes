@@ -308,7 +308,7 @@ async fn a_small_window_keeps_the_dialog_keys() -> TestResult {
     let buffer = render(&app)?;
     let text = screen(&buffer);
     // The explanation is cut; the keys that confirm and cancel are not.
-    for expected in ["Clean main (acme@0)?", "enter clean", "esc cancel", "…"] {
+    for expected in ["Clean main (acme@0)?", "y clean", "n cancel", "…"] {
         assert!(text.contains(expected), "{expected}: {text}");
     }
     assert_screen!("clean_confirm_50x8", text);
@@ -933,7 +933,7 @@ async fn lane_gc_asks_first() -> TestResult {
 }
 
 #[tokio::test]
-async fn clean_asks_y_or_enter() -> TestResult {
+async fn clean_asks_and_only_y_confirms() -> TestResult {
     let api = FakeApi::with_lanes(mixed_lanes());
     let mut app = App::new(80, 24);
     app.update(Msg::Status(api.status().await));
@@ -950,7 +950,7 @@ async fn clean_asks_y_or_enter() -> TestResult {
         return Err(format!("no clean dialog: {:?}", app.dialog).into());
     };
     assert_eq!(prompt, "Clean main (acme@0)?");
-    assert!(!strict, "Enter confirms too");
+    assert!(strict, "it deletes volumes, so Enter does not confirm");
     assert!(
         detail
             .iter()
@@ -961,7 +961,8 @@ async fn clean_asks_y_or_enter() -> TestResult {
     assert!(app.dialog.is_none());
     app.update(shifted('C'));
     assert_screen!("clean_confirm_80x24", screen(&render(&app)?));
-    let effects = app.update(key(KeyCode::Enter));
+    assert!(app.update(key(KeyCode::Enter)).is_empty());
+    let effects = app.update(key(KeyCode::Char('y')));
     assert!(matches!(effects.as_slice(), [Effect::CleanLane { lane }] if lane == "acme@0"));
     assert!(app.is_cleaning("acme@0"));
     assert!(screen(&render(&app)?).contains("cleaning…"));
@@ -1115,7 +1116,7 @@ async fn drive_cleans_only_after_the_name_is_typed() -> TestResult {
     let api = Arc::new(FakeApi::with_lanes(mixed_lanes()));
     let mut keys = vec![shifted('C'), key(KeyCode::Esc), shifted('C')];
     keys.extend("acme@0".chars().map(|c| key(KeyCode::Char(c))));
-    keys.push(key(KeyCode::Enter));
+    keys.push(key(KeyCode::Char('y')));
     // The clean's notice, and the status refresh after it.
     let refreshed = |calls: &[String]| {
         calls

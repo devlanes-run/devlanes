@@ -205,7 +205,7 @@ async fn lane_stop_and_clean_cover_orphans() -> TestResult {
     assert!(selection.units.is_empty(), "{selection:?}");
     // Clean asks first, then sends the normal clean.
     app.update(shifted('C'));
-    let effects = app.update(key(KeyCode::Enter));
+    let effects = app.update(key(KeyCode::Char('y')));
     assert!(
         matches!(effects.as_slice(), [Effect::CleanLane { lane }] if lane == "acme@0"),
         "{effects:?}"

@@ -460,17 +460,22 @@ fn centered(lines: Vec<Line<'static>>) -> Vec<Line<'static>> {
     lines.into_iter().map(Line::centered).collect()
 }
 
-/// `code` in lines of one length, as few as fit `width`: a code of 180
-/// characters in 64 columns reads as three lines of 60. No spaces go
-/// inside, so a copy of one line is part of the code.
+/// `code` in as few lines as fit `width`, their lengths one character apart
+/// at most: 180 characters in 64 columns read as three lines of 60, 250 as
+/// two of 63 and two of 62. No spaces go inside, so a copy of one line is
+/// part of the code.
 fn even_lines(code: &str, width: usize) -> Vec<String> {
     let chars: Vec<char> = code.chars().collect();
     let rows = chars.len().div_ceil(width.max(1)).max(1);
-    let per = chars.len().div_ceil(rows).max(1);
-    chars
-        .chunks(per)
-        .map(|chunk| chunk.iter().collect())
-        .collect()
+    let (base, longer) = (chars.len() / rows, chars.len() % rows);
+    let mut lines = Vec::with_capacity(rows);
+    let mut at = 0;
+    for row in 0..rows {
+        let len = base + usize::from(row < longer);
+        lines.push(chars[at..at + len].iter().collect());
+        at += len;
+    }
+    lines
 }
 
 /// `works once, expires in 9m 59s`, centered.
@@ -481,13 +486,20 @@ fn expiry(left: u64) -> Line<'static> {
 /// The short pairing code with its countdown and what to run on the other
 /// machine.
 fn short_code_lines(code: &str, left: u64, width: usize) -> Vec<Line<'static>> {
-    let bold = Style::new().add_modifier(Modifier::BOLD);
-    let mut body = centered(wrapped(&format!("Short pairing code: {code}"), width, bold));
-    body.push(expiry(left));
-    body.push(Line::from(""));
+    // Only the value is bold (R8), so it does not compete with the pairing
+    // code above it.
+    let mut body = vec![
+        Line::from(vec![
+            Span::raw("Short pairing code: "),
+            Span::styled(code.to_owned(), Style::new().add_modifier(Modifier::BOLD)),
+        ])
+        .centered(),
+        expiry(left),
+        Line::from(""),
+    ];
     // The command on a line of its own, so a wrap never splits it.
     body.extend(wrapped(
-        "Over SSH or through a command, run:",
+        "On a machine that connects over SSH or through a command, run:",
         width,
         Style::new(),
     ));

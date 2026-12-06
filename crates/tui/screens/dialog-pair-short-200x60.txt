@@ -31,7 +31,7 @@
 │                                                                  │                  Short pairing code: K7QM-3XWD                 │                                                                  │
 │                                                                  │                   works once, expires in 10m                   │                                                                  │
 │                                                                  │                                                                │                                                                  │
-│                                                                  │ Over SSH or through a command, run:                            │                                                                  │
+│                                                                  │ On a machine that connects over SSH or through a command, run: │                                                                  │
 │                                                                  │   devlanes remote connect <box> --code K7QM-3XWD               │                                                                  │
 │                                                                  │                                                                │                                                                  │
 │                                                                  │ y copy   c copy short   s new short   p new code   esc close   │                                                                  │
@@ -90,7 +90,7 @@
 27: 0 darkgray, 67 bold yellow, 70-129 bold, 132 bold yellow, 199 darkgray
 28: 0 darkgray, 67 bold yellow, 132 bold yellow, 199 darkgray
 29: 0 darkgray, 67 bold yellow, 132 bold yellow, 199 darkgray
-30: 0 darkgray, 67 bold yellow, 86-114 bold, 132 bold yellow, 199 darkgray
+30: 0 darkgray, 67 bold yellow, 106-114 bold, 132 bold yellow, 199 darkgray
 31: 0 darkgray, 67 bold yellow, 132 bold yellow, 199 darkgray
 32: 0 darkgray, 67 bold yellow, 132 bold yellow, 199 darkgray
 33: 0 darkgray, 67 bold yellow, 132 bold yellow, 199 darkgray

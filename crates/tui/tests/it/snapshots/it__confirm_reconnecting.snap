@@ -13,7 +13,7 @@ expression: draw(&app)?.backend()
 "│             │   frees its ports and setup records              │             │"
 "│             │ Files in /work/acme/feat/login stay as they are. │pped         │"
 "│             │                                                  │             │"
-"│             │ enter clean   esc cancel                         │             │"
+"│             │ y clean   n cancel                               │             │"
 "│             └──────────────────────────────────────────────────┘led · 1 star…│"
 "│                              ││ … z shows the rest                           │"
 "└──────────────────────────────┘└──────────────────────────────────────────────┘"

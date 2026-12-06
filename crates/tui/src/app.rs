@@ -4667,7 +4667,7 @@ impl App {
         let name = text::clean(&host.host);
         // The footer offers `d` for these boxes.
         if !host.is_p2p() {
-            self.set_notice("f forgets p2p boxes only".into());
+            self.set_notice("f forgets boxes paired peer to peer".into());
             return;
         }
         let synced = if host.ephemeral {
@@ -5066,13 +5066,13 @@ impl App {
         }
         let short = crate::clients::short_id(&client.id);
         let pairing = match client.pairings {
-            0 | 1 => "It deletes the machine's pairing".to_owned(),
-            n => format!("It deletes the machine's {n} pairings"),
+            0 | 1 => format!("It deletes {name}'s pairing"),
+            n => format!("It deletes {name}'s {n} pairings"),
         };
         let connections = match client.connections.len() {
             0 => format!("{pairing}."),
-            1 => format!("{pairing} and ends its connection now."),
-            n => format!("{pairing} and ends its {n} connections now."),
+            1 => format!("{pairing} and ends its connection."),
+            n => format!("{pairing} and ends its {n} connections."),
         };
         // Without required pairing the tunnel lets it straight back in.
         let required = self
@@ -5085,16 +5085,18 @@ impl App {
         // A machine paired peer to peer comes back only with a new pairing
         // code, whatever remote.require_pairing says.
         let again = if client.transport.as_deref() == Some("p2p") {
-            "It needs a new pairing code to connect again."
+            format!("{name} needs a new pairing code to connect again.")
         } else if required {
-            "It needs a new short pairing code to connect again."
+            format!("{name} needs a new short pairing code to connect again.")
         } else {
-            "remote.require_pairing is false here, so it can reconnect without a code."
+            format!(
+                "{name} can connect again without a code while remote.require_pairing is false."
+            )
         };
         self.dialog = Some(Dialog::Confirm {
             title: "revoke",
             prompt: format!("Revoke {name} ({short})?"),
-            detail: vec![connections, again.into()],
+            detail: vec![connections, again],
             action: "revoke",
             strict: true,
             effect: Box::new(Effect::RevokeClient {
@@ -5175,7 +5177,7 @@ impl App {
         if !containers.is_empty() {
             self.dialog = Some(Dialog::Confirm {
                 title: "stop",
-                prompt: format!("{local} runs on this machine. Stop it?"),
+                prompt: format!("Stop {local} on this machine?"),
                 detail: vec![format!(
                     "{local}'s own containers keep its ports. Stop them with {}, then press m again.",
                     containers.join(" and ")
@@ -5190,7 +5192,7 @@ impl App {
         }
         self.dialog = Some(Dialog::Confirm {
             title: "switch",
-            prompt: format!("{local} runs on this machine. Stop it and use {host}'s {lane}?"),
+            prompt: format!("Use {host}'s {lane} in place of this machine's {local}?"),
             detail: vec![
                 format!("It stops every unit of {local} here."),
                 format!("Then {host}'s {lane} serves its hostnames and ports."),
@@ -5658,7 +5660,9 @@ impl App {
                 ),
             ],
             action: "clean",
-            strict: false,
+            // It deletes the lane's volumes, so it asks as the other
+            // destructive confirms do.
+            strict: true,
             effect: Box::new(Effect::CleanLane { lane: reference }),
         });
     }
@@ -6458,7 +6462,7 @@ impl App {
         let notice = if self.view == View::Boxes {
             "to pair, press n and paste"
         } else {
-            "pasted text needs a field"
+            "paste into a text field"
         };
         self.set_notice(notice.into());
     }

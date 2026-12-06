@@ -9,8 +9,8 @@
 │   · web-docs                 ││ into      /Users/acme/.devlanes/sync/hetzner/│
 │   ● ext-build                ││           acme/acme@4/dist                   │
 │                              ││                                              │
-│ ▾ tasks                    1 ││ On hetzner: ssh hetzner, then devlanes logs  │
-│   ■ migrate            ended ││ acme@4:ext-build                             │
+│ ▾ tasks                    1 ││ Logs on hetzner: ssh hetzner, then devlanes  │
+│   ■ migrate            ended ││ logs acme@4:ext-build                        │
 │                              ││                                              │
 │ ▾ infra                      ││                                              │
 │   ▾ containers          1 up ││                                              │

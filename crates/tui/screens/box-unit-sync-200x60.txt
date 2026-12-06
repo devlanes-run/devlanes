@@ -7,7 +7,7 @@
 │   ◉ wrk-email                                ││ syncs     dist  up to date, following changes                                                                                                        │
 │   ● api-admin                                ││ into      /Users/acme/.devlanes/sync/hetzner/acme/acme@4/dist                                                                                        │
 │   · web-docs                                 ││                                                                                                                                                      │
-│   ● ext-build                                ││ On hetzner: ssh hetzner, then devlanes logs acme@4:ext-build                                                                                         │
+│   ● ext-build                                ││ Logs on hetzner: ssh hetzner, then devlanes logs acme@4:ext-build                                                                                    │
 │                                              ││                                                                                                                                                      │
 │ ▾ tasks                                    1 ││                                                                                                                                                      │
 │   ■ migrate                            ended ││                                                                                                                                                      │

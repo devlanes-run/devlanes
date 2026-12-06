@@ -748,7 +748,7 @@ revoking laptop, paired peer to peer: it needs a new pairing code to connect aga
 
 ## dialog-revoke-unpaired
 
-revoking laptop with remote.require_pairing false: it can reconnect without a code
+revoking laptop with remote.require_pairing false: it can connect again without a code
 
 - 200x60: [txt](dialog-revoke-unpaired-200x60.txt) · [png](dialog-revoke-unpaired-200x60.png) · [ansi](dialog-revoke-unpaired-200x60.ansi)
 - 120x40: [txt](dialog-revoke-unpaired-120x40.txt) · [png](dialog-revoke-unpaired-120x40.png) · [ansi](dialog-revoke-unpaired-120x40.ansi)

@@ -6,14 +6,14 @@
 │   fix       enter signs in again                                             │
 │                                                                              │
 │ ✕ studio                                                        failed · p2p │
-│   li┌ revoke ──────────────────────────────────────────────────────────┐     │
-│   er│ Revoke laptop (dl_cid_3f2a9c1e)?                                 │     │
-│     │                                                                  │s    │
-│     │ It deletes the machine's 2 pairings and ends its connection now. │     │
-│   fi│ It needs a new short pairing code to connect again.              │     │
-│     │                                                                  │     │
-│     │ y revoke   n cancel                                              │     │
-│     └──────────────────────────────────────────────────────────────────┘     │
+│   link  ┌ revoke ─────────────────────────────────────────────────┐          │
+│   error │ Revoke laptop (dl_cid_3f2a9c1e)?                        │anes      │
+│         │                                                         │ it is    │
+│         │ It deletes laptop's 2 pairings and ends its connection. │          │
+│   fix   │ laptop needs a new short pairing code to connect again. │e         │
+│         │                                                         │          │
+│         │ y revoke   n cancel                                     │          │
+│         └─────────────────────────────────────────────────────────┘          │
 │                                                                              │
 └──────────────────────────────────────────────────────────────────────────────┘
 ┌ this machine ──────────────────────────────────────── 1 connected · 3 paired ┐
@@ -32,14 +32,14 @@
 5: 0 darkgray, 4-13 dim, 14-33 bold, 79 darkgray
 6: 0 darkgray, 79 darkgray
 7: 0 darkgray, 2-3 red, 4-9 bold, 66-71 red, 72-77 dim, 79 darkgray
-8: 0 darkgray, 4-5 dim, 6-73 bold yellow, 79 darkgray
-9: 0 darkgray, 4-5 dim, 6 bold yellow, 8-39 bold, 73 bold yellow, 79 darkgray
-10: 0 darkgray, 4-5 dim, 6 bold yellow, 73 bold yellow, 74 red, 79 darkgray
-11: 0 darkgray, 4-5 dim, 6 bold yellow, 73 bold yellow, 79 darkgray
-12: 0 darkgray, 4-5 dim, 6 bold yellow, 73 bold yellow, 79 darkgray
-13: 0 darkgray, 6 bold yellow, 73 bold yellow, 79 darkgray
-14: 0 darkgray, 6 bold yellow, 8 bold, 9-15 dim, 19 bold, 20-26 dim, 73 bold yellow, 79 darkgray
-15: 0 darkgray, 6-73 bold yellow, 79 darkgray
+8: 0 darkgray, 4-9 dim, 10-68 bold yellow, 79 darkgray
+9: 0 darkgray, 4-9 dim, 10 bold yellow, 12-43 bold, 68 bold yellow, 69-72 red, 79 darkgray
+10: 0 darkgray, 4-9 dim, 10 bold yellow, 68 bold yellow, 69-74 red, 79 darkgray
+11: 0 darkgray, 4-9 dim, 10 bold yellow, 68 bold yellow, 79 darkgray
+12: 0 darkgray, 4-9 dim, 10 bold yellow, 68 bold yellow, 69 bold, 79 darkgray
+13: 0 darkgray, 10 bold yellow, 68 bold yellow, 79 darkgray
+14: 0 darkgray, 10 bold yellow, 12 bold, 13-19 dim, 23 bold, 24-30 dim, 68 bold yellow, 79 darkgray
+15: 0 darkgray, 10-68 bold yellow, 79 darkgray
 16: 0 darkgray, 79 darkgray
 17: 0-79 darkgray
 18: 0 bold yellow, 1-14 bold, 15-54 bold yellow, 55 bold, 56-66 bold green, 67-77 bold dim, 78 bold, 79 bold yellow

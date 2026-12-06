@@ -1410,7 +1410,7 @@ fn scenes() -> Vec<Scene> {
         },
         Scene {
             name: "dialog-revoke-unpaired",
-            what: "revoking laptop with remote.require_pairing false: it can reconnect without a code",
+            what: "revoking laptop with remote.require_pairing false: it can connect again without a code",
             setup: |f| {
                 f.clients = data::clients_unpaired();
                 f.shifted('B');

@@ -21,7 +21,7 @@
 │                          │                  Short pairing code: K7QM-3XWD                 │                          │
 │                          │                   works once, expires in 10m                   │                          │
 │                          │                                                                │                          │
-│                          │ Over SSH or through a command, run:                            │                          │
+│                          │ On a machine that connects over SSH or through a command, run: │                          │
 │                          │   devlanes remote connect <box> --code K7QM-3XWD               │                          │
 │                          │                                                                │                          │
 │                          │ y copy   c copy short   s new short   p new code   esc close   │                          │
@@ -60,7 +60,7 @@
 17: 0 darkgray, 27 bold yellow, 30-89 bold, 92 bold yellow, 119 darkgray
 18: 0 darkgray, 27 bold yellow, 92 bold yellow, 119 darkgray
 19: 0 darkgray, 27 bold yellow, 92 bold yellow, 119 darkgray
-20: 0 darkgray, 27 bold yellow, 46-74 bold, 92 bold yellow, 119 darkgray
+20: 0 darkgray, 27 bold yellow, 66-74 bold, 92 bold yellow, 119 darkgray
 21: 0 darkgray, 27 bold yellow, 92 bold yellow, 119 darkgray
 22: 0 darkgray, 27 bold yellow, 92 bold yellow, 119 darkgray
 23: 0 darkgray, 27 bold yellow, 92 bold yellow, 119 darkgray

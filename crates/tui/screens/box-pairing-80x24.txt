@@ -14,8 +14,8 @@
 │                              ││ hosts     https://app.acme4.localhost:8443   │
 │ ▾ infra                      ││           (pairing needed)                   │
 │   ▾ containers          1 up ││                                              │
-│     ● postgres               ││ On hetzner: ssh hetzner, then devlanes logs  │
-│                              ││ acme@4:web-app                               │
+│     ● postgres               ││ Logs on hetzner: ssh hetzner, then devlanes  │
+│                              ││ logs acme@4:web-app                          │
 │                              ││                                              │
 │                              ││                                              │
 │                              ││                                              │

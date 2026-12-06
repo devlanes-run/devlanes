@@ -17,8 +17,8 @@
 │                         │                                                                 │                          │
 │                         │ dlp1q7xkexamplem2vz4h3dexamplew6yr5jtnexamplepq7xkexamplem2vz4h │                          │
 │                         │ 3dexamplew6yr5jtnexamplepq7xkexamplem2vz4h3dexamplew6yr5jtnexam │                          │
-│                         │ plepq7xkexamplem2vz4h3dexamplew6yr5jtnexamplepq7xkexamplem2vz4h │                          │
-│                         │  3dexamplew6yr5jtnexamplepq7xkexamplem2vz4h3dexamplew6yr5jtnex  │                          │
+│                         │ plepq7xkexamplem2vz4h3dexamplew6yr5jtnexamplepq7xkexamplem2vz4  │                          │
+│                         │ h3dexamplew6yr5jtnexamplepq7xkexamplem2vz4h3dexamplew6yr5jtnex  │                          │
 │                         │                   works once, expires in 10m                    │                          │
 │                         │                                                                 │                          │
 │                         │ y copy   s short code   p new code   esc close                  │                          │
@@ -59,8 +59,8 @@
 16: 0 darkgray, 26 bold yellow, 92 bold yellow, 119 darkgray
 17: 0 darkgray, 26 bold yellow, 28-90 bold, 92 bold yellow, 119 darkgray
 18: 0 darkgray, 26 bold yellow, 28-90 bold, 92 bold yellow, 119 darkgray
-19: 0 darkgray, 26 bold yellow, 28-90 bold, 92 bold yellow, 119 darkgray
-20: 0 darkgray, 26 bold yellow, 29-89 bold, 92 bold yellow, 119 darkgray
+19: 0 darkgray, 26 bold yellow, 28-89 bold, 92 bold yellow, 119 darkgray
+20: 0 darkgray, 26 bold yellow, 28-89 bold, 92 bold yellow, 119 darkgray
 21: 0 darkgray, 26 bold yellow, 92 bold yellow, 119 darkgray
 22: 0 darkgray, 26 bold yellow, 92 bold yellow, 119 darkgray
 23: 0 darkgray, 26 bold yellow, 28 bold, 29-33 dim, 37 bold, 38-48 dim, 52 bold, 53-61 dim, 65-67 bold, 68-73 dim, 92 bold yellow, 119 darkgray

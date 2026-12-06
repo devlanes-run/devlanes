@@ -8,8 +8,8 @@
 │   ● api-admin                ││                          it                  │
 │   · web-docs                 ││ hosts     https://app.acme4.localhost:8443   │
 │   ● ext-build                ││                                              │
-│                              ││ On hetzner: ssh hetzner, then devlanes logs  │
-│ ▾ tasks                    1 ││ acme@4:web-app                               │
+│                              ││ Logs on hetzner: ssh hetzner, then devlanes  │
+│ ▾ tasks                    1 ││ logs acme@4:web-app                          │
 │   ■ migrate            ended ││                                              │
 │                              ││                                              │
 │ ▾ infra                      ││                                              │

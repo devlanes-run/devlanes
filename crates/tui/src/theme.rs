@@ -286,7 +286,8 @@ impl Theme {
             Glyph::Open => pick("▾", "v"),
             Glyph::Folded => pick("▸", ">"),
             Glyph::Attention => "!",
-            Glyph::Remote => pick("↔", "@"),
+            // U+21C4, narrow everywhere: no emoji form and no ambiguous width.
+            Glyph::Remote => pick("⇄", "@"),
         }
     }
 

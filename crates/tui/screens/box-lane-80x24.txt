@@ -17,8 +17,8 @@
 │     ● postgres               ││ syncs     ext-build  up to date, following   │
 │                              ││                      changes                 │
 │                              ││                                              │
-│                              ││ On hetzner: ssh hetzner, then devlanes status│
-│                              ││ acme@4                                       │
+│                              ││ Status on hetzner: ssh hetzner, then devlanes│
+│                              ││ status acme@4                                │
 │                              ││                                              │
 └──────────────────────────────┘└──────────────────────────────────────────────┘
  o open in browser   [ ] switch lane   / filter           ? all keys   q quit

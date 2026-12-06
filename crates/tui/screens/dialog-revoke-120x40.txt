@@ -14,14 +14,14 @@
 │ ⠋ devbox                                                                     reconnecting · command · devlanes 1.0.0 │
 │   link      next try in 8s                                                                                           │
 │   error     docker exec exited 1: Error response from daemon: container devbox is not running                        │
-│   box       proxy on 944┌ revoke ──────────────────────────────────────────────────────────┐                         │
-│   proxy     this machine│ Revoke laptop (dl_cid_3f2a9c1e)?                                 │                         │
-│   mirror    1 lane · no │                                                                  │                         │
-│                         │ It deletes the machine's 2 pairings and ends its connection now. │                         │
-│ ! gpu                   │ It needs a new short pairing code to connect again.              │   needs a sign-in · ssh │
-│   link      waiting for │                                                                  │                         │
-│   error     ssh to gpu f│ y revoke   n cancel                                              │                         │
-│   fix       enter signs └──────────────────────────────────────────────────────────────────┘                         │
+│   box       proxy on 9443 · ┌ revoke ─────────────────────────────────────────────────┐                              │
+│   proxy     this machine ser│ Revoke laptop (dl_cid_3f2a9c1e)?                        │                              │
+│   mirror    1 lane · no port│                                                         │                              │
+│                             │ It deletes laptop's 2 pairings and ends its connection. │                              │
+│ ! gpu                       │ laptop needs a new short pairing code to connect again. │        needs a sign-in · ssh │
+│   link      waiting for you │                                                         │                              │
+│   error     ssh to gpu faile│ y revoke   n cancel                                     │                              │
+│   fix       enter signs in a└─────────────────────────────────────────────────────────┘                              │
 │                                                                                                                      │
 │ ✕ studio                                                                                                failed · p2p │
 │   link      failed, so nothing is mirrored                                                                           │
@@ -56,14 +56,14 @@
 13: 0 darkgray, 4-9 bold, 91-117 dim, 119 darkgray
 14: 0 darkgray, 4-13 dim, 14-27 yellow, 119 darkgray
 15: 0 darkgray, 4-13 dim, 14-94 yellow, 119 darkgray
-16: 0 darkgray, 4-13 dim, 26-93 bold yellow, 119 darkgray
-17: 0 darkgray, 4-13 dim, 26 bold yellow, 28-59 bold, 93 bold yellow, 119 darkgray
-18: 0 darkgray, 4-13 dim, 26 bold yellow, 93 bold yellow, 119 darkgray
-19: 0 darkgray, 26 bold yellow, 93 bold yellow, 119 darkgray
-20: 0 darkgray, 2-3 yellow, 4-6 bold, 26 bold yellow, 93 bold yellow, 97-111 yellow, 112-117 dim, 119 darkgray
-21: 0 darkgray, 4-13 dim, 14-25 yellow, 26 bold yellow, 93 bold yellow, 119 darkgray
-22: 0 darkgray, 4-13 dim, 14-25 yellow, 26 bold yellow, 28 bold, 29-35 dim, 39 bold, 40-46 dim, 93 bold yellow, 119 darkgray
-23: 0 darkgray, 4-13 dim, 14-25 bold, 26-93 bold yellow, 119 darkgray
+16: 0 darkgray, 4-13 dim, 30-88 bold yellow, 119 darkgray
+17: 0 darkgray, 4-13 dim, 30 bold yellow, 32-63 bold, 88 bold yellow, 119 darkgray
+18: 0 darkgray, 4-13 dim, 30 bold yellow, 88 bold yellow, 119 darkgray
+19: 0 darkgray, 30 bold yellow, 88 bold yellow, 119 darkgray
+20: 0 darkgray, 2-3 yellow, 4-6 bold, 30 bold yellow, 88 bold yellow, 97-111 yellow, 112-117 dim, 119 darkgray
+21: 0 darkgray, 4-13 dim, 14-29 yellow, 30 bold yellow, 88 bold yellow, 119 darkgray
+22: 0 darkgray, 4-13 dim, 14-29 yellow, 30 bold yellow, 32 bold, 33-39 dim, 43 bold, 44-50 dim, 88 bold yellow, 119 darkgray
+23: 0 darkgray, 4-13 dim, 14-29 bold, 30-88 bold yellow, 119 darkgray
 24: 0 darkgray, 119 darkgray
 25: 0 darkgray, 2-3 red, 4-9 bold, 106-111 red, 112-117 dim, 119 darkgray
 26: 0 darkgray, 4-13 dim, 14-43 red, 119 darkgray

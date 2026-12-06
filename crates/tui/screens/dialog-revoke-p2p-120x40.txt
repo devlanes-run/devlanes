@@ -14,14 +14,14 @@
 │                                                                                                                      │
 │                                                                                                                      │
 │                                                                                                                      │
-│                         ┌ revoke ──────────────────────────────────────────────────────────┐                         │
-│                         │ Revoke laptop (dl_cid_3f2a9c1e)?                                 │                         │
-│                         │                                                                  │                         │
-│                         │ It deletes the machine's 2 pairings and ends its connection now. │                         │
-│                         │ It needs a new pairing code to connect again.                    │                         │
-│                         │                                                                  │                         │
-│                         │ y revoke   n cancel                                              │                         │
-│                         └──────────────────────────────────────────────────────────────────┘                         │
+│                             ┌ revoke ─────────────────────────────────────────────────┐                              │
+│                             │ Revoke laptop (dl_cid_3f2a9c1e)?                        │                              │
+│                             │                                                         │                              │
+│                             │ It deletes laptop's 2 pairings and ends its connection. │                              │
+│                             │ laptop needs a new pairing code to connect again.       │                              │
+│                             │                                                         │                              │
+│                             │ y revoke   n cancel                                     │                              │
+│                             └─────────────────────────────────────────────────────────┘                              │
 │                                                                                                                      │
 │                                                                                                                      │
 │                                                                                                                      │
@@ -56,14 +56,14 @@
 13: 0 darkgray, 119 darkgray
 14: 0 darkgray, 119 darkgray
 15: 0 darkgray, 119 darkgray
-16: 0 darkgray, 26-93 bold yellow, 119 darkgray
-17: 0 darkgray, 26 bold yellow, 28-59 bold, 93 bold yellow, 119 darkgray
-18: 0 darkgray, 26 bold yellow, 93 bold yellow, 119 darkgray
-19: 0 darkgray, 26 bold yellow, 93 bold yellow, 119 darkgray
-20: 0 darkgray, 26 bold yellow, 93 bold yellow, 119 darkgray
-21: 0 darkgray, 26 bold yellow, 93 bold yellow, 119 darkgray
-22: 0 darkgray, 26 bold yellow, 28 bold, 29-35 dim, 39 bold, 40-46 dim, 93 bold yellow, 119 darkgray
-23: 0 darkgray, 26-93 bold yellow, 119 darkgray
+16: 0 darkgray, 30-88 bold yellow, 119 darkgray
+17: 0 darkgray, 30 bold yellow, 32-63 bold, 88 bold yellow, 119 darkgray
+18: 0 darkgray, 30 bold yellow, 88 bold yellow, 119 darkgray
+19: 0 darkgray, 30 bold yellow, 88 bold yellow, 119 darkgray
+20: 0 darkgray, 30 bold yellow, 88 bold yellow, 119 darkgray
+21: 0 darkgray, 30 bold yellow, 88 bold yellow, 119 darkgray
+22: 0 darkgray, 30 bold yellow, 32 bold, 33-39 dim, 43 bold, 44-50 dim, 88 bold yellow, 119 darkgray
+23: 0 darkgray, 30-88 bold yellow, 119 darkgray
 24: 0 darkgray, 119 darkgray
 25: 0 darkgray, 119 darkgray
 26: 0 darkgray, 119 darkgray

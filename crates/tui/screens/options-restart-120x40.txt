@@ -11,7 +11,7 @@
 │   │   logs.retention.max_size               5GiB│ How long records of finished service and task runs (start and  │   │
 │   │   metrics.retention                       7d│ end times, exit status) are kept after the run ends; defaults  │66m│
 │   │ ▌ history.retention                      21d│ to `7d` and must be longer than `0s`. A run that still has log │   │
-│   │   history.remote_hosts_retenti…          90d│ index entries or a metrics summary in the database stays until │79m│
+│   │   history.remote_hosts_retention         90d│ index entries or a metrics summary in the database stays until │79m│
 │   │   state.max_size                      512MiB│ those expire, and `state.max_size` can delete runs sooner.     │   │
 │   │                                             │                                                                │92m│
 │   │                                             │ default  7d                                                    │   │

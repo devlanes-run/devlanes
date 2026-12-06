@@ -422,7 +422,7 @@ async fn sections_and_containers_of_a_box_lane_show_their_details() -> TestResul
     );
     assert!(!text.contains("in use here"), "{text}");
     assert!(
-        text.contains("On hetzner: ssh hetzner, then devlanes status acme@1"),
+        text.contains("Status on hetzner: ssh hetzner, then devlanes status"),
         "{text}"
     );
     app.update(key(KeyCode::Char('s')));

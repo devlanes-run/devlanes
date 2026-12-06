@@ -27,8 +27,8 @@
 │                                                                 │                                                                 │                                                                  │
 │                                                                 │ dlp1q7xkexamplem2vz4h3dexamplew6yr5jtnexamplepq7xkexamplem2vz4h │                                                                  │
 │                                                                 │ 3dexamplew6yr5jtnexamplepq7xkexamplem2vz4h3dexamplew6yr5jtnexam │                                                                  │
-│                                                                 │ plepq7xkexamplem2vz4h3dexamplew6yr5jtnexamplepq7xkexamplem2vz4h │                                                                  │
-│                                                                 │  3dexamplew6yr5jtnexamplepq7xkexamplem2vz4h3dexamplew6yr5jtnex  │                                                                  │
+│                                                                 │ plepq7xkexamplem2vz4h3dexamplew6yr5jtnexamplepq7xkexamplem2vz4  │                                                                  │
+│                                                                 │ h3dexamplew6yr5jtnexamplepq7xkexamplem2vz4h3dexamplew6yr5jtnex  │                                                                  │
 │                                                                 │                   works once, expires in 10m                    │                                                                  │
 │                                                                 │                                                                 │                                                                  │
 │                                                                 │ y copy   s short code   p new code   esc close                  │                                                                  │
@@ -89,8 +89,8 @@
 26: 0 darkgray, 66 bold yellow, 132 bold yellow, 199 darkgray
 27: 0 darkgray, 66 bold yellow, 68-130 bold, 132 bold yellow, 199 darkgray
 28: 0 darkgray, 66 bold yellow, 68-130 bold, 132 bold yellow, 199 darkgray
-29: 0 darkgray, 66 bold yellow, 68-130 bold, 132 bold yellow, 199 darkgray
-30: 0 darkgray, 66 bold yellow, 69-129 bold, 132 bold yellow, 199 darkgray
+29: 0 darkgray, 66 bold yellow, 68-129 bold, 132 bold yellow, 199 darkgray
+30: 0 darkgray, 66 bold yellow, 68-129 bold, 132 bold yellow, 199 darkgray
 31: 0 darkgray, 66 bold yellow, 132 bold yellow, 199 darkgray
 32: 0 darkgray, 66 bold yellow, 132 bold yellow, 199 darkgray
 33: 0 darkgray, 66 bold yellow, 68 bold, 69-73 dim, 77 bold, 78-88 dim, 92 bold, 93-101 dim, 105-107 bold, 108-113 dim, 132 bold yellow, 199 darkgray

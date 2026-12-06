@@ -8,5 +8,5 @@ expression: text
 "│   │ It stops every unit in the lane, then: │   │"
 "│   │   runs its lane.clean tasks and infra  │   │"
 "│   │ …                                      │   │"
-"└───│ enter clean   esc cancel               │───┘"
+"└───│ y clean   n cancel                     │───┘"
 " r r└────────────────────────────────────────┘t   "
