@@ -24,7 +24,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::{
-    Config, UI_EXTENSION, app,
+    Config, UI_EXTENSION, address, app,
     child::{Calls, Output, Runner},
     command::{Call, Rejected, Tool as Source},
     host, progress, shell_env, text,
@@ -263,6 +263,7 @@ impl Server {
                 Answer::Pending(result) => return Ok(result.into()),
             }
         }
+        address::hide(&mut output);
         Ok(result(
             &call,
             &cwd,

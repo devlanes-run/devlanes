@@ -18,8 +18,8 @@ use std::{
 use devlanes_proto::{Context, Method};
 use devlanes_state::{P2pBox, RemoteHost, Store};
 use devlanes_transport::{
-    Admission, Alpn, P2pCode, P2pCodeSecret, PairAnswer, PairDesk, PairRequest, PeerEndpoint,
-    PeerId, answer_pairing, memory::MemoryPeers,
+    Admission, Alpn, P2pCode, P2pCodeSecret, PairAnswer, PairDesk, PairRequest, PathKind,
+    PeerEndpoint, PeerId, PeerPath, answer_pairing, memory::MemoryPeers,
 };
 use serde_json::{Value, json};
 
@@ -320,6 +320,151 @@ async fn a_p2p_code_pairs_and_connects_until_the_box_refuses_the_key() {
             "{failed}"
         );
         store.close().await.expect("close");
+        client.stop().await;
+        side.stop().await;
+    })
+    .await
+    .expect("timeout");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+/// `remote ls` gives a connected box `ping_ms`, and one paired peer to peer
+/// the path its connection takes now: direct with the box's address and
+/// its scope, or through a relay with no address; none while it has no
+/// selected path. The box lists the client's path, and the IP of a direct
+/// one as the connection's address. A box reached another way has no path.
+/// No event carries an address.
+async fn connected_boxes_list_how_their_connection_runs() {
+    // Port ranges: 17000-17199, which no other test in this binary uses.
+    tokio::time::timeout(LIMIT, async {
+        let tmp = temp();
+        let peers = MemoryPeers::new();
+        let box_endpoint = peers.endpoint();
+        let client_endpoint = peers.endpoint();
+        let side = BoxSide::start_peer(&tmp, "box", "17000-17099", box_endpoint.clone()).await;
+        let client = ClientSide::start_peer(
+            &tmp,
+            "client",
+            "17100-17199",
+            &[("box", &side)],
+            client_endpoint.clone(),
+        )
+        .await;
+        let mut client_events = client.h.engine.subscribe();
+        let mut box_events = side.h.engine.subscribe();
+        let p2p_code = new_p2p_code(&side).await.encode();
+        let connected = client
+            .h
+            .call(
+                Method::Connect,
+                json!({"p2p_code": p2p_code, "name": "peer", "background": true}),
+                Context::default(),
+            )
+            .await
+            .expect("connect with a pairing code");
+        assert_eq!(connected["state"], "connected", "{connected}");
+        assert_eq!(connected.get("path"), None, "{connected}");
+
+        let listed = host_when(&client, "peer", |host| host["path"].is_object()).await;
+        let Some(listed) = listed else {
+            panic!("no path: {}", client.host_named("peer").await);
+        };
+        assert_eq!(
+            listed["path"],
+            json!({"kind": "direct", "address": "127.0.0.1:0", "scope": "same_machine", "relay": null, "rtt_ms": 0}),
+            "{listed}"
+        );
+        assert!(listed.get("ping_ms").is_some(), "{listed}");
+        let box_key = box_endpoint.id().await.expect("box id");
+        peers.set_path(
+            box_key,
+            Some(PeerPath {
+                kind: PathKind::Relay,
+                address: None,
+                relay: Some("relay.example.invalid".into()),
+                rtt_ms: None,
+            }),
+        );
+        assert_eq!(
+            client.host_named("peer").await["path"],
+            json!({"kind": "relay", "address": null, "scope": null, "relay": "relay.example.invalid", "rtt_ms": null})
+        );
+        // A connection with no selected path lists no `path` at all.
+        peers.set_path(box_key, None);
+        let pathless = client.host_named("peer").await;
+        assert_eq!(pathless["state"], "connected", "{pathless}");
+        assert_eq!(pathless.get("path"), None, "{pathless}");
+
+        let client_key = client_endpoint.id().await.expect("client id");
+        peers.set_path(
+            client_key,
+            Some(PeerPath {
+                kind: PathKind::Direct,
+                address: Some("192.168.1.20:41641".parse().expect("address")),
+                relay: None,
+                rtt_ms: Some(3),
+            }),
+        );
+        let id = client_id(&client).await;
+        let connection = || async {
+            let clients = side
+                .h
+                .call(Method::RemoteClients, json!({}), Context::default())
+                .await
+                .expect("clients");
+            clients["items"]
+                .as_array()?
+                .iter()
+                .find(|item| item["id"] == id.as_str())
+                .and_then(|item| item["connections"].get(0).cloned())
+        };
+        let Some(listed) = eventually(SOON, connection).await else {
+            panic!("the client is not listed as connected");
+        };
+        assert_eq!(listed["address"], "192.168.1.20", "{listed}");
+        assert_eq!(
+            listed["path"],
+            json!({"kind": "direct", "address": "192.168.1.20:41641", "scope": "local_network", "relay": null, "rtt_ms": 3}),
+            "{listed}"
+        );
+        peers.set_path(client_key, None);
+        let pathless = connection().await.expect("still connected");
+        assert_eq!(
+            (pathless.get("path"), &pathless["address"]),
+            (None, &Value::Null),
+            "{pathless}"
+        );
+
+        // The same box under another name, reached through the connector.
+        client.connect("box").await;
+        let other = client.host().await;
+        assert_eq!(other["state"], "connected", "{other}");
+        assert!(other.get("ping_ms").is_some(), "{other}");
+        assert_eq!(other.get("path"), None, "{other}");
+
+        let mut states = 0;
+        for (bus, events) in [("client", &mut client_events), ("box", &mut box_events)] {
+            loop {
+                let event = match events.try_recv() {
+                    Ok(event) => event,
+                    Err(tokio::sync::broadcast::error::TryRecvError::Lagged(_)) => continue,
+                    Err(_) => break,
+                };
+                if bus == "client" && event.event == devlanes_proto::remote::STATE_EVENT {
+                    states += 1;
+                }
+                let text = event.data.to_string();
+                assert!(
+                    !text.contains("127.0.0.1:0")
+                        && !text.contains("192.168.1.20")
+                        && event.data.get("path").is_none(),
+                    "{bus}: {}: {text}",
+                    event.event
+                );
+            }
+        }
+        // The client announced its two connections, so the check saw events.
+        assert!(states > 0, "no remote.state event reached the client's bus");
         client.stop().await;
         side.stop().await;
     })

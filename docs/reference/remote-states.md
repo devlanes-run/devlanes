@@ -1,6 +1,6 @@
 ---
 title: Remote connection states
-description: The states and warnings devlanes remote ls shows for a box, and what to do about each.
+description: The states and warnings devlanes remote ls shows for a box, what to do about each, and the path of each connection.
 kind: reference
 ---
 
@@ -26,6 +26,30 @@ When a box that was connected is connecting again, reconnecting, needs sign-in o
 A pairing code or a short pairing code from `devlanes daemon pair` works once and expires after 10 minutes. [Connect to a box](../how-to/remote/connect.md) and [Connect to a box over SSH](../how-to/remote/connect-over-ssh.md) have the steps.
 
 A box with no direct path to this machine stays reconnecting, and the line under the table gives that reason. devlanes does not keep a connection going through a relay.
+
+## Path and latency
+
+For a connected box, `devlanes remote ls --json` gives `ping_ms`, the connection's latest round trip in milliseconds.
+
+A box paired peer to peer also gives `path`, the way its connection runs now:
+
+| `path.kind` | Meaning |
+|---|---|
+| `direct` | Packets go straight between the two machines. `address` is the box's IP address and port, and `rtt_ms` the round trip on that path in milliseconds. |
+| `relay` | Packets go through the relay in `relay`. This happens for a few seconds after a network change, until devlanes connects again on a direct path. |
+
+`scope` says where a direct address is:
+
+| `scope` | The box is |
+|---|---|
+| `same_machine` | on this machine |
+| `local_network` | on your local network |
+| `cgnat` | behind a carrier's NAT, or on a VPN such as Tailscale |
+| `public` | on the public internet |
+
+While a connection has no path, `path` is absent. `ping_ms` is null until the first round trip. Times are whole milliseconds rounded down, so `0` means under 1 ms.
+
+On the box, `devlanes daemon clients --json` gives the same `path` for each connection of a machine paired peer to peer. Each connection's `address`, also shown by `devlanes daemon clients`, is the IP of a direct path.
 
 ## Warnings
 

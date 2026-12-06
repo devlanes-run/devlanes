@@ -716,6 +716,60 @@ async fn a_missing_cwd_is_an_error_result() {
 }
 
 #[tokio::test]
+/// A peer-to-peer connection's address stays out of the result, in the JSON
+/// and in the text, also as the connection's `address`; its kind, scope and
+/// latency stay. An SSH client's address, which has no path, stays, and so
+/// does an address that only starts like a hidden one. A loopback path's
+/// address leaves the JSON but not the text, where the ports a mirror binds
+/// show the same address. Only the address decides that: one that is not
+/// loopback leaves the text even when its `scope` says `same_machine`.
+async fn connection_addresses_stay_out_of_results() {
+    tokio::time::timeout(LIMIT, async {
+        let path = json!({"kind": "direct", "address": "192.168.1.2:41641", "scope": "local_network", "relay": null, "rtt_ms": 3});
+        let local = json!({"kind": "direct", "address": "127.0.0.1:41642", "scope": "same_machine", "relay": null, "rtt_ms": 0});
+        let mislabelled = json!({"kind": "direct", "address": "192.168.1.30:41643", "scope": "same_machine", "relay": null, "rtt_ms": 0});
+        let data = json!({"items": [
+            {"name": "laptop", "connections": [{"address": "192.168.1.2", "path": path}]},
+            {"name": "desk", "connections": [{"address": "192.168.1.25"}]},
+            {"name": "here", "connections": [{"address": "127.0.0.1", "path": local}]},
+            {"name": "mislabelled", "connections": [{"address": "192.168.1.30", "path": mislabelled}]},
+        ]});
+        let stdout = "client laptop connected for 5m from 192.168.1.2 via 192.168.1.2:41641\n\
+                      client desk connected for 2m from 192.168.1.25\n\
+                      port 5432 is not mirrored because binding it on 127.0.0.1 failed\n\
+                      client mislabelled connected for 1m from 192.168.1.30\n";
+        let harness = connect(TestClient::new(), Lifecycle::Initialize, |config| {
+            config.env.insert("FAKE_DATA".into(), data.to_string());
+            config.env.insert("FAKE_STDOUT".into(), stdout.into());
+        })
+        .await;
+        let result = harness.call("devlanes", &["daemon", "clients"]).await;
+        assert!(!failed(&result), "{}", text(&result));
+        assert_eq!(
+            text(&result),
+            "client laptop connected for 5m from [address hidden] via [address hidden]\n\
+             client desk connected for 2m from 192.168.1.25\n\
+             port 5432 is not mirrored because binding it on 127.0.0.1 failed\n\
+             client mislabelled connected for 1m from [address hidden]\n"
+        );
+        let structured = result.structured_content.expect("structured content");
+        let items = &structured["data"]["items"];
+        assert_eq!(
+            items[0]["connections"][0],
+            json!({"address": null, "path": {"kind": "direct", "address": null, "scope": "local_network", "relay": null, "rtt_ms": 3}})
+        );
+        assert_eq!(items[1]["connections"][0]["address"], "192.168.1.25");
+        assert_eq!(
+            items[2]["connections"][0],
+            json!({"address": null, "path": {"kind": "direct", "address": null, "scope": "same_machine", "relay": null, "rtt_ms": 0}})
+        );
+        assert_eq!(items[3]["connections"][0]["address"], Value::Null);
+    })
+    .await
+    .expect("in time");
+}
+
+#[tokio::test]
 /// JSON output over 256 KiB stays out of `structuredContent`, which says so.
 async fn large_data_is_left_out() {
     tokio::time::timeout(LIMIT, async {

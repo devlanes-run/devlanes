@@ -509,6 +509,10 @@ async fn a_plain_connect_turns_retrying_back_on() {
         let side = BoxSide::start(&tmp, "box", "20000-20124").await;
         let client = ClientSide::start(&tmp, "client", "20125-20249", &side).await;
         client.controls.sign_in.store(true, Ordering::SeqCst);
+        // The daemon announces the state current when its watcher runs. With
+        // the connector's 50 ms, a late watcher would see the next attempt,
+        // which asks again and waits for an answer, and never `reconnecting`.
+        *client.controls.retry_after.lock().expect("retry delay") = Some(LIMIT);
         side.transport.refuse(false);
         let connect = |id: u64, params: serde_json::Value| {
             let (session, frames) = Session::local(id);
@@ -550,18 +554,26 @@ async fn a_plain_connect_turns_retrying_back_on() {
             (event.event == STATE_EVENT && matches!(state, "reconnecting" | "failed"))
                 .then(|| state.to_owned())
         };
-        let state = loop {
-            match bus.recv().await {
-                Ok(event) => {
-                    if let Some(state) = ended(&event) {
-                        break state;
+        let state = tokio::time::timeout(SOON, async {
+            loop {
+                match bus.recv().await {
+                    Ok(event) => {
+                        if let Some(state) = ended(&event) {
+                            break state;
+                        }
                     }
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
+                    Err(error) => panic!("the bus closed: {error}"),
                 }
-                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
-                Err(error) => panic!("the bus closed: {error}"),
             }
-        };
-        assert_eq!(state, "reconnecting", "the attempt ended the link");
+        })
+        .await;
+        assert_eq!(
+            state.as_deref(),
+            Ok("reconnecting"),
+            "the attempt ended the link: {}",
+            client.host().await
+        );
         let forwarded = tokio::time::timeout(SOON, async {
             loop {
                 if let Some(state) = ended(&next_event(&mut second_frames).await) {

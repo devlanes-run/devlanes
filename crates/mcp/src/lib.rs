@@ -5,6 +5,7 @@
 //! devlanes binary, so every command behaves as in a shell and nothing but
 //! the protocol reaches stdout.
 
+mod address;
 mod app;
 mod child;
 mod command;

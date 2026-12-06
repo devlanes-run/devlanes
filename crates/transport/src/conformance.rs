@@ -15,7 +15,9 @@ use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::time::Instant;
 
-use crate::peer::{Admission, Alpn, PeerEndpoint, PeerError, PeerId, PeerIncoming};
+use crate::peer::{
+    Admission, Alpn, PathKind, PeerEndpoint, PeerError, PeerId, PeerIncoming, PeerPath,
+};
 use crate::session::MAX_STREAMS;
 use crate::transport::{
     BoxConnection, BoxDuplex, BoxError, BoxServerConnection, ConnectionError, TransportError,
@@ -496,6 +498,67 @@ pub async fn a_listener_that_stopped_accepts_nothing(peers: Peers) -> CheckResul
     let _again = dial(&**dialer, listener, Alpn::Tunnel).await?;
     let _server = accepted(listener, &**dialer, Alpn::Tunnel).await?;
     talk(&mut stream, &mut boxed).await
+}
+
+/// `path_to(peer)` on `endpoint` once `wanted` holds for it, polled every
+/// 10 ms: an endpoint may learn a path or a close a moment after the
+/// stream that proves the connection. The caller bounds the wait.
+async fn path_when(
+    endpoint: &dyn PeerEndpoint,
+    peer: &PeerId,
+    wanted: impl Fn(&Option<PeerPath>) -> bool,
+) -> Option<PeerPath> {
+    loop {
+        let path = endpoint.path_to(peer);
+        if wanted(&path) {
+            return path;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+/// A session connection reports a direct path at both ends, with an address,
+/// a round trip and no relay, and the box reports no path to a peer it has
+/// no connection with. Once the box's endpoint closes, neither end reports one.
+pub async fn a_session_reports_its_direct_path_at_both_ends(peers: Peers) -> CheckResult {
+    let [dialer, stranger] = &peers.dialers;
+    let listener = &*peers.listener;
+    let (dialer_id, listener_id) = (dialer.id().await?, listener.id().await?);
+    listener
+        .listen(Some(Allowed::sessions([dialer_id])))
+        .await?;
+    let client = dial(&**dialer, listener, Alpn::Tunnel).await?;
+    let mut server = accepted(listener, &**dialer, Alpn::Tunnel)
+        .await?
+        .connection;
+    let _streams = exchanged(&client, &mut server).await?;
+    let ends: [(&str, &dyn PeerEndpoint, PeerId); 2] = [
+        ("client", &**dialer, listener_id),
+        ("box", listener, dialer_id),
+    ];
+    for (end, endpoint, peer) in ends {
+        let path = path_when(endpoint, &peer, Option::is_some)
+            .await
+            .ok_or("no path")?;
+        assert_eq!(path.kind, PathKind::Direct, "{end}: {path:?}");
+        assert!(
+            path.address.is_some() && path.rtt_ms.is_some() && path.relay.is_none(),
+            "{end}: {path:?}"
+        );
+    }
+    let stranger_id = stranger.id().await?;
+    assert_eq!(
+        listener.path_to(&stranger_id),
+        None,
+        "a peer never connected"
+    );
+
+    listener.close().await;
+    client.closed().await;
+    for (_, endpoint, peer) in ends {
+        path_when(endpoint, &peer, Option::is_none).await;
+    }
+    Ok(())
 }
 
 /// Closing an endpoint ends its connections as a clean close, with no

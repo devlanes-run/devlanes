@@ -834,6 +834,7 @@ impl Inner {
             pid: std::process::id(),
             ssh: None,
             since_ms: now_ms(),
+            peer_key: Some(peer.to_string()),
             ..RemoteClient::default()
         });
         services.pairing = Arc::new(PeerGate {

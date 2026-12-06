@@ -38,6 +38,14 @@ async fn memory_a_listener_that_stopped_accepts_nothing() -> TestResult {
 }
 
 #[tokio::test]
+async fn memory_a_session_reports_its_direct_path_at_both_ends() -> TestResult {
+    bounded(conformance::a_session_reports_its_direct_path_at_both_ends(
+        memory(),
+    ))
+    .await
+}
+
+#[tokio::test]
 async fn memory_a_closed_endpoint_ends_its_connections_cleanly() -> TestResult {
     bounded(conformance::a_closed_endpoint_ends_its_connections_cleanly(
         memory(),

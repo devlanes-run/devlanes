@@ -444,6 +444,11 @@ struct Controls {
     /// While set, asking which process holds a port never answers, as `lsof`
     /// can hang on macOS.
     stuck_lookups: AtomicBool,
+    /// The first retry delay of links opened after it is set, in place of
+    /// the connector's 50 ms. A long one keeps a failed link in
+    /// `reconnecting` until the test stops it, so a late observer still sees
+    /// that state.
+    retry_after: std::sync::Mutex<Option<Duration>>,
 }
 
 /// The client's port holder lookups, which [`Controls::stuck_lookups`] holds.
@@ -622,9 +627,16 @@ impl RemoteConnector for MemoryConnector {
         }
     }
 
-    /// Fast retries keep the reconnect checks short.
+    /// Fast retries keep the reconnect checks short, unless
+    /// [`Controls::retry_after`] asks for a longer first delay.
     fn backoff(&self) -> Backoff {
-        Backoff::new(Duration::from_millis(50), Duration::from_millis(200))
+        let initial = self
+            .controls
+            .retry_after
+            .lock()
+            .expect("retry delay")
+            .unwrap_or(Duration::from_millis(50));
+        Backoff::new(initial, Duration::from_millis(200))
     }
 }
 
