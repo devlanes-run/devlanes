@@ -3191,16 +3191,31 @@ fn remote_ls_prints_one_line_per_box() {
 }
 
 /// Under the table come only the problems. A link's error names the box
-/// once and ends with the command that fixes it. Ports a program here uses
-/// are counted in one line, and the daemon's warning per port is not
-/// repeated, while a warning about a port that is still mirrored stays. A
-/// box whose link is away keeps its ports bound, and the row says they are
-/// held.
+/// once and ends with the command that fixes it, unless the error gives it.
+/// Ports a program here uses are counted in one line, and the daemon's
+/// warning per port is not repeated, while a warning about a port that is
+/// still mirrored stays. A port that cannot listen points at `remote ls
+/// BOX`. A box whose link is away, connecting again included, keeps its
+/// ports bound, and the row says they are kept.
 #[test]
 fn remote_ls_lists_only_what_needs_attention() {
     let mut data = mixed_boxes();
+    let mut again = away_box("vps", "p2p", "connecting", "");
+    again["attempt"] = json!(3);
+    data["items"].as_array_mut().expect("items").push(again);
     let studio = &mut data["items"][3];
     add_port(studio, used_port(11211, "memcached (pid 90)"));
+    let refused = "port 80 is not mirrored because binding it on 127.0.0.1 failed: access denied";
+    add_port(
+        studio,
+        (
+            json!({"port": 80, "lane": "acme@0", "unit": "web", "kind": "service",
+                   "state": "failed", "addresses": [], "relay": null, "last_error": null,
+                   "conflicts": [{"address": "127.0.0.1", "pid": null, "box": null,
+                                  "holder": null, "message": refused}]}),
+            refused.to_owned(),
+        ),
+    );
     // Bound on 127.0.0.1, refused on ::1: mirrored, with its warning.
     let half =
         "port 20100 is not mirrored because binding it on ::1 failed: address family not supported";
@@ -3213,19 +3228,24 @@ fn remote_ls_lists_only_what_needs_attention() {
     let text = render_text(Method::HostList, &data);
     assert_eq!(
         row(&text, "hetzner"),
-        ["hetzner", "ssh", "needs sign-in", "1", "3 held", "2"]
+        ["hetzner", "ssh", "needs sign-in", "1", "3 kept", "2"]
+    );
+    assert_eq!(
+        row(&text, "vps"),
+        ["vps", "p2p", "connecting (attempt 3)", "1", "3 kept", "2"]
     );
     assert_eq!(
         row(&text, "ci-runner"),
         ["ci-runner", "command", "failed", "–", "–", "–"]
     );
     for line in [
-        "! ci-runner: the command for ci-runner exited with exit status: 127: bash: line 1: devlanes: command not found. Check that devlanes is installed on ci-runner.",
-        "! hetzner: ssh to hetzner failed (255): Permission denied (publickey). Run devlanes remote connect hetzner.",
-        "! preview is not reachable (timed out); check that its devlanes daemon is running.",
-        "! studio: 3 ports are not mirrored because programs here use them (5432, 6379, +1).",
-        &format!("! studio: {half}."),
-        "box hetzner transport=ssh state=needs_auth lanes=1 ports_held=3 hostnames=2 version=0.17.2",
+        "! the command for ci-runner exited with exit status: 127: bash: line 1: devlanes: command not found. Check that devlanes is installed on ci-runner.\n",
+        "! ssh to hetzner failed (255): Permission denied (publickey). Run devlanes remote connect hetzner.\n",
+        "! preview is not reachable (timed out); check that its devlanes daemon is running.\n",
+        "! studio: 3 ports are not mirrored because they are used here by programs (5432, 6379, +1).\n",
+        "! studio: port 80 is not mirrored because it cannot listen here. Run devlanes remote ls studio to see why.\n",
+        &format!("! studio: {half}.\n"),
+        "box hetzner transport=ssh state=needs_auth lanes=1 ports_kept=3 hostnames=2 version=0.17.2",
         "box ci-runner transport=command state=failed version=0.17.1",
     ] {
         assert!(text.contains(line), "{line}: {text}");
@@ -3317,7 +3337,7 @@ fn remote_ls_box_shows_its_ports_urls_and_syncs() {
     assert_eq!(
         ports,
         [
-            "80     acme@0  web   not bound: access denied",
+            "80     acme@0  web   cannot listen here: access denied",
             "5432   acme@0  db    used here by postgres (pid 4242)",
             "6379   acme@0  db    used here by redis-server (pid 77)",
             "20100  acme@0  svc0  mirrored",
@@ -3409,11 +3429,12 @@ fn boxes_that_need_a_sign_in_name_the_command() {
     );
 }
 
-/// A box waiting for pairing shows its state, the box's reason and both
-/// commands in `remote ls`; after wrong codes, the wait comes from the time
-/// the box takes codes again, and is left out once that passed.
+/// A box waiting for pairing shows its state and the box's reason in
+/// `remote ls`. The reason names the command, so the daemon's `fix` is not
+/// added a second time. After wrong codes, the wait comes from the time the
+/// box takes codes again, and is left out once that passed.
 #[test]
-fn boxes_that_need_pairing_name_both_commands() {
+fn boxes_that_need_pairing_name_the_command_once() {
     let host = |retry_at: u64| {
         hosts(vec![json!({
             "host": "hetzner", "state": "needs_pairing", "transport": "ssh",
@@ -3429,7 +3450,7 @@ fn boxes_that_need_pairing_name_both_commands() {
     );
     assert!(
         text.contains(
-            "! hetzner no longer accepts this machine's pairing and needs a new short code from `devlanes daemon pair --short` on the box. Run devlanes daemon pair --short on hetzner, then devlanes remote connect hetzner --code <code>.\n\
+            "! hetzner no longer accepts this machine's pairing and needs a new short code from `devlanes daemon pair --short` on the box.\n\
              ! hetzner takes pairing codes again in 3 minutes.\n"
         ),
         "{text}"
@@ -4044,7 +4065,7 @@ fn remote_sync_is_one_row_per_folder() {
 
 /// `remote connect` ends with the box in one line and its problems, in
 /// place of everything the box mirrors. A box whose link is away says its
-/// ports are held. An attached connect says each state first and the
+/// ports are kept. An attached connect says each state first and the
 /// daemon's error as a sentence of its own.
 #[test]
 fn remote_connect_ends_with_the_box_in_one_line() {
@@ -4062,7 +4083,7 @@ fn remote_connect_ends_with_the_box_in_one_line() {
         render(OutputMode::Human, &data).ends_with(
             "to connect to it again: devlanes remote connect studio\n\
              connected to studio: 1 lane · 71 of 73 ports · 56 hostnames\n\
-             ! studio: 2 ports are not mirrored because programs here use them (5432, 6379).\n"
+             ! studio: 2 ports are not mirrored because they are used here by programs (5432, 6379).\n"
         ),
         "{}",
         render(OutputMode::Human, &data)
@@ -4075,24 +4096,23 @@ fn remote_connect_ends_with_the_box_in_one_line() {
     );
     assert!(
         render(OutputMode::Human, &away)
-            .starts_with("reconnecting to vps: 1 lane · 3 ports held · 2 hostnames\n"),
+            .starts_with("reconnecting to vps. 1 lane · 3 ports kept · 2 hostnames.\n"),
         "{}",
         render(OutputMode::Human, &away)
     );
-    let event = |data: Value| {
-        runtime(OutputMode::Human)
+    let event_in = |mode: OutputMode, data: Value| {
+        let event = Event {
+            seq: 1,
+            event: devlanes_proto::remote::STATE_EVENT.into(),
+            data,
+        };
+        let rendered = runtime(mode)
             .reporter()
-            .event(
-                Method::Connect,
-                &Event {
-                    seq: 1,
-                    event: devlanes_proto::remote::STATE_EVENT.into(),
-                    data,
-                },
-            )
-            .expect("event")
-            .stdout
+            .event(Method::Connect, &event)
+            .expect("event");
+        (event, rendered)
     };
+    let event = |data: Value| event_in(OutputMode::Human, data).1.stdout;
     assert_eq!(
         event(
             json!({"host": "vps", "state": "reconnecting", "retry_in_ms": 5000,
@@ -4103,6 +4123,49 @@ fn remote_connect_ends_with_the_box_in_one_line() {
     assert_eq!(
         event(json!({"host": "vps", "state": "connecting", "attempt": 2})),
         "connecting to vps (attempt 2)\n"
+    );
+
+    // An attached connect prints the pairing with its first state. Its
+    // result, which carries `paired` too, says it once: in agent output the
+    // event printed nothing, so the result keeps it.
+    let first = json!({"host": "studio", "state": "connecting", "paired": data["paired"]});
+    for (mode, again) in [(OutputMode::Human, false), (OutputMode::Agent, true)] {
+        let (event, printed) = event_in(mode, first.clone());
+        let mut streamed = Streamed::default();
+        streamed.record(&event, &printed);
+        let result = runtime(mode)
+            .reporter()
+            .result(&Report::new(Method::Connect, &data).with_streamed(streamed))
+            .expect("render")
+            .stdout;
+        assert_eq!(
+            result.contains("this machine keeps the box as studio")
+                || result.contains("paired box=studio"),
+            again,
+            "{mode:?}: {result}"
+        );
+    }
+    // `remote disconnect` ends an attached connect with no `stopped` event,
+    // so the result says it; after a printed `stopped` it does not again.
+    let stopped = json!({"host": "studio", "state": "stopped", "transport": "p2p",
+                         "ports": [], "routes": [], "warnings": []});
+    assert_eq!(
+        render(OutputMode::Human, &stopped),
+        "disconnected from studio\n"
+    );
+    let (event, printed) = event_in(
+        OutputMode::Human,
+        json!({"host": "studio", "state": "stopped"}),
+    );
+    let mut streamed = Streamed::default();
+    streamed.record(&event, &printed);
+    assert_eq!(
+        runtime(OutputMode::Human)
+            .reporter()
+            .result(&Report::new(Method::Connect, &stopped).with_streamed(streamed))
+            .expect("render")
+            .stdout,
+        ""
     );
 }
 

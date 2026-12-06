@@ -610,9 +610,8 @@ async fn rpc_start(
     let mut watch_lines: std::collections::BTreeMap<String, String> =
         std::collections::BTreeMap::new();
     let dedup_watch = method == Method::Status && runtime.mode != devlanes_cli::OutputMode::Json;
-    // An attached `remote connect` printed the box's pairing with its first
-    // state; the result, which carries it too, does not print it again.
-    let mut paired_shown = false;
+    // What the printed events said, which the result does not say again.
+    let mut streamed = devlanes_cli::Streamed::default();
     let stream = async {
         loop {
             match client.next_frame().await.map_err(rpc_error)? {
@@ -626,11 +625,6 @@ async fn rpc_start(
                     tracing::trace!(event = %event.event, seq = event.seq, "event received");
                     progress.event(&event);
                     crate::terminal::title_event(&mut title, &event);
-                    if event.event == devlanes_proto::remote::STATE_EVENT
-                        && event.data.get("paired").is_some()
-                    {
-                        paired_shown = true;
-                    }
                     if dedup_watch && event.event == devlanes_proto::events::LANE_CHANGED {
                         let lane = event.data["lane"]["reference"]
                             .as_str()
@@ -648,6 +642,7 @@ async fn rpc_start(
                     };
                     if let Ok(mut rendered) = rendered {
                         phases.rewrite(&event, &mut rendered.stdout);
+                        streamed.record(&event, &rendered);
                         emit(&rendered);
                     }
                 }
@@ -719,12 +714,6 @@ async fn rpc_start(
                                     }
                                 }
                             }
-                            if paired_shown
-                                && runtime.mode != devlanes_cli::OutputMode::Json
-                                && let Some(fields) = data.as_object_mut()
-                            {
-                                fields.remove("paired");
-                            }
                             // The counterpart of the not-running answer's `false`.
                             if method == Method::DaemonStatus && data.is_object() {
                                 data["running"] = json!(true);
@@ -736,7 +725,7 @@ async fn rpc_start(
                             {
                                 data["log_tail"] = json!(stream.hidden_tail());
                             }
-                            let mut report = Report::new(method, &data);
+                            let mut report = Report::new(method, &data).with_streamed(streamed);
                             if let Some(more) = more_hint(method, &request) {
                                 report = report.with_more(more);
                             }

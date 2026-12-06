@@ -179,7 +179,12 @@ pub(crate) enum Outcome {
 }
 
 /// Lines for a final result of `method`.
-pub(crate) fn result(method: Method, data: &Value, cx: &Ctx<'_>) -> Vec<String> {
+pub(crate) fn result(
+    method: Method,
+    data: &Value,
+    streamed: crate::Streamed,
+    cx: &Ctx<'_>,
+) -> Vec<String> {
     match method {
         Method::Start | Method::Restart | Method::Reload => lanes::start_like(data, cx),
         Method::Resume => lanes::resume(data, cx),
@@ -212,7 +217,7 @@ pub(crate) fn result(method: Method, data: &Value, cx: &Ctx<'_>) -> Vec<String> 
         Method::DaemonResetState => other::reset_state(data),
         Method::HostList => remote::host_list(data, cx),
         Method::SyncStatus => remote::sync_status(data, cx),
-        Method::Connect => other::connect(data, cx),
+        Method::Connect => other::connect(data, streamed, cx),
         Method::RemoteUse => other::remote_use(data, cx),
         Method::Disconnect => other::remote_disconnect(data, cx),
         Method::RemotePair => other::daemon_pair(data, cx),

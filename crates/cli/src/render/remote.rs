@@ -69,11 +69,13 @@ pub fn box_of(data: &Value, name: &str) -> Result<Value, devlanes_proto::RpcErro
 }
 
 /// Whether the link is down while the box's ports stay bound here and its
-/// hostnames routed: reconnecting, or waiting for a sign-in or pairing.
+/// hostnames routed: connecting again, reconnecting, or waiting for a
+/// sign-in or pairing. A first connect has no ports yet, so it changes
+/// nothing there.
 fn away(item: &Value) -> bool {
     matches!(
         text(item, "state").as_str(),
-        "reconnecting" | "needs_auth" | "needs_pairing"
+        "connecting" | "reconnecting" | "needs_auth" | "needs_pairing"
     )
 }
 
@@ -172,7 +174,7 @@ fn agent_row(item: &Value) -> String {
     if counts.any() {
         line.push_str(&format!(" lanes={}", counts.lanes));
         if away(item) {
-            line.push_str(&format!(" ports_held={}", counts.bound));
+            line.push_str(&format!(" ports_kept={}", counts.bound));
         } else {
             line.push_str(&format!(" ports={}/{}", counts.bound, counts.ports));
         }
@@ -341,12 +343,40 @@ fn about_the_box<'a>(name: &str, error: &'a str) -> Option<&'a str> {
         .or_else(|| error.strip_prefix(&format!("box {name} ")))
 }
 
-/// The link's error after the box's name. An error about the box reads as
-/// `NAME ...`, so the box is named once.
+/// Whether `text` holds `name` as a word, not as part of a longer name.
+fn names(text: &str, name: &str) -> bool {
+    text.split(|c: char| !(c.is_alphanumeric() || c == '-' || c == '_'))
+        .any(|word| word == name)
+}
+
+/// The link's error with the box named once: an error about the box reads
+/// as `NAME ...`, one that names the box already is shown as it is, and
+/// any other follows `NAME: `.
 fn error_line(name: &str, error: &str) -> String {
     match about_the_box(name, error) {
+        Some(rest) if names(rest, name) => format!("the box {rest}"),
         Some(rest) => format!("{name} {rest}"),
+        None if names(error, name) => error.to_owned(),
         None => format!("{name}: {error}"),
+    }
+}
+
+/// ` Run FIX.` after a link's error, or nothing when the error already
+/// gives the fix's first command (`FIX` up to ` on ` or `,`).
+fn run_fix(error: &str, fix: &str) -> String {
+    let fix = fix.trim_end_matches('.');
+    let first = fix
+        .split([','])
+        .next()
+        .unwrap_or(fix)
+        .split(" on ")
+        .next()
+        .unwrap_or(fix)
+        .trim();
+    if fix.is_empty() || error.contains(first) {
+        String::new()
+    } else {
+        format!(" Run {fix}.")
     }
 }
 
@@ -360,10 +390,7 @@ fn attention(item: &Value, ports: bool, cx: &Ctx<'_>) -> Vec<String> {
     let error = text(item, "error");
     if !error.is_empty() && text(item, "state") != "connected" {
         let mut line = sentence(&error_line(&name, &error));
-        let fix = text(item, "fix");
-        if !fix.is_empty() {
-            line.push_str(&format!(" Run {}.", fix.trim_end_matches('.')));
-        }
+        line.push_str(&run_fix(&error, &text(item, "fix")));
         lines.push(cx.warning(&line));
     }
     if let Some(wait) = item
@@ -389,7 +416,7 @@ fn attention(item: &Value, ports: bool, cx: &Ctx<'_>) -> Vec<String> {
     }
     if ports {
         for (why, numbers) in unmirrored(item) {
-            let line = match numbers.as_slice() {
+            let mut line = match numbers.as_slice() {
                 [one] => format!("{name}: port {one} is not mirrored because {}.", why.one),
                 many => {
                     let shown: Vec<String> = many.iter().take(2).map(u64::to_string).collect();
@@ -405,6 +432,13 @@ fn attention(item: &Value, ports: bool, cx: &Ctx<'_>) -> Vec<String> {
                     )
                 }
             };
+            // The OS's reason is long, so it waits in the detail view.
+            if why == CANNOT_LISTEN {
+                line.push_str(&format!(
+                    " Run devlanes remote ls {} to see why.",
+                    crate::shell_quote(&name)
+                ));
+            }
             lines.push(cx.warning(&line));
         }
     }
@@ -413,22 +447,30 @@ fn attention(item: &Value, ports: bool, cx: &Ctx<'_>) -> Vec<String> {
     }
     let refused = list(item, "skipped_hosts");
     if !refused.is_empty() {
-        let mut suffixes: Vec<String> = list(item, "suffixes")
+        // `remote connect` answers without `suffixes`.
+        let suffixes: Vec<String> = list(item, "suffixes")
             .iter()
             .map(|suffix| format!(".{}", display_value(suffix)))
             .collect();
-        if suffixes.is_empty() {
-            suffixes.push(".localhost".into());
-        }
-        let routes = format!(
-            "this machine routes only valid hostnames that end in {}",
-            suffixes.join(" or ")
-        );
+        let routes = |them: &str| {
+            if suffixes.is_empty() {
+                format!("this machine does not route {them}")
+            } else {
+                format!(
+                    "this machine routes only valid hostnames that end in {}",
+                    suffixes.join(" or ")
+                )
+            }
+        };
         let first = text(&refused[0], "host");
         let line = match refused.len() {
-            1 => format!("{name}: hostname {first} is not mirrored because {routes}."),
+            1 => format!(
+                "{name}: hostname {first} is not mirrored because {}.",
+                routes("it")
+            ),
             n => format!(
-                "{name}: {n} hostnames are not mirrored because {routes} ({first}, +{}).",
+                "{name}: {n} hostnames are not mirrored because {} ({first}, +{}).",
+                routes("them"),
                 n - 1
             ),
         };
@@ -454,21 +496,23 @@ struct Why {
     many: &'static str,
 }
 
+// The words of the detail view's cells (`used here by ...`, `cannot listen
+// here: ...`), counted.
 const USED: Why = Why {
-    one: "a program here uses it",
-    many: "programs here use them",
+    one: "it is used here by a program",
+    many: "they are used here by programs",
 };
 const OTHER_BOX: Why = Why {
-    one: "another box's lane uses it here",
-    many: "lanes of other boxes use them here",
+    one: "it is used here by another box",
+    many: "they are used here by other boxes",
 };
 const LOCAL_LANE: Why = Why {
-    one: "it belongs to a lane here",
-    many: "they belong to lanes here",
+    one: "it is used here by a lane",
+    many: "they are used here by lanes",
 };
-const NOT_BOUND: Why = Why {
-    one: "binding it failed",
-    many: "binding them failed",
+const CANNOT_LISTEN: Why = Why {
+    one: "it cannot listen here",
+    many: "they cannot listen here",
 };
 
 /// Why `port` is not mirrored, from its `state` and conflicts; `None` for a
@@ -478,7 +522,7 @@ fn why_not(port: &Value) -> Option<Why> {
         "local_lane" => Some(LOCAL_LANE),
         "in_use" if box_conflict(port).is_some() => Some(OTHER_BOX),
         "in_use" => Some(USED),
-        "failed" => Some(NOT_BOUND),
+        "failed" => Some(CANNOT_LISTEN),
         _ => None,
     }
 }
@@ -535,12 +579,16 @@ fn port_words(port: &Value) -> (&'static str, String) {
     match (text(port, "state").as_str(), port_cause(port)) {
         ("bound", _) => ("ready", "mirrored".into()),
         ("in_use", Some((_, holder))) => ("warn", format!("used here by {holder}")),
-        ("local_lane", Some((_, owner))) => ("warn", format!("belongs to {owner}")),
-        ("failed", Some((_, error))) => ("warn", format!("not bound: {error}")),
-        _ => match why_not(port) {
-            Some(why) => ("warn", why.one.to_owned()),
-            None => ("idle", "waiting".into()),
-        },
+        // `local lane acme@2`: every lane in this view is used here.
+        ("local_lane", Some((_, owner))) => (
+            "warn",
+            format!("used here by {}", owner.replacen("local ", "", 1)),
+        ),
+        ("failed", Some((_, error))) => ("warn", format!("cannot listen here: {error}")),
+        ("in_use", None) => ("warn", "used here".into()),
+        ("local_lane", None) => ("warn", "used here by a lane".into()),
+        ("failed", None) => ("warn", "cannot listen here".into()),
+        _ => ("idle", "waiting".into()),
     }
 }
 
@@ -600,18 +648,18 @@ impl Counts {
         self.lanes + self.ports + self.hostnames > 0
     }
 
-    /// The `PORTS` cell: `71/73` mirrored of listed, or `73 held` while the
+    /// The `PORTS` cell: `71/73` mirrored of listed, or `73 kept` while the
     /// link is `away` and the ports stay bound without a box behind them.
     fn ports_cell(&self, away: bool) -> String {
         match (self.ports, away) {
             (0, _) => "–".into(),
             (_, true) if self.bound == 0 => "–".into(),
-            (_, true) => format!("{} held", self.bound),
+            (_, true) => format!("{} kept", self.bound),
             (ports, false) => format!("{}/{ports}", self.bound),
         }
     }
 
-    /// `1 lane · 71 of 73 ports · 56 hostnames`, or `73 ports held` for the
+    /// `1 lane · 71 of 73 ports · 56 hostnames`, or `73 ports kept` for the
     /// ports while the link is `away`, without the parts that are zero;
     /// `None` when the box gives nothing.
     fn sentence(&self, away: bool) -> Option<String> {
@@ -623,7 +671,7 @@ impl Counts {
         match (self.ports, away) {
             (0, _) => {}
             (_, true) if self.bound > 0 => {
-                parts.push(format!("{} {} held", self.bound, word(self.bound)));
+                parts.push(format!("{} {} kept", self.bound, word(self.bound)));
             }
             (_, true) => {}
             (ports, false) => parts.push(format!("{} of {ports} {}", self.bound, word(ports))),
@@ -685,7 +733,14 @@ fn path_cell(item: &Value) -> Option<String> {
                 _ => None,
             };
             parts.extend(scope.map(str::to_owned));
-            parts.extend(path.get("rtt_ms").and_then(Value::as_u64).map(millis));
+            // Before its first round trip a path has no RTT; the session's
+            // ping stands in.
+            parts.extend(
+                path.get("rtt_ms")
+                    .and_then(Value::as_u64)
+                    .or_else(|| item.get("ping_ms").and_then(Value::as_u64))
+                    .map(millis),
+            );
             Some(parts.join(" · "))
         }
         "relay" => Some("relay · finding a direct path".into()),
@@ -728,21 +783,26 @@ fn state_phrase(name: &str, data: &Value) -> Option<(&'static str, String)> {
 }
 
 /// `remote connect`, after the pairing lines: the box in one line and what
-/// needs attention. A link that stopped prints only its problems: the
-/// attached connect that ends then has said `disconnected from NAME`.
-pub(super) fn connect_summary(data: &Value, cx: &Ctx<'_>) -> Vec<String> {
+/// needs attention. `stopped_shown` is true when an event line already said
+/// the link stopped; the daemon sends none when `remote disconnect` ends an
+/// attached connect, so the result says it then.
+pub(super) fn connect_summary(data: &Value, stopped_shown: bool, cx: &Ctx<'_>) -> Vec<String> {
     let name = text(data, "host");
     let mut lines = Vec::new();
+    let stopped = text(data, "state") == "stopped";
     if cx.agent() {
         lines.push(agent_row(data));
-    } else if text(data, "state") != "stopped" {
+    } else if !(stopped && stopped_shown) {
         let (color, phrase) = state_phrase(&name, data).unwrap_or_else(|| {
             let (color, words) = state_words(data);
             (color, format!("{name}: {words}"))
         });
         let mut line = cx.state_text(color, &phrase);
-        if let Some(counts) = Counts::of(data).sentence(away(data)) {
-            line.push_str(&format!(": {counts}"));
+        // A box that is away: the counts are no answer to its state.
+        match Counts::of(data).sentence(away(data)) {
+            Some(counts) if away(data) => line.push_str(&format!(". {counts}.")),
+            Some(counts) => line.push_str(&format!(": {counts}")),
+            None => {}
         }
         lines.push(line);
     }
@@ -765,15 +825,12 @@ pub(super) fn state_event(event: &Event, cx: &Ctx<'_>) -> Option<String> {
     let mut line = cx.state_text(color, &phrase);
     let error = text(data, "error");
     if !error.is_empty() {
-        let error = match about_the_box(&name, &error) {
+        let shown = match about_the_box(&name, &error) {
             Some(rest) => format!("The box {rest}"),
-            None => error,
+            None => error.clone(),
         };
-        line.push_str(&format!(". {}", sentence(&error)));
-        let fix = text(data, "fix");
-        if !fix.is_empty() {
-            line.push_str(&format!(" Run {}.", fix.trim_end_matches('.')));
-        }
+        line.push_str(&format!(". {}", sentence(&shown)));
+        line.push_str(&run_fix(&error, &text(data, "fix")));
     }
     Some(line)
 }

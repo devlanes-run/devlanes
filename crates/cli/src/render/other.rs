@@ -2579,13 +2579,15 @@ pub(super) fn remote_use(data: &Value, cx: &Ctx<'_>) -> Vec<String> {
 }
 
 /// `remote connect`: after pairing with a pairing code, the name the box is
-/// kept under, then the box in one line and what needs attention.
-pub(super) fn connect(data: &Value, cx: &Ctx<'_>) -> Vec<String> {
+/// kept under, then the box in one line and what needs attention. What an
+/// attached connect's events printed already (`streamed`) is not repeated.
+pub(super) fn connect(data: &Value, streamed: crate::Streamed, cx: &Ctx<'_>) -> Vec<String> {
     let mut lines = data
         .get("paired")
+        .filter(|_| !streamed.paired)
         .map(|paired| paired_lines(paired, cx))
         .unwrap_or_default();
-    lines.extend(super::remote::connect_summary(data, cx));
+    lines.extend(super::remote::connect_summary(data, streamed.stopped, cx));
     lines
 }
 
