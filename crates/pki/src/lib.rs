@@ -189,7 +189,7 @@ impl CertificateAuthority {
         CertifiedKey::from_der(
             vec![certificate.clone()],
             PrivatePkcs8KeyDer::from(key.serialize_der()).into(),
-            &rustls::crypto::ring::default_provider(),
+            &rustls::crypto::aws_lc_rs::default_provider(),
         )?;
         let issuer = Issuer::from_ca_cert_pem(&pem, key)?;
         Ok(Self {
@@ -264,7 +264,7 @@ impl CertificateAuthority {
         let certified = CertifiedKey::from_der(
             vec![certificate.der().clone(), self.certificate.clone()],
             PrivatePkcs8KeyDer::from(key.serialize_der()).into(),
-            &rustls::crypto::ring::default_provider(),
+            &rustls::crypto::aws_lc_rs::default_provider(),
         )?;
         Ok(Arc::new(certified))
     }
@@ -383,13 +383,14 @@ impl DynamicCertResolver {
         self.cache.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Uses an explicit ring provider, avoiding process-global provider races.
+    /// Uses an explicit aws-lc-rs provider, avoiding process-global provider races.
     pub fn server_config(self: Arc<Self>) -> Result<Arc<ServerConfig>, Error> {
-        let mut config =
-            ServerConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
-                .with_safe_default_protocol_versions()?
-                .with_no_client_auth()
-                .with_cert_resolver(self);
+        let mut config = ServerConfig::builder_with_provider(Arc::new(
+            rustls::crypto::aws_lc_rs::default_provider(),
+        ))
+        .with_safe_default_protocol_versions()?
+        .with_no_client_auth()
+        .with_cert_resolver(self);
         config.alpn_protocols = vec![b"h2".to_vec(), b"http/1.1".to_vec()];
         Ok(Arc::new(config))
     }

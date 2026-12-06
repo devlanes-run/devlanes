@@ -201,7 +201,7 @@ fn verify_issued(
     roots.add(ca.certificate_der())?;
     let verifier = WebPkiServerVerifier::builder_with_provider(
         Arc::new(roots),
-        Arc::new(rustls::crypto::ring::default_provider()),
+        Arc::new(rustls::crypto::aws_lc_rs::default_provider()),
     )
     .build()?;
     let names: Vec<String> = sans.iter().map(|&name| name.to_owned()).collect();

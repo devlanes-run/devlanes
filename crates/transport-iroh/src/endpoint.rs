@@ -1262,10 +1262,13 @@ impl Inner {
         } else {
             PortmapperConfig::Disabled
         };
-        // `Empty` sets nothing, so every choice is made here: ring like
-        // crates/pki and crates/proxy, never a process-wide default.
+        // `Empty` sets nothing, so every choice is made here: aws-lc-rs like
+        // crates/pki and crates/proxy, never a process-wide default. Its groups
+        // put X25519MLKEM768 first (rustls' `prefer-post-quantum`), so two
+        // devlanes peers agree on the post-quantum key exchange; relays without
+        // it get X25519, which only protects the already end-to-end encrypted packets.
         let mut builder = Endpoint::builder(presets::Empty)
-            .crypto_provider(Arc::new(rustls::crypto::ring::default_provider()))
+            .crypto_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider()))
             .secret_key(key)
             .relay_mode(relay_mode)
             .portmapper_config(port_mapping)
@@ -1543,6 +1546,14 @@ async fn release_when_idle(inner: Weak<Inner>, bound: Weak<Bound>) {
 /// task so a slow handshake holds up no other.
 async fn accept_loop(endpoint: Endpoint, shared: Arc<Shared>, queues: Queues) {
     while let Some(incoming) = endpoint.accept().await {
+        // A box that stopped listening refuses before any handshake, which
+        // the dialer reports as unreachable. Its empty ALPN list alone fails
+        // the handshake, but that alert never reaches a dialer whose
+        // ClientHello spans two packets, as the post-quantum key share makes it.
+        if !shared.listening() {
+            incoming.refuse();
+            continue;
+        }
         let shared = shared.clone();
         let queues = queues.clone();
         tokio::spawn(async move {
