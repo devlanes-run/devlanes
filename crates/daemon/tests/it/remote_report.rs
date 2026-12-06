@@ -705,3 +705,74 @@ async fn a_mirror_report_announces_only_a_change() {
     .await
     .expect("timeout");
 }
+
+/// `remote.clients` says how each connection reaches the box: a session
+/// paired peer to peer by its key, a tunnel by its `$SSH_CONNECTION`, any
+/// other tunnel as a command. The key itself stays out of the answer.
+#[tokio::test]
+async fn each_connection_says_how_it_reaches_the_box() {
+    tokio::time::timeout(LIMIT, async {
+        let tmp = temp();
+        // Starts no lane, so no port of the range is taken.
+        let h = engine_with(&tmp.path.join("box"), "18900-18999", None, None).await;
+        let mut feeds = Vec::new();
+        for (index, (hex, extra)) in [
+            ("0a0a0a0a", json!({"peer_key": "ab".repeat(32)})),
+            (
+                "0b0b0b0b",
+                json!({"ssh": "198.51.100.7 52000 192.0.2.1 22"}),
+            ),
+            ("0c0c0c0c", json!({})),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let mut client = json!({"pid": 7, "since_ms": 0, "id": id_of(hex), "name": hex});
+            if let (Some(client), Some(extra)) = (client.as_object_mut(), extra.as_object()) {
+                client.extend(extra.clone());
+            }
+            let (session, mut frames) =
+                devlanes_daemon::Session::local(9_110 + u64::try_from(index).expect("index"));
+            let request = Request {
+                id: 1,
+                method: Method::RemoteRegistry,
+                params: json!({"client": client}),
+                context: Context::default(),
+            };
+            let engine = h.engine.clone();
+            let feeding = session.clone();
+            let feed = tokio::spawn(async move { engine.handle(request, feeding).await });
+            // The feed's first event comes once the client is listed.
+            let first = tokio::time::timeout(SOON, frames.recv()).await;
+            assert!(matches!(first, Ok(Some(_))), "the feed of {hex} started");
+            feeds.push((session, frames, feed));
+        }
+
+        let clients = h
+            .call(Method::RemoteClients, json!({}), Context::default())
+            .await
+            .expect("remote.clients");
+        let kind = |hex: &str| {
+            let item = clients["items"]
+                .as_array()
+                .and_then(|items| items.iter().find(|item| item["id"] == id_of(hex).as_str()))
+                .unwrap_or_else(|| panic!("{hex} is not listed: {clients}"));
+            item["connections"][0]["transport"].clone()
+        };
+        assert_eq!(
+            (kind("0a0a0a0a"), kind("0b0b0b0b"), kind("0c0c0c0c")),
+            (json!("p2p"), json!("ssh"), json!("command")),
+            "{clients}"
+        );
+        assert!(!clients.to_string().contains("peer_key"), "{clients}");
+        assert!(!clients.to_string().contains(&"ab".repeat(32)), "{clients}");
+
+        for (session, _frames, feed) in feeds {
+            session.close();
+            let _ = feed.await;
+        }
+        h.close().await;
+    })
+    .await
+    .expect("timeout");
+}
