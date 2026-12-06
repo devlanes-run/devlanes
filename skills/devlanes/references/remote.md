@@ -94,7 +94,7 @@ A cloud sandbox is a machine a provider creates for an agent and deletes afterwa
 - Only lanes are mirrored. Run the dev server in the sandbox as a service of `devlanes.yaml` with `devlanes start`, never with `&`.
 - A cloud sandbox you created for a task counts as a box the user asked you to connect only when the user asked to see its lanes on their machine. Otherwise ask first.
 
-Wherever `ssh my-vps` appears, use the provider's command that runs a command in the sandbox, which [Set up devlanes on a cloud sandbox provider](https://devlanes.run/docs/how-to/remote/cloud-sandbox-providers.md) links for each provider.
+Wherever `ssh my-vps` appears, use the provider's command that runs commands in the sandbox, which [Set up devlanes on a cloud sandbox provider](https://devlanes.run/docs/how-to/remote/cloud-sandbox-providers.md) links for each provider.
 
 | Your commands run | Pairing code from | `remote connect` |
 |---|---|---|
