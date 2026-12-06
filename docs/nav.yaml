@@ -80,6 +80,7 @@
       items:
         - how-to/remote/prepare-a-box
         - how-to/remote/connect
+        - how-to/remote/connect-over-ssh
         - how-to/remote/connect-by-command
         - how-to/remote/tailscale
         - how-to/remote/cloudflare

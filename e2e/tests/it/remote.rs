@@ -1,7 +1,8 @@
-//! `devlanes remote connect` to a box reached by a command, and sessions the
-//! test opens itself. The box is a second lab on this machine, and the
-//! command runs a real `devlanes tunnel --stdio` with that lab's home; on
-//! Windows through PowerShell or cmd.exe, as sshd runs it on a Windows box.
+//! `devlanes remote connect` to a box reached peer to peer or through a
+//! command, and sessions the test opens itself. The box is a second lab on
+//! this machine. A command box runs a real `devlanes tunnel --stdio` with
+//! that lab's home, on Windows through PowerShell or cmd.exe, as sshd runs
+//! it on a Windows box.
 
 use std::ffi::OsString;
 use std::sync::Arc;
@@ -71,10 +72,10 @@ fn ps_quote(value: &str) -> String {
     format!("'{}'", value.replace('\'', "''"))
 }
 
-/// A one-time code from `daemon pair` on `boxed`, as its plain output prints
-/// it for scripts: the code alone.
+/// A short pairing code from `daemon pair --short` on `boxed`, as its plain
+/// output prints it for scripts: the code alone.
 fn pairing_code(boxed: &Lab) -> Result<String> {
-    let mut pair = boxed.command(boxed.repo(), &["daemon", "pair"])?;
+    let mut pair = boxed.command(boxed.repo(), &["daemon", "pair", "--short"])?;
     pair.env("DEVLANES_OUTPUT", "plain");
     let output = boxed.run(pair, Duration::from_secs(60))?;
     output.expect_code(0)?;
@@ -86,7 +87,7 @@ fn pairing_code(boxed: &Lab) -> Result<String> {
 }
 
 /// A box in `remote.boxes` connects through its command once paired with a
-/// code from `daemon pair`: the client mirrors the box lane's ports, `remote
+/// short code from `daemon pair --short`: the client mirrors the box lane's ports, `remote
 /// ls` shows the command transport, and the box lists the client as paired
 /// and connected. `daemon revoke` on the box ends the tunnel and leaves the
 /// client waiting in `needs_pairing`; a new code connects it again, and
@@ -177,6 +178,117 @@ fn a_command_box_mirrors_its_lane() -> Result<()> {
         let status = boxed.json(boxed.repo(), &["status", "--json"])?;
         Ok(status.get("clients").is_none().then_some(()))
     })?;
+    Ok(())
+}
+
+/// Appends `yaml` to the user config of `lab`.
+fn add_config(lab: &Lab, yaml: &str) -> Result<()> {
+    let config = lab.home().join("config.yaml");
+    let mut text = std::fs::read_to_string(&config)?;
+    text.push_str(yaml);
+    std::fs::write(&config, text)?;
+    Ok(())
+}
+
+/// Two daemons pair peer to peer with no relay, no address lookup and no
+/// port mapping, so nothing outside this machine is contacted, the router
+/// included. The client reaches the box at the addresses in the pairing
+/// code, keeps it under the box's name and mirrors its api port. A request
+/// through the client's proxy reaches the box's api process. Forgetting the
+/// box deletes its pairing.
+#[test]
+fn two_daemons_pair_peer_to_peer() -> Result<()> {
+    const NO_RELAYS: &str = "remote:\n  relays: []\n  port_mapping: false\n";
+    let boxed = Lab::new("two-services", BUDGET)?;
+    add_config(&boxed, NO_RELAYS)?;
+    let started = boxed.json(boxed.repo(), &["start"])?;
+    assert_eq!(started["ready"], true, "{started}");
+    let lanes = boxed.lanes(boxed.repo())?;
+    let api = need(
+        lane(&lanes, "fixture-two@0").and_then(|lane| unit(lane, "api")),
+        "the box's api",
+    )?;
+    let (api_port, api_pid) = (
+        need(port(api), "the box's api port")?,
+        need(devlanes_e2e::pid(api), "the box's api pid")?,
+    );
+    let client = Lab::without_config(BUDGET)?;
+    add_config(&client, NO_RELAYS)?;
+
+    let pair = boxed.json(boxed.repo(), &["daemon", "pair"])?;
+    let Some(p2p_code) = pair["p2p_code"].as_str().map(str::to_owned) else {
+        return Err(Error::Unexpected(format!(
+            "daemon pair printed no pairing code: {pair}"
+        )));
+    };
+    // Without a relay the addresses are the only way to the box, and a dial
+    // with none fails as unreachable, which would point at the box instead.
+    let parsed = devlanes_transport::P2pCode::parse(&p2p_code).map_err(|error| {
+        Error::Unexpected(format!("daemon pair printed a bad pairing code: {error}"))
+    })?;
+    if parsed.addr.direct.is_empty() {
+        return Err(Error::Unexpected(
+            "the pairing code has no direct address on this runner: iroh found no usable \
+             network interface"
+                .into(),
+        ));
+    }
+    let connected = client.json(
+        client.repo(),
+        &["remote", "connect", &p2p_code, "--background"],
+    )?;
+    assert_eq!(connected["state"], "connected", "{connected}");
+    assert_eq!(connected["paired"]["kept"], false, "{connected}");
+    let name = need(connected["paired"]["name"].as_str(), "the box's name")?.to_owned();
+    let mirrored = client.eventually("the box's api port in remote ls", CONNECT, || {
+        Ok(host(&client, &name)?.filter(|host| {
+            host["state"] == "connected"
+                && host["ports"]
+                    .as_array()
+                    .is_some_and(|ports| ports.iter().any(|entry| entry["port"] == api_port))
+        }))
+    })?;
+    assert_eq!(mirrored["transport"], "p2p", "{mirrored}");
+
+    // The request through the proxy is the proof that the session carries
+    // traffic, so a runner without curl or HTTPS fails instead of skipping it.
+    if !devlanes_e2e::curl()
+        .arg("--version")
+        .stdout(std::process::Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success())
+    {
+        return Err(Error::Unexpected(
+            "this test needs curl for its request through the proxy".into(),
+        ));
+    }
+    let routes = client.json(client.repo(), &["url", "ls", "--json"])?;
+    let https = &routes["proxy"]["https"];
+    let Some(port) = https["port"].as_u64().filter(|_| https["bound"] == true) else {
+        return Err(Error::Unexpected(format!(
+            "the client proxy could not bind HTTPS: {https}"
+        )));
+    };
+    let ca = client.home().join("ca/ca.pem");
+    let host_name = "api.fixture-two.localhost";
+    client.eventually("the box's api through the proxy", CONNECT, || {
+        let mut curl = devlanes_e2e::curl();
+        curl.args(["-sS", "--max-time", "10", "--cacert"])
+            .arg(&ca)
+            .arg("--resolve")
+            .arg(format!("{host_name}:{port}:127.0.0.1"))
+            .arg(format!("https://{host_name}:{port}/healthz"));
+        let output = client.run(curl, devlanes_e2e::COMMAND_TIMEOUT)?;
+        let reflected: Value = serde_json::from_str(&output.stdout).unwrap_or_default();
+        Ok((reflected["pid"].as_i64() == Some(i64::from(api_pid))).then_some(()))
+    })?;
+
+    let forgot = client.json(client.repo(), &["remote", "disconnect", &name, "--forget"])?;
+    assert_eq!(forgot["forgotten"], json!([name]), "{forgot}");
+    assert!(
+        host(&client, &name)?.is_none(),
+        "the box is no longer listed"
+    );
     Ok(())
 }
 

@@ -51,8 +51,10 @@ async fn host_when(
 /// pairing stores nothing. A new pairing code for the box keeps its name
 /// and permanent pairing, whatever name and kind it comes with, and
 /// replaces the link. With no direct path, the link reconnects with that
-/// reason and comes back once there is one. A revoke on the box, which then
-/// stops listening, ends the link `failed` with the pair-again text.
+/// reason and comes back once there is one. Forgetting the box deletes its
+/// pairing and record, so a later pairing code pairs it as new. A revoke on
+/// the box, which then stops listening, ends the link `failed` with the
+/// pair-again text.
 async fn a_p2p_code_pairs_and_connects_until_the_box_refuses_the_key() {
     if !ipv6_loopback().await {
         eprintln!("skipping a_p2p_code_pairs_and_connects_until_the_box_refuses_the_key: no IPv6");
@@ -162,7 +164,7 @@ async fn a_p2p_code_pairs_and_connects_until_the_box_refuses_the_key() {
         assert_eq!(repaired["host"], name.as_str(), "{repaired}");
         assert_eq!(
             repaired["paired"],
-            json!({"name": name, "kept": true, "held_by_pairing": null}),
+            json!({"name": name, "kept": true, "name_ignored": true, "held_by_pairing": null}),
             "{repaired}"
         );
         assert_eq!(repaired["state"], "connected", "{repaired}");
@@ -217,6 +219,83 @@ async fn a_p2p_code_pairs_and_connects_until_the_box_refuses_the_key() {
         peers.set_reachable(key, true);
         let back = host_when(&client, &name, |host| host["state"] == "connected").await;
         assert!(back.is_some(), "{}", client.host_named(&name).await);
+
+        // Forgetting closes the live link and deletes the pairing, so the
+        // next pairing code pairs a box this machine does not know. Only
+        // names of boxes paired peer to peer are forgotten. A name in
+        // another case is refused with the stored spelling, as a connect is,
+        // and forgets nothing.
+        let shouted = name.to_uppercase();
+        let ambiguous = client
+            .h
+            .call(
+                Method::Disconnect,
+                json!({"host": shouted, "forget": true}),
+                Context::default(),
+            )
+            .await
+            .expect_err("another case is not this box");
+        assert_eq!(ambiguous.code, "box_name_ambiguous", "{ambiguous:?}");
+        assert_eq!(
+            ambiguous.data["paired_name"],
+            name.as_str(),
+            "{ambiguous:?}"
+        );
+        assert!(
+            ambiguous.data["message"]
+                .as_str()
+                .is_some_and(|message| message
+                    .contains(&format!("devlanes remote disconnect {name} --forget"))),
+            "{ambiguous:?}"
+        );
+        assert_eq!(store.p2p_boxes().await.expect("boxes").len(), 1);
+        let forgot = client
+            .h
+            .call(
+                Method::Disconnect,
+                json!({"host": name, "forget": true}),
+                Context::default(),
+            )
+            .await
+            .expect("forget");
+        assert_eq!(forgot["forgotten"], json!([name]), "{forgot}");
+        assert!(store.p2p_boxes().await.expect("boxes").is_empty());
+        assert!(
+            !store
+                .remote_hosts()
+                .await
+                .expect("hosts")
+                .iter()
+                .any(|host| host.name == name),
+            "the connection record is gone too"
+        );
+        assert_eq!(client.host_named(&name).await, Value::Null);
+        let refused = client
+            .h
+            .call(
+                Method::Disconnect,
+                json!({"host": "lab", "forget": true}),
+                Context::default(),
+            )
+            .await
+            .expect_err("a remote.boxes entry is not forgotten");
+        assert_eq!(refused.code, "box_not_p2p", "{refused:?}");
+        let fresh = new_p2p_code(&side).await.encode();
+        let paired_again = client
+            .h
+            .call(
+                Method::Connect,
+                json!({"p2p_code": fresh, "name": "lab2", "background": true}),
+                Context::default(),
+            )
+            .await
+            .expect("pair after forgetting");
+        assert_eq!(
+            paired_again["paired"],
+            json!({"name": "lab2", "kept": false, "name_ignored": false, "held_by_pairing": null}),
+            "{paired_again}"
+        );
+        let name = "lab2".to_owned();
 
         let id = client_id(&client).await;
         side.h
@@ -617,7 +696,7 @@ async fn a_taken_name_fails_and_stores_nothing() {
             .expect("paired under a suffix");
         assert_eq!(
             suffixed["paired"],
-            json!({"name": "mesa-2", "kept": false, "held_by_pairing": "Mesa"}),
+            json!({"name": "mesa-2", "kept": false, "name_ignored": false, "held_by_pairing": "Mesa"}),
             "{suffixed}"
         );
         store.close().await.expect("close");

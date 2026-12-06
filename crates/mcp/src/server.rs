@@ -205,16 +205,24 @@ impl Server {
                     let message = if can_ask(context) {
                         consent_message(&runner, &call, &cwd, &question, context).await
                     } else {
-                        question.clone()
+                        // Without a question the agent relays this text, so a
+                        // disconnect still says that folders may be deleted.
+                        match call.disconnect_host() {
+                            Some(host) => {
+                                format!("{question} {}", crate::command::throwaway_unknown(host))
+                            }
+                            None => question.clone(),
+                        }
                     };
-                    match ask(context, message, self.consent_state(&call, "--yes")).await {
+                    match ask(context, message.clone(), self.consent_state(&call, "--yes")).await {
                         Answer::Accepted => call.confirm("--yes"),
                         Answer::Declined => return Ok(declined(&call, false).into()),
                         Answer::Cancelled => return Ok(declined(&call, true).into()),
                         Answer::Unsupported => {
+                            let asked = message.split("\n\n").next().unwrap_or(&message);
                             return Ok(text_result(
                                 format!(
-                                    "{question}\nThis needs the user's consent and this client \
+                                    "{asked}\nThis needs the user's consent and this client \
                                      cannot ask: {}",
                                     rerun("--yes")
                                 ),
@@ -240,7 +248,7 @@ impl Server {
                 .and_then(Value::as_str)
                 .unwrap_or("--yes")
                 .to_owned();
-            let message = format!("devlanes {}\n{}", call.args.join(" "), output.stderr.trim());
+            let message = format!("devlanes {}\n{}", call.shown(), output.stderr.trim());
             match ask(context, message, self.consent_state(&call, &flag)).await {
                 Answer::Accepted => {
                     call.confirm(&flag);
@@ -724,7 +732,7 @@ fn result(
     let mut result = text_result(text, output.exit_code != 0 || output.cancelled);
     result.structured_content = Some(json!({
         "command": call.path,
-        "args": call.args,
+        "args": call.shown_args(),
         "cwd": cwd,
         "exit_code": output.exit_code,
         "view": view,
@@ -762,7 +770,7 @@ fn declined(call: &Call, cancelled: bool) -> CallToolResult {
         "the user declined"
     };
     text_result(
-        format!("{why}; devlanes {} did not run", call.args.join(" ")),
+        format!("{why}; devlanes {} did not run", call.shown()),
         true,
     )
 }
@@ -805,6 +813,23 @@ async fn consent_message(
     context: &RequestContext<RoleServer>,
 ) -> String {
     let mut message = question.to_owned();
+    // Disconnecting a throwaway box deletes what was synced from it. A list
+    // that cannot be read gets the warning anyway.
+    if let Some(host) = call.disconnect_host() {
+        let listed = runner
+            .json(cwd, &["remote".into(), "ls".into()], false, &context.ct)
+            .await;
+        let note = match listed {
+            Ok(output) if output.exit_code == 0 => {
+                crate::command::throwaway_note(&output.data, host)
+            }
+            _ => Some(crate::command::throwaway_unknown(host).to_owned()),
+        };
+        if let Some(note) = note {
+            message.push(' ');
+            message.push_str(&note);
+        }
+    }
     if let Some(plan) = call.clean_plan()
         && let Ok(output) = runner.run(cwd, &plan, true, &context.ct, None).await
         && output.exit_code == 0
@@ -813,7 +838,7 @@ async fn consent_message(
         message.push_str("\n\n");
         message.push_str(output.stdout.trim_end());
     }
-    message.push_str(&format!("\n\ndevlanes {}", call.args.join(" ")));
+    message.push_str(&format!("\n\ndevlanes {}", call.shown()));
     message
 }
 

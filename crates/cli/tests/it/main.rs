@@ -281,6 +281,125 @@ fn entire_command_inventory_builds_actions() {
     }
 }
 
+/// `daemon pair` asks for a pairing code in every output mode, plain output
+/// included. `--short` asks for the short pairing code, which opens no
+/// listener on the box. `--ephemeral` marks the pairing code and cannot go
+/// with `--short`.
+#[test]
+fn daemon_pair_asks_for_a_p2p_code_unless_short() {
+    let params = |args: &[&str], mode: OutputMode| {
+        let cli = Cli::try_parse_from(args).expect("parses");
+        request(action(&cli, &runtime(&cli, mode))).params
+    };
+    let modes = [
+        OutputMode::Plain,
+        OutputMode::Human,
+        OutputMode::Agent,
+        OutputMode::Json,
+    ];
+    for mode in modes {
+        assert_eq!(
+            params(&["devlanes", "daemon", "pair"], mode),
+            json!({"p2p_code": true, "ephemeral": false}),
+            "{mode:?}"
+        );
+        assert_eq!(
+            params(&["devlanes", "daemon", "pair", "--short"], mode),
+            json!({}),
+            "{mode:?}"
+        );
+        assert_eq!(
+            params(&["devlanes", "daemon", "pair", "--ephemeral"], mode),
+            json!({"p2p_code": true, "ephemeral": true}),
+            "{mode:?}"
+        );
+    }
+    assert!(Cli::try_parse_from(["devlanes", "daemon", "pair", "--short", "--ephemeral"]).is_err());
+}
+
+/// `remote connect` sends a pairing code as `p2p_code`, never as an SSH
+/// destination, also with quotes, backticks or whitespace around it, and
+/// anything else as `host`. A short code with a pairing code, a pairing code
+/// given to `--code`, a name without a pairing code, or a pairing code cut
+/// short is a usage error. A usage error never quotes pairing code text.
+#[test]
+fn remote_connect_tells_a_p2p_code_from_a_box_name() {
+    let p2p_code = format!("DLP1{}", "example".repeat(10));
+    let sent = |args: &[&str]| {
+        let mut line = vec!["devlanes", "remote", "connect"];
+        line.extend(args);
+        let cli = Cli::try_parse_from(line).expect("parses");
+        cli.action_with(
+            &runtime(&cli, OutputMode::Agent),
+            PathBuf::from("/fixture/worktree"),
+            BTreeMap::new,
+        )
+    };
+    let params = |args: &[&str]| request(sent(args).expect("action")).params;
+    let paired = params(&[&p2p_code, "--name", "acme"]);
+    assert_eq!(
+        (&paired["p2p_code"], &paired["name"]),
+        (&json!(p2p_code), &json!("acme"))
+    );
+    assert!(paired.get("host").is_none(), "{paired}");
+    // Copied from Markdown or a terminal, with what came along.
+    for wrapped in [
+        format!("`{p2p_code}`"),
+        format!("\"{p2p_code}\" "),
+        format!(" '{p2p_code}'\n"),
+    ] {
+        assert_eq!(
+            params(&[&wrapped])["p2p_code"],
+            p2p_code.as_str(),
+            "{wrapped}"
+        );
+    }
+    // As long as a pairing code, but not one; and the prefix alone.
+    let host = format!("user@{}.example.invalid", "a".repeat(70));
+    for name in ["acme", "dlp1abc", host.as_str()] {
+        let params = params(&[name]);
+        assert_eq!(params["host"], name);
+        assert!(params.get("p2p_code").is_none(), "{params}");
+    }
+    assert!(sent(&[&p2p_code, "--code", "K7QM-3XWD"]).is_err());
+    assert!(sent(&["acme", "--name", "other"]).is_err());
+    // A pairing code given where the short one goes never reaches the box,
+    // where it would count as a wrong short code.
+    let Err(misplaced) = sent(&["acme", "--code", &p2p_code]) else {
+        panic!("a pairing code as --code is refused");
+    };
+    assert!(
+        misplaced.to_string().contains("this is a pairing code"),
+        "{misplaced}"
+    );
+    // A pairing code cut short never becomes an SSH host.
+    let cut = format!("dlp1{}", "a2b3".repeat(10));
+    assert!(sent(&[&cut]).is_err(), "{cut}");
+    // An SSH alias or remote.boxes key that starts like one is a name.
+    assert_eq!(params(&["dlp1productionbox"])["host"], "dlp1productionbox");
+    // A pairing code split by a paste: clap quotes the second half, shown as
+    // `<pairing-code>` in the error.
+    let half = "example".repeat(10);
+    let args: Vec<String> = ["remote", "connect", "dlp1abc", half.as_str()]
+        .map(str::to_owned)
+        .to_vec();
+    let usage = devlanes_cli::usage_error(
+        &format!("error: unexpected argument '{half}' found\n\n  tip: use '-- {half}'"),
+        &args,
+    );
+    assert!(
+        !usage.contains(&half) && usage.contains("<pairing-code>"),
+        "{usage}"
+    );
+    // Any other command's error names its arguments as they are.
+    let lane = "b".repeat(64);
+    let args: Vec<String> = ["lane", "clean", lane.as_str(), "extra"]
+        .map(str::to_owned)
+        .to_vec();
+    let quoted = devlanes_cli::usage_error(&format!("error: no lane {lane}"), &args);
+    assert!(quoted.contains(&lane), "{quoted}");
+}
+
 #[test]
 fn infra_logs_sends_the_container_tail_and_follow() {
     let params = |args: &[&str]| {

@@ -1160,15 +1160,18 @@ fn sign_in_command(host: &str) -> String {
 }
 
 /// The command that pairs with `host`, reached over `kind`, again. It uses
-/// the code `devlanes daemon pair` printed on the box. A box paired peer to
-/// peer takes the new pairing code, which pairs it under its name.
+/// the short code `devlanes daemon pair --short` printed on the box. A box
+/// paired peer to peer takes a new pairing code, which pairs it under its
+/// name.
 fn pair_command(host: &str, kind: &str) -> String {
     if kind == P2P {
         return format!(
             "devlanes daemon pair on {host}, then devlanes remote connect <pairing-code>"
         );
     }
-    format!("devlanes daemon pair on {host}, then devlanes remote connect {host} --code <code>")
+    format!(
+        "devlanes daemon pair --short on {host}, then devlanes remote connect {host} --code <code>"
+    )
 }
 
 /// `time` in milliseconds since the Unix epoch.
@@ -1386,7 +1389,7 @@ struct ConnectParams {
     host: String,
     #[serde(default)]
     background: bool,
-    /// A short pairing code from `devlanes daemon pair` on the box.
+    /// A short pairing code from `devlanes daemon pair --short` on the box.
     #[serde(default)]
     code: Option<String>,
     /// A pairing code from `devlanes daemon pair` on the box. This machine
@@ -1407,6 +1410,9 @@ struct ConnectParams {
 struct DisconnectParams {
     #[serde(default)]
     host: Option<String>,
+    /// Also forget the pairing of `host`, a box paired peer to peer.
+    #[serde(default)]
+    forget: bool,
 }
 
 /// Where the box lists a client: under its id, so a reconnect replaces the
@@ -1536,10 +1542,12 @@ impl Inner {
         // A pairing code names its box, and takes no short code.
         let opening = match args.p2p_code.take() {
             Some(p2p_code) if args.host.is_empty() && args.code.is_none() => {
+                let asked = args.name.is_some();
                 let paired = self.pair_p2p(&p2p_code, args.name.take()).await?;
                 paired_as = Some(json!({
                     "name": paired.name,
                     "kept": paired.kept,
+                    "name_ignored": paired.kept && asked,
                     "held_by_pairing": paired.held_by_pairing,
                 }));
                 args.host = paired.name;
@@ -1562,6 +1570,10 @@ impl Inner {
             }
             None => Opening::Asked,
         };
+        // Before anything echoes the host back or dials it.
+        if let Some(error) = peer_link::p2p_code_as_host(&args.host) {
+            return Err(error);
+        }
         if !valid_host(&args.host) {
             return Err(RpcError::new(
                 "bad_request",
@@ -1633,12 +1645,13 @@ impl Inner {
         // Later `connected` events come from `watch_link` after the record.
         conn.record_written().await;
         // Read once the subscription below exists, so a change right after
-        // it reaches this CLI too.
+        // it reaches this CLI too. An attached CLI hears the pairing's name
+        // from this first event, since the answer comes only once it detaches.
         let first = |seq| {
             vec![Event {
                 seq,
                 event: wire::STATE_EVENT.into(),
-                data: conn.state_json(),
+                data: answer(conn.state_json()),
             }]
         };
         let host = conn.name.clone();
@@ -1930,6 +1943,20 @@ impl Inner {
         value: Value,
     ) -> Result<Value, RpcError> {
         let args: DisconnectParams = crate::engine::params(value)?;
+        // A pairing code given as the box is never echoed in `not_connected`.
+        if let Some(error) = args.host.as_deref().and_then(peer_link::p2p_code_as_host) {
+            return Err(error);
+        }
+        if args.forget {
+            let Some(host) = &args.host else {
+                return Err(RpcError::new(
+                    "bad_request",
+                    json!({"message": "`forget` needs the `host` of a box paired peer to peer"}),
+                    2,
+                ));
+            };
+            return self.forget_method(host).await;
+        }
         // Held until `wanted` is cleared: a restore checks it under this lock
         // before opening a box, so it either sees the box unwanted or has
         // opened it already, and then the box is closed here.
@@ -3264,7 +3291,7 @@ mod tests {
     #[test]
     fn a_p2p_box_that_needs_pairing_says_what_it_needs() {
         let transport_text = "the box no longer accepts this machine's pairing and needs a new \
-                              code from `devlanes daemon pair` on the box";
+                              short code from `devlanes daemon pair --short` on the box";
         let waiting = || LinkState::NeedsPairing {
             error: transport_text.into(),
             refused: false,
@@ -3281,7 +3308,8 @@ mod tests {
             (
                 "ssh",
                 transport_text,
-                "devlanes daemon pair on acme, then devlanes remote connect acme --code <code>",
+                "devlanes daemon pair --short on acme, then devlanes remote connect acme --code \
+                 <code>",
                 None,
             ),
         ];

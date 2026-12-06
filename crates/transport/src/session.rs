@@ -215,11 +215,11 @@ fn box_protocol(server: &str, remote: u32) -> String {
 fn needs_pairing_text(reason: PairingReason) -> &'static str {
     match reason {
         PairingReason::Missing => {
-            "the box needs a pairing code from `devlanes daemon pair` on the box"
+            "the box needs a short pairing code from `devlanes daemon pair --short` on the box"
         }
         PairingReason::Invalid => {
-            "the box no longer accepts this machine's pairing and needs a new code from \
-             `devlanes daemon pair` on the box"
+            "the box no longer accepts this machine's pairing and needs a new short code from \
+             `devlanes daemon pair --short` on the box"
         }
     }
 }

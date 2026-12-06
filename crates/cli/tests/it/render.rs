@@ -2778,8 +2778,8 @@ fn boxes_that_need_pairing_name_both_commands() {
     let host = |retry_at: u64| {
         json!({"items": [{
             "host": "hetzner", "state": "needs_pairing", "transport": "ssh",
-            "error": "the box no longer accepts this machine's pairing and needs a new code from `devlanes daemon pair` on the box",
-            "fix": "devlanes daemon pair on hetzner, then devlanes remote connect hetzner --code <code>",
+            "error": "the box no longer accepts this machine's pairing and needs a new short code from `devlanes daemon pair --short` on the box",
+            "fix": "devlanes daemon pair --short on hetzner, then devlanes remote connect hetzner --code <code>",
             "pairing_retry_at_ms": retry_at, "ports": [],
         }], "truncated": false, "next_cursor": null})
     };
@@ -2788,7 +2788,7 @@ fn boxes_that_need_pairing_name_both_commands() {
     assert!(text.contains("no longer accepts"), "{text}");
     assert!(
         text.contains(
-            "fix: devlanes daemon pair on hetzner, then devlanes remote connect hetzner --code <code>"
+            "fix: devlanes daemon pair --short on hetzner, then devlanes remote connect hetzner --code <code>"
         ),
         "{text}"
     );
@@ -2801,17 +2801,22 @@ fn boxes_that_need_pairing_name_both_commands() {
     assert!(!later.contains("pairing_paused"), "{later}");
 }
 
-/// `daemon pair` in each mode: the code with what to run on the client for a
-/// person, one line saying what to ask the user for an agent, the code alone
-/// when piped, and the daemon's data for `--json`. A box that pairs nobody
-/// says so; one paused by wrong codes refuses with the wait.
+/// `daemon pair` in each mode prints one code. A person gets the pairing
+/// code on a line of its own, what to run on the other machine and where
+/// the short pairing code is. An agent gets one line. Plain output is the
+/// code alone, and `--json` the daemon's data. `--short` prints the short
+/// pairing code the same ways. A box that pairs nobody or does not start at
+/// login says so. The errors of a box that cannot make a pairing code name
+/// `--short`, and one paused by wrong codes refuses with the wait.
 #[test]
-fn daemon_pair_prints_the_code_in_every_mode() {
+fn daemon_pair_prints_one_code_in_every_mode() {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|elapsed| elapsed.as_millis() as u64)
         .expect("clock");
-    let data = json!({"code": "K7QM-3XWD", "expires_at_ms": now + 10 * 60_000});
+    // Made up: right prefix and letters, nothing a box would accept.
+    let p2p_code = format!("dlp1{}", "example".repeat(20));
+    let data = json!({"p2p_code": p2p_code, "expires_at_ms": now + 10 * 60_000});
     let render = |mode: OutputMode, data: &Value| {
         runtime(mode)
             .reporter()
@@ -2822,20 +2827,96 @@ fn daemon_pair_prints_the_code_in_every_mode() {
     let human = render(OutputMode::Human, &data);
     assert_eq!(
         human,
-        "pairing code: K7QM-3XWD\n\
-         it works once and expires in 10 minutes\n\
-         on your other machine, run: devlanes remote connect <box> --code K7QM-3XWD\n"
+        format!(
+            "pairing code, valid once for 10 minutes:\n\
+             \n\
+             {p2p_code}\n\
+             \n\
+             on your other machine, run: devlanes remote connect <pairing-code>\n\
+             for a machine that reaches this one over SSH or through a command: devlanes \
+             daemon pair --short\n"
+        )
     );
     let agent = render(OutputMode::Agent, &data);
     assert_eq!(
         agent,
-        "pairing code K7QM-3XWD valid_for=10m single_use: ask the user to run \
+        format!(
+            "pairing code={p2p_code} valid_for=10m single_use: `devlanes remote connect \
+             <pairing-code>` on the user's other machine pairs it with this one. If the user \
+             asked you to connect that machine, run it there yourself. Otherwise give the user \
+             the pairing code whole, on a line of its own. Never post it where others could use \
+             it first. For a machine that reaches this one over SSH or through a command, run \
+             `devlanes daemon pair --short` instead.\n"
+        )
+    );
+    let json: Value = serde_json::from_str(&render(OutputMode::Json, &data)).expect("json output");
+    assert_eq!(json["p2p_code"], json!(p2p_code));
+    assert_eq!(render(OutputMode::Plain, &data), format!("{p2p_code}\n"));
+
+    let short = json!({"code": "K7QM-3XWD", "expires_at_ms": now + 10 * 60_000});
+    assert_eq!(render(OutputMode::Plain, &short), "K7QM-3XWD\n");
+    assert_eq!(
+        render(OutputMode::Human, &short),
+        "short pairing code: K7QM-3XWD\n\
+         it works once and expires in 10 minutes\n\
+         on your other machine, run: devlanes remote connect <box> --code K7QM-3XWD\n"
+    );
+    assert_eq!(
+        render(OutputMode::Agent, &short),
+        "short pairing code K7QM-3XWD valid_for=10m single_use: ask the user to run \
          `devlanes remote connect <box> --code K7QM-3XWD` on their machine. <box> is this \
          machine's SSH host or remote.boxes name.\n"
     );
-    assert_eq!(render(OutputMode::Plain, &data), "K7QM-3XWD\n");
-    let json: Value = serde_json::from_str(&render(OutputMode::Json, &data)).expect("json output");
-    assert_eq!(json["code"], "K7QM-3XWD");
+    let error = |code: &str, data: Value| {
+        runtime(OutputMode::Plain)
+            .reporter()
+            .error(&RpcError::new(code, data, 1), None)
+            .stderr
+    };
+    let old = error("p2p_code_unsupported", json!({}));
+    assert!(
+        old.contains("older than this devlanes and cannot make a pairing code")
+            && old.contains("expires in 10 minutes")
+            && old.contains("devlanes daemon pair --short"),
+        "the unseen short code is named: {old}"
+    );
+
+    // A box that cannot make a pairing code says why and names the short one.
+    let failed = error(
+        "p2p_unavailable",
+        json!({"message": "this machine has no network address to put in a pairing code; check that it is connected to a network"}),
+    );
+    assert!(
+        failed.contains("error: no pairing code: this machine has no network address")
+            && failed.contains("devlanes daemon pair --short"),
+        "{failed}"
+    );
+    let unsupported = error(
+        "not_supported_yet",
+        json!({"feature": "peer-to-peer pairing"}),
+    );
+    assert!(
+        unsupported.contains("peer-to-peer pairing is not supported yet")
+            && unsupported.contains("devlanes daemon pair --short on the box"),
+        "{unsupported}"
+    );
+    // The connect path names the boxes.
+    let unsupported = error(
+        "not_supported_yet",
+        json!({"feature": "peer-to-peer boxes"}),
+    );
+    assert!(
+        unsupported.contains("peer-to-peer boxes are not supported yet")
+            && unsupported.contains("devlanes daemon pair --short on the box"),
+        "{unsupported}"
+    );
+    let away = json!({"p2p_code": p2p_code, "expires_at_ms": now + 10 * 60_000,
+                      "starts_at_login": false});
+    for mode in [OutputMode::Human, OutputMode::Agent] {
+        let text = render(mode, &away);
+        assert!(text.contains("devlanes daemon install"), "{text}");
+    }
+    assert!(!render(OutputMode::Human, &data).contains("daemon install"));
 
     let open = json!({"code": "K7QM-3XWD", "expires_at_ms": now + 10 * 60_000,
                       "require_pairing": false});
@@ -2940,18 +3021,34 @@ fn daemon_clients_and_revoke_name_each_client() {
         {"id": format!("dl_cid_{}", "cd34".repeat(16)), "name": "desk", "paired": true,
          "pairings": 2, "paired_at_ms": now - 86_400_000, "last_seen_ms": now - 3 * 3_600_000,
          "connections": []},
+        {"id": format!("dl_cid_{}", "ef56".repeat(16)), "name": "tablet", "paired": true,
+         "pairings": 2, "transport": "p2p", "key": "1a2b3c4d", "paired_at_ms": now,
+         "last_seen_ms": null, "connections": []},
     ]});
     let text = render_text(Method::RemoteClients, &clients);
+    // The state column is as wide as the peer-to-peer client's.
+    assert!(
+        text.contains(&format!(
+            "laptop  dl_cid_ab12ab12  {:<38}  connected for 5m from 203.0.113.4  devlanes 0.9.0  \
+             mirrors 3 of 4 ports",
+            "paired"
+        )),
+        "{text}"
+    );
+    assert!(
+        text.contains(&format!(
+            "desk    dl_cid_cd34cd34  {:<38}  last seen 3h ago",
+            "2 pairings"
+        )),
+        "{text}"
+    );
     assert!(
         text.contains(
-            "laptop  dl_cid_ab12ab12  paired      connected for 5m from 203.0.113.4  devlanes 0.9.0  mirrors 3 of 4 ports"
+            "tablet  dl_cid_ef56ef56  2 pairings, peer to peer, key 1a2b3c4d  not seen yet"
         ),
         "{text}"
     );
-    assert!(
-        text.contains("desk    dl_cid_cd34cd34  2 pairings  last seen 3h ago"),
-        "{text}"
-    );
+    assert!(text.contains("transport=p2p key=1a2b3c4d"), "{text}");
     let unseen = json!({"items": [{"id": id, "name": "laptop", "paired": true, "pairings": 1,
         "paired_at_ms": now, "last_seen_ms": null, "connections": []}]});
     assert!(
@@ -2994,14 +3091,17 @@ fn pairing_errors_say_what_to_run() {
             .error(&RpcError::new(code, data, 4), None)
             .stderr
     };
-    let message = "the box needs a pairing code from `devlanes daemon pair` on the box";
+    let message =
+        "the box needs a short pairing code from `devlanes daemon pair --short` on the box";
     let needs = error(
         "remote_needs_pairing",
         json!({"host": "hetzner", "message": message,
-               "fix": "devlanes daemon pair on hetzner, then devlanes remote connect hetzner --code <code>"}),
+               "fix": "devlanes daemon pair --short on hetzner, then devlanes remote connect hetzner --code <code>"}),
     );
     assert!(
-        needs.contains("box hetzner needs a pairing code from `devlanes daemon pair` on the box"),
+        needs.contains(
+            "box hetzner needs a short pairing code from `devlanes daemon pair --short` on the box"
+        ),
         "{needs}"
     );
     assert!(
@@ -3057,6 +3157,198 @@ fn pairing_errors_say_what_to_run() {
             "laptop matches several paired clients, so give one of their ids: dl_cid_ab, dl_cid_cd"
         ),
         "{ambiguous}"
+    );
+}
+
+/// Connecting peer to peer: a box's or the daemon's text is shown as it
+/// is, with no second name before a text that names the box, no `remote ls`
+/// hint for a box that has no name here yet, and no hint for a new pairing
+/// code or a short code. Some refusals leave the pairing code usable, and a
+/// box paired peer to peer pairs again with a pairing code. The name a
+/// pairing kept is printed.
+#[test]
+fn p2p_connects_show_the_daemons_text_as_it_is() {
+    let error = |code: &str, data: Value| {
+        runtime(OutputMode::Human)
+            .reporter()
+            .error(&RpcError::new(code, data, 4), None)
+            .stderr
+    };
+    let refused = error(
+        "pairing_refused",
+        json!({"message": "the box took too long to answer. Try again with the same pairing code.",
+               "retry_after_ms": null}),
+    );
+    assert_eq!(
+        refused,
+        "error: the box took too long to answer. Try again with the same pairing code.\n"
+    );
+    let unnamed = error(
+        "remote_failed",
+        json!({"host": "p2p:1a2b3c4d",
+               "message": "the box is not reachable (timed out); check that its devlanes daemon is running"}),
+    );
+    assert_eq!(
+        unnamed,
+        "error: the box is not reachable (timed out); check that its devlanes daemon is running\n"
+    );
+    let direct = error(
+        "remote_failed",
+        json!({"host": "p2p:1a2b3c4d",
+               "message": "no direct connection to the box formed within 15 seconds, and devlanes does not relay data; connect over SSH or Tailscale instead"}),
+    );
+    assert!(direct.contains("connect over SSH or Tailscale"), "{direct}");
+    assert!(!direct.contains("remote ls"), "{direct}");
+    let gave_up = error(
+        "remote_failed",
+        json!({"host": "acme",
+               "message": "box acme has not been reachable for 24 hours, so devlanes stopped trying. Run `devlanes remote connect acme` once it is back."}),
+    );
+    assert!(
+        gave_up.starts_with("error: box acme has not been"),
+        "{gave_up}"
+    );
+    assert!(!gave_up.contains("remote ls"), "{gave_up}");
+    let fix = "devlanes daemon pair on acme, then devlanes remote connect <pairing-code>";
+    let needs = error(
+        "remote_needs_pairing",
+        json!({"host": "acme", "transport": "p2p", "fix": fix,
+               "message": "box acme no longer accepts this machine's pairing. Run `devlanes daemon pair` on the box, then `devlanes remote connect <pairing-code>` here."}),
+    );
+    assert!(
+        needs.starts_with("error: box acme no longer accepts"),
+        "{needs}"
+    );
+    assert!(needs.contains(&format!("hint: {fix}")), "{needs}");
+    assert!(!needs.contains("--code"), "{needs}");
+    let taken = error(
+        "box_name_taken",
+        json!({"name": "acme", "taken_by": "user_config",
+               "message": "the box name acme is taken by an entry of remote.boxes in the user config. Choose another with `--name`."}),
+    );
+    assert!(!taken.contains("hint:"), "{taken}");
+    // Held by an earlier pairing, the daemon names `--forget` itself. Its
+    // text is shown whole, with nothing added.
+    let held = "the box name acme is taken by another box paired peer to peer. If that was this box before its key changed, run `devlanes remote disconnect acme --forget` and pair again with this pairing code. Otherwise choose another name with `--name`.";
+    let taken = error(
+        "box_name_taken",
+        json!({"name": "acme", "taken_by": "p2p", "message": held}),
+    );
+    assert_eq!(taken, format!("error: {held}\n"));
+    // A throwaway pairing refused a name whose synced folder exists: the
+    // folder's path comes whole.
+    let folder = "folders synced from an earlier box named acme are in /home/you/.devlanes/sync/acme. Move them, or choose another name with `--name`.";
+    let taken = error(
+        "box_name_taken",
+        json!({"name": "acme", "taken_by": "synced_folder", "message": folder}),
+    );
+    assert_eq!(taken, format!("error: {folder}\n"));
+
+    // A pairing that failed for a box with a name here is shown as it is:
+    // `remote ls` may not list it.
+    let named = error(
+        "remote_failed",
+        json!({"host": "acme", "pairing": true,
+               "message": "no direct connection to the box formed within 15 seconds, and devlanes does not relay data; connect over SSH or Tailscale instead"}),
+    );
+    assert!(
+        named.starts_with("error: no direct connection to the box formed"),
+        "{named}"
+    );
+    assert!(
+        !named.contains("remote ls") && !named.contains("remote acme"),
+        "{named}"
+    );
+    let bad_name = error(
+        "bad_request",
+        json!({"name": "a.b", "message": "a name has 1 to 63 letters, digits, `-` and `_`, and does not start with `-` or `dlp1`"}),
+    );
+    assert!(
+        bad_name.starts_with("error: a.b cannot be a box name: a name has"),
+        "{bad_name}"
+    );
+
+    let paired = |kept: bool, ignored: bool, mode: OutputMode| {
+        let data = json!({"host": "acme", "state": "connected",
+                          "paired": {"name": "acme", "kept": kept, "name_ignored": ignored}});
+        runtime(mode)
+            .reporter()
+            .result(&Report::new(Method::Connect, &data))
+            .expect("render")
+            .stdout
+    };
+    let new = paired(false, false, OutputMode::Human);
+    assert!(
+        new.starts_with(
+            "paired; this machine keeps the box as acme\nto connect to it again: devlanes remote connect acme\n"
+        ),
+        "{new}"
+    );
+    assert!(!new.contains("earlier pairing"), "{new}");
+    // The name the box would have had is held by an earlier peer-to-peer
+    // pairing, so this one got a suffix; `null` is an answer without one.
+    let suffixed = |held: Value, mode: OutputMode| {
+        let data = json!({"host": "acme-2", "state": "connected",
+                          "paired": {"name": "acme-2", "kept": false, "name_ignored": false,
+                                     "held_by_pairing": held}});
+        runtime(mode)
+            .reporter()
+            .result(&Report::new(Method::Connect, &data))
+            .expect("render")
+            .stdout
+    };
+    assert!(
+        suffixed(json!("acme"), OutputMode::Human).starts_with(
+            "paired; this machine keeps the box as acme-2\nacme is kept by an earlier pairing; if that was this box before its key changed, forget it with devlanes remote disconnect acme --forget. This box stays acme-2; to have it as acme, forget acme-2 too and pair again with a new pairing code.\nto connect to it again: devlanes remote connect acme-2\n"
+        ),
+        "{}",
+        suffixed(json!("acme"), OutputMode::Human)
+    );
+    assert!(
+        suffixed(json!("acme"), OutputMode::Agent).starts_with(
+            "paired box=acme-2 kept=false: `devlanes remote connect acme-2` connects to it again without a pairing code\nacme is kept by an earlier pairing; if that was this box before its key changed, forget it with `devlanes remote disconnect acme --forget`. This box stays acme-2; to have it as acme, forget acme-2 too and pair again with a new pairing code.\n"
+        ),
+        "{}",
+        suffixed(json!("acme"), OutputMode::Agent)
+    );
+    let json: Value =
+        serde_json::from_str(&suffixed(json!("acme"), OutputMode::Json)).expect("json");
+    assert_eq!(json["paired"]["held_by_pairing"], "acme", "{json}");
+    assert!(!suffixed(Value::Null, OutputMode::Human).contains("earlier pairing"));
+    // The holder keeps its stored spelling; the name to get back is the one
+    // this pairing was given before its suffix.
+    let spelled = suffixed(json!("Acme"), OutputMode::Agent);
+    assert!(
+        spelled.contains(
+            "\nAcme is kept by an earlier pairing; if that was this box before its key changed, forget it with `devlanes remote disconnect Acme --forget`. This box stays acme-2; to have it as acme, forget acme-2 too and pair again with a new pairing code.\n"
+        ),
+        "{spelled}"
+    );
+    assert!(
+        paired(true, true, OutputMode::Human)
+            .contains("already paired with the box and keeps its name acme; --name was ignored")
+    );
+    assert!(!paired(true, false, OutputMode::Human).contains("--name"));
+    assert!(paired(true, false, OutputMode::Agent).contains("paired box=acme kept=true"));
+    // Attached, the name comes with the first state, before the state line.
+    let attached = runtime(OutputMode::Human)
+        .reporter()
+        .event(
+            Method::Connect,
+            &Event {
+                seq: 0,
+                event: devlanes_proto::remote::STATE_EVENT.into(),
+                data: json!({"host": "acme", "state": "connecting",
+                             "paired": {"name": "acme", "kept": false, "name_ignored": false}}),
+            },
+        )
+        .expect("event")
+        .stdout;
+    assert!(
+        attached.starts_with("paired; this machine keeps the box as acme\n")
+            && attached.contains("state=connecting")
+            && !attached.contains("paired="),
+        "{attached}"
     );
 }
 
@@ -3282,6 +3574,117 @@ fn remote_use_says_where_the_lane_comes_from() {
         .expect("json")
         .stdout;
     assert_eq!(serde_json::from_str::<Value>(&json).expect("json"), data);
+}
+
+/// A forgotten box, after `--forget` or a disconnect of a throwaway box,
+/// says what happened to its synced folders and that it needs a new
+/// pairing code. Its name is a host name again, which often resolves on a
+/// LAN, so the output says that typing it now tries SSH or a `remote.boxes`
+/// entry. Plain output keeps the fields a script reads.
+#[test]
+fn remote_disconnect_says_what_forgetting_did() {
+    let render = |mode: OutputMode, data: &Value| {
+        runtime(mode)
+            .reporter()
+            .result(&Report::new(Method::Disconnect, data))
+            .expect("render")
+            .stdout
+    };
+    let forgot = json!({"disconnected": ["hzk"], "forgotten": ["hzk"]});
+    assert_eq!(
+        render(OutputMode::Human, &forgot),
+        "forgot hzk. To use it again, get a new pairing code from the box. devlanes remote connect hzk would now take hzk as an SSH host or a remote.boxes entry.\n"
+    );
+    assert_eq!(
+        render(OutputMode::Agent, &forgot),
+        "forgot hzk. To use it again, get a new pairing code from the box. `devlanes remote connect hzk` would now take hzk as an SSH host or a remote.boxes entry.\n"
+    );
+    let removed = json!({"disconnected": ["preview", "my-vps"], "forgotten": ["preview"],
+                         "removed_synced": ["preview"]});
+    assert_eq!(
+        render(OutputMode::Human, &removed),
+        "disconnected: my-vps\nforgot preview and deleted the folders synced from it. To use it again, get a new pairing code from the box. devlanes remote connect preview would now take preview as an SSH host or a remote.boxes entry.\n"
+    );
+    let kept = json!({"disconnected": ["preview"], "forgotten": ["preview"],
+                      "kept_synced": [{"host": "preview", "reason": "name_held"}]});
+    assert!(
+        render(OutputMode::Human, &kept)
+            .contains("The folders synced from it stay, because another box has the same name."),
+        "{}",
+        render(OutputMode::Human, &kept)
+    );
+    let failed = json!({"disconnected": ["preview"], "forgotten": ["preview"],
+                        "kept_synced": [{"host": "preview", "reason": "removal_failed"}]});
+    assert!(
+        render(OutputMode::Human, &failed)
+            .contains("Deleting the folders synced from it failed. devlanes daemon logs says why."),
+        "{}",
+        render(OutputMode::Human, &failed)
+    );
+    // A reason this devlanes does not know: the folders stay.
+    let unknown = json!({"disconnected": ["preview"], "forgotten": ["preview"],
+                         "kept_synced": [{"host": "preview", "reason": "something_new"}]});
+    let unknown = render(OutputMode::Human, &unknown);
+    assert!(
+        unknown.contains(" The folders synced from it stay. ") && !unknown.contains("failed"),
+        "{unknown}"
+    );
+    // The last state of a box forgotten while `remote connect` is attached,
+    // or in `events -f`, says the same; plain output keeps the fields.
+    // Agent output shows a connect's result only, so its row is `events -f`.
+    let event = |mode: OutputMode, data: Value| {
+        let method = match mode {
+            OutputMode::Agent => Method::Subscribe,
+            _ => Method::Connect,
+        };
+        runtime(mode)
+            .reporter()
+            .event(
+                method,
+                &Event {
+                    seq: 0,
+                    event: devlanes_proto::remote::STATE_EVENT.into(),
+                    data,
+                },
+            )
+            .expect("event")
+            .stdout
+    };
+    let gone = json!({"host": "preview", "state": "stopped", "forgotten": true,
+                      "removed_synced": true});
+    assert_eq!(
+        event(OutputMode::Human, gone.clone()),
+        "forgot preview and deleted the folders synced from it. To use it again, get a new pairing code from the box. devlanes remote connect preview would now take preview as an SSH host or a remote.boxes entry.\n"
+    );
+    assert!(
+        event(OutputMode::Plain, gone).contains("forgotten=true"),
+        "plain keeps the fields"
+    );
+    // A box whose forget failed, or that is not throwaway, ends with a plain
+    // `stopped`, which says nothing of forgetting.
+    let stopped = event(
+        OutputMode::Human,
+        json!({"host": "preview", "state": "stopped"}),
+    );
+    assert!(!stopped.contains("forgot"), "{stopped}");
+    let held = event(
+        OutputMode::Agent,
+        json!({"host": "preview", "state": "stopped", "forgotten": true,
+               "removed_synced": false, "kept_synced": "removal_failed"}),
+    );
+    assert!(
+        held.starts_with("forgot preview. To use it again")
+            && held.contains("`devlanes daemon logs` says why."),
+        "{held}"
+    );
+    assert_eq!(
+        render(OutputMode::Plain, &forgot),
+        "disconnected: hzk\nforgotten: hzk\n"
+    );
+    assert_eq!(
+        render(OutputMode::Human, &json!({"disconnected": ["hzk"]})),
+        "disconnected: hzk\n"
+    );
 }
 
 /// `remote ls` gives each skipped lane a note with the lane in use and the

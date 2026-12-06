@@ -14,11 +14,14 @@ kind: reference
 | `connected` | The box's lanes are mirrored here. | Nothing. |
 | `reconnecting` | The connection dropped, after sleep or a network change, and devlanes tries again on its own. The box's ports and hostnames stay in place meanwhile. | Wait, or run `devlanes remote connect BOX` to try again now. `error` says why it dropped. |
 | `needs_auth` | Reconnecting needs you: SSH asks for a password, a passphrase or a host key. | Run `devlanes remote connect BOX` in a terminal. |
-| `needs_pairing` | The box no longer accepts this machine, or no pairing code was given. | Run `devlanes daemon pair` on the box, then `devlanes remote connect BOX --code CODE` here. |
-| `failed` | Trying again cannot help, for example the two machines run releases too far apart to talk, or the box turns connections away. `error` says why. | Fix the cause, then run `devlanes remote connect BOX`. |
+| `needs_pairing` | The box no longer accepts this machine, or no short pairing code was given. | Run `devlanes daemon pair --short` on the box, then `devlanes remote connect BOX --code CODE` here. |
+| `failed` | Trying again cannot help, for example the two machines run releases too far apart to talk, or the box turns connections away. A single attempt made by hand in the TUI also ends here when it fails. `error` says why. | Fix the cause, then run `devlanes remote connect BOX`. |
+| `failed`, box paired peer to peer | The box revoked this machine, or it stayed unreachable for 24 hours, and devlanes stopped trying. A throwaway box, paired from `devlanes daemon pair --ephemeral`, gets the time in `remote.forget_throwaway_after`, an hour by default. It is then forgotten, and the folders synced from it are deleted. | After a revoke, or for a forgotten box, run `devlanes daemon pair` on the box and `devlanes remote connect <pairing-code>` here. Otherwise run `devlanes remote connect BOX` once the box is back. |
 | `disconnected` | The box is known but not connected, as after `devlanes remote disconnect`. | Run `devlanes remote connect BOX` to connect again. |
 
-A pairing code from `devlanes daemon pair` works once and expires after a few minutes. [Connect to a box](../how-to/remote/connect.md) has the steps.
+A pairing code or a short pairing code from `devlanes daemon pair` works once and expires after 10 minutes. [Connect to a box](../how-to/remote/connect.md) and [Connect to a box over SSH](../how-to/remote/connect-over-ssh.md) have the steps.
+
+A box with no direct path to this machine stays `reconnecting` with that reason in `error`. devlanes does not keep a connection going through a relay.
 
 ## Warnings
 

@@ -344,7 +344,7 @@ fn refused(refusal: Refusal) -> RpcError {
     let (message, retry_after_ms) = match refusal {
         Refusal::Wrong => (
             "the short pairing code is wrong, expired or already used. Get a new one with \
-             `devlanes daemon pair` on the box"
+             `devlanes daemon pair --short` on the box"
                 .to_owned(),
             None,
         ),
@@ -387,7 +387,8 @@ struct PairParams {
     /// Mint a pairing code instead of a short code.
     #[serde(default)]
     p2p_code: bool,
-    /// The client forgets the box once it stays unreachable for an hour.
+    /// The client forgets the box once it stays unreachable for its
+    /// `remote.forget_throwaway_after`.
     #[serde(default)]
     ephemeral: bool,
 }
@@ -589,6 +590,12 @@ impl Inner {
                  it; shorten remote.relays",
                 P2pCode::MAX_RELAY
             )),
+            // iroh reports a relay and no address only without a network.
+            Some(_) if addr.direct.is_empty() => Err(
+                "this machine has no network address to put in a pairing code; check that it \
+                 is connected to a network"
+                    .to_owned(),
+            ),
             _ => Ok(addr),
         });
         match addr {
@@ -672,6 +679,21 @@ impl Inner {
                 "bad_request",
                 json!({"message": "the client sent no valid client id"}),
                 2,
+            ));
+        }
+        // A pairing code given as `--code` is a mix-up, not a guess, so it
+        // does not count towards the pause.
+        if devlanes_proto::remote::holds_p2p_code(&args.code) {
+            tracing::info!(client_id = %id, %name, "refused a pairing code given as a short code");
+            return Err(RpcError::new(
+                "pairing_refused",
+                json!({
+                    "message": "this is a pairing code, not a short pairing code. Run `devlanes \
+                                remote connect <pairing-code>` without a box name, or get a short \
+                                pairing code with `devlanes daemon pair --short` on the box",
+                    "retry_after_ms": null,
+                }),
+                4,
             ));
         }
         let outcome = lock(&self.remote.codes).claim(&args.code, Instant::now());
@@ -961,9 +983,11 @@ impl PairingClient for HostPairing {
             None => {}
         }
         let prompt = match reason {
-            PairingReason::Missing => "short pairing code from `devlanes daemon pair` on the box:",
+            PairingReason::Missing => {
+                "short pairing code from `devlanes daemon pair --short` on the box:"
+            }
             PairingReason::Invalid => {
-                "new short pairing code from `devlanes daemon pair` on the box:"
+                "new short pairing code from `devlanes daemon pair --short` on the box:"
             }
         };
         self.prompter

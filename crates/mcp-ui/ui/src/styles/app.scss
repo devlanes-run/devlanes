@@ -768,6 +768,13 @@ input[type='checkbox'] {
   letter-spacing: 0.08em;
   font-variant-ligatures: none;
 
+  // A pairing code is over 100 characters, so it wraps anywhere.
+  &.long {
+    font-size: var(--font-text-md-size);
+    letter-spacing: normal;
+    overflow-wrap: anywhere;
+  }
+
   &.expired {
     color: var(--color-text-tertiary);
     text-decoration: line-through;

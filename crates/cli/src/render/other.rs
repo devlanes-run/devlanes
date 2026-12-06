@@ -2319,6 +2319,87 @@ fn skipped_note(host: &str, skipped: &Value) -> String {
     }
 }
 
+/// `remote disconnect`: the boxes disconnected, and for each one forgotten
+/// what happened to its synced folders and what its name now means. A
+/// box's name comes from its host name, which often resolves on a LAN, so
+/// typing it again would try SSH, or a `remote.boxes` entry of that name.
+pub(super) fn remote_disconnect(data: &Value, cx: &Ctx<'_>) -> Vec<String> {
+    let names = |key: &str| -> Vec<&str> {
+        data.get(key)
+            .and_then(Value::as_array)
+            .map(|names| names.iter().filter_map(Value::as_str).collect())
+            .unwrap_or_default()
+    };
+    let forgotten = names("forgotten");
+    if cx.mode == crate::OutputMode::Plain || forgotten.is_empty() {
+        return tree(data);
+    }
+    let removed = names("removed_synced");
+    let kept = list(data, "kept_synced");
+    let mut lines: Vec<String> = names("disconnected")
+        .into_iter()
+        .filter(|name| !forgotten.contains(name))
+        .map(|name| format!("disconnected: {}", clean(name)))
+        .collect();
+    for name in forgotten {
+        let kept = kept
+            .iter()
+            .find(|entry| text(entry, "host") == name)
+            .map(|entry| text(entry, "reason"));
+        lines.push(forgot_line(
+            name,
+            removed.contains(&name),
+            kept.as_deref(),
+            cx,
+        ));
+    }
+    lines
+}
+
+/// The last `remote.state` event of a forgotten box: `stopped` with
+/// `forgotten`, `removed_synced` and the `kept_synced` reason, as words.
+pub(super) fn forgotten_event(data: &Value, cx: &Ctx<'_>) -> String {
+    let kept = data.get("kept_synced").and_then(Value::as_str);
+    forgot_line(
+        &text(data, "host"),
+        data["removed_synced"] == true,
+        kept,
+        cx,
+    )
+}
+
+/// What forgetting box `name` did: whether its synced folders were
+/// removed, why they stay (`kept`, a `kept_synced` reason), that it needs a
+/// new pairing code, and what typing its name now does.
+fn forgot_line(name: &str, removed: bool, kept: Option<&str>, cx: &Ctx<'_>) -> String {
+    let tick = if cx.agent() { "`" } else { "" };
+    let shown = clean(name);
+    let mut line = if removed {
+        format!("forgot {shown} and deleted the folders synced from it.")
+    } else {
+        format!("forgot {shown}.")
+    };
+    line.push_str(" To use it again, get a new pairing code from the box.");
+    // No folder path: a name Windows reserves, such as `con`, lies on disk
+    // under another spelling.
+    match kept {
+        Some("name_held") => line
+            .push_str(" The folders synced from it stay, because another box has the same name."),
+        Some("removal_failed") => line.push_str(&format!(
+            " Deleting the folders synced from it failed. {tick}devlanes daemon logs{tick} says \
+             why."
+        )),
+        Some(_) => line.push_str(" The folders synced from it stay."),
+        None => {}
+    }
+    line.push_str(&format!(
+        " {tick}devlanes remote connect {}{tick} would now take {shown} as an SSH host or a \
+         remote.boxes entry.",
+        crate::shell_quote(name)
+    ));
+    line
+}
+
 /// `remote use`: where the lane's hostnames come from now, and the lane that
 /// no longer serves them.
 pub(super) fn remote_use(data: &Value, cx: &Ctx<'_>) -> Vec<String> {
@@ -2387,12 +2468,93 @@ pub(super) fn remote_use(data: &Value, cx: &Ctx<'_>) -> Vec<String> {
     lines
 }
 
-/// `daemon pair`: the code and what to run on the client. Plain output is the
-/// code alone, for scripts; agents get one line saying what to ask the user.
+/// `remote connect`: after pairing with a pairing code, the name the box is
+/// kept under, then the link's state.
+pub(super) fn connect(data: &Value, cx: &Ctx<'_>) -> Vec<String> {
+    let Some(paired) = data.get("paired") else {
+        return tree(data);
+    };
+    let mut lines = paired_lines(paired, cx);
+    let mut state = data.clone();
+    if let Some(fields) = state.as_object_mut() {
+        fields.remove("paired");
+    }
+    lines.extend(tree(&state));
+    lines
+}
+
+/// The name a box paired peer to peer is kept under (`paired: {name, kept,
+/// name_ignored, held_by_pairing}`), the earlier pairing that holds the name
+/// it would have had, and the command that connects it again. The box chose
+/// the name, which may equal an SSH alias of the user's, so it gets lines
+/// of its own.
+pub(super) fn paired_lines(paired: &Value, cx: &Ctx<'_>) -> Vec<String> {
+    let name = text(paired, "name");
+    let kept = paired.get("kept").and_then(Value::as_bool) == Some(true);
+    let ignored = paired.get("name_ignored").and_then(Value::as_bool) == Some(true);
+    let again = format!("devlanes remote connect {}", crate::shell_quote(&name));
+    let tick = if cx.agent() { "`" } else { "" };
+    // The name this box would have had, held by another box paired peer to
+    // peer. Often it is this box under an earlier key.
+    let held = paired
+        .get("held_by_pairing")
+        .and_then(Value::as_str)
+        .filter(|held| !held.is_empty())
+        .map(|held| {
+            // The name this pairing asked for is the stored one without the
+            // daemon's `-2` to `-9`; the holder keeps its own spelling.
+            let wanted = name
+                .rsplit_once('-')
+                .filter(|(_, n)| matches!(n.as_bytes(), [b'2'..=b'9']))
+                .map_or(held, |(base, _)| base);
+            // A re-pair of the same key keeps its name, so forgetting the
+            // holder alone leaves this box under the suffix.
+            format!(
+                "{shown} is kept by an earlier pairing; if that was this box before its key \
+                 changed, forget it with {tick}devlanes remote disconnect {quoted} --forget{tick}. \
+                 This box stays {name}; to have it as {wanted}, forget {name} too and pair again \
+                 with a new pairing code.",
+                shown = clean(held),
+                quoted = crate::shell_quote(held),
+                wanted = clean(wanted),
+            )
+        });
+    if cx.agent() {
+        let mut lines = vec![format!(
+            "paired box={name} kept={kept}{}: `{again}` connects to it again without a pairing code",
+            if ignored { " name_ignored=true" } else { "" }
+        )];
+        lines.extend(held);
+        return lines;
+    }
+    let mut lines = vec![
+        match (kept, ignored) {
+            (true, true) => format!(
+                "this machine was already paired with the box and keeps its name {name}; --name \
+                 was ignored"
+            ),
+            (true, false) => {
+                format!("this machine was already paired with the box and keeps its name {name}")
+            }
+            (false, _) => format!("paired; this machine keeps the box as {name}"),
+        },
+        format!("to connect to it again: {again}"),
+    ];
+    if let Some(held) = held {
+        lines.insert(1, held);
+    }
+    lines
+}
+
+/// `daemon pair`: one code and what to run on the other machine. Plain
+/// output is the code alone, for scripts. Agents get one line saying what
+/// to do with it. The pairing code stands on a line of its own, so it
+/// copies whole.
 pub(super) fn daemon_pair(data: &Value, cx: &Ctx<'_>) -> Vec<String> {
-    let code = text(data, "code");
+    let code = data.get("code").and_then(Value::as_str).map(clean);
+    let p2p_code = data.get("p2p_code").and_then(Value::as_str).map(clean);
     if cx.mode == crate::OutputMode::Plain {
-        return vec![code];
+        return vec![p2p_code.or(code).unwrap_or_default()];
     }
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -2403,37 +2565,86 @@ pub(super) fn daemon_pair(data: &Value, cx: &Ctx<'_>) -> Vec<String> {
         .get("expires_at_ms")
         .and_then(Value::as_u64)
         .map(|expires| expires.saturating_sub(now).div_ceil(60_000).max(1));
-    // `devlanes` adds this from the user config: the tunnel reads it.
+    // `devlanes` adds these: the tunnel reads the user config, and the
+    // login start is this user's.
     let unpaired = data.get("require_pairing").and_then(Value::as_bool) == Some(false);
-    let connect = format!("devlanes remote connect <box> --code {code}");
-    if cx.agent() {
-        let mut line = format!(
-            "pairing code {code}{} single_use: ask the user to run `{connect}` on their machine. \
-             <box> is this machine's SSH host or remote.boxes name.",
-            valid
-                .map(|valid| format!(" valid_for={valid}m"))
-                .unwrap_or_default()
-        );
-        if unpaired {
-            line.push_str(" remote.require_pairing is false here, so --code is optional.");
+    let not_at_login =
+        p2p_code.is_some() && data.get("starts_at_login").and_then(Value::as_bool) == Some(false);
+    let valid_for = valid
+        .map(|valid| format!(" valid_for={valid}m"))
+        .unwrap_or_default();
+    let minutes = valid.map(|valid| plural(usize::try_from(valid).unwrap_or(usize::MAX), "minute"));
+    let mut lines = Vec::new();
+    match (&p2p_code, &code) {
+        (Some(p2p_code), _) if cx.agent() => {
+            let mut line = format!(
+                "pairing code={p2p_code}{valid_for} single_use: `devlanes remote connect \
+                 <pairing-code>` on the user's other machine pairs it with this one. If the user \
+                 asked you to connect that machine, run it there yourself. Otherwise give the \
+                 user the pairing code whole, on a line of its own. Never post it where others \
+                 could use it first. For a machine that reaches this one over SSH or through a \
+                 command, run `devlanes daemon pair --short` instead."
+            );
+            if not_at_login {
+                line.push_str(
+                    " This daemon does not start at login, and a machine paired peer to peer \
+                     reaches it only while it runs. Run `devlanes daemon install` here if the \
+                     user agrees.",
+                );
+            }
+            lines.push(line);
         }
-        return vec![line];
-    }
-    let mut lines = vec![
-        format!("pairing code: {code}"),
-        match valid {
-            Some(valid) => format!(
-                "it works once and expires in {}",
-                plural(usize::try_from(valid).unwrap_or(usize::MAX), "minute")
-            ),
-            None => "it works once".into(),
-        },
-        format!("on your other machine, run: {connect}"),
-    ];
-    if unpaired {
-        lines.push(
-            cx.warning("remote.require_pairing is false here, so clients connect without a code"),
-        );
+        (Some(p2p_code), _) => {
+            lines.extend([
+                match &minutes {
+                    Some(minutes) => format!("pairing code, valid once for {minutes}:"),
+                    None => "pairing code, valid once:".into(),
+                },
+                String::new(),
+                p2p_code.clone(),
+                String::new(),
+                "on your other machine, run: devlanes remote connect <pairing-code>".into(),
+                "for a machine that reaches this one over SSH or through a command: devlanes \
+                 daemon pair --short"
+                    .into(),
+            ]);
+            if not_at_login {
+                lines.push(cx.warning(
+                    "this daemon does not start at login, and a machine paired peer to peer \
+                     reaches it only while it runs; run devlanes daemon install to start it at \
+                     login",
+                ));
+            }
+        }
+        (None, Some(code)) => {
+            let connect = format!("devlanes remote connect <box> --code {code}");
+            if cx.agent() {
+                let mut line = format!(
+                    "short pairing code {code}{valid_for} single_use: ask the user to run \
+                     `{connect}` on their machine. <box> is this machine's SSH host or \
+                     remote.boxes name."
+                );
+                if unpaired {
+                    line.push_str(" remote.require_pairing is false here, so --code is optional.");
+                }
+                lines.push(line);
+            } else {
+                lines.extend([
+                    format!("short pairing code: {code}"),
+                    match &minutes {
+                        Some(minutes) => format!("it works once and expires in {minutes}"),
+                        None => "it works once".into(),
+                    },
+                    format!("on your other machine, run: {connect}"),
+                ]);
+                if unpaired {
+                    lines.push(cx.warning(
+                        "remote.require_pairing is false here, so clients connect without a code",
+                    ));
+                }
+            }
+        }
+        (None, None) => {}
     }
     lines
 }
@@ -2497,10 +2708,18 @@ pub(super) fn daemon_clients(data: &Value, cx: &Ctx<'_>) -> Vec<String> {
                 .iter()
                 .find_map(|connection| connection.get("version").and_then(Value::as_str))
                 .map(super::clean);
+            // Only clients paired peer to peer have these.
+            let key = text(item, "key");
+            let p2p = text(item, "transport") == "p2p";
             if cx.agent() {
                 return vec![format!(
-                    "client {} id={id} paired={paired} connections={}{} {seen}{}",
+                    "client {} id={id} paired={paired}{} connections={}{} {seen}{}",
                     text(item, "name"),
+                    if p2p {
+                        format!(" transport=p2p key={key}")
+                    } else {
+                        String::new()
+                    },
                     connections.len(),
                     version
                         .map(|version| format!(" version={version}"))
@@ -2516,11 +2735,16 @@ pub(super) fn daemon_clients(data: &Value, cx: &Ctx<'_>) -> Vec<String> {
                 .map(|version| format!("devlanes {version}"))
                 .unwrap_or_default();
             let pairings = item.get("pairings").and_then(Value::as_u64).unwrap_or(0);
-            let state = match (paired, pairings) {
+            // `pairings` counts short codes and peer-to-peer keys alike. One
+            // machine paired peer to peer twice has two.
+            let mut state = match (paired, pairings) {
                 (false, _) => "not paired".to_owned(),
                 (true, 0 | 1) => "paired".to_owned(),
                 (true, pairings) => format!("{pairings} pairings"),
             };
+            if p2p {
+                state.push_str(&format!(", peer to peer, key {key}"));
+            }
             vec![
                 text(item, "name"),
                 short_id(&id),
