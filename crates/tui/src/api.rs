@@ -591,8 +591,9 @@ pub trait DaemonApi: Send + Sync {
     async fn host_list(&self) -> Result<Value, ApiError> {
         Ok(json!({"items": []}))
     }
-    /// `connect` for `host`, attached: the daemon relays the link's prompts
-    /// to this connection until it is dropped.
+    /// `connect` for `host` with `once`, attached: the daemon relays the
+    /// link's prompts to this connection until it is dropped. A link this
+    /// request opens makes one attempt and ends `failed` if it fails.
     async fn connect(&self, _host: String) -> Result<ConnectSession, ApiError> {
         Err(ApiError::Rpc(RpcError::new(
             "unknown_method",
@@ -600,9 +601,38 @@ pub trait DaemonApi: Send + Sync {
             2,
         )))
     }
+    /// `connect` with `{p2p_code, name, once}`, attached: pairs with the box
+    /// the pairing code names, under `name` or its own name, then follows
+    /// its link as [`DaemonApi::connect`] does. The first `remote.state`
+    /// event names the box in `host` and `paired`.
+    async fn pair_p2p(
+        &self,
+        _p2p_code: crate::connect::P2pCodeText,
+        _name: Option<String>,
+    ) -> Result<ConnectSession, ApiError> {
+        Err(ApiError::Rpc(RpcError::new(
+            "unknown_method",
+            json!({"method": "connect"}),
+            2,
+        )))
+    }
     /// `disconnect` for `host`: unmirrors it and forgets to connect it again.
-    /// Call it only after the user confirmed.
+    /// A throwaway box is forgotten with the folders synced from it, and the
+    /// answer has `forgotten`, `removed_synced` and `kept_synced: [{host,
+    /// reason}]`, each only when it has an entry. Call it only after the
+    /// user confirmed.
     async fn disconnect(&self, _host: String) -> Result<Value, ApiError> {
+        Err(ApiError::Rpc(RpcError::new(
+            "unknown_method",
+            json!({"method": "disconnect"}),
+            2,
+        )))
+    }
+    /// `disconnect` with `forget` for `host`, a box paired peer to peer: also
+    /// deletes the pairing, so connecting it again needs a new pairing code.
+    /// Answers `{disconnected, forgotten}`; other boxes fail with
+    /// `box_not_p2p`. Call it only after the user confirmed.
+    async fn forget(&self, _host: String) -> Result<Value, ApiError> {
         Err(ApiError::Rpc(RpcError::new(
             "unknown_method",
             json!({"method": "disconnect"}),
@@ -622,9 +652,22 @@ pub trait DaemonApi: Send + Sync {
             2,
         )))
     }
-    /// `remote.pair`: a one-time code for another machine, with `valid_ms`,
-    /// how long it is valid from the reply.
+    /// `remote.pair` with `p2p_code`: a one-time pairing code for another
+    /// machine, answered as `{p2p_code, expires_at_ms, valid_ms}`. Asking
+    /// for one starts this machine's peer-to-peer networking, so only a
+    /// person's request calls it.
     async fn pair(&self) -> Result<Value, ApiError> {
+        Err(ApiError::Rpc(RpcError::new(
+            "unknown_method",
+            json!({"method": "remote.pair"}),
+            2,
+        )))
+    }
+    /// `remote.pair` without params: a one-time short pairing code, for a
+    /// machine that reaches this one over SSH or through a command,
+    /// answered as `{code, expires_at_ms, valid_ms}`. Fails with
+    /// `pairing_paused` after wrong short codes.
+    async fn mint_short_code(&self) -> Result<Value, ApiError> {
         Err(ApiError::Rpc(RpcError::new(
             "unknown_method",
             json!({"method": "remote.pair"}),
@@ -963,6 +1006,52 @@ impl ClientApi {
     /// Reconnects without spawning: a daemon stopped on purpose stays stopped.
     async fn fresh(&self) -> Result<Client, ApiError> {
         Ok(Client::connect(&self.paths).await?)
+    }
+
+    /// `connect` with `params` on its own connection, pumping its events;
+    /// prompt answers go back on that connection, whose stream ids they name.
+    async fn attach_connect(&self, params: Value) -> Result<ConnectSession, ApiError> {
+        let mut client = self.fresh().await?;
+        let id = client
+            .begin_request(Method::Connect, params, self.context(None, false))
+            .await?;
+        let (events_tx, events) = mpsc::channel(EVENT_QUEUE);
+        let (answers, mut answers_rx) = mpsc::channel::<(u64, Bytes)>(INPUT_QUEUE);
+        tokio::spawn(async move {
+            let done = loop {
+                // Both receives are cancel-safe, so losing the race drops nothing.
+                tokio::select! {
+                    answer = answers_rx.recv() => match answer {
+                        Some((stream_id, data)) => {
+                            if let Err(error) = client.send_bytes(stream_id, data).await {
+                                break Err(ApiError::from(error));
+                            }
+                        }
+                        // The TUI detached; dropping the connection is the detach.
+                        None => return,
+                    },
+                    frame = client.next_frame() => match frame {
+                        Ok(Frame::Control(Control::Event(event))) => {
+                            if events_tx.send(ConnectEvent::Event(event)).await.is_err() {
+                                return;
+                            }
+                        }
+                        Ok(Frame::Control(Control::Response(response))) if response.id == id => {
+                            break match response.result {
+                                Outcome::Ok { data } => Ok(data),
+                                Outcome::Error { error } => Err(ApiError::Rpc(error)),
+                            };
+                        }
+                        Ok(_) => {}
+                        Err(error) => break Err(ApiError::from(error)),
+                    },
+                }
+            };
+            if events_tx.send(ConnectEvent::Done(done)).await.is_err() {
+                // The TUI detached first; there is nobody left to tell.
+            }
+        });
+        Ok(ConnectSession { events, answers })
     }
 
     /// Sends a request on the shared connection, dropping it after transport errors.
@@ -1410,51 +1499,19 @@ impl DaemonApi for ClientApi {
     /// Calls `connect` on its own connection and pumps its events; prompt
     /// answers go back on that connection, whose stream ids they name.
     async fn connect(&self, host: String) -> Result<ConnectSession, ApiError> {
-        let mut client = self.fresh().await?;
-        let id = client
-            .begin_request(
-                Method::Connect,
-                json!({"host": host}),
-                self.context(None, false),
-            )
-            .await?;
-        let (events_tx, events) = mpsc::channel(EVENT_QUEUE);
-        let (answers, mut answers_rx) = mpsc::channel::<(u64, Bytes)>(INPUT_QUEUE);
-        tokio::spawn(async move {
-            let done = loop {
-                // Both receives are cancel-safe, so losing the race drops nothing.
-                tokio::select! {
-                    answer = answers_rx.recv() => match answer {
-                        Some((stream_id, data)) => {
-                            if let Err(error) = client.send_bytes(stream_id, data).await {
-                                break Err(ApiError::from(error));
-                            }
-                        }
-                        // The TUI detached; dropping the connection is the detach.
-                        None => return,
-                    },
-                    frame = client.next_frame() => match frame {
-                        Ok(Frame::Control(Control::Event(event))) => {
-                            if events_tx.send(ConnectEvent::Event(event)).await.is_err() {
-                                return;
-                            }
-                        }
-                        Ok(Frame::Control(Control::Response(response))) if response.id == id => {
-                            break match response.result {
-                                Outcome::Ok { data } => Ok(data),
-                                Outcome::Error { error } => Err(ApiError::Rpc(error)),
-                            };
-                        }
-                        Ok(_) => {}
-                        Err(error) => break Err(ApiError::from(error)),
-                    },
-                }
-            };
-            if events_tx.send(ConnectEvent::Done(done)).await.is_err() {
-                // The TUI detached first; there is nobody left to tell.
-            }
-        });
-        Ok(ConnectSession { events, answers })
+        self.attach_connect(json!({"host": host, "once": true}))
+            .await
+    }
+
+    /// Calls `connect` with the pairing code on its own connection, as
+    /// [`ClientApi::connect`] does with a host.
+    async fn pair_p2p(
+        &self,
+        p2p_code: crate::connect::P2pCodeText,
+        name: Option<String>,
+    ) -> Result<ConnectSession, ApiError> {
+        self.attach_connect(json!({"p2p_code": p2p_code.expose(), "name": name, "once": true}))
+            .await
     }
 
     /// Calls `disconnect` on its own connection; it waits for the box's
@@ -1463,6 +1520,17 @@ impl DaemonApi for ClientApi {
         self.oneshot(
             Method::Disconnect,
             json!({"host": host}),
+            self.context(None, false),
+        )
+        .await
+    }
+
+    /// Calls `disconnect` with `forget` on its own connection, as
+    /// [`ClientApi::disconnect`] does.
+    async fn forget(&self, host: String) -> Result<Value, ApiError> {
+        self.oneshot(
+            Method::Disconnect,
+            json!({"host": host, "forget": true}),
             self.context(None, false),
         )
         .await
@@ -1479,9 +1547,22 @@ impl DaemonApi for ClientApi {
         .await
     }
 
-    /// Calls `remote.pair` on the shared connection.
+    /// Calls `remote.pair` with `p2p_code` on its own connection: the daemon
+    /// may wait seconds for the pairing code, which the polls on the shared
+    /// connection should not wait behind.
     async fn pair(&self) -> Result<Value, ApiError> {
-        self.shared_request(Method::RemotePair, json!({}), self.context(None, false))
+        self.oneshot(
+            Method::RemotePair,
+            json!({"p2p_code": true}),
+            self.context(None, false),
+        )
+        .await
+    }
+
+    /// Calls `remote.pair` without params on its own connection, as
+    /// [`ClientApi::pair`] does.
+    async fn mint_short_code(&self) -> Result<Value, ApiError> {
+        self.oneshot(Method::RemotePair, json!({}), self.context(None, false))
             .await
     }
 

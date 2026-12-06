@@ -337,7 +337,7 @@ async fn the_boxes_view_says_what_connecting_does_without_boxes() -> TestResult 
     let text = screen_text(&draw(&app)?);
     assert!(text.contains("no boxes yet"), "{text}");
     assert!(
-        text.contains("n   connect to a box by its SSH name or a command"),
+        text.contains("n   connect to a box with a pairing code, its SSH name or a command"),
         "{text}"
     );
     assert!(

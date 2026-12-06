@@ -2148,7 +2148,8 @@ pub fn is_p2p_code(host: &str) -> bool {
 /// and not a whole pairing code. Sent as a host, it would reach `ssh` and
 /// `remote ls` with the box's key in it. Names that start like one, such as
 /// SSH aliases like `dlp1productionbox`, are far shorter and stay names.
-fn is_cut_p2p_code(host: &str) -> bool {
+/// The TUI's connect form refuses the same text.
+pub fn is_cut_p2p_code(host: &str) -> bool {
     let prefix = devlanes_proto::remote::P2P_CODE_PREFIX;
     host.len() >= prefix.len() + 40
         && !is_p2p_code(host)

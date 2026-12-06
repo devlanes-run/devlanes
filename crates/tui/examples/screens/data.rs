@@ -439,10 +439,11 @@ pub fn idle_lanes() -> Vec<LaneSummary> {
     lanes
 }
 
-/// `host.list` with three boxes: `hetzner` connected with two `acme` lanes
+/// `host.list` with four boxes: `hetzner` connected with two `acme` lanes
 /// (lane 0 skipped, since this machine serves its hostnames), `devbox`
-/// reconnecting through a command with a `shop` lane, and `gpu` waiting for
-/// a sign-in. Ports sit in the box's range, clear of this machine's blocks.
+/// reconnecting through a command with a `shop` lane, `gpu` waiting for a
+/// sign-in, and `studio`, paired peer to peer, failed after a day away. Ports
+/// sit in the box's range, clear of this machine's blocks.
 pub fn boxes() -> Value {
     let key = |project: &str, lane: u32| json!({"project": project, "lane": lane.to_string()});
     let unit = |project: &str,
@@ -578,7 +579,99 @@ pub fn boxes() -> Value {
             "registry": {"lanes": [], "units": []},
             "suffixes": ["localhost"],
         },
+        {
+            "host": "studio", "state": "failed", "transport": "p2p",
+            "error": "box studio has not been reachable for 24 hours, so devlanes stopped trying. Run `devlanes remote connect studio` once it is back.",
+            "last_connected_ms": NOW_MS - 90_000_000,
+            "daemon_version": format!("devlanes {VERSION}"),
+            "ports": [], "routes": [], "skipped_lanes": [], "skipped_hosts": [], "syncs": [], "warnings": [],
+            "registry": {"lanes": [], "units": []},
+            "suffixes": ["localhost"],
+        },
     ], "truncated": false, "next_cursor": null})
+}
+
+/// A pairing code's shape for the screens, which no daemon would parse:
+/// `dlp1` and base32 with `example` in it, `len` characters in all. Real
+/// pairing codes are 177 to 184 characters with one relay and two
+/// addresses.
+pub fn sample_p2p_code(len: usize) -> String {
+    let body: String = "q7xkexamplem2vz4h3dexamplew6yr5jtnexamplep"
+        .chars()
+        .cycle()
+        .take(len.saturating_sub(4))
+        .collect();
+    format!("dlp1{body}")
+}
+
+/// A pairing code the connect form takes whole, which is never shown: a
+/// fixed key and secret, the relay and an address on documentation
+/// networks.
+pub fn whole_p2p_code() -> String {
+    devlanes_transport::P2pCode {
+        addr: devlanes_transport::PeerAddr {
+            id: devlanes_transport::PeerId([7; 32]),
+            relay: Some("https://relay.example.invalid".into()),
+            direct: vec![std::net::SocketAddr::from(([192, 0, 2, 4], 4242))],
+        },
+        secret: devlanes_transport::P2pCodeSecret([9; 16]),
+        ephemeral: false,
+    }
+    .encode()
+}
+
+/// [`boxes`] with `studio` under the longest name a box paired peer to
+/// peer can have, 63 characters.
+pub fn boxes_long_name() -> Value {
+    let mut list = boxes();
+    for item in list["items"].as_array_mut().into_iter().flatten() {
+        if item["host"] == "studio" {
+            let name = "acme-gpu-builder-eu-west-1-a-very-long-box-name-for-the-screens";
+            let error = item["error"]
+                .as_str()
+                .unwrap_or_default()
+                .replace("studio", name);
+            item["host"] = json!(name);
+            item["error"] = json!(error);
+        }
+    }
+    list
+}
+
+/// [`boxes`] after `studio`, paired peer to peer, revoked this machine: its
+/// link waits for a new pairing code, in the daemon's words.
+pub fn boxes_p2p_pairing() -> Value {
+    let mut list = boxes();
+    let studio = list["items"]
+        .as_array_mut()
+        .and_then(|items| items.iter_mut().find(|item| item["host"] == "studio"));
+    if let Some(studio) = studio {
+        studio["state"] = json!("needs_pairing");
+        studio["error"] = json!(
+            "box studio no longer accepts this machine's pairing. Run `devlanes daemon pair` on the box, then `devlanes remote connect <pairing-code>` here."
+        );
+        studio["fix"] =
+            json!("devlanes daemon pair on studio, then devlanes remote connect <pairing-code>");
+    }
+    list
+}
+
+/// [`boxes`] with `devbox` not connected for two weeks and `studio`
+/// paired as throwaway and not connected.
+pub fn boxes_throwaway() -> Value {
+    let mut list = boxes();
+    for item in list["items"].as_array_mut().into_iter().flatten() {
+        let host = item["host"].as_str().unwrap_or_default().to_owned();
+        if host == "devbox" || host == "studio" {
+            let transport = item["transport"].clone();
+            *item = json!({"host": host, "state": "disconnected", "transport": transport,
+                           "last_connected_ms": NOW_MS - 14 * 86_400_000});
+        }
+        if host == "studio" {
+            item["ephemeral"] = json!(true);
+        }
+    }
+    list
 }
 
 /// [`lanes`] with `shop@0` stopped, so a box lane chosen for it can take
@@ -779,10 +872,10 @@ pub fn boxes_pairing() -> Value {
     if let Some(hetzner) = hetzner {
         hetzner["state"] = json!("needs_pairing");
         hetzner["error"] = json!(
-            "the box no longer accepts this machine's pairing and needs a new code from `devlanes daemon pair` on the box"
+            "the box no longer accepts this machine's pairing and needs a new short code from `devlanes daemon pair --short` on the box"
         );
         hetzner["fix"] = json!(
-            "devlanes daemon pair on hetzner, then devlanes remote connect hetzner --code <code>"
+            "devlanes daemon pair --short on hetzner, then devlanes remote connect hetzner --code <code>"
         );
         hetzner["connected_since_ms"] = Value::Null;
         for route in hetzner["routes"].as_array_mut().into_iter().flatten() {
@@ -802,13 +895,34 @@ pub fn no_clients_off() -> Value {
     json!({"items": [], "now_ms": NOW_MS, "require_pairing": true, "allow_connections": false})
 }
 
-/// `remote.pair`'s code, valid for 10 minutes, as the daemon answers.
+/// `remote.pair`'s answer to a request with `p2p_code` for a pairing code
+/// of `len` characters, valid for 10 minutes.
+fn p2p_code_reply(len: usize) -> Value {
+    let valid = devlanes_proto::remote::PAIRING_CODE_TTL_MS;
+    json!({"p2p_code": sample_p2p_code(len), "expires_at_ms": NOW_MS + valid, "valid_ms": valid})
+}
+
+/// `remote.pair`'s pairing code, valid for 10 minutes, as the daemon
+/// answers.
 pub fn pair_code() -> Value {
+    p2p_code_reply(180)
+}
+
+/// [`pair_code`] with a 250-character pairing code, as a box with more
+/// addresses gives.
+pub fn pair_long_code() -> Value {
+    p2p_code_reply(250)
+}
+
+/// `remote.pair`'s short pairing code, as the daemon answers a request
+/// without params, and as an older daemon answers any.
+pub fn short_code() -> Value {
     let valid = devlanes_proto::remote::PAIRING_CODE_TTL_MS;
     json!({"code": "K7QM-3XWD", "expires_at_ms": NOW_MS + valid, "valid_ms": valid})
 }
 
-/// `remote.pair` while 5 wrong codes keep pairing paused for 4m 12s more.
+/// `remote.pair` while 5 wrong short codes keep them paused for 4m 12s
+/// more.
 pub fn pairing_paused() -> RpcError {
     RpcError::new(
         "pairing_paused",
@@ -836,6 +950,17 @@ pub fn connect_refused(host: &str) -> RpcError {
                "message": "the box does not accept connections. Set remote.allow_connections to true there"}),
         4,
     )
+}
+
+/// [`clients`] with the laptop paired peer to peer, as `remote.clients`
+/// marks such a client.
+pub fn clients_p2p() -> Value {
+    let mut list = clients();
+    if let Some(laptop) = list["items"].get_mut(0) {
+        laptop["transport"] = json!("p2p");
+        laptop["key"] = json!("1a2b3c4d");
+    }
+    list
 }
 
 /// `remote.clients` on this machine as a box, connected clients first as the

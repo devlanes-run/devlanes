@@ -26,8 +26,11 @@ pub struct BoxHost {
     pub error: Option<String>,
     /// While reconnecting: how long the link waits before the next attempt.
     pub retry_in_ms: Option<u64>,
-    /// `ssh` or `command`.
+    /// `ssh`, `command` or `p2p` for a box paired peer to peer.
     pub transport: Option<String>,
+    /// A throwaway box, which `disconnect` forgets with the folders synced
+    /// from it.
+    pub ephemeral: bool,
     pub last_connected_ms: Option<u64>,
     pub connected_since_ms: Option<u64>,
     pub ports: Vec<MirrorPort>,
@@ -376,6 +379,12 @@ impl BoxHost {
     /// Reached over ssh, so `ssh <box>` opens a shell there.
     pub fn over_ssh(&self) -> bool {
         self.transport.as_deref().is_none_or(|t| t == "ssh")
+    }
+
+    /// Paired and reached peer to peer, so pairing it again takes a new
+    /// pairing code rather than a short one.
+    pub fn is_p2p(&self) -> bool {
+        self.transport.as_deref() == Some("p2p")
     }
 
     /// The box's devlanes version from its last handshake.

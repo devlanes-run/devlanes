@@ -1440,23 +1440,30 @@ fn hints(app: &App) -> Vec<Hint> {
                 let enter = match host.state.as_str() {
                     "connected" => "disconnect",
                     "needs_auth" => "sign in",
-                    "needs_pairing" => "type code",
+                    "needs_pairing" if host.is_p2p() => "pair again",
+                    "needs_pairing" => "type short code",
                     "reconnecting" => "retry",
                     "connecting" => "show",
                     _ => "connect",
                 };
                 hints.push(("enter", enter, KeyCode::Enter));
-                if !matches!(
+                // `d` forgets a throwaway box, in any state.
+                if host.ephemeral {
+                    hints.push(("d", "forget", ch('d')));
+                } else if !matches!(
                     host.state.as_str(),
                     "connected" | "disconnected" | "stopped"
                 ) {
                     hints.push(("d", "disconnect", ch('d')));
                 }
+                if host.is_p2p() && !host.ephemeral {
+                    hints.push(("f", "forget", ch('f')));
+                }
             }
             if app.boxes.selected_client().is_some() {
                 hints.push(("x", "revoke", ch('x')));
             }
-            hints.extend([("n", "new box", ch('n')), ("p", "pairing code", ch('p'))]);
+            hints.extend([("n", "new box", ch('n')), ("p", "pair", ch('p'))]);
             let clients = app.boxes.clients.list.as_ref();
             if clients.and_then(|list| list.allow_connections) == Some(false) {
                 hints.push(("o", "options", ch('o')));

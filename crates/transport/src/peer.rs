@@ -293,7 +293,8 @@ pub enum P2pCodeError {
          pair` on the box"
     )]
     Base32,
-    /// Its checksum does not match, as after a typing mistake.
+    /// It is damaged: cut short, or its checksum does not match, as after a
+    /// typing mistake.
     #[error("the pairing code is damaged; copy it again from `devlanes daemon pair` on the box")]
     Checksum,
     /// The checksum matches, but the fields do not fit together.
@@ -314,8 +315,8 @@ const EPHEMERAL: u8 = 1;
 const MAX_P2P_CODE_RELAY: usize = 200;
 /// Most addresses a pairing code holds.
 const MAX_P2P_CODE_ADDRS: usize = 8;
-/// Bytes of the SHA-256 checksum at the end.
-const CHECKSUM_LEN: usize = 4;
+/// Bytes of the SHA-256 checksum at the end, as `devlanes-proto` checks it.
+const CHECKSUM_LEN: usize = devlanes_proto::remote::P2P_CODE_CHECKSUM_LEN;
 /// Bytes of the largest pairing code. It holds flags, id, secret, the
 /// longest relay URL with its length, the most IPv6 addresses with their
 /// count, and the checksum.
@@ -324,6 +325,9 @@ const MAX_P2P_CODE_BYTES: usize =
 /// Characters of the largest pairing code's text, with its prefix.
 /// Unpadded base32 takes 8 characters per 5 bytes, rounded up.
 const MAX_P2P_CODE_TEXT: usize = P2P_CODE_PREFIX.len() + (MAX_P2P_CODE_BYTES * 8).div_ceil(5);
+// `devlanes-proto` refuses longer text before decoding it, from its own
+// copy of this length.
+const _: () = assert!(MAX_P2P_CODE_TEXT == devlanes_proto::remote::P2P_CODE_TEXT_MAX);
 
 impl P2pCode {
     /// Longest relay URL a pairing code holds, in bytes.
@@ -374,28 +378,17 @@ impl P2pCode {
     /// and never reaches the box. Text longer than the largest pairing code
     /// is refused before it is decoded.
     pub fn parse(text: &str) -> Result<Self, P2pCodeError> {
-        let text = text.trim();
-        if text.len() > MAX_P2P_CODE_TEXT {
-            return Err(P2pCodeError::TooLong);
-        }
-        let body = text
-            .get(..P2P_CODE_PREFIX.len())
-            .filter(|prefix| prefix.eq_ignore_ascii_case(P2P_CODE_PREFIX))
-            .and_then(|_| text.get(P2P_CODE_PREFIX.len()..))
-            .ok_or(P2pCodeError::Prefix)?;
-        let bytes = data_encoding::BASE32_NOPAD_NOCASE
-            .decode(body.as_bytes())
-            .map_err(|_| P2pCodeError::Base32)?;
-        let split = bytes
-            .len()
-            .checked_sub(CHECKSUM_LEN)
-            .ok_or(P2pCodeError::Layout)?;
-        let (fields, checksum) = bytes.split_at(split);
-        // Not secret: a checksum against typing mistakes needs no constant time.
-        if Sha256::digest(fields)[..CHECKSUM_LEN] != *checksum {
-            return Err(P2pCodeError::Checksum);
-        }
-        let mut reader = Fields(fields);
+        use devlanes_proto::remote::P2pCodeTextError;
+        // Clients check a pasted pairing code with the same function.
+        let fields =
+            devlanes_proto::remote::p2p_code_fields(text).map_err(|error| match error {
+                P2pCodeTextError::Prefix => P2pCodeError::Prefix,
+                P2pCodeTextError::TooLong => P2pCodeError::TooLong,
+                P2pCodeTextError::Base32 => P2pCodeError::Base32,
+                P2pCodeTextError::Layout => P2pCodeError::Layout,
+                P2pCodeTextError::Checksum => P2pCodeError::Checksum,
+            })?;
+        let mut reader = Fields(&fields);
         let flags = reader.byte()?;
         if flags & !EPHEMERAL != 0 {
             return Err(P2pCodeError::Flags);
@@ -540,6 +533,13 @@ mod tests {
             assert_eq!(P2pCode::parse(&text).as_ref(), Ok(code), "{text}");
             let pasted = format!("  {}\n", text.to_uppercase());
             assert_eq!(P2pCode::parse(&pasted).as_ref(), Ok(code), "{pasted}");
+            // `devlanes-proto` names the box from the same text, for MCP's
+            // question.
+            assert_eq!(
+                devlanes_proto::remote::p2p_code_box(&text),
+                Some(format!("p2p:{}", &code.addr.id.to_string()[..8])),
+                "{text}"
+            );
         }
         // The sizes the CLI's detection of a pairing code and the docs rely on.
         assert_eq!(p2p_codes[1].encode().len(), 136);
@@ -591,6 +591,16 @@ mod tests {
         ];
         for (text, error) in cases {
             assert_eq!(P2pCode::parse(&text), Err(error), "{text}");
+        }
+        // Cut anywhere, a pairing code is damaged, never one with characters
+        // it cannot have: some lengths do not decode to whole bytes, the
+        // others fail the checksum.
+        for len in [50, 70, 75, 82, 83, 100, text.len() - 1] {
+            assert_eq!(
+                P2pCode::parse(&text[..len]),
+                Err(P2pCodeError::Checksum),
+                "cut at {len}"
+            );
         }
     }
 }

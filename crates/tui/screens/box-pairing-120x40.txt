@@ -1,18 +1,18 @@
- devlanes  1 acme   2 billing   3 shop          starting feat/checkout: 4 of 8 ready  Monitor  Daemon  Boxes · 3 issues
+ devlanes  1 acme   2 billing   3 shop          starting feat/checkout: 4 of 8 ready  Monitor  Daemon  Boxes · 4 issues
  lanes  1 @0 main  2 @0 hetzner ○  3 @1 checkout 4/8  4 @2 fix/cache  5 @3  6 @4 hetzner        1-9 or [ ] switch lanes
 ┌ @4 hetzner · 6/7 up ─────────────────────────┐┌ web-app  ready · https://app.acme4.localhost:8443 ─────── on hetzner ┐
-│ ▾ services                                 6 ││ ! hetzner needs a new pairing code, so this is its last known state. │
-│   ● api-gateway                              ││   Run devlanes daemon pair on hetzner. Then press B and enter on     │
-│   ● web-app                                  ││   hetzner.                                                           │
-│   ◉ wrk-email                                ││                                                                      │
-│   ● api-admin                                ││ state     ready on the box                                           │
-│   · web-docs                                 ││ ports     default 24101  in use here by node (pid 9131), but its     │
-│   ● ext-build                                ││                          hostnames still open it                     │
-│                                              ││ hosts     https://app.acme4.localhost:8443 (pairing needed)          │
-│ ▾ tasks                                    1 ││                                                                      │
-│   ■ migrate                            ended ││ Read-only here. On hetzner: ssh hetzner, then devlanes logs          │
-│                                              ││ acme@4:web-app                                                       │
-│ ▾ infra                                      ││                                                                      │
+│ ▾ services                                 6 ││ ! hetzner needs a new short pairing code, so this is its last known  │
+│   ● api-gateway                              ││   state.                                                             │
+│   ● web-app                                  ││   Run devlanes daemon pair --short on hetzner. Then press B and enter│
+│   ◉ wrk-email                                ││   on hetzner.                                                        │
+│   ● api-admin                                ││                                                                      │
+│   · web-docs                                 ││ state     ready on the box                                           │
+│   ● ext-build                                ││ ports     default 24101  in use here by node (pid 9131), but its     │
+│                                              ││                          hostnames still open it                     │
+│ ▾ tasks                                    1 ││ hosts     https://app.acme4.localhost:8443 (pairing needed)          │
+│   ■ migrate                            ended ││                                                                      │
+│                                              ││ Read-only here. On hetzner: ssh hetzner, then devlanes logs          │
+│ ▾ infra                                      ││ acme@4:web-app                                                       │
 │   ▾ containers                          1 up ││                                                                      │
 │     ● postgres                               ││                                                                      │
 │                                              ││                                                                      │
@@ -40,21 +40,21 @@
  o open in browser   z zoom   / filter   B boxes   read-only: manage it on hetzner                ? all keys   q quit
 
 --- styles (row: columns style) ---
-0: 1-2 bold color220, 3 bold color221, 4-5 bold color214, 6 bold color215, 7-8 bold color208, 10-17 bold black on yellow, 20-21 dim, 22-28 yellow, 32-33 dim, 34-37 green, 86 bold, 87-92 dim, 95 bold, 96-100 dim, 103 bold, 104-107 dim, 108-118 yellow
+0: 1-2 bold color220, 3 bold color221, 4-5 bold color214, 6 bold color215, 7-8 bold color208, 10-17 bold black on yellow, 20-21 dim, 22-28 yellow, 32-33 dim, 34-37 green, 86 bold, 87-92 dim, 95 bold, 96-100 dim, 103 bold, 104-107 dim, 108-118 red
 1: 0-6 dim, 8-9 dim, 10-16 red, 19-32 dim, 35-36 dim, 37-51 yellow, 54-67 dim, 70-71 dim, 72-73 yellow, 75-88 bold reversed, 96-98 bold, 99-102 dim, 103-105 bold, 106-119 dim
 2: 0 darkgray, 2-11 bold, 12-20 dim, 22-48 darkgray, 50-56 bold, 57-58 dim, 59-63 green, 64-98 dim, 100-106 darkgray, 108-117 dim, 119 darkgray
 3: 0 darkgray, 2-3 dim, 45 dim, 47-48 darkgray, 50-51 yellow, 119 darkgray
 4: 0 darkgray, 4-5 green, 6-16 blue, 47-48 darkgray, 119 darkgray
 5: 0 darkgray, 1-46 reversed, 47-48 darkgray, 119 darkgray
 6: 0 darkgray, 4-5 green, 6-14 magenta, 47-48 darkgray, 119 darkgray
-7: 0 darkgray, 4-5 green, 6-14 dim blue, 47-48 darkgray, 50-75 dim, 119 darkgray
-8: 0 darkgray, 4-5 dim, 6-13 dim green, 47-48 darkgray, 50-59 dim, 75-113 yellow, 119 darkgray
-9: 0 darkgray, 4-14 green, 47-48 darkgray, 50-59 dim, 75-97 yellow, 119 darkgray
-10: 0 darkgray, 47-48 darkgray, 50-59 dim, 119 darkgray
-11: 0 darkgray, 2-3 dim, 45 dim, 47-48 darkgray, 119 darkgray
-12: 0 darkgray, 4-12 dim, 41-45 dim, 47-48 darkgray, 50-108 dim, 119 darkgray
-13: 0 darkgray, 47-48 darkgray, 50-63 dim, 119 darkgray
-14: 0 darkgray, 2-3 dim, 47-48 darkgray, 119 darkgray
+7: 0 darkgray, 4-5 green, 6-14 dim blue, 47-48 darkgray, 119 darkgray
+8: 0 darkgray, 4-5 dim, 6-13 dim green, 47-48 darkgray, 50-75 dim, 119 darkgray
+9: 0 darkgray, 4-14 green, 47-48 darkgray, 50-59 dim, 75-113 yellow, 119 darkgray
+10: 0 darkgray, 47-48 darkgray, 50-59 dim, 75-97 yellow, 119 darkgray
+11: 0 darkgray, 2-3 dim, 45 dim, 47-48 darkgray, 50-59 dim, 119 darkgray
+12: 0 darkgray, 4-12 dim, 41-45 dim, 47-48 darkgray, 119 darkgray
+13: 0 darkgray, 47-48 darkgray, 50-108 dim, 119 darkgray
+14: 0 darkgray, 2-3 dim, 47-48 darkgray, 50-63 dim, 119 darkgray
 15: 0 darkgray, 4-5 dim, 42-45 dim, 47-48 darkgray, 119 darkgray
 16: 0 darkgray, 6-7 green, 8-15 cyan, 47-48 darkgray, 119 darkgray
 17: 0 darkgray, 47-48 darkgray, 119 darkgray
