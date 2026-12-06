@@ -118,7 +118,8 @@ A wrong page is worse than a missing one, and a short page is easier to keep rig
 - A claim about behaviour comes from the code or from running it, not from another page.
 - A claim about another tool comes from that tool's documentation.
 - `vale` passes on the pages you changed (`vale sync` once, then `vale docs skills`). CI runs it on every Markdown file.
-- A guide nobody has completed carries `publish: false` and is left out of `docs/nav.yaml`, which may only name published pages. Today those are `how-to/projects/tauri.md`, `how-to/services/gui-tools.md`, `how-to/wsl.md` and `how-to/remote/cloud-sandbox.md`.
+- A guide nobody has completed carries `publish: false` and is left out of `docs/nav.yaml`, which may only name published pages. Today those are `how-to/projects/tauri.md`, `how-to/services/gui-tools.md` and `how-to/wsl.md`.
+- `how-to/remote/cloud-sandbox.md` and `how-to/remote/cloud-sandbox-providers.md` are published although nobody has completed them on a provider, because the owner decided so; readers report what is wrong through issues and pull requests. `cloud-sandbox-providers.md` may go past the how-to length and "If" limits. Each provider's section on it opens with `Last checked: YYYY-MM-DD`, the day its links were last read, and the page ends by asking readers to open an issue or a pull request when a step no longer holds. Every other guide follows the rule above.
 
 ## Generated pages
 
