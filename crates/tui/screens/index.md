@@ -66,6 +66,14 @@ the lane selected (its title): facts, services not up, and every lane of the pro
 - 120x40: [txt](lane-overview-120x40.txt) · [png](lane-overview-120x40.png) · [ansi](lane-overview-120x40.ansi)
 - 80x24: [txt](lane-overview-80x24.txt) · [png](lane-overview-80x24.png) · [ansi](lane-overview-80x24.ansi)
 
+## dialog-quit
+
+q while lanes of the project run: close and keep them running, selected, or close and stop them, and whether to remember the choice
+
+- 200x60: [txt](dialog-quit-200x60.txt) · [png](dialog-quit-200x60.png) · [ansi](dialog-quit-200x60.ansi)
+- 120x40: [txt](dialog-quit-120x40.txt) · [png](dialog-quit-120x40.png) · [ansi](dialog-quit-120x40.ansi)
+- 80x24: [txt](dialog-quit-80x24.txt) · [png](dialog-quit-80x24.png) · [ansi](dialog-quit-80x24.ansi)
+
 ## lane-starting
 
 a lane in the middle of its start: phases in the pane, ] to reach it
@@ -356,11 +364,19 @@ the boxes of boxes-mixed from a daemon that sends no path and no ping: the table
 
 ## boxes-this-machine
 
-this machine with three clients connected: peer to peer on the local network, peer to peer on a relay path, over SSH; laptop selected
+this machine with four clients connected: peer to peer on the local network, peer to peer on a relay path, over SSH, and through a command for a machine paired peer to peer before; laptop selected
 
 - 200x60: [txt](boxes-this-machine-200x60.txt) · [png](boxes-this-machine-200x60.png) · [ansi](boxes-this-machine-200x60.ansi)
 - 120x40: [txt](boxes-this-machine-120x40.txt) · [png](boxes-this-machine-120x40.png) · [ansi](boxes-this-machine-120x40.ansi)
 - 80x24: [txt](boxes-this-machine-80x24.txt) · [png](boxes-this-machine-80x24.png) · [ansi](boxes-this-machine-80x24.ansi)
+
+## boxes-this-machine-older
+
+the same four clients from a daemon that does not say how each connects: the view guesses, and takes the machine paired peer to peer before as connected peer to peer
+
+- 200x60: [txt](boxes-this-machine-older-200x60.txt) · [png](boxes-this-machine-older-200x60.png) · [ansi](boxes-this-machine-older-200x60.ansi)
+- 120x40: [txt](boxes-this-machine-older-120x40.txt) · [png](boxes-this-machine-older-120x40.png) · [ansi](boxes-this-machine-older-120x40.ansi)
+- 80x24: [txt](boxes-this-machine-older-80x24.txt) · [png](boxes-this-machine-older-80x24.png) · [ansi](boxes-this-machine-older-80x24.ansi)
 
 ## boxes-port-problem
 

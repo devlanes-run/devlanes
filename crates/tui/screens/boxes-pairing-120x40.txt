@@ -1,15 +1,15 @@
  devlanes  1 acme   2 billing   3 shop          starting feat/checkout: 4 of 8 ready  Monitor  Daemon  Boxes · 4 issues
 ┌ boxes ───────────────────────────────────────────────────────────────────────────────────────────── 0 of 4 connected ┐
 │   box      via      state          now                                                                               │
-│▌! hetzner  ssh      needs pairing  the box no longer accepts this machine's pairing and needs a new short code from… │
+│▌! hetzner  ssh      needs pairing  the box no longer accepts this machine's pairing and needs a new short pairing c… │
 │ ⠋ devbox   command  reconnecting   next try in 8s                                                                    │
 │ ! gpu      ssh      needs sign-in  ssh to gpu failed (255): Permission denied (publickey)                            │
 │ ✕ studio   p2p      failed         box studio has not been reachable for 24 hours, so devlanes stopped trying        │
 │                                                                                                                      │
 │ ── hetzner · ssh · devlanes 0.9.2 ────────────────────────────────────────────────────────────────────────────────── │
 │ state     needs pairing                                                                                              │
-│ error     the box no longer accepts this machine's pairing and needs a new short code from devlanes daemon pair      │
-│           --short on the box                                                                                         │
+│ error     the box no longer accepts this machine's pairing and needs a new short pairing code from devlanes daemon   │
+│           pair --short on the box                                                                                    │
 │ fix       run devlanes daemon pair --short on hetzner, then press enter here                                         │
 │ mirror    1 lane · 4 ports kept · 3 hostnames                                                                        │
 │ skipped   acme@0 also runs on this machine. Press m to stop it and use this one.                                     │
@@ -50,8 +50,8 @@
 7: 0 bold yellow, 119 bold yellow
 8: 0 bold yellow, 2-4 darkgray, 5-11 bold, 12-20 dim, 21-34 yellow, 35-117 darkgray, 119 bold yellow
 9: 0 bold yellow, 2-11 dim, 12-24 yellow, 119 bold yellow
-10: 0 bold yellow, 2-11 dim, 12-112 yellow, 119 bold yellow
-11: 0 bold yellow, 2-11 dim, 12-29 yellow, 119 bold yellow
+10: 0 bold yellow, 2-11 dim, 12-115 yellow, 119 bold yellow
+11: 0 bold yellow, 2-11 dim, 12-34 yellow, 119 bold yellow
 12: 0 bold yellow, 2-11 dim, 12-77 bold, 119 bold yellow
 13: 0 bold yellow, 2-11 dim, 119 bold yellow
 14: 0 bold yellow, 2-11 dim, 12-81 yellow, 119 bold yellow

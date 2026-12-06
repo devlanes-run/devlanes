@@ -13,13 +13,13 @@
 │                                                                              │
 │                                                                              │
 │                                                                              │
-│                                                                              │
 └──────────────────────────────────────────────────────────────────────────────┘
-┌ this machine ──────────────────────────────────────── 3 connected · 3 paired ┐
-│   machine        via  state              path                                │
-│▌● laptop         p2p  connected for 25m  direct · local network · 2 ms       │
-│ ● phone-hotspot  p2p  connected for 25m  relay · finding a direct path       │
-│ ● desktop        ssh  connected for 25m                                      │
+┌ this machine ──────────────────────────────────────── 4 connected · 4 paired ┐
+│   machine        via      state              path                            │
+│▌● laptop         p2p      connected for 25m  direct · local network · 2 ms   │
+│ ● phone-hotspot  p2p      connected for 25m  relay · finding a direct path   │
+│ ● desktop        ssh      connected for 25m                                  │
+│ ● ci-runner      command  connected for 25m                                  │
 └──────────────────────────────────────────────────────────────────────────────┘
  x revoke   n new box   p pair   j k select   esc back    ? all keys   q quit
 
@@ -39,12 +39,12 @@
 12: 0 darkgray, 79 darkgray
 13: 0 darkgray, 79 darkgray
 14: 0 darkgray, 79 darkgray
-15: 0 darkgray, 79 darkgray
-16: 0-79 darkgray
-17: 0 bold yellow, 1-14 bold, 15-54 bold yellow, 55 bold, 56-66 bold green, 67-77 bold dim, 78 bold, 79 bold yellow
-18: 0 bold yellow, 4-46 dim, 79 bold yellow
-19: 0 bold yellow, 1 bold reversed, 2-3 reversed, 4-18 bold reversed, 19-78 reversed, 79 bold yellow
-20: 0 bold yellow, 2-3 green, 4-18 bold, 19-23 dim, 79 bold yellow
-21: 0 bold yellow, 2-3 green, 4-18 bold, 19-23 dim, 79 bold yellow
+15: 0-79 darkgray
+16: 0 bold yellow, 1-14 bold, 15-54 bold yellow, 55 bold, 56-66 bold green, 67-77 bold dim, 78 bold, 79 bold yellow
+17: 0 bold yellow, 4-50 dim, 79 bold yellow
+18: 0 bold yellow, 1 bold reversed, 2-3 reversed, 4-18 bold reversed, 19-78 reversed, 79 bold yellow
+19: 0 bold yellow, 2-3 green, 4-18 bold, 19-27 dim, 79 bold yellow
+20: 0 bold yellow, 2-3 green, 4-18 bold, 19-27 dim, 79 bold yellow
+21: 0 bold yellow, 2-3 green, 4-18 bold, 19-27 dim, 79 bold yellow
 22: 0-79 bold yellow
 23: 1 bold, 2-11 dim, 12 bold, 13-23 dim, 24 bold, 25-32 dim, 33-35 bold, 36-45 dim, 46-48 bold, 49-56 dim, 58 bold, 59-70 dim, 71 bold, 72-79 dim
