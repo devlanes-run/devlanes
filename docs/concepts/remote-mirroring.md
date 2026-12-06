@@ -54,7 +54,7 @@ By default, [`remote.relays`](/docs/reference/config/user/remote/#remote-relays)
 
 To run your own relay, follow the [devlanes relay](https://github.com/devlanes-run/relay) repository. List it in `remote.relays` on the box and on each machine that connects to it.
 
-The two relays devlanes runs depend on donations. After a pairing peer to peer, a machine shows a sponsor notice that asks for a sponsorship and links to the devlanes sponsor page. It shows only while `remote.relays` keeps its default list. Set [`remote.sponsor_notice`](/docs/reference/config/user/remote/#remote-sponsor_notice) to `false` on a machine to turn the notice off there.
+The two relays devlanes runs depend on donations. After a pairing peer to peer, a machine shows a notice that links to the devlanes sponsor page. It shows only while `remote.relays` keeps its default list. Set [`remote.sponsor_notice`](/docs/reference/config/user/remote/#remote-sponsor_notice) to `false` on a machine to turn the notice off there.
 
 ## Related
 

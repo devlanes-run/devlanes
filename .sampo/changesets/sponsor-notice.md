@@ -5,6 +5,6 @@ cargo/devlanes-config: patch
 cargo/devlanes-tui: patch
 ---
 
-Added a notice after a pairing peer to peer that asks for a sponsorship of devlanes and links to its page.
+Added a sponsor notice with a link to the devlanes sponsor page after a pairing peer to peer.
 
 `remote.sponsor_notice: false` turns it off.
