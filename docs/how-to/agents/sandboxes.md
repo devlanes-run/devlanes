@@ -35,3 +35,4 @@ What the agent starts through the daemon runs outside the sandbox, with your acc
 - [Set up a coding agent](set-up.md)
 - [Security](../../concepts/security.md)
 - [The daemon](../../concepts/daemon.md)
+- [Connect to a cloud sandbox](../remote/cloud-sandbox.md)

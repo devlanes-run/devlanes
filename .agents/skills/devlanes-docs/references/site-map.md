@@ -108,6 +108,7 @@ Read in order. One project, myapp, from one service to lanes on a box.
 | `connect.md` (skill) | Connect to a box | Pair and connect peer to peer with a pairing code, the box's name, reconnecting, opening the box's lanes, disconnect and forget, a throwaway box, revoke a machine, turn every machine away, no direct path, one network without a relay. |
 | `connect-over-ssh.md` (skill) | Connect to a box over SSH | A box reached over SSH or through a jump host, or a network with no direct path: the SSH entry, pairing with a short pairing code, reconnects that need a prompt, serving without pairing. |
 | `connect-by-command.md` | Connect to a box through a command | A container, pod, WSL distribution or codespace. |
+| `cloud-sandbox.md` (skill) | Connect to a cloud sandbox | A coding agent's cloud sandbox as a throwaway box: the image, pairing in one line from your machine or with a pairing code the agent gives you, no direct connection, copies of one image. |
 | `tailscale.md` | Connect over Tailscale | A box on a tailnet. |
 | `cloudflare.md` | Connect through Cloudflare | A box behind Cloudflare. |
 | `several-boxes.md` | Work with several boxes | Boxes that run the same project. |
