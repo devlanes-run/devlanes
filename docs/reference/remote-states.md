@@ -23,6 +23,26 @@ A pairing code or a short pairing code from `devlanes daemon pair` works once an
 
 A box with no direct path to this machine stays `reconnecting` with that reason in `error`. devlanes does not keep a connection going through a relay.
 
+## Path and latency
+
+For a connected box, `devlanes remote ls --json` gives `ping_ms`, the round trip of the connection's latest check, taken every 10 seconds. A box paired peer to peer also gives `path`, the way its connection runs now:
+
+| `path.kind` | Meaning |
+|---|---|
+| `direct` | Packets go straight between the two machines. `address` is the box's address, and `rtt_ms` the round trip on it. |
+| `relay` | Packets go through the relay in `relay`, as for a few seconds after a network change, until devlanes connects again on a direct path. |
+
+`scope` says where a direct address is:
+
+| `scope` | The box is |
+|---|---|
+| `same_machine` | on this machine |
+| `local_network` | on your local network |
+| `cgnat` | behind a carrier's NAT, or on a VPN such as Tailscale |
+| `public` | on the public internet |
+
+`devlanes daemon clients --json` on the box gives the same `path` for each connection of a machine paired peer to peer, and shows the address of a direct path. Results from `devlanes mcp` leave the address out.
+
 ## Warnings
 
 | Warning | What to do |

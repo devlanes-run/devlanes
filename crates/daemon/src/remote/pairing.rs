@@ -29,7 +29,7 @@ use devlanes_proto::{
     },
 };
 use devlanes_state::{P2pClient, RemotePairing, Store};
-use devlanes_transport::{BoxError, P2pCode, P2pCodeSecret, PairingClient, PairingReason};
+use devlanes_transport::{BoxError, P2pCode, P2pCodeSecret, PairingClient, PairingReason, PeerId};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -747,7 +747,8 @@ impl Inner {
     /// `remote.clients`: every paired client and every client a tunnel serves
     /// now, connected ones first, then by name, with its connections
     /// (address, since when, the client's devlanes version, and what it
-    /// mirrors: `{ports, bound, skipped_lanes}`) and how many pairings it has,
+    /// mirrors: `{ports, bound, skipped_lanes}`, plus the connection's `path`
+    /// for a client paired peer to peer) and how many pairings it has,
     /// and this daemon's clock
     /// (`now_ms`) for the times.
     pub(crate) async fn clients_method(&self) -> Result<Value, RpcError> {
@@ -778,8 +779,21 @@ impl Inner {
             })
             .collect();
         for (key, client) in live {
-            let connection = json!({
-                "address": client_address(client.ssh.as_deref()),
+            // A session paired peer to peer has no `$SSH_CONNECTION`: its
+            // address is the IP of its direct path.
+            let peer = client
+                .peer_key
+                .as_deref()
+                .and_then(|key| key.parse::<PeerId>().ok());
+            let path = peer
+                .zip(self.integ.peer.as_ref())
+                .and_then(|(peer, endpoint)| endpoint.path_to(&peer));
+            let address = match &path {
+                Some(path) => path.address.map(|address| address.ip().to_string()),
+                None => client_address(client.ssh.as_deref()),
+            };
+            let mut connection = json!({
+                "address": address,
                 "since_ms": client.since_ms,
                 "version": client.version,
                 "mirror": client.mirror.as_ref().map(|report| json!({
@@ -788,6 +802,9 @@ impl Inner {
                     "skipped_lanes": report.skipped_lanes.len(),
                 })),
             });
+            if peer.is_some() {
+                connection["path"] = super::path_json(path.as_ref());
+            }
             let existing = match &key {
                 ClientKey::Id(id) => items.iter_mut().find(|item| item["id"] == id.as_str()),
                 ClientKey::Anonymous(_) => None,

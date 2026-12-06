@@ -66,8 +66,8 @@ use devlanes_proto::{
 };
 use devlanes_sync::{HashCache, RelPath};
 use devlanes_transport::{
-    BoxConnection, BoxInfo, ClientRegistry, Link, LinkState, Session as BoxSession, SessionOptions,
-    Transport, TransportError,
+    AddrScope, BoxConnection, BoxInfo, ClientRegistry, Link, LinkState, PeerId, PeerPath,
+    Session as BoxSession, SessionOptions, Transport, TransportError,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -528,6 +528,8 @@ struct Reach {
     kind: &'static str,
     /// What `remote_hosts.address` records ([`HostConn::address`]).
     address: String,
+    /// [`HostConn::peer`].
+    peer: Option<PeerId>,
     /// How sessions present a token and ask for a code. `None` for a box
     /// paired peer to peer.
     pairing: Option<Arc<dyn devlanes_transport::PairingClient>>,
@@ -576,6 +578,9 @@ pub(crate) struct HostConn {
     /// What `remote_hosts.address` records: the name for SSH and command
     /// boxes, `p2p:` and the key's short form for a box paired peer to peer.
     address: String,
+    /// The key of a box paired peer to peer, whose connection's path `remote
+    /// ls` shows.
+    peer: Option<PeerId>,
     /// For a throwaway box: forgets the box once its link stopped trying
     /// because the box stayed away.
     forget: Option<Forget>,
@@ -1325,6 +1330,22 @@ fn p2p_address(key: &str) -> String {
     format!("p2p:{}", key.get(..8).unwrap_or(key))
 }
 
+/// The `path` of a connection paired peer to peer in `remote ls` and
+/// `remote.clients`: `{kind, address, scope, relay, rtt_ms}`, null without a
+/// selected path.
+fn path_json(path: Option<&PeerPath>) -> Value {
+    let Some(path) = path else {
+        return Value::Null;
+    };
+    json!({
+        "kind": path.kind.code(),
+        "address": path.address.map(|address| address.to_string()),
+        "scope": path.address.map(|address| AddrScope::of(address.ip()).code()),
+        "relay": path.relay,
+        "rtt_ms": path.rtt_ms,
+    })
+}
+
 /// One line for a failure nobody waits for, such as a restore's: its message
 /// and, for a `config_error`, the file and line it is about.
 fn error_text(error: &RpcError) -> String {
@@ -1837,6 +1858,7 @@ impl Inner {
                     transport: Arc::new(attempts),
                     kind: P2P,
                     address: p2p_address(&paired.peer_key),
+                    peer: paired.peer_key.parse().ok(),
                     pairing: None,
                 }
             }
@@ -1874,6 +1896,7 @@ impl Inner {
                     transport,
                     kind: remote.kind,
                     address: host.to_owned(),
+                    peer: None,
                     pairing: Some(pairing),
                     forget: None,
                 }
@@ -1894,6 +1917,7 @@ impl Inner {
             name: host.to_owned(),
             kind: reach.kind,
             address: reach.address,
+            peer: reach.peer,
             forget: reach.forget,
             state: link.state(),
             registry: link.registry().clone(),
@@ -2092,7 +2116,8 @@ impl Inner {
     /// A wanted box the restore could not open is `failed` with its error.
     /// Every box lists its `chosen_lanes`, and `yielded_local_lanes` names this
     /// machine's stopped lanes whose hostnames a chosen box lane serves. A
-    /// throwaway box has `ephemeral: true`.
+    /// throwaway box has `ephemeral: true`. A connected box has `ping_ms`, and
+    /// one paired peer to peer its connection's `path` too.
     pub(crate) async fn host_list(self: &Arc<Self>) -> Result<Value, RpcError> {
         self.load_choices().await;
         let https_port = self.https_port;
@@ -2159,6 +2184,21 @@ impl Inner {
                 .https_port
                 .is_some_and(|port| open_ports.contains(&port));
             let mut status = conn.list_json(&boxes, https_port, &suffixes, box_port_open);
+            // Read here only: the address is for the user, not for
+            // `remote.state` events, logs or errors.
+            if let (Some(session), Some(map)) = (conn.session(), status.as_object_mut()) {
+                map.insert(
+                    "ping_ms".into(),
+                    json!(session.round_trip().map(pairing::millis)),
+                );
+                if conn.kind == P2P {
+                    let path = conn
+                        .peer
+                        .zip(self.integ.peer.as_ref())
+                        .and_then(|(key, endpoint)| endpoint.path_to(&key));
+                    map.insert("path".into(), path_json(path.as_ref()));
+                }
+            }
             if let (Some(stored), Some(map)) = (items.get(&conn.name), status.as_object_mut()) {
                 // The live entry's own `daemon_version` wins over the row's.
                 for key in ["address", "daemon_version", "last_connected_ms"] {
@@ -2215,7 +2255,10 @@ impl Inner {
         let mut result = self.status_method(value, context, session).await?;
         let clients: Vec<RemoteClient> = lock(&self.remote.clients)
             .values()
-            .map(|(_, client)| client.clone())
+            .map(|(_, client)| RemoteClient {
+                peer_key: None,
+                ..client.clone()
+            })
             .collect();
         let hosts: Vec<Value> = self
             .remote
@@ -3151,6 +3194,7 @@ mod tests {
             name: name.into(),
             kind,
             address: name.into(),
+            peer: None,
             forget: None,
             state,
             registry: ClientRegistry::default(),
