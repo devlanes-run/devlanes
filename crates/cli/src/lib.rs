@@ -20,7 +20,7 @@ pub use completion::*;
 pub use output::*;
 pub use progress::*;
 pub use render::{
-    DoctorCheck, DoctorState, StatuslineInput, bytes, doctor_checks_of, endpoint_label,
+    DoctorCheck, DoctorState, StatuslineInput, box_of, bytes, doctor_checks_of, endpoint_label,
     status_hint, statusline, task_timeout, watch_line,
 };
 pub use runtime::*;

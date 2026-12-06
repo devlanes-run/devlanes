@@ -851,7 +851,15 @@ pub enum RemoteCommand {
         forget: bool,
     },
     /// List known boxes and their connection state
-    Ls,
+    ///
+    /// Prints a table with one line per box. Problems that need you follow
+    /// the table, each with the command that fixes it. With a box name, it
+    /// prints that box's mirrored ports, URLs and synced folders.
+    Ls {
+        /// Box to show in detail [default: every box, one line each]
+        #[arg(id = "ls_host", value_name = "BOX")]
+        host: Option<String>,
+    },
     /// List the synced folders of running lanes
     Sync,
     /// Choose which box serves a lane that clashes with others
@@ -1706,7 +1714,9 @@ impl Cli {
                         json!({"host": host})
                     },
                 ),
-                RemoteCommand::Ls => (Method::HostList, json!({})),
+                // The daemon lists every box; the client keeps the one named.
+                RemoteCommand::Ls { host: None } => (Method::HostList, json!({})),
+                RemoteCommand::Ls { host: Some(host) } => (Method::HostList, json!({"host": host})),
                 RemoteCommand::Sync => (Method::SyncStatus, json!({})),
                 RemoteCommand::Use { host, lane, local } => (
                     Method::RemoteUse,
@@ -2121,7 +2131,7 @@ impl Command {
                 ConfigCommand::Set { .. } | ConfigCommand::Unset { .. } => false,
             },
             Self::Remote { command } => match command {
-                RemoteCommand::Ls | RemoteCommand::Sync => true,
+                RemoteCommand::Ls { .. } | RemoteCommand::Sync => true,
                 RemoteCommand::Connect { .. }
                 | RemoteCommand::Disconnect { .. }
                 | RemoteCommand::Use { .. } => false,

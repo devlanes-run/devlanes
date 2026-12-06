@@ -54,7 +54,7 @@ fn kind_of(id: &str) -> Option<CompletionKind> {
         "lane" | "status_lane" | "clean_lane" | "freeze_lane" | "thaw_lane" => CompletionKind::Lane,
         "task" => CompletionKind::Task,
         "project" => CompletionKind::Project,
-        "connect_host" | "disconnect_host" => CompletionKind::Host,
+        "connect_host" | "disconnect_host" | "ls_host" => CompletionKind::Host,
         "profiles" => CompletionKind::Profile,
         "config_key" => CompletionKind::Setting,
         _ => return None,

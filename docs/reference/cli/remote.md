@@ -42,9 +42,13 @@ devlanes remote disconnect [OPTIONS] [BOX]
 
 List known boxes and their connection state.
 
+Prints a table with one line per box. Problems that need you follow the table, each with the command that fixes it. With a box name, it prints that box's mirrored ports, URLs and synced folders.
+
 ```text
-devlanes remote ls [OPTIONS]
+devlanes remote ls [OPTIONS] [BOX]
 ```
+
+- `[BOX]`: Box to show in detail [default: every box, one line each].
 
 ## devlanes remote sync
 

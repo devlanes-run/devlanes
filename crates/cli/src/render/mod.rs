@@ -7,6 +7,7 @@
 
 mod lanes;
 mod other;
+mod remote;
 mod statusline;
 mod words;
 
@@ -16,6 +17,7 @@ use serde_json::Value;
 pub(crate) use lanes::display_url;
 pub use other::{DoctorCheck, DoctorState, doctor_checks_of, watch_line};
 pub(crate) use other::{doctor_failed, hide_env_values};
+pub use remote::box_of;
 pub use statusline::{StatuslineInput, statusline};
 pub(crate) use words::{EXAMPLE_CONFIG, error_message, has_wording, lane_drift, unit_drift};
 pub use words::{status_hint, task_timeout};
@@ -208,7 +210,8 @@ pub(crate) fn result(method: Method, data: &Value, cx: &Ctx<'_>) -> Vec<String> 
         Method::DaemonStatus => other::daemon_status(data),
         Method::DaemonShutdown => other::daemon_shutdown(data),
         Method::DaemonResetState => other::reset_state(data),
-        Method::HostList => other::host_list(data),
+        Method::HostList => remote::host_list(data, cx),
+        Method::SyncStatus => remote::sync_status(data, cx),
         Method::Connect => other::connect(data, cx),
         Method::RemoteUse => other::remote_use(data, cx),
         Method::Disconnect => other::remote_disconnect(data, cx),
@@ -263,7 +266,7 @@ pub(crate) fn event(method: Method, event: &Event, cx: &Ctx<'_>) -> Vec<String> 
             if let Some(fields) = state.data.as_object_mut() {
                 fields.remove("paired");
             }
-            lines.push(other::event_line(&state));
+            lines.push(state_line(method, &state, cx));
             lines
         }
         // The last state of a forgotten box; plain output keeps the fields.
@@ -272,7 +275,18 @@ pub(crate) fn event(method: Method, event: &Event, cx: &Ctx<'_>) -> Vec<String> 
         {
             vec![other::forgotten_event(&event.data, cx)]
         }
+        devlanes_proto::remote::STATE_EVENT => vec![state_line(method, event, cx)],
         _ => vec![other::event_line(event)],
+    }
+}
+
+/// A `remote.state` event: in words for a person attached to `remote connect`,
+/// as fields otherwise, so plain output and `events` keep them.
+fn state_line(method: Method, event: &Event, cx: &Ctx<'_>) -> String {
+    if method == Method::Connect && cx.human() {
+        remote::state_event(event, cx).unwrap_or_else(|| other::event_line(event))
+    } else {
+        other::event_line(event)
     }
 }
 

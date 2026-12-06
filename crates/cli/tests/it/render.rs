@@ -3035,31 +3035,244 @@ fn http_ready_timeouts_name_the_last_answer() {
     ");
 }
 
-/// `remote ls` shows a port's last failed open on one line and nothing for a
-/// port without one; the `open_failed` warning names the port and unit.
-#[test]
-fn failed_opens_are_one_line() {
-    let now = std::time::SystemTime::now()
+/// Milliseconds since the Unix epoch.
+fn now_ms() -> u64 {
+    std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|elapsed| elapsed.as_millis() as u64)
-        .expect("clock");
-    let hosts = json!({"items": [{
-        "host": "hetzner", "state": "connected", "transport": "ssh",
-        "ports": [
-            {"port": 20101, "lane": "acme@0", "unit": "web", "kind": "service",
-             "addresses": ["127.0.0.1"], "conflicts": [], "relay": null,
-             "last_error": {"reason": "not_running", "at_ms": now,
-                            "message": "the unit is not running on the box"}},
-            {"port": 20102, "lane": "acme@0", "unit": "api", "kind": "service",
-             "addresses": ["127.0.0.1"], "conflicts": [], "relay": null, "last_error": null},
-        ],
-    }], "truncated": false, "next_cursor": null});
-    let text = render_text(Method::HostList, &hosts);
+        .expect("clock")
+}
+
+/// A `host.list` item as the daemon sends it: box `host` reached over
+/// `transport`, connected for 14 minutes, mirroring `ports` bound ports and
+/// `hostnames` routes of `acme@0`.
+fn connected_box(host: &str, transport: &str, ports: u16, hostnames: u16) -> Value {
+    let port = |index: u16| {
+        json!({"port": 20100 + index, "lane": "acme@0", "unit": format!("svc{index}"),
+               "kind": "service", "state": "bound", "addresses": ["127.0.0.1"],
+               "conflicts": [], "relay": null, "last_error": null})
+    };
+    let route = |index: u16| {
+        json!({"host": format!("svc{index}.acme.localhost"), "port": 20100 + index,
+               "lane": "acme@0", "unit": format!("svc{index}"),
+               "url": format!("https://svc{index}.acme.localhost"), "state": "ready"})
+    };
+    json!({
+        "host": host, "transport": transport, "state": "connected", "server": "devlanes 0.17.2",
+        "connected_since_ms": now_ms() - 14 * 60_000, "https_port": 443, "lanes": 1,
+        "ports": (0..ports).map(port).collect::<Vec<_>>(),
+        "routes": (0..hostnames).map(route).collect::<Vec<_>>(),
+        "skipped_lanes": [], "skipped_hosts": [], "syncs": [], "warnings": [],
+        "chosen_lanes": [], "daemon_version": "devlanes 0.17.2",
+        "registry": {"lanes": [], "units": []},
+        "box": {"version": "0.17.2", "label": "devlanes 0.17.2", "https_port": 443,
+                "ports_range": "20000-29999"},
+        "proxy": {"https_port": 443, "box_port": null, "open": false},
+        "suffixes": ["localhost"],
+    })
+}
+
+/// `host.list` answering `items`.
+fn hosts(items: Vec<Value>) -> Value {
+    json!({"items": items, "yielded_local_lanes": [], "truncated": false, "next_cursor": null})
+}
+
+/// `connected_box` with ports 5432 and 6379 held by programs here, as the
+/// daemon lists them: the port's state, its conflict and a warning each.
+fn box_with_held_ports() -> Value {
+    let mut item = connected_box("studio", "p2p", 71, 56);
+    for (port, holder) in [
+        (5432, "postgres (pid 4242)"),
+        (6379, "redis-server (pid 77)"),
+    ] {
+        let message = format!("port {port} is not mirrored because {holder} holds it here");
+        item["ports"].as_array_mut().expect("ports").push(json!({
+            "port": port, "lane": "acme@0", "unit": "db", "kind": "service",
+            "state": "in_use", "addresses": [], "relay": null, "last_error": null,
+            "conflicts": [{"address": "127.0.0.1", "pid": 4242, "box": null,
+                           "holder": holder, "message": message}],
+        }));
+        item["warnings"]
+            .as_array_mut()
+            .expect("warnings")
+            .push(json!(message));
+    }
+    item
+}
+
+/// Boxes in every state `remote ls` tells apart: connected peer to peer with
+/// two ports held here, a throwaway box that does not answer, an SSH box
+/// that needs a sign-in and a box reached through a command that failed.
+fn mixed_boxes() -> Value {
+    hosts(vec![
+        json!({"host": "ci-runner", "transport": "command", "state": "failed",
+               "error": "the command exited with 127: devlanes: not found",
+               "address": null, "daemon_version": null, "last_connected_ms": null,
+               "chosen_lanes": []}),
+        json!({"host": "hetzner", "transport": "ssh", "state": "needs_auth",
+               "error": "ssh to hetzner failed (255): Permission denied (publickey).",
+               "fix": "devlanes remote connect hetzner", "ports": [], "routes": [],
+               "skipped_lanes": [], "skipped_hosts": [], "syncs": [], "warnings": [],
+               "chosen_lanes": []}),
+        json!({"host": "preview", "transport": "p2p", "state": "reconnecting",
+               "retry_in_ms": 30_000, "ephemeral": true,
+               "error": "box preview did not answer within 15 seconds",
+               "ports": [], "routes": [], "skipped_lanes": [], "skipped_hosts": [],
+               "syncs": [], "warnings": [], "chosen_lanes": []}),
+        box_with_held_ports(),
+    ])
+}
+
+/// `remote ls` with one box prints one row, as the owner asked for it: the
+/// box, how it is reached, its state with its age and what it mirrors here.
+/// What the TUI and `--json` read (registry, handshake, proxy, suffixes)
+/// stays out.
+#[test]
+fn remote_ls_prints_one_line_per_box() {
+    let data = hosts(vec![connected_box("studio", "p2p", 73, 56)]);
+    assert_eq!(
+        render_text(Method::HostList, &data),
+        "--- human (exit 0)\n\
+         BOX     VIA  STATE              MIRRORS\n\
+         studio  p2p  connected for 14m  1 lane · 73 of 73 ports · 56 hostnames\n\
+         --- plain (exit 0)\n\
+         BOX     VIA  STATE              MIRRORS\n\
+         studio  p2p  connected for 14m  1 lane · 73 of 73 ports · 56 hostnames\n\
+         --- agent (exit 0)\n\
+         box studio transport=p2p state=connected since=14m lanes=1 ports=73/73 hostnames=56 version=0.17.2\n"
+    );
+    let json = runtime(OutputMode::Json)
+        .reporter()
+        .result(&Report::new(Method::HostList, &data))
+        .expect("json")
+        .stdout;
+    assert_eq!(serde_json::from_str::<Value>(&json).expect("json"), data);
+}
+
+/// Under the table come only the problems, one line each, with counts in
+/// place of lists: a link's error with the command that fixes it, and the
+/// ports a program here holds, said once although the daemon also sends a
+/// warning per port.
+#[test]
+fn remote_ls_lists_only_what_needs_attention() {
+    let text = render_text(Method::HostList, &mixed_boxes());
+    let human = text.split("--- plain").next().expect("human");
+    assert_eq!(
+        human,
+        "--- human (exit 1)\n\
+         BOX                  VIA      STATE              MIRRORS\n\
+         ci-runner            command  failed             –\n\
+         hetzner              ssh      needs sign-in      –\n\
+         preview (throwaway)  p2p      reconnecting       –\n\
+         studio               p2p      connected for 14m  1 lane · 71 of 73 ports · 56 hostnames\n\
+         ! ci-runner: the command exited with 127: devlanes: not found.\n\
+         ! hetzner: ssh to hetzner failed (255): Permission denied (publickey). Run devlanes remote connect hetzner.\n\
+         ! preview: box preview did not answer within 15 seconds.\n\
+         ! studio: 2 ports are not mirrored because a program here holds them (5432, 6379)\n"
+    );
     assert!(
-        text.contains("last_error: the unit is not running on the box (not_running, just now)"),
+        text.contains(
+            "box preview transport=p2p throwaway=true state=reconnecting\n\
+             box studio transport=p2p state=connected since=14m lanes=1 ports=71/73 hostnames=56 version=0.17.2\n\
+             warn ci-runner: the command exited with 127: devlanes: not found.\n"
+        ),
         "{text}"
     );
-    assert_eq!(text.matches("last_error").count(), 3, "{text}");
+    assert!(!text.contains("redis-server"), "{text}");
+}
+
+/// A daemon that measures how a connection runs sends `path`, and the table
+/// gets a `PATH` column; a box without one shows `–` there.
+#[test]
+fn remote_ls_shows_the_path_when_the_daemon_sends_it() {
+    let mut direct = connected_box("studio", "p2p", 73, 56);
+    direct["path"] = json!({"kind": "direct", "address": "192.168.1.20:41641",
+                            "scope": "local_network", "relay": null, "rtt_ms": 3});
+    let mut relayed = connected_box("vps", "p2p", 2, 1);
+    relayed["path"] = json!({"kind": "relay", "address": null, "scope": null,
+                             "relay": "relay1.example.invalid", "rtt_ms": null});
+    let ssh = connected_box("hetzner", "ssh", 1, 1);
+    let text = render_text(Method::HostList, &hosts(vec![ssh, direct, relayed]));
+    for line in [
+        "BOX      VIA  PATH                           STATE              MIRRORS",
+        "hetzner  ssh  –                              connected for 14m",
+        "studio   p2p  direct · local network · 3 ms  connected for 14m",
+        "vps      p2p  relay · finding a direct path  connected for 14m",
+        "box studio transport=p2p state=connected since=14m path=direct scope=local_network rtt_ms=3",
+    ] {
+        assert!(text.contains(line), "{line}: {text}");
+    }
+    assert!(!text.contains("192.168.1.20"), "{text}");
+}
+
+/// `remote ls BOX` gets the box's item from the client, which prints its
+/// ports, URLs and syncs as tables and its problems under them. A port's
+/// last failed connection is one line. An unknown name fails.
+#[test]
+fn remote_ls_box_shows_its_ports_urls_and_syncs() {
+    let mut item = box_with_held_ports();
+    let ports = item["ports"].as_array_mut().expect("ports");
+    ports.drain(2..71);
+    ports[0]["last_error"] = json!({"reason": "not_running", "at_ms": now_ms() - 5 * 60_000,
+                                    "message": "the unit is not running on the box"});
+    item["routes"].as_array_mut().expect("routes").truncate(1);
+    item["skipped_lanes"] = json!([
+        {"lane": "acme@1", "hosts": ["web.acme1.localhost"], "box": "fork-b",
+         "reason": "fork-b's acme@1 is in use", "cause": "box_chosen",
+         "winner": "fork-b", "winner_lane": "acme@1", "can_use": true}]);
+    item["syncs"] = json!([
+        {"lane": "acme@0", "unit": "svc0", "index": 0, "from": "/srv/acme/data",
+         "to": "/home/you/.devlanes/sync/studio/acme@0/svc0/data", "state": "watching",
+         "written": 4, "removed": 0, "pruned": 0, "compared": 4, "errors": [],
+         "error": null, "updated_ms": now_ms()}]);
+    item["warnings"]
+        .as_array_mut()
+        .expect("warnings")
+        .push(json!(
+            "the box runs devlanes 0.17.2, which is older than this machine's 0.18.0"
+        ));
+    let data = devlanes_cli::box_of(&hosts(vec![item]), "Studio").expect("found");
+    let text = render_text(Method::HostList, &data);
+    let human = text.split("--- plain").next().expect("human");
+    assert_eq!(
+        human,
+        "--- human (exit 0)\n\
+         BOX     VIA  STATE              MIRRORS\n\
+         studio  p2p  connected for 14m  1 lane · 2 of 4 ports · 1 hostname\n\
+         \n\
+         PORT   LANE    UNIT  STATE\n\
+         20100  acme@0  svc0  mirrored\n\
+         20101  acme@0  svc1  mirrored\n\
+         5432   acme@0  db    a program here holds it\n\
+         6379   acme@0  db    a program here holds it\n\
+         \n\
+         URL                          LANE    UNIT  STATE\n\
+         https://svc0.acme.localhost  acme@0  svc0  ready\n\
+         \n\
+         LANE    UNIT  FROM -> TO                                                          STATE\n\
+         acme@0  svc0  /srv/acme/data -> /home/you/.devlanes/sync/studio/acme@0/svc0/data  up to date\n\
+         ! studio: the box runs devlanes 0.17.2, which is older than this machine's 0.18.0\n\
+         ! studio: acme@1 is not mirrored because fork-b's acme@1 is in use. devlanes remote use studio acme@1 switches.\n\
+         ! studio: a connection to port 20100 failed 5m ago because the unit is not running on the box\n"
+    );
+    assert!(
+        text.contains("\nport 5432 lane=acme@0 unit=db state=in_use\n"),
+        "{text}"
+    );
+    let unknown = devlanes_cli::box_of(&data, "nowhere").expect_err("unknown");
+    let rendered = runtime(OutputMode::Agent).reporter().error(&unknown, None);
+    assert_eq!(
+        (rendered.stderr.as_str(), rendered.exit_code),
+        (
+            "error: this machine knows no box called nowhere\nhint: devlanes remote ls\n",
+            3
+        )
+    );
+}
+
+/// The `open_failed` warning names the port and unit.
+#[test]
+fn failed_opens_are_one_line() {
     let event = Event {
         seq: 1,
         event: "remote.warning".into(),
@@ -3078,58 +3291,10 @@ fn failed_opens_are_one_line() {
     );
 }
 
-/// `remote ls` leaves what the TUI reads (the box's registry, handshake
-/// info, proxy ports and name suffixes) to `--json`; a route shows the URL
-/// that opens it here, and the connection its age.
-#[test]
-fn box_registries_stay_out_of_remote_ls() {
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|elapsed| elapsed.as_millis() as u64)
-        .expect("clock");
-    let hosts = json!({"items": [{
-        "host": "hetzner", "state": "connected", "transport": "ssh", "ports": [],
-        "connected_since_ms": now - 5 * 60_000,
-        "routes": [{"host": "web.acme1.localhost", "port": 20101, "lane": "acme@1",
-                    "unit": "web", "url": "https://web.acme1.localhost", "state": "ready"}],
-        "registry": {"lanes": [{"key": {"project": "acme", "lane": "1"}, "index": 1}],
-                     "units": [{"key": {"lane": {"project": "acme", "lane": "1"},
-                                        "kind": "service", "name": "registered-only"}}]},
-        "box": {"version": "0.0.1", "label": "devlanes 0.0.1", "https_port": 7443,
-                "ports_range": "24000-24999"},
-        "proxy": {"https_port": 443, "box_port": 7443, "open": true},
-        "suffixes": ["localhost", "tld-only-in-json"],
-    }], "truncated": false, "next_cursor": null});
-    let text = render_text(Method::HostList, &hosts);
-    for hidden in [
-        "registry",
-        "registered-only",
-        "7443",
-        "24000-24999",
-        "tld-only-in-json",
-        "connected_since_ms",
-    ] {
-        assert!(!text.contains(hidden), "{hidden}: {text}");
-    }
-    assert!(text.contains("https://web.acme1.localhost"), "{text}");
-    assert!(text.contains("connected_since: 5m ago"), "{text}");
-    assert!(text.contains("version: devlanes 0.0.1"), "{text}");
-}
-
-/// A box waiting for a sign-in shows its state, the error and the command
-/// that resumes it in `remote ls`, and `connect` failing that way says so.
+/// `connect` failing for a box that needs a sign-in names the command that
+/// resumes it.
 #[test]
 fn boxes_that_need_a_sign_in_name_the_command() {
-    let hosts = json!({"items": [{
-        "host": "hetzner", "state": "needs_auth", "transport": "ssh",
-        "error": "ssh to hetzner failed (255): Permission denied (publickey).",
-        "fix": "devlanes remote connect hetzner", "ports": [],
-    }], "truncated": false, "next_cursor": null});
-    let text = render_text(Method::HostList, &hosts);
-    assert!(text.contains("needs_auth"), "{text}");
-    assert!(text.contains("Permission denied (publickey)"), "{text}");
-    assert!(text.contains("devlanes remote connect hetzner"), "{text}");
-
     let error = RpcError::new(
         "remote_needs_auth",
         json!({"host": "hetzner", "message": "Permission denied (publickey).",
@@ -3156,34 +3321,25 @@ fn boxes_that_need_a_sign_in_name_the_command() {
 /// the box takes codes again, and is left out once that passed.
 #[test]
 fn boxes_that_need_pairing_name_both_commands() {
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|elapsed| elapsed.as_millis() as u64)
-        .expect("clock");
     let host = |retry_at: u64| {
-        json!({"items": [{
+        hosts(vec![json!({
             "host": "hetzner", "state": "needs_pairing", "transport": "ssh",
             "error": "the box no longer accepts this machine's pairing and needs a new short code from `devlanes daemon pair --short` on the box",
             "fix": "devlanes daemon pair --short on hetzner, then devlanes remote connect hetzner --code <code>",
             "pairing_retry_at_ms": retry_at, "ports": [],
-        }], "truncated": false, "next_cursor": null})
+        })])
     };
-    let text = render_text(Method::HostList, &host(now + 3 * 60_000 - 5));
-    assert!(text.contains("state: needs_pairing"), "{text}");
-    assert!(text.contains("no longer accepts"), "{text}");
+    let text = render_text(Method::HostList, &host(now_ms() + 3 * 60_000 - 5));
+    assert!(text.contains("hetzner  ssh  needs pairing  –\n"), "{text}");
     assert!(
         text.contains(
-            "fix: devlanes daemon pair --short on hetzner, then devlanes remote connect hetzner --code <code>"
+            "! hetzner: the box no longer accepts this machine's pairing and needs a new short code from `devlanes daemon pair --short` on the box. Run devlanes daemon pair --short on hetzner, then devlanes remote connect hetzner --code <code>.\n\
+             ! hetzner takes pairing codes again in 3 minutes.\n"
         ),
         "{text}"
     );
-    assert!(
-        text.contains("pairing_paused: the box takes codes again in 3 minutes"),
-        "{text}"
-    );
-    assert!(!text.contains("pairing_retry_at_ms"), "{text}");
-    let later = render_text(Method::HostList, &host(now - 1));
-    assert!(!later.contains("pairing_paused"), "{later}");
+    let later = render_text(Method::HostList, &host(now_ms() - 1));
+    assert!(!later.contains("takes pairing codes"), "{later}");
 }
 
 /// `daemon pair` in each mode prints one code. A person gets the pairing
@@ -3729,11 +3885,82 @@ fn p2p_connects_show_the_daemons_text_as_it_is() {
         )
         .expect("event")
         .stdout;
+    assert_eq!(
+        attached,
+        "paired; this machine keeps the box as acme\nto connect to it again: devlanes remote connect acme\nconnecting to acme\n"
+    );
+}
+
+/// `remote sync` lists each synced folder in one row, this machine's first
+/// and then those received from boxes. A sync that stopped says why, and
+/// files that did not sync are counted.
+#[test]
+fn remote_sync_is_one_row_per_folder() {
+    let data = json!({
+        "items": [{"lane": "acme@0", "project": "acme", "unit": "web", "index": 0,
+                   "from": "/src/acme/public", "leaf": "public", "ignore": [], "kind": "local",
+                   "local": {"to": "/tmp/acme-public", "status": {
+                       "source": "/src/acme/public", "state": "watching", "last_sync": null,
+                       "files": 12, "bytes": 4096, "written": 12, "removed": 0, "passes": 1,
+                       "errors": [{"path": "big.bin", "message": "big.bin is larger than the limit",
+                                   "at": {"secs_since_epoch": 0, "nanos_since_epoch": 0}}],
+                       "error_count": 3}}}],
+        "remote": [{"lane": "acme@1", "unit": "api", "index": 0, "from": "/srv/acme/uploads",
+                    "to": "/home/you/.devlanes/sync/studio/acme@1/api/uploads",
+                    "state": "failed", "written": 0, "removed": 0, "pruned": 0, "compared": 0,
+                    "errors": [], "error": "the box stopped the sync", "updated_ms": 0,
+                    "kind": "remote"}],
+        "truncated": false, "next_cursor": null,
+    });
+    let text = render_text(Method::SyncStatus, &data);
+    let human = text.split("--- plain").next().expect("human");
+    assert_eq!(
+        human,
+        "--- human (exit 0)\n\
+         LANE          UNIT  FROM -> TO                                                               STATE\n\
+         acme@0        web   /src/acme/public -> /tmp/acme-public                                     up to date\n\
+         acme@1 (box)  api   /srv/acme/uploads -> /home/you/.devlanes/sync/studio/acme@1/api/uploads  failed\n\
+         ! acme@0:web: 3 files from /src/acme/public did not sync. The last error: big.bin is larger than the limit\n\
+         ! acme@1:api: syncing /srv/acme/uploads failed because the box stopped the sync\n"
+    );
     assert!(
-        attached.starts_with("paired; this machine keeps the box as acme\n")
-            && attached.contains("state=connecting")
-            && !attached.contains("paired="),
-        "{attached}"
+        text.contains("sync acme@1:api from_box=true /srv/acme/uploads -> /home/you/.devlanes/sync/studio/acme@1/api/uploads state=failed\n"),
+        "{text}"
+    );
+    assert_eq!(
+        render_text(Method::SyncStatus, &json!({"items": [], "remote": []})),
+        "--- human (exit 0)\nno synced folders\n--- plain (exit 0)\nno synced folders\n--- agent (exit 0)\nno synced folders\n"
+    );
+}
+
+/// `remote connect` ends with the box's row in one line and its problems,
+/// in place of everything the box mirrors.
+#[test]
+fn remote_connect_ends_with_the_box_in_one_line() {
+    let mut data = box_with_held_ports();
+    data["paired"] = json!({"name": "studio", "kept": false, "name_ignored": false,
+                            "held_by_pairing": null});
+    let render = |mode: OutputMode| {
+        runtime(mode)
+            .reporter()
+            .result(&Report::new(Method::Connect, &data))
+            .expect("render")
+            .stdout
+    };
+    assert_eq!(
+        render(OutputMode::Human),
+        "paired; this machine keeps the box as studio\n\
+         to connect to it again: devlanes remote connect studio\n\
+         connected to studio (p2p): 1 lane · 71 of 73 ports · 56 hostnames\n\
+         ! studio: 2 ports are not mirrored because a program here holds them (5432, 6379)\n"
+    );
+    assert!(
+        render(OutputMode::Agent).contains(
+            "\nbox studio transport=p2p state=connected since=14m lanes=1 ports=71/73 hostnames=56 version=0.17.2\n\
+             warn studio: 2 ports are not mirrored"
+        ),
+        "{}",
+        render(OutputMode::Agent)
     );
 }
 
@@ -4072,10 +4299,9 @@ fn remote_disconnect_says_what_forgetting_did() {
     );
 }
 
-/// `remote ls` gives each skipped lane a note with the lane in use and the
-/// command that switches, marks the lanes chosen for a box, and lists this
-/// machine's lanes a box lane is in use instead of. `--json` keeps every
-/// field.
+/// `remote ls` gives each skipped lane a line with the lane in use and the
+/// command that switches, and names this machine's lanes a box lane is in
+/// use instead of. `--json` keeps every field.
 #[test]
 fn remote_ls_names_the_lane_in_use() {
     let hosts = json!({"items": [
@@ -4099,24 +4325,13 @@ fn remote_ls_names_the_lane_in_use() {
        "truncated": false, "next_cursor": null});
     let text = render_text(Method::HostList, &hosts);
     for expected in [
-        "note: not mirrored because fork-b's acme@0 is in use. devlanes remote use fork-a acme@0 switches.",
-        "note: not mirrored because shop@0 runs on this machine. Stop it with devlanes stop --lane shop@0. Then run devlanes remote use fork-a shop@0.",
-        "note: not mirrored because blog@0's containers run on this machine. Stop them with docker compose -p blog-lane0 stop. Then run devlanes remote use fork-a blog@0.",
-        "chosen: acme@0",
-        "note: fork-b's lane is in use instead. devlanes remote use --local acme@0 switches back.",
+        "! fork-a: acme@0 is not mirrored because fork-b's acme@0 is in use. devlanes remote use fork-a acme@0 switches.",
+        "! fork-a: shop@0 is not mirrored because shop@0 runs on this machine. Stop it with devlanes stop --lane shop@0. Then run devlanes remote use fork-a shop@0.",
+        "! fork-a: blog@0 is not mirrored because blog@0's containers run on this machine. Stop them with docker compose -p blog-lane0 stop. Then run devlanes remote use fork-a blog@0.",
+        "! fork-b's acme@0 is in use instead of this machine's. devlanes remote use --local acme@0 switches back.",
+        "warn fork-a: acme@0 is not mirrored because",
     ] {
         assert!(text.contains(expected), "{expected}: {text}");
-    }
-    for hidden in [
-        "cause:",
-        "can_use",
-        "winner_lane",
-        "chosen_lanes",
-        "yielded",
-        "holds",
-        "compose_project",
-    ] {
-        assert!(!text.contains(hidden), "{hidden}: {text}");
     }
     let json = runtime(OutputMode::Json)
         .reporter()

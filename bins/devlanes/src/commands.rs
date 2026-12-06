@@ -698,6 +698,20 @@ async fn rpc_start(
                                     return Ok(rendered.exit_code);
                                 }
                             }
+                            // `remote ls BOX`: the daemon lists every box.
+                            if method == Method::HostList
+                                && let Some(name) =
+                                    request.params.get("host").and_then(Value::as_str)
+                            {
+                                match devlanes_cli::box_of(&data, name) {
+                                    Ok(item) => data = item,
+                                    Err(error) => {
+                                        let rendered = reporter.error(&error, None);
+                                        emit(&rendered);
+                                        return Ok(rendered.exit_code);
+                                    }
+                                }
+                            }
                             // The counterpart of the not-running answer's `false`.
                             if method == Method::DaemonStatus && data.is_object() {
                                 data["running"] = json!(true);
