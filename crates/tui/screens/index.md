@@ -362,6 +362,14 @@ this machine with three clients connected: peer to peer on the local network, pe
 - 120x40: [txt](boxes-this-machine-120x40.txt) · [png](boxes-this-machine-120x40.png) · [ansi](boxes-this-machine-120x40.ansi)
 - 80x24: [txt](boxes-this-machine-80x24.txt) · [png](boxes-this-machine-80x24.png) · [ansi](boxes-this-machine-80x24.ansi)
 
+## boxes-clients-no-boxes
+
+this machine's three clients and no box: the boxes keep their empty state, the clients take the rest, with laptop's detail under the rows
+
+- 200x60: [txt](boxes-clients-no-boxes-200x60.txt) · [png](boxes-clients-no-boxes-200x60.png) · [ansi](boxes-clients-no-boxes-200x60.ansi)
+- 120x40: [txt](boxes-clients-no-boxes-120x40.txt) · [png](boxes-clients-no-boxes-120x40.png) · [ansi](boxes-clients-no-boxes-120x40.ansi)
+- 80x24: [txt](boxes-clients-no-boxes-80x24.txt) · [png](boxes-clients-no-boxes-80x24.png) · [ansi](boxes-clients-no-boxes-80x24.ansi)
+
 ## boxes-port-problem
 
 hetzner selected with two ports a program here uses: each port and its holder, then the box's proxy port and port range
@@ -508,7 +516,7 @@ pairing another machine (p): the pairing code with its countdown and what to do 
 
 ## dialog-pair-paired
 
-the pairing modal once studio paired with its pairing code: it says so, enter closes
+the pairing modal once studio paired peer to peer with its pairing code: it says so above the sponsor notice; without the notice it closes and the top bar says so
 
 - 200x60: [txt](dialog-pair-paired-200x60.txt) · [png](dialog-pair-paired-200x60.png) · [ansi](dialog-pair-paired-200x60.ansi)
 - 120x40: [txt](dialog-pair-paired-120x40.txt) · [png](dialog-pair-paired-120x40.png) · [ansi](dialog-pair-paired-120x40.ansi)

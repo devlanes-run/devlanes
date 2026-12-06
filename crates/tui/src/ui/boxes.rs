@@ -803,16 +803,28 @@ fn members_table(
 /// it. One selection moves through both.
 pub(super) fn render(app: &App, frame: &mut Frame, area: Rect) {
     let clients = clients_content(app, usize::from(area.width.saturating_sub(2)));
-    // This machine takes what it needs, up to half of the page; the boxes
-    // get the rest.
-    let needs = (clients.note.len()
-        + usize::from(clients.header.is_some())
-        + clients.rows.len().max(clients.empty.len()))
-    .max(1);
-    let bottom = u16::try_from(needs + 2)
-        .unwrap_or(u16::MAX)
-        .min((area.height / 2).max(4))
-        .min(area.height);
+    let bottom = if app.boxes.hosts.is_empty() && !clients.rows.is_empty() {
+        // Without a box, the boxes keep the lines that say so and this
+        // machine's clients get the rest.
+        let empty = empty_lines(&app.theme, usize::from(area.width.saturating_sub(4)).max(1));
+        let top = u16::try_from(empty.len() + 2)
+            .unwrap_or(u16::MAX)
+            .min(area.height.saturating_sub(3))
+            .max(3)
+            .min(area.height);
+        area.height - top
+    } else {
+        // This machine takes what it needs, up to half of the page; the
+        // boxes get the rest.
+        let needs = (clients.note.len()
+            + usize::from(clients.header.is_some())
+            + clients.rows.len().max(clients.empty.len()))
+        .max(1);
+        u16::try_from(needs + 2)
+            .unwrap_or(u16::MAX)
+            .min((area.height / 2).max(4))
+            .min(area.height)
+    };
     let top = Rect::new(area.x, area.y, area.width, area.height - bottom);
     render_hosts(app, frame, top);
     let below = Rect::new(area.x, top.bottom(), area.width, bottom);
@@ -1601,7 +1613,8 @@ fn clients_content(app: &App, width: usize) -> ClientLines {
 }
 
 /// The clients box: its notes, then the client rows from the one that keeps
-/// the selection in view, and where they are for the mouse.
+/// the selection in view, and where they are for the mouse. Without a box,
+/// the selected client's detail follows when it has room.
 fn render_clients(app: &App, frame: &mut Frame, area: Rect, content: ClientLines) {
     let theme = &app.theme;
     app.boxes.clients_box.set(area);
@@ -1629,6 +1642,30 @@ fn render_clients(app: &App, frame: &mut Frame, area: Rect, content: ClientLines
     let room = usize::from(rows.height);
     let count = content.rows.len();
     let selected = app.boxes.clients.selected.min(count.saturating_sub(1));
+    // Without a box, the selected client's detail goes under the rows when
+    // every row shows with a blank line, the rule and a line of it.
+    let detail_at = Rect::new(
+        rows.x,
+        rows.y + u16::try_from(count).unwrap_or(u16::MAX).min(rows.height),
+        rows.width,
+        rows.height
+            .saturating_sub(u16::try_from(count).unwrap_or(u16::MAX)),
+    );
+    let detail = app
+        .boxes
+        .clients
+        .current()
+        .filter(|_| app.boxes.hosts.is_empty() && count > 0 && room > count + 2)
+        .map(|client| {
+            let width = usize::from(rows.width).saturating_sub(2).max(1);
+            (
+                client_divider(app, client, width),
+                client_detail(app, client, width),
+            )
+        });
+    if detail.is_some() {
+        rows.height = detail_at.y - rows.y;
+    }
     // The fewest rows scrolled off the top that still show the selection.
     let first = if count <= room {
         0
@@ -1685,6 +1722,19 @@ fn render_clients(app: &App, frame: &mut Frame, area: Rect, content: ClientLines
     frame.render_widget(Paragraph::new(shown), rows);
     if count > 0 {
         app.boxes.clients_rows.set((rows, first));
+    }
+    if let Some((divider, detail)) = detail {
+        // A blank line and the rule take two lines.
+        let room = usize::from(detail_at.height) - 2;
+        let cut = detail.len() > room;
+        let mut shown: Vec<Line> = detail.into_iter().take(room).collect();
+        // What does not fit is cut, and says so.
+        if cut && let Some(last) = shown.last_mut() {
+            *last = Line::styled("…", theme.quiet());
+        }
+        let mut lines = vec![Line::from(""), indent(divider)];
+        lines.extend(shown.into_iter().map(indent));
+        frame.render_widget(Paragraph::new(lines), detail_at);
     }
 }
 
@@ -1826,20 +1876,7 @@ fn client_cells(app: &App, client: &Client, now: Option<u64>) -> [(String, Style
         (true, 0 | 1) => ("paired".to_owned(), quiet),
         (true, pairings) => (format!("{pairings} pairings"), quiet),
     };
-    let mirror = client
-        .mirror()
-        .map(|mirror| {
-            let ports = if mirror.ports == 1 { "port" } else { "ports" };
-            // Under the `mirror` header, the counts alone.
-            let mut text = format!("{} of {} {ports}", mirror.bound, mirror.ports);
-            match mirror.skipped_lanes {
-                0 => {}
-                1 => text.push_str(" · 1 lane skipped"),
-                n => text.push_str(&format!(" · {n} lanes skipped")),
-            }
-            text
-        })
-        .unwrap_or_default();
+    let mirror = mirror_words(client).unwrap_or_default();
     let seen_style = if client.connected() {
         Style::new()
     } else {
@@ -1868,6 +1905,141 @@ fn client_cells(app: &App, client: &Client, now: Option<u64>) -> [(String, Style
         (pairing, pairing_style),
         (mirror, quiet),
     ]
+}
+
+/// `5 of 6 ports · 1 lane skipped`: what `client` last reported mirroring.
+fn mirror_words(client: &Client) -> Option<String> {
+    let mirror = client.mirror()?;
+    let ports = if mirror.ports == 1 { "port" } else { "ports" };
+    let mut text = format!("{} of {} {ports}", mirror.bound, mirror.ports);
+    match mirror.skipped_lanes {
+        0 => {}
+        1 => text.push_str(" · 1 lane skipped"),
+        n => text.push_str(&format!(" · {n} lanes skipped")),
+    }
+    Some(text)
+}
+
+/// How `connection` of `client` reaches this machine, in a sentence:
+/// `peer to peer`, `over SSH from 203.0.113.24` or `through a command`.
+fn via_words(client: &Client, connection: &crate::clients::Connection) -> String {
+    match (client.via_of(connection), &connection.address) {
+        ("p2p", _) => "peer to peer".to_owned(),
+        ("ssh", Some(address)) => format!("over SSH from {}", clean(address)),
+        ("ssh", None) => "over SSH".to_owned(),
+        _ => "through a command".to_owned(),
+    }
+}
+
+/// `── laptop · p2p · devlanes 1.0.0 ───`: the rule over the selected
+/// client's detail, as [`divider`] draws a box's.
+fn client_divider(app: &App, client: &Client, width: usize) -> Line<'static> {
+    let theme = &app.theme;
+    let name = clean(&client.name);
+    let name = if name.is_empty() {
+        "unnamed".to_owned()
+    } else {
+        name
+    };
+    let mut spans = vec![
+        Span::styled("── ", theme.rule()),
+        Span::styled(name, Style::new().add_modifier(Modifier::BOLD)),
+    ];
+    if let Some(via) = client.via().or(client.transport.as_deref()) {
+        spans.push(Span::styled(format!(" · {}", clean(via)), theme.quiet()));
+    }
+    if let Some(version) = client.version().map(clean) {
+        let style = if version == app.version {
+            theme.quiet()
+        } else {
+            theme.tone(Tone::Attention)
+        };
+        spans.push(Span::styled(" · ", theme.quiet()));
+        spans.push(Span::styled(format!("devlanes {version}"), style));
+    }
+    let rest = width.saturating_sub(super::spans_width(&spans) + 1);
+    if rest > 0 {
+        spans.push(Span::styled(format!(" {}", "─".repeat(rest)), theme.rule()));
+    }
+    fit(spans, width)
+}
+
+/// The selected client's detail in `width` cells, as [`detail_lines`]
+/// gives a box's: its state, how it connects, its path, what it mirrors,
+/// its pairing and its whole id.
+fn client_detail(app: &App, client: &Client, width: usize) -> Vec<Line<'static>> {
+    let theme = &app.theme;
+    let plain = Style::new();
+    let quiet = theme.quiet();
+    let fact = |label: &str, value: &str, style: Style| field(theme, label, value, width, style);
+    let now = app.boxes.clients.now_ms();
+    let elapsed = |ms: u64| now.map(|now| now.saturating_sub(ms));
+    let mut lines = Vec::new();
+    let state = match (client.connected_since(), client.last_seen_ms) {
+        (Some(ms), _) => match elapsed(ms) {
+            Some(elapsed) => format!(
+                "connected for {} (since {})",
+                connected_for(elapsed),
+                when(app, ms)
+            ),
+            None => format!("connected since {}", when(app, ms)),
+        },
+        (None, _) if client.connected() => "connected".to_owned(),
+        (None, Some(ms)) => match elapsed(ms) {
+            Some(elapsed) => format!("last seen {}", ago(elapsed)),
+            None => format!("last seen {}", when(app, ms)),
+        },
+        (None, None) => "not seen yet".to_owned(),
+    };
+    let tone = if client.connected() {
+        Tone::Ok
+    } else {
+        Tone::Quiet
+    };
+    lines.extend(fact("state", &state, theme.tone(tone)));
+    // One line per connection, so a client connected twice shows both.
+    for (index, connection) in client.connections.iter().enumerate() {
+        let label = if index == 0 { "via" } else { "" };
+        let mut text = via_words(client, connection);
+        if client.connections.len() > 1
+            && let Some(elapsed) = connection.since_ms.and_then(elapsed)
+        {
+            text.push_str(&format!(" · for {}", connected_for(elapsed)));
+        }
+        lines.extend(fact(label, &text, plain));
+    }
+    if !client.connected() && client.paired {
+        let how = if client.transport.as_deref() == Some("p2p") {
+            "paired peer to peer"
+        } else {
+            "paired with a short pairing code"
+        };
+        lines.extend(fact("via", how, quiet));
+    }
+    if client.connected()
+        && let Some(path) = path_sentence(client.path())
+    {
+        lines.extend(fact("path", &path, plain));
+    }
+    if let Some(mirror) = mirror_words(client) {
+        lines.extend(fact("mirror", &mirror, plain));
+    }
+    if client.paired {
+        let mut pairing = match client.paired_at_ms {
+            Some(ms) => format!("paired {}", when(app, ms)),
+            None => "paired".to_owned(),
+        };
+        if client.pairings > 1 {
+            pairing.push_str(&format!(" · {} pairings", client.pairings));
+        }
+        lines.extend(fact("pairing", &pairing, plain));
+    } else {
+        lines.extend(fact("pairing", "not paired", theme.tone(Tone::Attention)));
+    }
+    if !client.id.is_empty() {
+        lines.extend(fact("id", &client.id, quiet));
+    }
+    lines
 }
 
 /// `40s`, `5m`, `1h`, `2h 14m`, `3d` or `3d 2h` for `elapsed` milliseconds:

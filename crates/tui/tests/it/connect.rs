@@ -13,7 +13,7 @@ use devlanes_proto::{
 };
 use devlanes_tui::{
     ApiError, DaemonApi,
-    app::{App, Dialog, Effect, Msg, View},
+    app::{App, BoxPart, Dialog, Effect, Msg, View},
     connect::{PairState, Step},
     settings::Request,
 };
@@ -1385,10 +1385,12 @@ async fn the_pairing_code_modal() -> TestResult {
     Ok(())
 }
 
-/// The pairing modal says when the machine it showed a code to paired: a
-/// client paired peer to peer since the pairing code was issued, by the
-/// daemon's clock. A client paired before it, or since it with a short
-/// pairing code that was never shown, is another machine.
+/// The pairing modal knows when the machine it showed a code to paired: a
+/// client paired peer to peer since the pairing code was issued, or with a
+/// short pairing code since that was issued, by the daemon's clock. A
+/// client paired before it, or since it with a short pairing code that was
+/// never shown, is another machine. It stays for the sponsor notice after a
+/// pairing peer to peer, and closes with a header notice otherwise.
 #[tokio::test]
 async fn the_pairing_modal_says_when_the_other_machine_paired() -> TestResult {
     let p2p_code = test_p2p_code();
@@ -1446,7 +1448,8 @@ async fn the_pairing_modal_says_when_the_other_machine_paired() -> TestResult {
     assert!(sponsor_notice_off(&app.update(key(KeyCode::Enter))));
     assert!(app.dialog.is_none() && !app.sponsor_notice);
 
-    // Turned off, the notice is gone and enter closes.
+    // Turned off, the modal closes itself, the top bar names the machine
+    // and the clients list selects it.
     app.update(key(KeyCode::Char('p')));
     app.update(paired(
         &app,
@@ -1455,17 +1458,43 @@ async fn the_pairing_modal_says_when_the_other_machine_paired() -> TestResult {
                   "valid_ms": PAIRING_CODE_TTL_MS}),
         ),
     ));
-    app.update(clients(vec![client(
-        "laptop",
-        Some("p2p"),
-        issued + 6_000,
-        true,
-    )]));
-    let text = screen(&render(&app)?);
-    assert!(text.contains("laptop is paired and connected"), "{text}");
-    assert!(!text.contains(sponsor::shown_url()), "{text}");
-    app.update(key(KeyCode::Enter));
+    let mut items = vec![client("desktop", Some("p2p"), issued - 1, true)];
+    items.push(client("laptop", Some("p2p"), issued + 6_000, true));
+    app.update(clients(items.clone()));
     assert!(app.dialog.is_none());
+    assert_eq!(notice(&app), "laptop is paired and connected");
+    assert_eq!(app.boxes.part, BoxPart::Clients);
+    assert_eq!(
+        app.boxes.clients.current().map(|c| c.name.as_str()),
+        Some("laptop")
+    );
+
+    // A short pairing code used over SSH or through a command closes it too.
+    app.update(key(KeyCode::Char('p')));
+    app.update(paired(
+        &app,
+        Ok(
+            json!({"p2p_code": p2p_code, "expires_at_ms": issued + 7_000 + PAIRING_CODE_TTL_MS,
+                  "valid_ms": PAIRING_CODE_TTL_MS}),
+        ),
+    ));
+    after_a_while(&mut app);
+    app.update(key(KeyCode::Char('s')));
+    app.update(short_minted(
+        &app,
+        Ok(
+            json!({"code": "K7QM-3XWD", "expires_at_ms": issued + 8_000 + PAIRING_CODE_TTL_MS,
+                  "valid_ms": PAIRING_CODE_TTL_MS}),
+        ),
+    ));
+    items.push(client("ci", None, issued + 9_000, true));
+    app.update(clients(items));
+    assert!(app.dialog.is_none());
+    assert_eq!(notice(&app), "ci is paired and connected");
+    assert_eq!(
+        app.boxes.clients.current().map(|c| c.name.as_str()),
+        Some("ci")
+    );
     Ok(())
 }
 

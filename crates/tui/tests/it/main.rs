@@ -1039,6 +1039,7 @@ async fn copy_mode_copies_the_cursor_line() -> TestResult {
     }
     let effects = app.update(key(KeyCode::Char('y')));
     assert!(matches!(effects.as_slice(), [Effect::Copy(text)] if text == "second line"));
+    assert_eq!(app.notice.as_ref().map(|n| n.text.as_str()), Some("copied"));
     Ok(())
 }
 

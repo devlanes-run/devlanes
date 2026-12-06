@@ -55,6 +55,8 @@ const MAX_ERRORS: usize = 50;
 /// Lines requested per deep-scrollback page.
 const LOG_PAGE: usize = 500;
 const WHEEL_LINES: isize = 3;
+/// Larger copies are refused: terminals drop OSC 52 writes past roughly this size.
+const MAX_COPY_BYTES: usize = 100 * 1024;
 
 /// Where a list row's content starts: column 0 holds the selection marker,
 /// then two columns per level. Headers draw their `▾`/`▸` there.
@@ -5074,7 +5076,8 @@ impl App {
     /// Takes a `remote.clients` answer, keeping the selected client by id;
     /// when it is gone the selection stays at its place in the list. A daemon
     /// without the method lists none; other failures keep the last list and
-    /// are reported once each.
+    /// are reported once each. The pairing modal closes on the machine that
+    /// paired with its code and selects it, unless the sponsor notice shows.
     fn clients_loaded(&mut self, result: Result<Value, ApiError>, effects: &mut Vec<Effect>) {
         let clients = &mut self.boxes.clients;
         clients.fetching = false;
@@ -5089,11 +5092,32 @@ impl App {
                     .and_then(|id| list.items.iter().position(|c| c.id == id))
                     .unwrap_or(clients.selected)
                     .min(list.items.len().saturating_sub(1));
+                let mut paired = None;
                 if let Some(Dialog::Pair(dialog)) = self.dialog.as_mut() {
                     dialog.saw_clients(&list);
+                    // A pairing peer to peer stays for the sponsor notice.
+                    paired = dialog
+                        .paired
+                        .clone()
+                        .filter(|paired| !(paired.p2p && self.sponsor_notice));
+                }
+                if let Some(paired) = paired.as_ref().filter(|p| !p.id.is_empty())
+                    && let Some(index) = list.items.iter().position(|c| c.id == paired.id)
+                {
+                    clients.selected = index;
                 }
                 clients.list = Some(list);
                 clients.age = 0;
+                if let Some(paired) = paired {
+                    self.dialog = None;
+                    self.boxes.part = BoxPart::Clients;
+                    self.boxes.lane = None;
+                    self.set_notice(if paired.connected {
+                        format!("{} is paired and connected", paired.name)
+                    } else {
+                        format!("{} is paired", paired.name)
+                    });
+                }
             }
             Err(error) if crate::api::is_unsupported(&error) => clients.list = None,
             // The subscription reports a lost daemon once.
@@ -6020,9 +6044,20 @@ impl App {
     /// Copies text the daemon page selected; an empty selection copies nothing.
     fn copy_selection(&mut self, text: String, effects: &mut Vec<Effect>) {
         if !text.trim().is_empty() {
-            effects.push(Effect::Copy(text));
-            self.set_notice("copied (OSC 52; some terminals block it)".into());
+            self.copy(text, effects);
         }
+    }
+
+    /// Copies text to the terminal's clipboard and says so, or reports why
+    /// it cannot.
+    fn copy(&mut self, text: String, effects: &mut Vec<Effect>) {
+        if text.len() > MAX_COPY_BYTES {
+            self.report("copy", None, Worded::local("the text is over 100 KiB"));
+            return;
+        }
+        effects.push(Effect::Copy(text));
+        // OSC 52 has no reply, so the terminal may ignore it.
+        self.set_notice("copied".into());
     }
 
     /// The checks box as the last frame drew it; before the first frame, the
@@ -6726,15 +6761,11 @@ impl App {
         mut dialog: Box<crate::connect::PairDialog>,
         effects: &mut Vec<Effect>,
     ) {
-        // Once the other machine paired, the modal only says so, with the
-        // sponsor notice after a pairing peer to peer.
-        if let Some(paired) = &dialog.paired {
-            let closes = if paired.p2p && self.sponsor_notice {
-                self.sponsor_key(key, &mut dialog.sponsor_choice, effects)
-            } else {
-                matches!(key.code, KeyCode::Esc | KeyCode::Enter | KeyCode::Char('q'))
-            };
-            if !closes {
+        // Once the other machine paired, the modal is open only for the
+        // sponsor notice after a pairing peer to peer; any other pairing
+        // closes it in `clients_loaded`.
+        if dialog.paired.is_some() {
+            if !self.sponsor_key(key, &mut dialog.sponsor_choice, effects) {
                 self.dialog = Some(Dialog::Pair(dialog));
             }
             return;
@@ -6760,8 +6791,7 @@ impl App {
             KeyCode::Char('p') => self.pair(effects),
             KeyCode::Char('y' | 'c') => {
                 if let Some(text) = copied {
-                    effects.push(Effect::Copy(text.to_owned()));
-                    self.set_notice("copied with OSC 52. Some terminals block it.".into());
+                    self.copy(text.to_owned(), effects);
                 }
                 self.dialog = Some(Dialog::Pair(dialog));
             }
@@ -6813,9 +6843,8 @@ impl App {
             KeyCode::PageUp => state.scroll = state.scroll.saturating_sub(10),
             KeyCode::Char('y') => {
                 if let Some(entry) = self.errors.get(state.index) {
-                    effects.push(Effect::Copy(entry.lines().join("\n")));
-                    // OSC 52 has no reply: the terminal may ignore it silently.
-                    self.set_notice("copied with OSC 52. Some terminals block it.".into());
+                    let text = entry.lines().join("\n");
+                    self.copy(text, effects);
                 }
             }
             _ => {}
@@ -7783,9 +7812,7 @@ impl App {
                 attached.mode = PaneMode::Live;
                 let text = text.trim_end().to_owned();
                 if !text.is_empty() {
-                    effects.push(Effect::Copy(text));
-                    // OSC 52 has no reply: the terminal may ignore it silently.
-                    self.set_notice("copied with OSC 52. Some terminals block it.".into());
+                    self.copy(text, effects);
                 }
             }
             _ => {}

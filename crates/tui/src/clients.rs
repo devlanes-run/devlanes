@@ -143,18 +143,21 @@ impl Client {
     /// path or for a client paired peer to peer, `ssh` with an address from
     /// `$SSH_CONNECTION`, else `command`. `None` while it is not connected.
     pub fn via(&self) -> Option<&'static str> {
-        let connection = self.connections.first()?;
-        Some(
-            if connection.path.is_some()
-                || (self.transport.as_deref() == Some("p2p") && connection.address.is_none())
-            {
-                "p2p"
-            } else if connection.address.is_some() {
-                "ssh"
-            } else {
-                "command"
-            },
-        )
+        self.connections.first().map(|c| self.via_of(c))
+    }
+
+    /// How `connection`, one of its own, reaches this machine, as
+    /// [`Client::via`] words it.
+    pub fn via_of(&self, connection: &Connection) -> &'static str {
+        if connection.path.is_some()
+            || (self.transport.as_deref() == Some("p2p") && connection.address.is_none())
+        {
+            "p2p"
+        } else if connection.address.is_some() {
+            "ssh"
+        } else {
+            "command"
+        }
     }
 
     /// The first mirror report among its connections.

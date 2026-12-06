@@ -58,8 +58,6 @@ const SPIN: Duration = Duration::from_millis(150);
 const ATTACH_INPUT_QUEUE: usize = 256;
 /// Queued messages applied per frame before drawing again.
 const MAX_DRAIN: usize = 512;
-/// Larger copies are refused: terminals drop OSC 52 writes past roughly this size.
-const MAX_COPY_BYTES: usize = 100 * 1024;
 
 /// Set while the terminal is in raw mode, so the panic hook restores only then.
 static ACTIVE: AtomicBool = AtomicBool::new(false);
@@ -994,14 +992,6 @@ impl Executor {
                 });
             }
             Effect::Copy(text) => {
-                if text.len() > MAX_COPY_BYTES {
-                    self.fail(
-                        "copy",
-                        "the selection is over 100 KiB; terminals drop clipboard writes that large"
-                            .into(),
-                    );
-                    return true;
-                }
                 let sequence = input::osc52(&text, self.in_tmux);
                 let out = self.out.get_mut();
                 let written = out
