@@ -3784,6 +3784,12 @@ fn daemon_clients_and_revoke_name_each_client() {
         older.contains("connected for 5m from 203.0.113.4  devlanes 0.9.0"),
         "{older}"
     );
+    // Agents get the kind as a key of its own, apart from the pairing's.
+    assert!(
+        text.contains("version=0.9.0 via=ssh connected over SSH for 5m"),
+        "{text}"
+    );
+    assert!(!older.contains("via="), "{older}");
     assert!(
         text.contains(&format!(
             "desk    dl_cid_cd34cd34  {:<38}  last seen 3h ago",
