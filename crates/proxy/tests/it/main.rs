@@ -779,7 +779,7 @@ fn tls_client(ca: &CertificateAuthority, alpn: &[u8]) -> Result<tokio_rustls::Tl
     let mut roots = rustls::RootCertStore::empty();
     roots.add(ca.certificate_der())?;
     let mut config = rustls::ClientConfig::builder_with_provider(Arc::new(
-        rustls::crypto::ring::default_provider(),
+        rustls::crypto::aws_lc_rs::default_provider(),
     ))
     .with_safe_default_protocol_versions()?
     .with_root_certificates(roots)
