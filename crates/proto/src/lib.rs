@@ -408,9 +408,9 @@ pub enum Method {
     ///
     /// A connected box has `ping_ms`, the round trip of the session's latest
     /// ping (one every 10 s), null before the first answer. A connected box
-    /// paired peer to peer also has `path`, how its connection runs now, and
-    /// no `path` while it has no selected path: `{kind, address, scope,
-    /// relay, rtt_ms}`. `kind` is `direct` or `relay`. A direct path has `address`
+    /// paired peer to peer also has `path`, how its connection runs now:
+    /// `{kind, address, scope, relay, rtt_ms}`. `path` is absent while the
+    /// connection has no selected path. `kind` is `direct` or `relay`. A direct path has `address`
     /// (the box's IP and port), `scope` (`same_machine`, `local_network`,
     /// `cgnat` or `public`) and `rtt_ms`, and `relay: null`. A relay path,
     /// as after a network change until the connection is made again, has

@@ -25,12 +25,14 @@ A box with no direct path to this machine stays `reconnecting` with that reason 
 
 ## Path and latency
 
-For a connected box, `devlanes remote ls --json` gives `ping_ms`, the connection's latest round trip in milliseconds. A box paired peer to peer also gives `path`, the way its connection runs now:
+For a connected box, `devlanes remote ls --json` gives `ping_ms`, the connection's latest round trip in milliseconds.
+
+A box paired peer to peer also gives `path`, the way its connection runs now:
 
 | `path.kind` | Meaning |
 |---|---|
 | `direct` | Packets go straight between the two machines. `address` is the box's IP address and port, and `rtt_ms` the round trip on that path in milliseconds. |
-| `relay` | Packets go through the relay in `relay`, as for a few seconds after a network change, until devlanes connects again on a direct path. |
+| `relay` | Packets go through the relay in `relay`. This happens for a few seconds after a network change, until devlanes connects again on a direct path. |
 
 `scope` says where a direct address is:
 
@@ -41,9 +43,9 @@ For a connected box, `devlanes remote ls --json` gives `ping_ms`, the connection
 | `cgnat` | behind a carrier's NAT, or on a VPN such as Tailscale |
 | `public` | on the public internet |
 
-A box with no path yet has no `path`, and `ping_ms` is null until the first round trip. Times are whole milliseconds, so `0` means under 1 ms.
+While a connection has no path, `path` is absent. `ping_ms` is null until the first round trip. Times are whole milliseconds rounded down, so `0` means under 1 ms.
 
-On the box, `devlanes daemon clients --json` gives the same `path` for each connection of a machine paired peer to peer. Its `address`, also in `devlanes daemon clients`, is the IP of a direct path.
+On the box, `devlanes daemon clients --json` gives the same `path` for each connection of a machine paired peer to peer. Each connection's `address`, also shown by `devlanes daemon clients`, is the IP of a direct path.
 
 ## Warnings
 

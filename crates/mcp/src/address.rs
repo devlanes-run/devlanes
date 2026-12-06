@@ -28,7 +28,7 @@ pub(crate) fn hide(output: &mut Output) {
 
 /// Sets every `path.address` in `data` to null, and the `address` next to
 /// that `path` when it holds the path's IP, and returns what the text must
-/// lose too: every removed address but a `same_machine` one.
+/// lose too: every removed address but a loopback one.
 pub(crate) fn hide_in_data(data: &mut Value) -> Vec<String> {
     let mut found = Vec::new();
     hide_below(data, &mut found);
@@ -39,23 +39,23 @@ pub(crate) fn hide_in_data(data: &mut Value) -> Vec<String> {
 fn hide_below(value: &mut Value, found: &mut Vec<String>) {
     match value {
         Value::Object(map) => {
-            let path = map.get_mut("path");
-            let same_machine = path
-                .as_ref()
-                .is_some_and(|path| path["scope"] == "same_machine");
-            let address = path
+            let address = map
+                .get_mut("path")
                 .and_then(|path| path.get_mut("address"))
                 .map(Value::take);
             if let Some(Value::String(address)) = address {
-                let ip = address
-                    .parse::<std::net::SocketAddr>()
-                    .map_or_else(|_| address.clone(), |socket| socket.ip().to_string());
+                let parsed = address.parse::<std::net::SocketAddr>().ok();
+                let ip = parsed.map_or_else(|| address.clone(), |socket| socket.ip().to_string());
                 if map.get("address").and_then(Value::as_str) == Some(ip.as_str()) {
                     map.insert("address".into(), Value::Null);
                 }
                 // A loopback address tells nobody anything, and the text
                 // also shows it for the ports a mirror binds, which must stay.
-                if !same_machine {
+                // Decided from the address itself, not from `scope`, so a
+                // wrong scope never lets another address through.
+                let loopback =
+                    parsed.is_some_and(|socket| socket.ip().to_canonical().is_loopback());
+                if !loopback {
                     found.extend([address, ip]);
                 }
             }
