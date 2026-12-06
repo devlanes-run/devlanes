@@ -8,6 +8,7 @@ mod output;
 mod progress;
 mod render;
 mod runtime;
+pub mod sponsor;
 mod terminal;
 mod with;
 

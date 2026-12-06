@@ -702,6 +702,16 @@
           "markdownDescription": "Serve only clients paired with this machine. Defaults to true. A client's first connection needs a one-time code from `devlanes daemon pair`, and `devlanes daemon revoke` removes a pairing. Set false to serve every client that reaches this machine over SSH or its command. An invalid value counts as true.",
           "type": "boolean"
         },
+        "sponsor_note": {
+          "default": true,
+          "description": "Show a note on who pays for the relays, with a link to sponsor or star devlanes, when this machine pairs peer to peer with a pairing code. It shows once per pairing, on both machines: in `devlanes remote connect`, its JSON and agent output, the MCP server and the TUI. Defaults to true. Set false to never show it. The TUI's `x` in that note sets it to false.",
+          "examples": [
+            true,
+            false
+          ],
+          "markdownDescription": "Show a note on who pays for the relays, with a link to sponsor or star devlanes, when this machine pairs peer to peer with a pairing code. It shows once per pairing, on both machines: in `devlanes remote connect`, its JSON and agent output, the MCP server and the TUI. Defaults to true. Set false to never show it. The TUI's `x` in that note sets it to false.",
+          "type": "boolean"
+        },
         "start_daemon": {
           "default": true,
           "description": "Start the devlanes daemon here when a client connects and it is not running. Defaults to true. When false, a client keeps retrying until you run `devlanes daemon start` here. An invalid value counts as false.",
@@ -1613,6 +1623,7 @@
           "https://relay2.devlanes.run"
         ],
         "require_pairing": true,
+        "sponsor_note": true,
         "start_daemon": true
       },
       "description": "Settings for `devlanes remote connect`: boxes reached through a command, and how this machine serves clients when it is a box.",

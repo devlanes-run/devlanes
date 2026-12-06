@@ -18,7 +18,7 @@ The TUI has one look. A new dialog follows these rules; a change that breaks one
 
 ## Frame and title
 
-- R3. The border has the focus color. A titled dialog carries a short lowercase noun phrase in its top border: `quit`, `keys`, `error`, `connect a box`, `pairing code`.
+- R3. The border has the focus color. A titled dialog carries a short lowercase noun phrase in its top border: `quit`, `keys`, `error`, `connect a box`, `pairing code`. One exception: a dialog that shows the sponsor note after a pairing peer to peer (`paired`, `connected`) has a pink border (`theme.pink()`, chosen in `ui::connect::shows_sponsor`). In that note the word `Sponsor` and the key label `donate` are pink, and the word `star` and the key label `star` are yellow (`theme.star()`). No other dialog takes these colors.
 - R13. Every confirm has a title: the action as a noun, such as `revoke`, `disconnect`, `forget`, `clean`. `Dialog::Confirm` takes it as `title`.
 
 ## Body

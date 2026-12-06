@@ -676,10 +676,35 @@ pub fn render(app: &App, dialog: &Dialog, frame: &mut Frame, area: Rect) {
     );
     let rect = off_borders(frame, area, rect);
     *app.dialog_area.borrow_mut() = Some(rect);
+    // The one dialog whose border is not the focus color (R3).
+    let sponsor = super::connect::shows_sponsor(app, dialog);
+    if sponsor {
+        // Where the address is drawn, centered or not, for a click on it.
+        let inner = usize::from(rect.width.saturating_sub(4));
+        let address = devlanes_cli::sponsor::shown_url();
+        *app.sponsor_link.borrow_mut() = lines
+            .iter()
+            .position(|line| line.to_string() == address)
+            .and_then(|row| {
+                let width = text::width(address).min(inner);
+                let offset = match lines[row].alignment {
+                    Some(ratatui::layout::Alignment::Center) => (inner - width) / 2,
+                    _ => 0,
+                };
+                Some(Rect::new(
+                    rect.x + 2 + u16::try_from(offset).ok()?,
+                    rect.y + 1 + u16::try_from(row).ok()?,
+                    u16::try_from(width).ok()?,
+                    1,
+                ))
+            })
+            .filter(|link| link.bottom() < rect.bottom());
+    }
+    let border = if sponsor { theme.pink() } else { theme.focus() };
     let mut block = Block::new()
         .borders(Borders::ALL)
         .border_type(BorderType::Plain)
-        .border_style(theme.focus());
+        .border_style(border);
     if !title.is_empty() {
         block = block.title(Span::raw(format!(
             " {} ",

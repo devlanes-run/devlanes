@@ -54,6 +54,8 @@ By default, [`remote.relays`](/docs/reference/config/user/remote/#remote-relays)
 
 To run your own relay, follow the [devlanes relay](https://github.com/devlanes-run/relay) repository. List it in `remote.relays` on the box and on each machine that connects to it.
 
+The devlanes contributors pay for these relays. When two machines pair peer to peer, both show a note that says so, with a link to sponsor or star devlanes. It shows once per pairing. Set [`remote.sponsor_note`](/docs/reference/config/user/remote/#remote-sponsor_note) to `false` to turn it off.
+
 ## Related
 
 - [Lanes on another machine](../learn/remote.md)

@@ -519,6 +519,13 @@ pub struct RemoteConfig {
     /// next daemon start.
     #[schemars(extend("examples" = ["1h","10m","1d"]))]
     pub forget_throwaway_after: ConfigDuration,
+    /// Show a note on who pays for the relays, with a link to sponsor or star devlanes,
+    /// when this machine pairs peer to peer with a pairing code. It shows once per
+    /// pairing, on both machines: in `devlanes remote connect`, its JSON and agent
+    /// output, the MCP server and the TUI. Defaults to true. Set false to never show
+    /// it. The TUI's `x` in that note sets it to false.
+    #[schemars(extend("examples" = [true,false]))]
+    pub sponsor_note: bool,
 }
 
 /// How long a throwaway box may go unanswered when
@@ -551,6 +558,7 @@ impl Default for RemoteConfig {
             relays: DEFAULT_RELAYS.map(str::to_owned).to_vec(),
             port_mapping: true,
             forget_throwaway_after: ConfigDuration(DEFAULT_FORGET_THROWAWAY_AFTER),
+            sponsor_note: true,
         }
     }
 }

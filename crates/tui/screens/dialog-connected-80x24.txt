@@ -1,0 +1,50 @@
+ devlanes  1 acme   2 billing   3 shop   connected to studio, its…  M  D  Boxes
+┌ boxes ───────────────────────────────────────────────────────────────────────┐
+│ no boxes yet                                                                 │
+│                                                                              │
+│   n   connect to a box with a pairing code, its SSH name or a command        │
+│                                                                              │
+│ A bo┌ connected ───────────────────────────────────────────────────────┐ top │
+│ bar.│                        Connected to studio                       │     │
+│     │                                                                  │     │
+│     │ The devlanes contributors pay for the relays that let your       │     │
+│     │ machines find each other. devlanes has no subscription. Sponsors │     │
+│     │ keep the relays online.                                          │     │
+│     │                                                                  │     │
+│     │ Sponsor devlanes, or give it a star:                             │     │
+│     │ github.com/devlanes-run/devlanes?sponsor=1                       │     │
+│     │                                                                  │     │
+│     │ s star   d donate   x don't show again   enter close             │     │
+│     └──────────────────────────────────────────────────────────────────┘     │
+│                                                                              │
+└──────────────────────────────────────────────────────────────────────────────┘
+┌ this machine ────────────────────────────────────────────────────────────────┐
+│ No other machine connects here yet. Press p for a pairing code.              │
+└──────────────────────────────────────────────────────────────────────────────┘
+ n new box   p pair   esc back                            ? all keys   q quit
+
+--- styles (row: columns style) ---
+0: 1-2 bold color220, 3 bold color221, 4-5 bold color214, 6 bold color215, 7-8 bold color208, 11-12 dim, 13-16 red, 20-21 dim, 22-28 yellow, 32-33 dim, 34-37 green, 68 bold, 71 bold, 74 bold underlined, 75-78 bold underlined yellow
+1: 0 darkgray, 1-7 bold, 8-79 darkgray
+2: 0 darkgray, 2-13 bold, 79 darkgray
+3: 0 darkgray, 79 darkgray
+4: 0 darkgray, 4 bold, 8-70 dim, 79 darkgray
+5: 0 darkgray, 79 darkgray
+6: 0 darkgray, 2-5 dim, 6-73 magenta, 74-77 dim, 79 darkgray
+7: 0 darkgray, 2-5 dim, 6 magenta, 31-49 bold, 73 magenta, 79 darkgray
+8: 0 darkgray, 6 magenta, 73 magenta, 79 darkgray
+9: 0 darkgray, 6 magenta, 73 magenta, 79 darkgray
+10: 0 darkgray, 6 magenta, 73 magenta, 79 darkgray
+11: 0 darkgray, 6 magenta, 73 magenta, 79 darkgray
+12: 0 darkgray, 6 magenta, 73 magenta, 79 darkgray
+13: 0 darkgray, 6 magenta, 8-14 magenta, 39-42 yellow, 73 magenta, 79 darkgray
+14: 0 darkgray, 6 magenta, 73 magenta, 79 darkgray
+15: 0 darkgray, 6 magenta, 73 magenta, 79 darkgray
+16: 0 darkgray, 6 magenta, 8 bold, 9-13 yellow, 17 bold, 18-24 magenta, 28 bold, 29-45 dim, 49-53 bold, 54-59 dim, 73 magenta, 79 darkgray
+17: 0 darkgray, 6-73 magenta, 79 darkgray
+18: 0 darkgray, 79 darkgray
+19: 0-79 darkgray
+20: 0 darkgray, 1-14 bold, 15-79 darkgray
+21: 0 darkgray, 2-64 dim, 79 darkgray
+22: 0-79 darkgray
+23: 1 bold, 2-12 dim, 13 bold, 14-21 dim, 22-24 bold, 25-32 dim, 58 bold, 59-70 dim, 71 bold, 72-79 dim

@@ -130,6 +130,8 @@ pub struct Options {
     /// `start.restore: false` from the user config: `s` on a lane starts its
     /// default selection instead of the services it ran before.
     pub start_default: bool,
+    /// `remote.sponsor_note` from the user config; `None` shows the note.
+    pub sponsor_note: Option<bool>,
     /// The per-user service definition as `devlanes doctor` reads it
     /// (`{manager, path, installed, stop_window_s, ...}`), for the daemon
     /// page's stop-window check; `None` leaves that check out.

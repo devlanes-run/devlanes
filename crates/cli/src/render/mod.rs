@@ -270,8 +270,11 @@ pub(crate) fn event(method: Method, event: &Event, cx: &Ctx<'_>) -> Vec<String> 
             let mut state = event.clone();
             if let Some(fields) = state.data.as_object_mut() {
                 fields.remove("paired");
+                fields.remove(crate::sponsor::FIELD);
             }
             lines.push(state_line(method, &state, cx));
+            // With the pairing, once: the result does not say it again.
+            lines.extend(other::sponsor_lines(&event.data, cx));
             lines
         }
         // The last state of a forgotten box; plain output keeps the fields.

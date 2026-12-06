@@ -962,6 +962,25 @@ fn scenes() -> Vec<Scene> {
             },
         },
         Scene {
+            name: "dialog-connected",
+            what: "a pasted pairing code of studio once the link is up: the form ends in the note on who pays for the relays, s and d open the repository, x turns the note off",
+            setup: |f| {
+                f.shifted('B');
+                f.key(KeyCode::Char('n'));
+                f.send(Msg::Paste(data::whole_p2p_code()));
+                f.key(KeyCode::Enter);
+                let generation = match &f.app.dialog {
+                    Some(Dialog::Connect(dialog)) => dialog.generation,
+                    _ => 0,
+                };
+                f.send(connect_event(
+                    generation,
+                    devlanes_proto::remote::STATE_EVENT,
+                    json!({"host": "studio", "state": "connected"}),
+                ));
+            },
+        },
+        Scene {
             name: "dialog-connect-empty",
             what: "the new connection form before anything is typed, with the keys on how the box is reached (shift+tab): the pairing code and name placeholders",
             setup: |f| {

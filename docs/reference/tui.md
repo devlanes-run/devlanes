@@ -89,6 +89,8 @@ Each box has a row with its state and the path its connection takes, such as `di
 
 The other machine takes the pairing code in its own Boxes view, after `n`, or in a shell as `devlanes remote connect <pairing-code>`. It reaches this machine only while this machine's daemon runs. Once it pairs, the dialog says so. A machine that reaches this one over SSH or through a command needs the short pairing code instead. It runs `devlanes remote connect <box> --code <short-pairing-code>`, where `<box>` is this machine's SSH name there. `y` copies through the terminal. Some terminals block that copy. `devlanes daemon pair` in a shell prints a pairing code too.
 
+After a pairing peer to peer, the dialog on both machines shows a note on who pays for the relays. In it, `s` opens the devlanes repository, `d` opens its sponsor page and `x` turns the note off.
+
 ## Box lanes
 
 A project whose lanes all run on boxes carries `⇄` after its name in the top bar, or `@` with ASCII glyphs. A box lane is read-only on your machine. Its pane says `read-only` beside the box's name. A key that would act on it names the command to run on the box.

@@ -40,6 +40,8 @@ pub const MIN_HEIGHT: u16 = 8;
 const STARTING_LIMIT: std::time::Duration = std::time::Duration::from_secs(60);
 /// Notices stay this many one-second ticks; errors stay longer.
 const NOTICE_TICKS: u8 = 6;
+/// The user config key `x` in the sponsor note sets to false.
+const SPONSOR_NOTE_KEY: &str = "remote.sponsor_note";
 /// Seconds a stop and switch keeps asking for the box lane after the daemon
 /// answered the stop, while it still counts the local lane as running.
 const SWITCH_TICKS: u8 = 30;
@@ -1337,6 +1339,9 @@ pub struct App {
     pane_press: Option<(u16, u16)>,
     /// The open dialog's box, written by the last render.
     pub dialog_area: RefCell<Option<Rect>>,
+    /// The sponsor address in the open dialog, written by the last render:
+    /// a click there opens it.
+    pub sponsor_link: RefCell<Option<Rect>>,
     /// [`Msg::Home`]: the TUI opens on one of its lanes.
     home: crate::api::Home,
     pub connection: Connection,
@@ -1436,6 +1441,9 @@ pub struct App {
     pub on_quit: OnQuit,
     /// `start.restore: false`: `s` on a lane starts its default selection.
     pub start_default: bool,
+    /// `remote.sponsor_note`: a pairing peer to peer ends in the note on
+    /// who pays for the relays. `x` in that note turns it off.
+    pub sponsor_note: bool,
     /// Where daemon.log times are shown: UTC until the runtime sets the
     /// system's zone, so tests draw the same everywhere.
     pub time_zone: jiff::tz::TimeZone,
@@ -1531,6 +1539,7 @@ impl App {
             last_click: None,
             pane_press: None,
             dialog_area: RefCell::new(None),
+            sponsor_link: RefCell::new(None),
             home: crate::api::Home::default(),
             connection: Connection::Connecting,
             daemon_state: DaemonState::Online,
@@ -1579,6 +1588,7 @@ impl App {
             start_run: None,
             on_quit: OnQuit::Ask,
             start_default: false,
+            sponsor_note: true,
             time_zone: jiff::tz::TimeZone::UTC,
             version: devlanes_version::VERSION,
             service_report: None,
@@ -4735,7 +4745,7 @@ impl App {
         let Some(Dialog::Connect(dialog)) = self.dialog.as_mut() else {
             return;
         };
-        if dialog.generation != generation {
+        if dialog.generation != generation || dialog.step == crate::connect::Step::Connected {
             return;
         }
         match event.event.as_str() {
@@ -4750,7 +4760,16 @@ impl App {
             }
             devlanes_proto::remote::STATE_EVENT if dialog.follows(&event.data) => {
                 dialog.state(&event.data);
-                if dialog.link.state == "connected" {
+                if dialog.link.state == "connected" && self.sponsor_note && dialog.paired.is_some()
+                {
+                    dialog.step = crate::connect::Step::Connected;
+                    let kept = kept_notice(dialog);
+                    effects.push(Effect::ConnectDetach);
+                    if let Some(kept) = kept {
+                        self.set_notice(kept);
+                    }
+                    self.fetch_boxes(effects);
+                } else if dialog.link.state == "connected" {
                     let notice = connected_notice(dialog);
                     self.dialog = None;
                     effects.push(Effect::ConnectDetach);
@@ -4787,7 +4806,7 @@ impl App {
         let Some(Dialog::Connect(dialog)) = self.dialog.as_mut() else {
             return;
         };
-        if dialog.generation != generation {
+        if dialog.generation != generation || dialog.step == crate::connect::Step::Connected {
             return;
         }
         match result {
@@ -4795,6 +4814,14 @@ impl App {
                 // A pairing that ends before its first state names the box here.
                 dialog.follows(&status);
                 let state = status.get("state").and_then(Value::as_str).unwrap_or("");
+                // A pairing peer to peer ends in the sponsor note.
+                if state == "connected" && self.sponsor_note && dialog.paired.is_some() {
+                    dialog.step = crate::connect::Step::Connected;
+                    if let Some(kept) = kept_notice(dialog) {
+                        self.set_notice(kept);
+                    }
+                    return;
+                }
                 let notice = if state == "connected" {
                     connected_notice(dialog)
                 } else {
@@ -6577,6 +6604,12 @@ impl App {
         effects: &mut Vec<Effect>,
     ) {
         use crate::connect::{Action, Step};
+        if dialog.step == Step::Connected {
+            if !self.sponsor_key(key, effects) {
+                self.dialog = Some(Dialog::Connect(dialog));
+            }
+            return;
+        }
         match dialog.key(key) {
             Action::Stay => self.dialog = Some(Dialog::Connect(dialog)),
             Action::Close => {
@@ -6632,15 +6665,43 @@ impl App {
     /// there is no pairing code, `c` the short one next to a pairing code,
     /// `o` opens the options while connections are off, the rest closes it.
     /// Each key sends at most one request; drawing and ticks send none.
+    /// Keys of a dialog with the sponsor note: `s` opens the repository and
+    /// `d` its sponsor dialog in the browser, `x` turns the note off in the
+    /// user config as the options page would, `enter` closes. True when the
+    /// dialog closes.
+    fn sponsor_key(&mut self, key: KeyEvent, effects: &mut Vec<Effect>) -> bool {
+        use devlanes_cli::sponsor::{REPOSITORY_URL, SPONSOR_URL};
+        match key.code {
+            KeyCode::Char('s') => effects.push(Effect::OpenUrl(REPOSITORY_URL.to_owned())),
+            KeyCode::Char('d') => effects.push(Effect::OpenUrl(SPONSOR_URL.to_owned())),
+            KeyCode::Char('x') => {
+                self.sponsor_note = false;
+                effects.push(Effect::Settings(crate::settings::Request::Save {
+                    changes: vec![(SPONSOR_NOTE_KEY.to_owned(), Some(Value::Bool(false)))],
+                }));
+                return true;
+            }
+            KeyCode::Esc | KeyCode::Enter | KeyCode::Char('q') => return true,
+            _ => {}
+        }
+        false
+    }
+
     fn pair_key(
         &mut self,
         key: KeyEvent,
         mut dialog: crate::connect::PairDialog,
         effects: &mut Vec<Effect>,
     ) {
-        // Once the other machine paired, the modal only says so.
-        if dialog.paired.is_some() {
-            if !matches!(key.code, KeyCode::Esc | KeyCode::Enter | KeyCode::Char('q')) {
+        // Once the other machine paired, the modal only says so, with the
+        // sponsor note after a pairing peer to peer.
+        if let Some(paired) = &dialog.paired {
+            let closes = if paired.p2p && self.sponsor_note {
+                self.sponsor_key(key, effects)
+            } else {
+                matches!(key.code, KeyCode::Esc | KeyCode::Enter | KeyCode::Char('q'))
+            };
+            if !closes {
                 self.dialog = Some(Dialog::Pair(dialog));
             }
             return;
@@ -7738,6 +7799,18 @@ impl App {
             }
         }
         if self.dialog.is_some() {
+            // The sponsor address opens as `d` does.
+            let on_link = self
+                .sponsor_link
+                .borrow()
+                .is_some_and(|rect| rect.contains(position));
+            if press && on_link {
+                self.key(
+                    KeyEvent::new(KeyCode::Char('d'), KeyModifiers::NONE),
+                    effects,
+                );
+                return;
+            }
             // A click outside a dialog closes it; nothing it guards happens.
             let inside = self
                 .dialog_area
@@ -8779,6 +8852,16 @@ impl PasteGuard {
 /// The notice once the connect modal's box connected: `connected to acme`,
 /// or after pairing the name the box is kept under, since the box chose it
 /// and it may differ from what was typed.
+/// [`connected_notice`] where the sponsor note's "Connected to NAME" does
+/// not say it all: the box kept its name from an earlier pairing.
+fn kept_notice(dialog: &crate::connect::ConnectDialog) -> Option<String> {
+    dialog
+        .paired
+        .as_ref()
+        .filter(|paired| paired.kept)
+        .map(|_| connected_notice(dialog))
+}
+
 fn connected_notice(dialog: &crate::connect::ConnectDialog) -> String {
     let name = text::clean(&dialog.host);
     match &dialog.paired {

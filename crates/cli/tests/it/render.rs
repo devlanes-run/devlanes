@@ -4064,6 +4064,78 @@ fn p2p_connects_show_the_daemons_text_as_it_is() {
     );
 }
 
+/// A pairing peer to peer carries the sponsor note once: with the pairing
+/// lines of an attached connect, or after the result's summary when no
+/// event printed them. A connect to a known box has none, and
+/// `remote.sponsor_note: false` removes it from every output mode.
+#[test]
+fn the_sponsor_note_follows_a_pairing_once() {
+    use devlanes_cli::sponsor::{AGENT, FIELD, HUMAN, SPONSOR_URL, annotate_connect};
+    let result = |data: &Value, mode: OutputMode, streamed: Streamed| {
+        runtime(mode)
+            .reporter()
+            .result(&Report::new(Method::Connect, data).with_streamed(streamed))
+            .expect("render")
+            .stdout
+    };
+    let pairing = |on: bool| {
+        let mut data = json!({"host": "acme", "state": "connected",
+                              "paired": {"name": "acme", "kept": false, "name_ignored": false}});
+        annotate_connect(&mut data, on);
+        data
+    };
+    let data = pairing(true);
+    let human = result(&data, OutputMode::Human, Streamed::default());
+    assert_eq!(human.matches(HUMAN).count(), 1, "{human}");
+    assert!(
+        human.ends_with(&format!(
+            "\n\n{HUMAN}\nSponsor devlanes, or give it a star: {SPONSOR_URL}\n"
+        )),
+        "{human}"
+    );
+    let agent = result(&data, OutputMode::Agent, Streamed::default());
+    assert_eq!(agent.matches(AGENT).count(), 1, "{agent}");
+    let json: Value =
+        serde_json::from_str(&result(&data, OutputMode::Json, Streamed::default())).expect("json");
+    assert_eq!(json[FIELD], AGENT);
+
+    // Attached, the first state prints it with the pairing lines, and the
+    // result does not say it again.
+    let mut first = json!({"host": "acme", "state": "connecting",
+                           "paired": {"name": "acme", "kept": false, "name_ignored": false}});
+    annotate_connect(&mut first, true);
+    let event = runtime(OutputMode::Human)
+        .reporter()
+        .event(
+            Method::Connect,
+            &Event {
+                seq: 0,
+                event: devlanes_proto::remote::STATE_EVENT.into(),
+                data: first,
+            },
+        )
+        .expect("event")
+        .stdout;
+    assert_eq!(event.matches(HUMAN).count(), 1, "{event}");
+    assert!(!event.contains(FIELD), "{event}");
+    let streamed = Streamed {
+        paired: true,
+        stopped: false,
+    };
+    assert!(!result(&data, OutputMode::Human, streamed).contains(HUMAN));
+
+    // Switched off, and for a box connected by name, there is none.
+    let mut known = json!({"host": "acme", "state": "connected"});
+    annotate_connect(&mut known, true);
+    for data in [pairing(false), known] {
+        assert!(data.get(FIELD).is_none(), "{data}");
+        for mode in [OutputMode::Human, OutputMode::Plain, OutputMode::Agent] {
+            let text = result(&data, mode, Streamed::default());
+            assert!(!text.contains(HUMAN) && !text.contains(AGENT), "{text}");
+        }
+    }
+}
+
 /// `remote sync` lists each synced folder in one row, this machine's first
 /// and then those received from boxes. A sync that stopped says why, and
 /// the problems a sync ran into are counted.

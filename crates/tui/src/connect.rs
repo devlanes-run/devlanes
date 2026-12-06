@@ -528,6 +528,9 @@ pub enum Step {
     Prompt(Prompt),
     /// Connecting ended without a connection.
     Failed(Worded),
+    /// A pairing with a pairing code connected: the note on who pays for
+    /// the relays, until it is closed.
+    Connected,
 }
 
 /// The connect modal: the form, then the attached `connect` with its states,
@@ -743,6 +746,11 @@ impl ConnectDialog {
                 _ => Action::Stay,
             },
             Step::Saving | Step::Waiting => Action::Stay,
+            // The app takes the sponsor note's keys before this.
+            Step::Connected => match key.code {
+                KeyCode::Enter | KeyCode::Char('q') => Action::Close,
+                _ => Action::Stay,
+            },
         }
     }
 
@@ -1083,6 +1091,8 @@ pub struct PairedClient {
     pub name: String,
     /// Whether a tunnel serves it now.
     pub connected: bool,
+    /// It paired peer to peer, with the pairing code, so a relay helped.
+    pub p2p: bool,
 }
 
 /// How long `p` waits after an answer before it asks again. Each request
@@ -1173,6 +1183,7 @@ impl PairDialog {
             self.paired = Some(PairedClient {
                 name: text::clean(&client.name),
                 connected: client.connected(),
+                p2p: client.transport.as_deref() == Some("p2p"),
             });
         }
     }

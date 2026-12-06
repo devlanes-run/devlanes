@@ -40,6 +40,7 @@ pub use monitor::format_bytes;
 pub fn render(app: &App, frame: &mut Frame) {
     app.hits.borrow_mut().clear();
     *app.dialog_area.borrow_mut() = None;
+    *app.sponsor_link.borrow_mut() = None;
     let size = frame.area();
     let Some(layout) = app.areas_sized(size.width, size.height) else {
         render_too_small(frame, size);

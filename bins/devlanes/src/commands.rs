@@ -612,6 +612,14 @@ async fn rpc_start(
     let dedup_watch = method == Method::Status && runtime.mode != devlanes_cli::OutputMode::Json;
     // What the printed events said, which the result does not say again.
     let mut streamed = devlanes_cli::Streamed::default();
+    // A pairing peer to peer carries the note on who pays for the relays,
+    // in its first state event and in the result (`remote.sponsor_note`).
+    let sponsor_note = method == Method::Connect && {
+        let read = paths.clone();
+        tokio::task::spawn_blocking(move || crate::user_config::display(&read).remote.sponsor_note)
+            .await
+            .unwrap_or(true)
+    };
     let stream = async {
         loop {
             match client.next_frame().await.map_err(rpc_error)? {
@@ -620,7 +628,10 @@ async fn rpc_start(
                 {
                     answer_prompt(&mut client, &event).await?;
                 }
-                Frame::Control(Control::Event(event)) => {
+                Frame::Control(Control::Event(mut event)) => {
+                    if event.event == devlanes_proto::remote::STATE_EVENT {
+                        devlanes_cli::sponsor::annotate_connect(&mut event.data, sponsor_note);
+                    }
                     events += 1;
                     tracing::trace!(event = %event.event, seq = event.seq, "event received");
                     progress.event(&event);
@@ -650,6 +661,7 @@ async fn rpc_start(
                     tracing::debug!(events, "events received before the response");
                     return match response.result {
                         Outcome::Ok { mut data } => {
+                            devlanes_cli::sponsor::annotate_connect(&mut data, sponsor_note);
                             if method == Method::Doctor {
                                 crate::notices::annotate_doctor(Some(&mut client), &mut data).await;
                                 // Trust stores belong to this user and machine, so the
