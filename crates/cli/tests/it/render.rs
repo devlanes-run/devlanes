@@ -4064,76 +4064,120 @@ fn p2p_connects_show_the_daemons_text_as_it_is() {
     );
 }
 
-/// A pairing peer to peer carries the sponsor note once: with the pairing
-/// lines of an attached connect, or after the result's summary when no
-/// event printed them. A connect to a known box has none, and
-/// `remote.sponsor_note: false` removes it from every output mode.
+/// What `remote connect` prints, run through the steps the binary takes:
+/// each state event rendered and recorded, the note after it
+/// (`sponsor::after_event`), then the result with the note's field
+/// (`sponsor::annotate_result`) unless the connect failed. `on` is
+/// `remote.sponsor_note` with the relays devlanes runs.
+fn connect_output(
+    method: Method,
+    mode: OutputMode,
+    on: bool,
+    states: &[&str],
+    data: Option<Value>,
+) -> String {
+    let runtime = runtime(mode);
+    let reporter = runtime.reporter();
+    let mut out = String::new();
+    let mut streamed = Streamed::default();
+    for (index, state) in states.iter().enumerate() {
+        let mut data = json!({"host": "acme", "state": state});
+        if index == 0 {
+            data["paired"] = json!({"name": "acme", "kept": false, "name_ignored": false});
+        }
+        let event = Event {
+            seq: 0,
+            event: devlanes_proto::remote::STATE_EVENT.into(),
+            data,
+        };
+        let rendered = reporter.event(method, &event).expect("event");
+        streamed.record(&event, &rendered);
+        out.push_str(&rendered.stdout);
+        out.extend(devlanes_cli::sponsor::after_event(
+            method,
+            &event,
+            &mut streamed,
+            on,
+            &runtime,
+        ));
+    }
+    if let Some(mut data) = data {
+        devlanes_cli::sponsor::annotate_result(method, &mut data, on);
+        let report = Report::new(method, &data).with_streamed(streamed);
+        out.push_str(&reporter.result(&report).expect("result").stdout);
+    }
+    out
+}
+
+/// A pairing peer to peer that connects carries the sponsor note once. An
+/// attached connect prints it after its first `connected` line, between
+/// blank lines; without printed events (`--background`, agent) the result
+/// ends with it. JSON has the field on the result alone. Switched off, for
+/// another method, for a connect by name or for a connect that never
+/// connects, there is none.
 #[test]
 fn the_sponsor_note_follows_a_pairing_once() {
-    use devlanes_cli::sponsor::{AGENT, FIELD, HUMAN, SPONSOR_URL, annotate_connect};
-    let result = |data: &Value, mode: OutputMode, streamed: Streamed| {
-        runtime(mode)
-            .reporter()
-            .result(&Report::new(Method::Connect, data).with_streamed(streamed))
-            .expect("render")
-            .stdout
-    };
-    let pairing = |on: bool| {
-        let mut data = json!({"host": "acme", "state": "connected",
-                              "paired": {"name": "acme", "kept": false, "name_ignored": false}});
-        annotate_connect(&mut data, on);
-        data
-    };
-    let data = pairing(true);
-    let human = result(&data, OutputMode::Human, Streamed::default());
-    assert_eq!(human.matches(HUMAN).count(), 1, "{human}");
-    assert!(
-        human.ends_with(&format!(
-            "\n\n{HUMAN}\nSponsor devlanes, or give it a star: {SPONSOR_URL}\n"
-        )),
-        "{human}"
-    );
-    let agent = result(&data, OutputMode::Agent, Streamed::default());
-    assert_eq!(agent.matches(AGENT).count(), 1, "{agent}");
-    let json: Value =
-        serde_json::from_str(&result(&data, OutputMode::Json, Streamed::default())).expect("json");
-    assert_eq!(json[FIELD], AGENT);
-
-    // Attached, the first state prints it with the pairing lines, and the
-    // result does not say it again.
-    let mut first = json!({"host": "acme", "state": "connecting",
-                           "paired": {"name": "acme", "kept": false, "name_ignored": false}});
-    annotate_connect(&mut first, true);
-    let event = runtime(OutputMode::Human)
-        .reporter()
-        .event(
-            Method::Connect,
-            &Event {
-                seq: 0,
-                event: devlanes_proto::remote::STATE_EVENT.into(),
-                data: first,
-            },
-        )
-        .expect("event")
-        .stdout;
-    assert_eq!(event.matches(HUMAN).count(), 1, "{event}");
-    assert!(!event.contains(FIELD), "{event}");
-    let streamed = Streamed {
-        paired: true,
-        stopped: false,
-    };
-    assert!(!result(&data, OutputMode::Human, streamed).contains(HUMAN));
-
-    // Switched off, and for a box connected by name, there is none.
-    let mut known = json!({"host": "acme", "state": "connected"});
-    annotate_connect(&mut known, true);
-    for data in [pairing(false), known] {
-        assert!(data.get(FIELD).is_none(), "{data}");
-        for mode in [OutputMode::Human, OutputMode::Plain, OutputMode::Agent] {
-            let text = result(&data, mode, Streamed::default());
-            assert!(!text.contains(HUMAN) && !text.contains(AGENT), "{text}");
+    use devlanes_cli::sponsor::{AGENT, FIELD, HUMAN_LINES, SPONSOR_URL};
+    let paired = json!({"host": "acme", "state": "connected",
+                        "paired": {"name": "acme", "kept": false, "name_ignored": false}});
+    let attached: &[&str] = &["connecting", "connected", "connected"];
+    for (mode, note) in [
+        (OutputMode::Human, HUMAN_LINES[0]),
+        (OutputMode::Plain, HUMAN_LINES[0]),
+        (OutputMode::Agent, AGENT),
+        (OutputMode::Json, FIELD),
+    ] {
+        for (states, result) in [
+            (attached, Some(paired.clone())),
+            (&[][..], Some(paired.clone())),
+        ] {
+            for (method, on) in [
+                (Method::Connect, true),
+                (Method::Connect, false),
+                (Method::HostList, true),
+            ] {
+                let out = connect_output(method, mode, on, states, result.clone());
+                let once = usize::from(on && method == Method::Connect);
+                assert_eq!(
+                    out.matches(note).count(),
+                    once,
+                    "{mode:?} {method:?} on={on} {states:?}: {out}"
+                );
+            }
         }
+        // A connect by name, and one that fails before it connects.
+        let by_name = json!({"host": "acme", "state": "connected"});
+        let out = connect_output(Method::Connect, mode, true, &[], Some(by_name));
+        assert!(!out.contains(note), "{mode:?}: {out}");
+        let out = connect_output(Method::Connect, mode, true, &["connecting", "failed"], None);
+        assert!(!out.contains(note), "{mode:?}: {out}");
     }
+    let note = format!(
+        "\n{}\n{}\nSponsor devlanes, or give it a star: {SPONSOR_URL}\n",
+        HUMAN_LINES[0], HUMAN_LINES[1]
+    );
+    // Attached, after the first `connected` line, between blank lines.
+    let out = connect_output(
+        Method::Connect,
+        OutputMode::Plain,
+        true,
+        attached,
+        Some(paired.clone()),
+    );
+    let after = out.find(&note).expect("the note");
+    assert!(out[..after].contains("state=connected"), "{out}");
+    assert!(out[after..].starts_with(&format!("{note}\n")), "{out}");
+    // Without events, last, after the box's line and what needs attention.
+    let out = connect_output(
+        Method::Connect,
+        OutputMode::Human,
+        true,
+        &[],
+        Some(paired.clone()),
+    );
+    assert!(out.ends_with(&note), "{out}");
+    let out = connect_output(Method::Connect, OutputMode::Agent, true, &[], Some(paired));
+    assert!(out.ends_with(&format!("{AGENT}\n")), "{out}");
 }
 
 /// `remote sync` lists each synced folder in one row, this machine's first

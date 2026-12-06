@@ -61,6 +61,9 @@ struct Fake {
     /// What an attached `connect` to a box sends: the link connecting
     /// unless a scene has it ask something or fail.
     connect: fn(u64, &str) -> Vec<Msg>,
+    /// The `paired` of a `connect` with a pairing code: studio, paired
+    /// before, keeping its name, unless a scene says otherwise.
+    paired: serde_json::Value,
 }
 
 /// A `remote.state` or `remote.prompt` event of the `connect` `generation`.
@@ -105,6 +108,7 @@ impl Fake {
             pairing: Ok(data::pair_code()),
             short_pairing: Ok(data::short_code()),
             connect: connecting,
+            paired: json!({"name": "studio", "kept": true, "name_ignored": true}),
         };
         for effect in fake.app.start() {
             fake.answer(effect);
@@ -309,13 +313,13 @@ impl Fake {
                 result: self.pairing.clone().map_err(ApiError::Rpc),
             }],
             Effect::Connect { generation, host } => (self.connect)(generation, &host),
-            // The box the pairing code names was paired before and keeps
-            // its name.
+            // The box the pairing code names, by default paired before and
+            // keeping its name.
             Effect::ConnectP2pCode { generation, .. } => vec![connect_event(
                 generation,
                 devlanes_proto::remote::STATE_EVENT,
                 json!({"host": "studio", "state": "connecting", "attempt": 1,
-                       "paired": {"name": "studio", "kept": true, "name_ignored": true}}),
+                       "paired": self.paired.clone()}),
             )],
             Effect::MintShortCode { generation } => vec![Msg::ShortCodeMinted {
                 generation,
@@ -963,8 +967,9 @@ fn scenes() -> Vec<Scene> {
         },
         Scene {
             name: "dialog-connected",
-            what: "a pasted pairing code of studio once the link is up: the form ends in the note on who pays for the relays, s and d open the repository, x turns the note off",
+            what: "a first pairing with a pasted pairing code of studio, once the link is up: the form ends in the note on who pays for the relays, s and d open the repository, x turns the note off",
             setup: |f| {
+                f.paired = json!({"name": "studio", "kept": false, "name_ignored": false});
                 f.shifted('B');
                 f.key(KeyCode::Char('n'));
                 f.send(Msg::Paste(data::whole_p2p_code()));
@@ -973,6 +978,8 @@ fn scenes() -> Vec<Scene> {
                     Some(Dialog::Connect(dialog)) => dialog.generation,
                     _ => 0,
                 };
+                // Connected, the view fetches the list, which has studio now.
+                f.boxes = data::boxes_studio_connected();
                 f.send(connect_event(
                     generation,
                     devlanes_proto::remote::STATE_EVENT,

@@ -1210,6 +1210,18 @@ pub fn clients_just_paired(connected: bool) -> Value {
     })
 }
 
+/// `host.list` once `studio` paired peer to peer and connected, the only
+/// box, with no lane yet.
+pub fn boxes_studio_connected() -> Value {
+    json!({"items": [{
+        "host": "studio", "state": "connected", "transport": "p2p",
+        "daemon_version": format!("devlanes {VERSION}"),
+        "connected_since_ms": NOW_MS, "last_connected_ms": NOW_MS, "lanes": 0,
+        "ports": [], "routes": [], "skipped_lanes": [], "skipped_hosts": [], "syncs": [],
+        "warnings": [], "registry": {"lanes": [], "units": []}, "suffixes": ["localhost"],
+    }], "truncated": false, "next_cursor": null})
+}
+
 /// [`boxes`] with `hetzner` also running `wiki@0`, a project this machine
 /// has no lane of.
 pub fn boxes_remote_project() -> Value {

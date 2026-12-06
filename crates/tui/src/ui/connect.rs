@@ -263,7 +263,7 @@ pub(super) fn connect(app: &App, dialog: &ConnectDialog, width: usize) -> Parts 
                 .as_ref()
                 .map_or(host, |paired| clean(&paired.name));
             let bold = Style::new().add_modifier(Modifier::BOLD);
-            let mut body = centered(wrapped(&format!("Connected to {name}"), width, bold));
+            let mut body = wrapped(&format!("Connected to {name}"), width, bold);
             body.extend(sponsor_lines(theme, width));
             ("connected".to_owned(), body, vec![sponsor_keys(theme)])
         }
@@ -275,9 +275,9 @@ pub(super) fn connect(app: &App, dialog: &ConnectDialog, width: usize) -> Parts 
 /// `star` in yellow before the address, written out for a machine without
 /// a browser.
 fn sponsor_lines(theme: &Theme, width: usize) -> Vec<Line<'static>> {
-    use devlanes_cli::sponsor::{ASK, HUMAN, SPONSOR_WORD, STAR_WORD, shown_url};
+    use devlanes_cli::sponsor::{ASK, SPONSOR_WORD, STAR_WORD, human, shown_url};
     let mut lines = vec![Line::from("")];
-    lines.extend(wrapped(HUMAN, width, Style::new()));
+    lines.extend(wrapped(&human(), width, Style::new()));
     lines.push(Line::from(""));
     // `Sponsor` starts the line and `star` ends it before the colon.
     let middle = ASK
@@ -736,7 +736,8 @@ fn paired_parts(theme: &Theme, paired: &PairedClient, sponsor: bool, width: usiz
     } else {
         format!("{} is paired", paired.name)
     };
-    let mut body = centered(wrapped(&line, width, bold));
+    // A sentence, so at the left as R4 and R7 put one.
+    let mut body = wrapped(&line, width, bold);
     if paired.p2p && sponsor {
         body.extend(sponsor_lines(theme, width));
         return ("paired".to_owned(), body, vec![sponsor_keys(theme)]);

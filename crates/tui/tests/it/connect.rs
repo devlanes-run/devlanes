@@ -1536,12 +1536,33 @@ async fn a_pairing_ends_in_the_sponsor_note() -> TestResult {
             Some((u16::try_from(line[..at].chars().count()).ok()?, y))
         })
         .ok_or("no address")?;
-    assert_eq!(opens(app.update(click(x + 3, y))), [sponsor::SPONSOR_URL]);
+    // The address from its first cell; the cell before it is no link.
+    assert!(opens(app.update(click(x - 1, y))).is_empty());
+    assert_eq!(opens(app.update(click(x, y))), [sponsor::SPONSOR_URL]);
     assert_eq!(step(&app), Some(&Step::Connected));
     assert!(sponsor_note_off(&app.update(key(KeyCode::Char('x')))));
     assert!(app.dialog.is_none());
 
     // Turned off, a pairing closes as any connect does.
+    pair_and_connect(&mut app)?;
+    assert!(app.dialog.is_none(), "{:?}", app.dialog);
+
+    // The user config as the options page saves it: on again, then off
+    // because the relays are not the ones devlanes runs.
+    let saved = |source: &str| {
+        Msg::Settings(devlanes_tui::settings::Reply::Loaded {
+            path: "config.yaml".into(),
+            source: Ok(source.into()),
+            error: None,
+        })
+    };
+    app.update(saved("remote:\n  sponsor_note: true\n"));
+    pair_and_connect(&mut app)?;
+    assert_eq!(step(&app), Some(&Step::Connected));
+    app.update(key(KeyCode::Enter));
+    app.update(saved(
+        "remote:\n  relays: ['https://relay.example.invalid']\n",
+    ));
     pair_and_connect(&mut app)?;
     assert!(app.dialog.is_none(), "{:?}", app.dialog);
 

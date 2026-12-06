@@ -808,6 +808,33 @@ fn box_settings_fall_to_the_safe_side_when_the_whole_file_fails() {
     );
 }
 
+/// The sponsor note shows only while it is on and the relays are the ones
+/// devlanes runs, since it says the devlanes contributors pay for them.
+#[test]
+fn the_sponsor_note_needs_the_relays_devlanes_runs() {
+    for (source, shows) in [
+        ("", true),
+        ("remote: { sponsor_note: false }", false),
+        (
+            "remote: { relays: ['https://relay2.devlanes.run/', 'https://relay1.devlanes.run'] }",
+            true,
+        ),
+        (
+            "remote: { relays: ['https://relay.example.invalid'] }",
+            false,
+        ),
+        (
+            "remote: { relays: ['https://relay1.devlanes.run', 'https://relay.example.invalid'] }",
+            false,
+        ),
+        ("remote: { relays: ['https://relay1.devlanes.run'] }", false),
+        ("remote: { relays: [] }", false),
+    ] {
+        let config = parse_user(source).expect("valid");
+        assert_eq!(config.remote.shows_sponsor_note(), shows, "{source}");
+    }
+}
+
 /// Command boxes need a name `remote connect` can take and a program; the
 /// rest of the command is passed as written. Relays must be web URLs short
 /// enough for a pairing code, and an empty list is allowed.

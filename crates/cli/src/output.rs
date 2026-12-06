@@ -68,6 +68,9 @@ pub struct Streamed {
     pub paired: bool,
     /// A `remote.state` line said the link stopped.
     pub stopped: bool,
+    /// The note on who pays for the relays printed after an event
+    /// ([`crate::sponsor::after_event`]).
+    pub sponsored: bool,
 }
 
 impl Streamed {

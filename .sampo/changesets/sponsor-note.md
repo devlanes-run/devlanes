@@ -5,4 +5,6 @@ cargo/devlanes-config: patch
 cargo/devlanes-tui: patch
 ---
 
-Added a note on who pays for the relays after a pairing peer to peer, which `remote.sponsor_note: false` turns off.
+Added a note after a pairing peer to peer on who pays for the relays, with a link to sponsor devlanes.
+
+`remote.sponsor_note: false` turns it off.

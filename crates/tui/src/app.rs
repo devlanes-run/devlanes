@@ -1920,16 +1920,29 @@ impl App {
             }
             Msg::Tick => self.tick(&mut effects),
             Msg::Focus(focused) => self.focused = focused,
-            Msg::Settings(reply) => match self.dialog.as_mut() {
-                Some(Dialog::Settings(settings)) => settings.reply(reply),
-                // The page closed before the write finished; only a failure matters.
-                _ => {
-                    let crate::settings::Reply::Loaded { error, .. } = reply;
-                    if let Some(error) = error {
-                        self.set_notice(format!("options not saved: {error}"));
+            Msg::Settings(reply) => {
+                // The options page or `x` saved the user config: the note
+                // follows `remote.sponsor_note` and `remote.relays` there.
+                if let crate::settings::Reply::Loaded {
+                    source: Ok(source), ..
+                } = &reply
+                {
+                    self.sponsor_note = devlanes_config::parse_user_lenient("config.yaml", source)
+                        .0
+                        .remote
+                        .shows_sponsor_note();
+                }
+                match self.dialog.as_mut() {
+                    Some(Dialog::Settings(settings)) => settings.reply(reply),
+                    // The page closed before the write finished; only a failure matters.
+                    _ => {
+                        let crate::settings::Reply::Loaded { error, .. } = reply;
+                        if let Some(error) = error {
+                            self.set_notice(format!("options not saved: {error}"));
+                        }
                     }
                 }
-            },
+            }
             Msg::Home(home) => self.home = home,
             Msg::Status(Ok(lanes)) => {
                 self.connection = Connection::Online;
@@ -6660,11 +6673,6 @@ impl App {
         }
     }
 
-    /// Keys in the pairing modal: `p` gets a new pairing code, `s` a short
-    /// pairing code, `y` copies the pairing code, or the short one when
-    /// there is no pairing code, `c` the short one next to a pairing code,
-    /// `o` opens the options while connections are off, the rest closes it.
-    /// Each key sends at most one request; drawing and ticks send none.
     /// Keys of a dialog with the sponsor note: `s` opens the repository and
     /// `d` its sponsor dialog in the browser, `x` turns the note off in the
     /// user config as the options page would, `enter` closes. True when the
@@ -6687,6 +6695,11 @@ impl App {
         false
     }
 
+    /// Keys in the pairing modal: `p` gets a new pairing code, `s` a short
+    /// pairing code, `y` copies the pairing code, or the short one when
+    /// there is no pairing code, `c` the short one next to a pairing code,
+    /// `o` opens the options while connections are off, the rest closes it.
+    /// Each key sends at most one request; drawing and ticks send none.
     fn pair_key(
         &mut self,
         key: KeyEvent,
@@ -8849,9 +8862,6 @@ impl PasteGuard {
     }
 }
 
-/// The notice once the connect modal's box connected: `connected to acme`,
-/// or after pairing the name the box is kept under, since the box chose it
-/// and it may differ from what was typed.
 /// [`connected_notice`] where the sponsor note's "Connected to NAME" does
 /// not say it all: the box kept its name from an earlier pairing.
 fn kept_notice(dialog: &crate::connect::ConnectDialog) -> Option<String> {
@@ -8862,6 +8872,9 @@ fn kept_notice(dialog: &crate::connect::ConnectDialog) -> Option<String> {
         .map(|_| connected_notice(dialog))
 }
 
+/// The notice once the connect modal's box connected: `connected to acme`,
+/// or after pairing the name the box is kept under, since the box chose it
+/// and it may differ from what was typed.
 fn connected_notice(dialog: &crate::connect::ConnectDialog) -> String {
     let name = text::clean(&dialog.host);
     match &dialog.paired {

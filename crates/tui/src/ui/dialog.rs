@@ -679,28 +679,31 @@ pub fn render(app: &App, dialog: &Dialog, frame: &mut Frame, area: Rect) {
     // The one dialog whose border is not the focus color (R3).
     let sponsor = super::connect::shows_sponsor(app, dialog);
     if sponsor {
-        // Where the address is drawn, centered or not, for a click on it.
+        // Where the address is drawn, at the left of the body, for a click
+        // on it.
         let inner = usize::from(rect.width.saturating_sub(4));
         let address = devlanes_cli::sponsor::shown_url();
         *app.sponsor_link.borrow_mut() = lines
             .iter()
             .position(|line| line.to_string() == address)
             .and_then(|row| {
-                let width = text::width(address).min(inner);
-                let offset = match lines[row].alignment {
-                    Some(ratatui::layout::Alignment::Center) => (inner - width) / 2,
-                    _ => 0,
-                };
                 Some(Rect::new(
-                    rect.x + 2 + u16::try_from(offset).ok()?,
+                    rect.x + 2,
                     rect.y + 1 + u16::try_from(row).ok()?,
-                    u16::try_from(width).ok()?,
+                    u16::try_from(text::width(address).min(inner)).ok()?,
                     1,
                 ))
             })
             .filter(|link| link.bottom() < rect.bottom());
     }
-    let border = if sponsor { theme.pink() } else { theme.focus() };
+    // As bold as the focus border is in this color tier.
+    let border = if sponsor {
+        theme
+            .pink()
+            .add_modifier(theme.focus().add_modifier & Modifier::BOLD)
+    } else {
+        theme.focus()
+    };
     let mut block = Block::new()
         .borders(Borders::ALL)
         .border_type(BorderType::Plain)

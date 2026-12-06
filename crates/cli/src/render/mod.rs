@@ -16,7 +16,7 @@ use serde_json::Value;
 
 pub(crate) use lanes::display_url;
 pub use other::{DoctorCheck, DoctorState, doctor_checks_of, watch_line};
-pub(crate) use other::{doctor_failed, hide_env_values};
+pub(crate) use other::{doctor_failed, hide_env_values, sponsor_lines};
 pub use remote::box_of;
 pub use statusline::{StatuslineInput, statusline};
 pub(crate) use words::{EXAMPLE_CONFIG, error_message, has_wording, lane_drift, unit_drift};
@@ -270,11 +270,8 @@ pub(crate) fn event(method: Method, event: &Event, cx: &Ctx<'_>) -> Vec<String> 
             let mut state = event.clone();
             if let Some(fields) = state.data.as_object_mut() {
                 fields.remove("paired");
-                fields.remove(crate::sponsor::FIELD);
             }
             lines.push(state_line(method, &state, cx));
-            // With the pairing, once: the result does not say it again.
-            lines.extend(other::sponsor_lines(&event.data, cx));
             lines
         }
         // The last state of a forgotten box; plain output keeps the fields.

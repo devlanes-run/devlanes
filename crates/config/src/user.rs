@@ -519,11 +519,11 @@ pub struct RemoteConfig {
     /// next daemon start.
     #[schemars(extend("examples" = ["1h","10m","1d"]))]
     pub forget_throwaway_after: ConfigDuration,
-    /// Show a note on who pays for the relays, with a link to sponsor or star devlanes,
-    /// when this machine pairs peer to peer with a pairing code. It shows once per
-    /// pairing, on both machines: in `devlanes remote connect`, its JSON and agent
-    /// output, the MCP server and the TUI. Defaults to true. Set false to never show
-    /// it. The TUI's `x` in that note sets it to false.
+    /// Show a note on who pays for the relays after this machine pairs peer to peer.
+    /// The note links to the page where you can sponsor or star devlanes. It shows once
+    /// per pairing, in the CLI, the MCP server and the TUI. It shows only while
+    /// `remote.relays` lists the relays devlanes runs. Defaults to true. Set false to
+    /// turn it off on this machine. `x` in the TUI's note sets it to false.
     #[schemars(extend("examples" = [true,false]))]
     pub sponsor_note: bool,
 }
@@ -560,6 +560,21 @@ impl Default for RemoteConfig {
             forget_throwaway_after: ConfigDuration(DEFAULT_FORGET_THROWAWAY_AFTER),
             sponsor_note: true,
         }
+    }
+}
+
+impl RemoteConfig {
+    /// Whether a pairing peer to peer shows the note on who pays for the
+    /// relays: `sponsor_note` is on and `relays` are the ones devlanes runs,
+    /// in any order and with or without a trailing `/`. With other relays
+    /// the note would not be true.
+    pub fn shows_sponsor_note(&self) -> bool {
+        let normal = |relay: &str| relay.trim_end_matches('/').to_ascii_lowercase();
+        let mut relays: Vec<String> = self.relays.iter().map(|relay| normal(relay)).collect();
+        relays.sort_unstable();
+        let mut defaults: Vec<String> = DEFAULT_RELAYS.iter().map(|relay| normal(relay)).collect();
+        defaults.sort_unstable();
+        self.sponsor_note && relays == defaults
     }
 }
 

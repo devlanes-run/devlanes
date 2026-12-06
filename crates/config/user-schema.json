@@ -704,12 +704,12 @@
         },
         "sponsor_note": {
           "default": true,
-          "description": "Show a note on who pays for the relays, with a link to sponsor or star devlanes, when this machine pairs peer to peer with a pairing code. It shows once per pairing, on both machines: in `devlanes remote connect`, its JSON and agent output, the MCP server and the TUI. Defaults to true. Set false to never show it. The TUI's `x` in that note sets it to false.",
+          "description": "Show a note on who pays for the relays after this machine pairs peer to peer. The note links to the page where you can sponsor or star devlanes. It shows once per pairing, in the CLI, the MCP server and the TUI. It shows only while `remote.relays` lists the relays devlanes runs. Defaults to true. Set false to turn it off on this machine. `x` in the TUI's note sets it to false.",
           "examples": [
             true,
             false
           ],
-          "markdownDescription": "Show a note on who pays for the relays, with a link to sponsor or star devlanes, when this machine pairs peer to peer with a pairing code. It shows once per pairing, on both machines: in `devlanes remote connect`, its JSON and agent output, the MCP server and the TUI. Defaults to true. Set false to never show it. The TUI's `x` in that note sets it to false.",
+          "markdownDescription": "Show a note on who pays for the relays after this machine pairs peer to peer. The note links to the page where you can sponsor or star devlanes. It shows once per pairing, in the CLI, the MCP server and the TUI. It shows only while `remote.relays` lists the relays devlanes runs. Defaults to true. Set false to turn it off on this machine. `x` in the TUI's note sets it to false.",
           "type": "boolean"
         },
         "start_daemon": {

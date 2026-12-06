@@ -2587,37 +2587,26 @@ pub(super) fn connect(data: &Value, streamed: crate::Streamed, cx: &Ctx<'_>) -> 
         .filter(|_| !streamed.paired)
         .map(|paired| paired_lines(paired, cx))
         .unwrap_or_default();
-    let mut summary = super::remote::connect_summary(data, streamed.stopped, cx).into_iter();
-    // Right after the box's line, as the owner laid it out; what needs
-    // attention follows.
-    lines.extend(summary.next());
-    let rest: Vec<String> = summary.collect();
-    let note = if streamed.paired {
-        Vec::new()
-    } else {
-        sponsor_lines(data, cx)
-    };
-    let apart = !note.is_empty() && !rest.is_empty() && !cx.agent();
-    lines.extend(note);
-    if apart {
-        lines.push(String::new());
+    lines.extend(super::remote::connect_summary(data, streamed.stopped, cx));
+    // The note on who pays for the relays comes last, once (`sponsor_notice`,
+    // which the binary adds to a pairing peer to peer). An attached connect
+    // printed it after its `connected` line already.
+    if let Some(notice) = data.get(crate::sponsor::FIELD).and_then(Value::as_str)
+        && !streamed.paired
+    {
+        if cx.agent() {
+            lines.push(clean(notice));
+        } else {
+            lines.extend(sponsor_lines(cx));
+        }
     }
-    lines.extend(rest);
     lines
 }
 
-/// The note on who pays for the relays (`sponsor_notice`, which the binary
-/// adds to a pairing peer to peer unless `remote.sponsor_note` is false):
-/// for a person a blank line, the note and the address after `Sponsor` in
-/// pink and `star` in yellow; for an agent the notice as it is.
-pub(super) fn sponsor_lines(data: &Value, cx: &Ctx<'_>) -> Vec<String> {
-    use crate::sponsor::{ASK, HUMAN, SPONSOR_URL, SPONSOR_WORD, STAR_WORD};
-    let Some(notice) = data.get(crate::sponsor::FIELD).and_then(Value::as_str) else {
-        return Vec::new();
-    };
-    if cx.agent() {
-        return vec![clean(notice)];
-    }
+/// The note on who pays for the relays, for a person: a blank line, its two
+/// lines, and the address after `Sponsor` in pink and `star` in yellow.
+pub(crate) fn sponsor_lines(cx: &Ctx<'_>) -> Vec<String> {
+    use crate::sponsor::{ASK, HUMAN_LINES, SPONSOR_URL, SPONSOR_WORD, STAR_WORD};
     // Magenta is the pink of 16 colors, which is all the CLI paints with.
     let ask = ASK
         .replacen(SPONSOR_WORD, &cx.paint(SPONSOR_WORD, "35"), 1)
@@ -2628,7 +2617,8 @@ pub(super) fn sponsor_lines(data: &Value, cx: &Ctx<'_>) -> Vec<String> {
         );
     vec![
         String::new(),
-        HUMAN.to_owned(),
+        HUMAN_LINES[0].to_owned(),
+        HUMAN_LINES[1].to_owned(),
         format!("{ask} {}", cx.link(SPONSOR_URL, SPONSOR_URL)),
     ]
 }
