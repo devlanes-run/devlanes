@@ -43,7 +43,7 @@ $ devlanes remote ls
 $ devlanes url ls
 ```
 
-A lane on your machine with the same hostnames keeps them, even when it is stopped. `devlanes remote ls` then lists the box's lane as skipped. Give the hostnames to the box's lane, and take them back with `--local`:
+A lane on your machine with the same hostnames keeps them, even when it is stopped. `devlanes remote ls` then says the box's lane is not mirrored. Give the hostnames to the box's lane, and take them back with `--local`:
 
 ```console title="on your machine"
 $ devlanes remote use my-vps myapp@0

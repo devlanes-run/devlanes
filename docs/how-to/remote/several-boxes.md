@@ -33,7 +33,7 @@ When lanes share hostnames, as lane 0 of myapp does on both boxes, your machine 
 3. a lane on your machine that is stopped
 4. the lane of the box that connected first
 
-`devlanes remote ls` names each lane it skipped, with the command that switches to it.
+`devlanes remote ls` names each lane it does not mirror, with the command that switches to it.
 
 ```console title="on your machine"
 $ devlanes remote ls
