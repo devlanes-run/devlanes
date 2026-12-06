@@ -3243,7 +3243,7 @@ fn remote_ls_lists_only_what_needs_attention() {
         "! ssh to hetzner failed (255): Permission denied (publickey). Run devlanes remote connect hetzner.\n",
         "! preview is not reachable (timed out); check that its devlanes daemon is running.\n",
         "! studio: 3 ports are not mirrored because they are used here by programs (5432, 6379, +1).\n",
-        "! studio: port 80 is not mirrored because it cannot listen here. Run devlanes remote ls studio to see why.\n",
+        "! studio: port 80 is not mirrored because this machine cannot listen on it. Run devlanes remote ls studio to see why.\n",
         &format!("! studio: {half}.\n"),
         "box hetzner transport=ssh state=needs_auth lanes=1 ports_kept=3 hostnames=2 version=0.17.2",
         "box ci-runner transport=command state=failed version=0.17.1",
@@ -3430,11 +3430,11 @@ fn boxes_that_need_a_sign_in_name_the_command() {
 }
 
 /// A box waiting for pairing shows its state and the box's reason in
-/// `remote ls`. The reason names the command, so the daemon's `fix` is not
-/// added a second time. After wrong codes, the wait comes from the time the
-/// box takes codes again, and is left out once that passed.
+/// `remote ls`. The reason names the first step, so only the daemon's
+/// second step is added. After wrong codes, the wait comes from the time
+/// the box takes codes again, and is left out once that passed.
 #[test]
-fn boxes_that_need_pairing_name_the_command_once() {
+fn boxes_that_need_pairing_name_each_step_once() {
     let host = |retry_at: u64| {
         hosts(vec![json!({
             "host": "hetzner", "state": "needs_pairing", "transport": "ssh",
@@ -3450,13 +3450,69 @@ fn boxes_that_need_pairing_name_the_command_once() {
     );
     assert!(
         text.contains(
-            "! hetzner no longer accepts this machine's pairing and needs a new short code from `devlanes daemon pair --short` on the box.\n\
+            "! hetzner no longer accepts this machine's pairing and needs a new short code from `devlanes daemon pair --short` on the box. Then run devlanes remote connect hetzner --code <code>.\n\
              ! hetzner takes pairing codes again in 3 minutes.\n"
         ),
         "{text}"
     );
     let later = render_text(Method::HostList, &host(now_ms() - 1));
     assert!(!later.contains("takes pairing codes"), "{later}");
+}
+
+/// A link's error names its box once under the table, whatever the name
+/// holds, and the daemon's fix is added unless the error gives its command
+/// whole.
+#[test]
+fn link_errors_name_their_box_once() {
+    for (name, error, fix, line) in [
+        (
+            "build.example.invalid",
+            "ssh to build.example.invalid failed (255): Connection refused",
+            "",
+            "! ssh to build.example.invalid failed (255): Connection refused.",
+        ),
+        (
+            "you@box:2222",
+            "ssh to you@box:2222 failed (255): Permission denied (publickey).",
+            "devlanes remote connect you@box:2222",
+            "! ssh to you@box:2222 failed (255): Permission denied (publickey). Run devlanes remote connect you@box:2222.",
+        ),
+        (
+            "ci/runner",
+            "the command for ci/runner exited with exit status: 1",
+            "",
+            "! the command for ci/runner exited with exit status: 1.",
+        ),
+        (
+            "devlanes",
+            "the box is not reachable (timed out); check that its devlanes daemon is running",
+            "",
+            "! devlanes is not reachable (timed out); check that its devlanes daemon is running.",
+        ),
+        (
+            "studio",
+            "box studio closed the connection",
+            "",
+            "! studio closed the connection.",
+        ),
+        (
+            "web",
+            "the connection to web-app was refused",
+            "",
+            "! web: the connection to web-app was refused.",
+        ),
+        (
+            "hetz",
+            "unlike devlanes remote connect hetzner, this box needs a sign-in",
+            "devlanes remote connect hetz",
+            "! hetz: unlike devlanes remote connect hetzner, this box needs a sign-in. Run devlanes remote connect hetz.",
+        ),
+    ] {
+        let data = hosts(vec![json!({"host": name, "transport": "ssh",
+                                     "state": "needs_auth", "error": error, "fix": fix})]);
+        let text = render_text(Method::HostList, &data);
+        assert!(text.contains(&format!("{line}\n")), "{line}: {text}");
+    }
 }
 
 /// `daemon pair` in each mode prints one code. A person gets the pairing
@@ -4147,11 +4203,18 @@ fn remote_connect_ends_with_the_box_in_one_line() {
     }
     // `remote disconnect` ends an attached connect with no `stopped` event,
     // so the result says it; after a printed `stopped` it does not again.
-    let stopped = json!({"host": "studio", "state": "stopped", "transport": "p2p",
-                         "ports": [], "routes": [], "warnings": []});
+    // The answer still lists the ports of the mirror as it last was, which
+    // are released by then.
+    let mut stopped = box_with_used_ports();
+    stopped["state"] = json!("stopped");
+    stopped["connected_since_ms"] = Value::Null;
     assert_eq!(
         render(OutputMode::Human, &stopped),
         "disconnected from studio\n"
+    );
+    assert_eq!(
+        render(OutputMode::Agent, &stopped),
+        "box studio transport=p2p state=stopped version=0.17.2\n"
     );
     let (event, printed) = event_in(
         OutputMode::Human,

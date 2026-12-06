@@ -79,6 +79,13 @@ fn away(item: &Value) -> bool {
     )
 }
 
+/// Whether the link of `item` stopped. Its ports are released then, but the
+/// answer of the `remote connect` it ends still lists them, from the mirror
+/// as it last was.
+fn stopped(item: &Value) -> bool {
+    text(item, "state") == "stopped"
+}
+
 /// Whether `item` says how its connection runs: a `path`, or a `ping_ms`.
 fn has_path(item: &Value) -> bool {
     item.get("path").is_some_and(Value::is_object)
@@ -171,7 +178,7 @@ fn agent_row(item: &Value) -> String {
         line.push_str(&format!(" ping_ms={ping}"));
     }
     let counts = Counts::of(item);
-    if counts.any() {
+    if counts.any() && !stopped(item) {
         line.push_str(&format!(" lanes={}", counts.lanes));
         if away(item) {
             line.push_str(&format!(" ports_kept={}", counts.bound));
@@ -343,41 +350,56 @@ fn about_the_box<'a>(name: &str, error: &'a str) -> Option<&'a str> {
         .or_else(|| error.strip_prefix(&format!("box {name} ")))
 }
 
-/// Whether `text` holds `name` as a word, not as part of a longer name.
-fn names(text: &str, name: &str) -> bool {
-    text.split(|c: char| !(c.is_alphanumeric() || c == '-' || c == '_'))
-        .any(|word| word == name)
-}
-
-/// The link's error with the box named once: an error about the box reads
-/// as `NAME ...`, one that names the box already is shown as it is, and
-/// any other follows `NAME: `.
+/// The link's error with the box named once. The daemon's errors start
+/// with the box (`the box ...`, `box NAME ...`), which reads as `NAME ...`,
+/// or with what reached it (`ssh to NAME ...`, `the command for NAME ...`),
+/// which names it already. Any other error follows `NAME: `.
 fn error_line(name: &str, error: &str) -> String {
+    let named = [
+        format!("ssh to {name} "),
+        format!("the command for {name} "),
+    ];
     match about_the_box(name, error) {
-        Some(rest) if names(rest, name) => format!("the box {rest}"),
         Some(rest) => format!("{name} {rest}"),
-        None if names(error, name) => error.to_owned(),
+        None if named.iter().any(|start| error.starts_with(start.as_str())) => error.to_owned(),
         None => format!("{name}: {error}"),
     }
 }
 
-/// ` Run FIX.` after a link's error, or nothing when the error already
-/// gives the fix's first command (`FIX` up to ` on ` or `,`).
+/// Whether `error` gives `command` whole: a match followed by more of a
+/// longer word (`hetz` in `hetzner`) does not count.
+fn gives(error: &str, command: &str) -> bool {
+    !command.is_empty()
+        && error.match_indices(command).any(|(at, _)| {
+            error[at + command.len()..]
+                .chars()
+                .next()
+                .is_none_or(|next| !(next.is_alphanumeric() || next == '-' || next == '_'))
+        })
+}
+
+/// The steps of the daemon's `fix` (`A, then B`) that `error` does not
+/// give, as ` Run A.`, ` Then run B.` after an earlier step the error gave,
+/// or nothing. A step counts as given when the error holds its command,
+/// the step up to ` on `.
 fn run_fix(error: &str, fix: &str) -> String {
-    let fix = fix.trim_end_matches('.');
-    let first = fix
-        .split([','])
-        .next()
-        .unwrap_or(fix)
-        .split(" on ")
-        .next()
-        .unwrap_or(fix)
-        .trim();
-    if fix.is_empty() || error.contains(first) {
-        String::new()
-    } else {
-        format!(" Run {fix}.")
-    }
+    let steps: Vec<&str> = fix
+        .trim_end_matches('.')
+        .split(", then ")
+        .map(str::trim)
+        .filter(|step| !step.is_empty())
+        .collect();
+    let command = |step: &str| step.split(" on ").next().unwrap_or(step).trim().to_owned();
+    let Some(first) = steps.iter().position(|step| !gives(error, &command(step))) else {
+        return String::new();
+    };
+    let missing: Vec<&str> = steps[first..]
+        .iter()
+        .copied()
+        .filter(|step| !gives(error, &command(step)))
+        .collect();
+    let verb = if first == 0 { "Run" } else { "Then run" };
+    format!(" {verb} {}.", missing.join(", then "))
 }
 
 /// The lines about `item` that need someone to act, one each: the link's
@@ -511,8 +533,8 @@ const LOCAL_LANE: Why = Why {
     many: "they are used here by lanes",
 };
 const CANNOT_LISTEN: Why = Why {
-    one: "it cannot listen here",
-    many: "they cannot listen here",
+    one: "this machine cannot listen on it",
+    many: "this machine cannot listen on them",
 };
 
 /// Why `port` is not mirrored, from its `state` and conflicts; `None` for a
@@ -785,14 +807,14 @@ fn state_phrase(name: &str, data: &Value) -> Option<(&'static str, String)> {
 /// `remote connect`, after the pairing lines: the box in one line and what
 /// needs attention. `stopped_shown` is true when an event line already said
 /// the link stopped; the daemon sends none when `remote disconnect` ends an
-/// attached connect, so the result says it then.
+/// attached connect, so the result says it then. A stopped link gives
+/// nothing any more, so it gets no counts and no port or warning lines.
 pub(super) fn connect_summary(data: &Value, stopped_shown: bool, cx: &Ctx<'_>) -> Vec<String> {
     let name = text(data, "host");
     let mut lines = Vec::new();
-    let stopped = text(data, "state") == "stopped";
     if cx.agent() {
         lines.push(agent_row(data));
-    } else if !(stopped && stopped_shown) {
+    } else if !(stopped(data) && stopped_shown) {
         let (color, phrase) = state_phrase(&name, data).unwrap_or_else(|| {
             let (color, words) = state_words(data);
             (color, format!("{name}: {words}"))
@@ -800,13 +822,16 @@ pub(super) fn connect_summary(data: &Value, stopped_shown: bool, cx: &Ctx<'_>) -
         let mut line = cx.state_text(color, &phrase);
         // A box that is away: the counts are no answer to its state.
         match Counts::of(data).sentence(away(data)) {
+            _ if stopped(data) => {}
             Some(counts) if away(data) => line.push_str(&format!(". {counts}.")),
             Some(counts) => line.push_str(&format!(": {counts}")),
             None => {}
         }
         lines.push(line);
     }
-    lines.extend(attention(data, true, cx));
+    if !stopped(data) {
+        lines.extend(attention(data, true, cx));
+    }
     lines
 }
 
