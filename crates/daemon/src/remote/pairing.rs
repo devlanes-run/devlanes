@@ -28,16 +28,17 @@ use devlanes_proto::{
         TOKEN_PREFIX, VerifyParams, is_random_id,
     },
 };
-use devlanes_state::{RemotePairing, Store};
-use devlanes_transport::{BoxError, PairingClient, PairingReason};
+use devlanes_state::{P2pClient, RemotePairing, Store};
+use devlanes_transport::{BoxError, P2pCode, P2pCodeSecret, PairingClient, PairingReason};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
+use zeroize::Zeroize;
 
 use super::{ClientKey, feed::clean, now_ms};
 use crate::{
-    engine::{Inner, required},
+    engine::{Inner, params, required},
     integrations::{RemotePrompt, RemotePrompter},
     model::lock,
     registry::store_error,
@@ -120,6 +121,20 @@ struct Code {
     expires: Instant,
 }
 
+/// The secret of one valid pairing code, from `remote.pair` with `p2p_code`.
+struct P2pCodeEntry {
+    secret: [u8; 16],
+    expires: Instant,
+    ephemeral: bool,
+}
+
+impl Drop for P2pCodeEntry {
+    /// Zeroes the secret, so a used or expired one does not stay in freed memory.
+    fn drop(&mut self) {
+        self.secret.zeroize();
+    }
+}
+
 /// Why a code was refused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Refusal {
@@ -138,12 +153,16 @@ pub(crate) enum MintError {
     Random(io::Error),
 }
 
-/// The box's outstanding codes and recent failures, in memory only. The
-/// times are monotonic, so a clock change neither revives nor voids a code;
-/// every method takes the time, so tests choose it.
+/// The box's valid short codes, the secrets of its valid pairing codes and
+/// its recent failures, in memory only. The times are monotonic, so a clock
+/// change neither revives nor voids a code. Every method takes the time, so
+/// tests choose it. Only wrong short codes count towards the limit, and it
+/// refuses short codes only.
 #[derive(Default)]
 pub(crate) struct Codes {
     codes: Vec<Code>,
+    /// Secrets of the valid pairing codes, at most [`MAX_CODES`].
+    p2p_codes: Vec<P2pCodeEntry>,
     /// Times of failed attempts within [`FAILURE_WINDOW`], oldest first.
     failures: VecDeque<Instant>,
 }
@@ -168,6 +187,29 @@ impl Codes {
             expires: now + CODE_TTL,
         });
         Ok(display(&value))
+    }
+
+    /// A new pairing code's secret, valid for [`CODE_TTL`] from `now`, with
+    /// the code's `ephemeral` flag. Wrong short codes do not stop it. Their
+    /// pause guards short codes, and 128 random bits gain nothing from one.
+    pub(crate) fn mint_p2p_code(&mut self, ephemeral: bool, now: Instant) -> io::Result<[u8; 16]> {
+        let mut secret = [0u8; 16];
+        getrandom::fill(&mut secret).map_err(|error| io::Error::other(error.to_string()))?;
+        if self.p2p_codes.len() >= MAX_CODES {
+            self.p2p_codes.remove(0);
+        }
+        self.p2p_codes.push(P2pCodeEntry {
+            secret,
+            expires: now + CODE_TTL,
+            ephemeral,
+        });
+        Ok(secret)
+    }
+
+    /// Takes back a pairing code that was minted but never handed out,
+    /// because the request failed after minting it.
+    pub(crate) fn drop_p2p_code(&mut self, secret: &[u8; 16]) {
+        self.p2p_codes.retain(|entry| !same(&entry.secret, secret));
     }
 
     /// Uses `input` up when it matches an outstanding code. A failure voids
@@ -210,21 +252,74 @@ impl Codes {
         Some((*oldest + FAILURE_WINDOW).saturating_duration_since(now))
     }
 
-    /// Whether a code is still valid, which keeps an idle daemon running so
-    /// the code does not vanish with it.
+    /// Where the valid pairing code whose secret is `secret` is. `None` is
+    /// also a secret that was not 16 bytes. Every pairing code is compared,
+    /// so the time does not tell which one matched.
+    fn find_p2p_code(&mut self, secret: Option<&[u8; 16]>, now: Instant) -> Option<usize> {
+        self.prune(now);
+        let candidate = secret.copied().unwrap_or([0; 16]);
+        let mut found = None;
+        for (index, entry) in self.p2p_codes.iter().enumerate() {
+            if same(&entry.secret, &candidate) {
+                found = Some(index);
+            }
+        }
+        found.filter(|_| secret.is_some())
+    }
+
+    /// Whether `secret` belongs to a valid pairing code, without using it
+    /// up. The box then answers a wrong secret before it says anything else.
+    pub(crate) fn p2p_code_outstanding(&mut self, secret: Option<&[u8; 16]>, now: Instant) -> bool {
+        self.find_p2p_code(secret, now).is_some()
+    }
+
+    /// Uses up the valid pairing code whose secret is `secret` and says
+    /// whether it was ephemeral. `None` for a wrong, malformed, expired or
+    /// used secret. A miss counts nowhere and voids nothing. Nobody guesses
+    /// 128 random bits, so a pause or a void would only let anyone who knows
+    /// the box's id stop the owner's pairing.
+    pub(crate) fn claim_p2p_code(
+        &mut self,
+        secret: Option<&[u8; 16]>,
+        now: Instant,
+    ) -> Option<bool> {
+        let index = self.find_p2p_code(secret, now)?;
+        Some(self.p2p_codes.remove(index).ephemeral)
+    }
+
+    /// Whether a pairing code is valid. Only then does the box admit pairing
+    /// connections from keys it does not know. Wrong short codes change
+    /// nothing here.
+    pub(crate) fn takes_p2p_codes(&mut self, now: Instant) -> bool {
+        self.prune(now);
+        !self.p2p_codes.is_empty()
+    }
+
+    /// When the last valid pairing code expires. `None` without one.
+    pub(crate) fn p2p_codes_until(&mut self, now: Instant) -> Option<Instant> {
+        self.prune(now);
+        self.p2p_codes.iter().map(|entry| entry.expires).max()
+    }
+
+    /// Whether a short code or a pairing code is still valid. That keeps an
+    /// idle daemon running, so the code does not vanish with it.
     pub(crate) fn outstanding(&mut self, now: Instant) -> bool {
         self.prune(now);
-        !self.codes.is_empty()
+        !self.codes.is_empty() || !self.p2p_codes.is_empty()
     }
 
-    /// Voids every outstanding code; recent failures still count.
+    /// Voids every valid short code and pairing code. Recent failures still
+    /// count.
     pub(crate) fn void(&mut self) {
         self.codes.clear();
+        self.p2p_codes.clear();
     }
 
-    /// Forgets expired codes and failures older than the window.
+    /// Forgets expired short codes and pairing codes, and failures older
+    /// than the window.
     fn prune(&mut self, now: Instant) {
         self.codes.retain(|code| code.expires > now);
+        self.p2p_codes.retain(|entry| entry.expires > now);
         while self
             .failures
             .front()
@@ -236,7 +331,7 @@ impl Codes {
 }
 
 /// `retry_after` in milliseconds, for answers.
-fn millis(wait: Duration) -> u64 {
+pub(super) fn millis(wait: Duration) -> u64 {
     u64::try_from(wait.as_millis()).unwrap_or(u64::MAX)
 }
 
@@ -248,7 +343,7 @@ const PAUSED: &str = "the box paused pairing after 5 wrong codes in 10 minutes";
 fn refused(refusal: Refusal) -> RpcError {
     let (message, retry_after_ms) = match refusal {
         Refusal::Wrong => (
-            "the pairing code is wrong, expired or already used. Get a new one with \
+            "the short pairing code is wrong, expired or already used. Get a new one with \
              `devlanes daemon pair` on the box"
                 .to_owned(),
             None,
@@ -284,6 +379,19 @@ fn client_address(ssh: Option<&str>) -> Option<String> {
         .map(str::to_owned)
 }
 
+/// `remote.pair` parameters. Without `p2p_code` only a short code is minted,
+/// as before peer-to-peer pairing existed, so such a request opens no
+/// listener.
+#[derive(Debug, Default, Deserialize)]
+struct PairParams {
+    /// Mint a pairing code instead of a short code.
+    #[serde(default)]
+    p2p_code: bool,
+    /// The client forgets the box once it stays unreachable for an hour.
+    #[serde(default)]
+    ephemeral: bool,
+}
+
 /// `revoke` parameters.
 #[derive(Debug, Deserialize)]
 struct RevokeParams {
@@ -303,30 +411,60 @@ struct Paired {
     paired_at: i64,
     last_seen: Option<i64>,
     pairings: usize,
+    /// The short form of the most recently used of its peer-to-peer keys.
+    p2p_key: Option<String>,
 }
 
-/// `pairings` grouped by client, in the order of each client's first pairing.
-fn by_client(pairings: &[RemotePairing]) -> Vec<Paired> {
+/// Token `pairings` and the clients `p2p` paired peer to peer, grouped by
+/// client id, in the order of each client's first appearance there.
+fn by_client(pairings: &[RemotePairing], p2p: &[P2pClient]) -> Vec<Paired> {
     let mut clients: Vec<Paired> = Vec::new();
-    for pairing in pairings {
-        let recent = pairing.last_seen.unwrap_or(pairing.paired_at);
-        match clients.iter_mut().find(|c| c.id == pairing.client_id) {
+    let tokens = pairings.iter().map(|pairing| {
+        (
+            &pairing.client_id,
+            &pairing.name,
+            pairing.paired_at,
+            pairing.last_seen,
+        )
+    });
+    let keys = p2p.iter().map(|client| {
+        (
+            &client.client_id,
+            &client.name,
+            client.paired_at,
+            client.last_seen,
+        )
+    });
+    for (id, name, paired_at, last_seen) in tokens.chain(keys) {
+        let recent = last_seen.unwrap_or(paired_at);
+        match clients.iter_mut().find(|c| c.id == *id) {
             Some(client) => {
                 if recent > client.last_seen.unwrap_or(client.paired_at) {
-                    client.name.clone_from(&pairing.name);
+                    client.name.clone_from(name);
                 }
-                client.paired_at = client.paired_at.min(pairing.paired_at);
-                client.last_seen = client.last_seen.max(pairing.last_seen);
+                client.paired_at = client.paired_at.min(paired_at);
+                client.last_seen = client.last_seen.max(last_seen);
                 client.pairings += 1;
             }
             None => clients.push(Paired {
-                id: pairing.client_id.clone(),
-                name: pairing.name.clone(),
-                paired_at: pairing.paired_at,
-                last_seen: pairing.last_seen,
+                id: id.clone(),
+                name: name.clone(),
+                paired_at,
+                last_seen,
                 pairings: 1,
+                p2p_key: None,
             }),
         }
+    }
+    // Compared among the client's keys only: a newer token pairing says
+    // nothing about which key it used last.
+    for client in &mut clients {
+        client.p2p_key = p2p
+            .iter()
+            .filter(|key| key.client_id == client.id)
+            .max_by_key(|key| key.last_seen.unwrap_or(key.paired_at))
+            .and_then(|key| key.peer_key.get(..8))
+            .map(str::to_owned);
     }
     clients
 }
@@ -352,7 +490,7 @@ fn connections_off(invalid: bool) -> RpcError {
 /// tunnel reads it ([`devlanes_config::box_settings`]): a missing file
 /// allows connections, a problem under `remote` or with the whole file does
 /// not. The second value says such a problem made it false. Blocking.
-fn allow_connections(home: &std::path::Path) -> (bool, bool) {
+pub(super) fn allow_connections(home: &std::path::Path) -> (bool, bool) {
     let path = home.join("config.yaml");
     if !path.exists() {
         return (true, false);
@@ -363,10 +501,15 @@ fn allow_connections(home: &std::path::Path) -> (bool, bool) {
 }
 
 impl Inner {
-    /// `remote.pair`: a new one-time code, `connections_off` when this
-    /// machine's user config turns clients away, or `pairing_paused` while
-    /// wrong codes refuse every code. The code is never logged.
-    pub(crate) async fn pair_method(&self) -> Result<Value, RpcError> {
+    /// `remote.pair`: a new one-time short code. With `p2p_code` it mints a
+    /// pairing code instead, which starts the peer-to-peer listener until it
+    /// is used or expires. Errors: `connections_off` when this machine's user
+    /// config turns clients away, `pairing_paused` while wrong short codes
+    /// refuse every short code, and `p2p_unavailable` when the endpoint
+    /// cannot listen or tell its address. The pause does not stop a pairing
+    /// code. Neither kind of code is logged.
+    pub(crate) async fn pair_method(self: &Arc<Self>, value: Value) -> Result<Value, RpcError> {
+        let args: PairParams = params(value)?;
         let home = self.opts.home.clone();
         let (allowed, invalid) = tokio::task::spawn_blocking(move || allow_connections(&home))
             .await
@@ -374,19 +517,108 @@ impl Inner {
         if !allowed {
             return Err(connections_off(invalid));
         }
+        let expires_at_ms = now_ms().saturating_add(PAIRING_CODE_TTL_MS);
+        if args.p2p_code {
+            let p2p_code = self.mint_p2p_code(args.ephemeral).await?;
+            tracing::info!(
+                expires_at_ms,
+                "issued a pairing code for peer-to-peer pairing"
+            );
+            return Ok(json!({
+                "p2p_code": p2p_code,
+                "expires_at_ms": expires_at_ms,
+                "valid_ms": PAIRING_CODE_TTL_MS,
+            }));
+        }
         let minted = lock(&self.remote.codes).mint(Instant::now());
         let code = match minted {
             Ok(code) => code,
             Err(MintError::Paused(wait)) => return Err(paused(wait)),
             Err(MintError::Random(error)) => return Err(random_error(error)),
         };
-        let expires_at_ms = now_ms().saturating_add(PAIRING_CODE_TTL_MS);
-        tracing::info!(expires_at_ms, "issued a pairing code");
+        tracing::info!(expires_at_ms, "issued a short pairing code");
         Ok(json!({
             "code": code,
             "expires_at_ms": expires_at_ms,
             "valid_ms": PAIRING_CODE_TTL_MS,
         }))
+    }
+
+    /// A pairing code for `remote.pair`, as text. Mints the secret, listens
+    /// and reads the address to put in it. A failure takes the secret back
+    /// and applies the listening rule again, so a pairing code nobody got
+    /// leaves no listener behind.
+    async fn mint_p2p_code(self: &Arc<Self>, ephemeral: bool) -> Result<String, RpcError> {
+        let Some(endpoint) = self
+            .integ
+            .peer
+            .clone()
+            .filter(|_| self.integ.box_serving.is_some())
+        else {
+            return Err(RpcError::new(
+                "not_supported_yet",
+                json!({"feature": "peer-to-peer pairing"}),
+                1,
+            ));
+        };
+        // Listening before the paired keys are pinned, or without them after
+        // a failed load, would refuse those clients for good. Unreachable,
+        // they keep trying.
+        if self.remote.peer.load_failed().await {
+            tracing::warn!(
+                "refused to mint a pairing code: the clients paired peer to peer cannot be read"
+            );
+            return Err(RpcError::new(
+                "p2p_unavailable",
+                json!({"message": super::peer::LOAD_FAILED_P2P_CODE}),
+                1,
+            ));
+        }
+        let minted = lock(&self.remote.codes).mint_p2p_code(ephemeral, Instant::now());
+        let secret = minted.map_err(random_error)?;
+        let addr = match self.refresh_listening().await {
+            Ok(()) => endpoint.addr().await.map_err(|error| error.to_string()),
+            Err(error) => Err(error.to_string()),
+        };
+        // A pairing code without its relay works on a LAN only. Across NATs
+        // it fails with a reason that points elsewhere, so it is not handed
+        // out.
+        let addr = addr.and_then(|addr| match &addr.relay {
+            Some(relay) if relay.len() > P2pCode::MAX_RELAY => Err(format!(
+                "the relay URL {relay} is longer than {} bytes, so a pairing code cannot hold \
+                 it; shorten remote.relays",
+                P2pCode::MAX_RELAY
+            )),
+            _ => Ok(addr),
+        });
+        match addr {
+            Ok(addr) => {
+                let p2p_code = P2pCode {
+                    addr,
+                    secret: P2pCodeSecret(secret),
+                    ephemeral,
+                };
+                Ok(p2p_code.encode())
+            }
+            Err(message) => {
+                self.take_back_p2p_code(&secret).await;
+                tracing::warn!(%message, "cannot hand out a pairing code");
+                Err(RpcError::new(
+                    "p2p_unavailable",
+                    json!({"message": message}),
+                    1,
+                ))
+            }
+        }
+    }
+
+    /// Takes back a minted pairing code nobody got, then applies the
+    /// listening rule, so it leaves no listener behind.
+    async fn take_back_p2p_code(self: &Arc<Self>, secret: &[u8; 16]) {
+        lock(&self.remote.codes).drop_p2p_code(secret);
+        if let Err(error) = self.refresh_listening().await {
+            tracing::debug!(%error, "cannot stop listening after a failed pairing code");
+        }
     }
 
     /// `remote.pairing.verify`: whether a client's token is one of its
@@ -447,12 +679,12 @@ impl Inner {
             match refusal {
                 Refusal::Wrong => tracing::warn!(
                     client_id = %id, %name, address = ?address,
-                    "refused a pairing code; every outstanding code is void now"
+                    "refused a short pairing code; every outstanding short code is void now"
                 ),
                 Refusal::Locked { retry_after } => tracing::warn!(
                     client_id = %id, %name, address = ?address,
                     retry_after_ms = millis(retry_after),
-                    "refused a pairing code after too many failures"
+                    "refused a short pairing code after too many failures"
                 ),
             }
             return Err(refused(refusal));
@@ -498,14 +730,15 @@ impl Inner {
     /// (`now_ms`) for the times.
     pub(crate) async fn clients_method(&self) -> Result<Value, RpcError> {
         let pairings = self.store.remote_pairings().await.map_err(store_error)?;
+        let p2p = self.store.p2p_clients().await.map_err(store_error)?;
         let live: Vec<(ClientKey, RemoteClient)> = lock(&self.remote.clients)
             .iter()
             .map(|(key, (_, client))| (key.clone(), client.clone()))
             .collect();
-        let mut items: Vec<Value> = by_client(&pairings)
+        let mut items: Vec<Value> = by_client(&pairings, &p2p)
             .into_iter()
             .map(|client| {
-                json!({
+                let mut item = json!({
                     "id": client.id,
                     "name": client.name,
                     "paired": true,
@@ -513,7 +746,13 @@ impl Inner {
                     "paired_at_ms": client.paired_at,
                     "last_seen_ms": client.last_seen,
                     "connections": [],
-                })
+                });
+                // Only on clients paired peer to peer, so other answers stay as they were.
+                if let Some(key) = client.p2p_key {
+                    item["transport"] = Value::from("p2p");
+                    item["key"] = Value::from(key);
+                }
+                item
             })
             .collect();
         for (key, client) in live {
@@ -557,12 +796,14 @@ impl Inner {
     /// order: a feed that starts meanwhile finds the pairing gone
     /// ([`RegistryParams::paired`](devlanes_proto::remote::RegistryParams::paired)).
     /// A client connected without pairing cannot be revoked; the answer says
-    /// so (`unpaired`).
-    pub(crate) async fn revoke_method(&self, value: Value) -> Result<Value, RpcError> {
+    /// so (`unpaired`). A client paired peer to peer loses its pinned key too,
+    /// and its sessions are closed with the refused-key reason.
+    pub(crate) async fn revoke_method(self: &Arc<Self>, value: Value) -> Result<Value, RpcError> {
         let args: RevokeParams = required(value)?;
         let target = args.client.trim().to_owned();
         let pairings = self.store.remote_pairings().await.map_err(store_error)?;
-        let clients = by_client(&pairings);
+        let p2p = self.store.p2p_clients().await.map_err(store_error)?;
+        let clients = by_client(&pairings, &p2p);
         let found = matching(&clients, &target);
         if found.is_empty() {
             let unpaired = lock(&self.remote.clients).values().any(|(_, client)| {
@@ -583,13 +824,29 @@ impl Inner {
             ));
         }
         let ids: Vec<String> = found.iter().map(|client| client.id.clone()).collect();
+        // Rows and pins change together under this lock, so a pairing of
+        // the same client meanwhile is either deleted here with its pin or
+        // stored and pinned after.
+        let rule = self.pairing_rule().await;
+        // One transaction: a failure deletes neither kind of pairing.
         self.store
-            .delete_remote_pairings(ids.clone())
+            .delete_client_pairings(ids.clone())
             .await
             .map_err(store_error)?;
+        // Unpinned before anything is closed, so the endpoint refuses the
+        // client's next dial while its sessions end.
+        let keys = self.unpin_peers(&rule, |_, id| ids.iter().any(|revoked| revoked == id));
+        drop(rule);
+        // Counted before the connections close, which ends the feeds too.
         let ended = self
             .remote
             .end_feeds(|id| ids.iter().any(|revoked| revoked == id));
+        self.close_peers(&keys);
+        // Last: with no client and no pairing code left the endpoint stops
+        // listening, after `close_peer` sent the refusal while it listened.
+        if let Err(error) = self.refresh_listening().await {
+            tracing::warn!(%error, "cannot apply the listening rule after a revoke");
+        }
         for client in &found {
             tracing::info!(client_id = %client.id, name = %client.name, ended, "revoked a client's pairings");
         }
@@ -601,14 +858,23 @@ impl Inner {
         Ok(json!({"revoked": revoked, "ended": ended}))
     }
 
-    /// After `daemon reset-state` deleted every pairing: voids the
-    /// outstanding codes and ends every client's session, so no client keeps
-    /// a box that no longer knows it. Recent failed attempts still count.
-    pub(crate) fn forget_pairings(&self) {
+    /// After `daemon reset-state` deleted every pairing while holding `rule`,
+    /// the guard of [`Inner::pairing_rule`]: voids the valid short codes and
+    /// pairing codes, unpins every key and ends every client's session, so no
+    /// client keeps a box that no longer knows it, then stops listening.
+    /// Recent failed attempts still count.
+    pub(crate) async fn forget_pairings(self: &Arc<Self>, rule: tokio::sync::MutexGuard<'_, ()>) {
         lock(&self.remote.codes).void();
+        let keys = self.unpin_peers(&rule, |_, _| true);
+        self.remote.peer.forget_failed_load();
+        drop(rule);
         let ended = self.remote.end_feeds(|_| true);
+        self.close_peers(&keys);
         if ended > 0 {
             tracing::info!(ended, "ended every client's session after a state reset");
+        }
+        if let Err(error) = self.refresh_listening().await {
+            tracing::warn!(%error, "cannot stop listening after a state reset");
         }
         self.clients_changed();
     }
@@ -695,8 +961,10 @@ impl PairingClient for HostPairing {
             None => {}
         }
         let prompt = match reason {
-            PairingReason::Missing => "pairing code from `devlanes daemon pair` on the box:",
-            PairingReason::Invalid => "new pairing code from `devlanes daemon pair` on the box:",
+            PairingReason::Missing => "short pairing code from `devlanes daemon pair` on the box:",
+            PairingReason::Invalid => {
+                "new short pairing code from `devlanes daemon pair` on the box:"
+            }
         };
         self.prompter
             .ask(RemotePrompt {
@@ -805,6 +1073,89 @@ mod tests {
         Ok(())
     }
 
+    /// A pairing code's secret works once, with the code's flag, and not
+    /// after it expired. Until then it opens pairing to unknown keys.
+    #[test]
+    fn a_p2p_code_is_used_once_and_expires() {
+        let start = Instant::now();
+        let mut codes = Codes::default();
+        let secret = codes.mint_p2p_code(true, start).expect("pairing code");
+        assert!(codes.takes_p2p_codes(start));
+        assert!(codes.outstanding(start), "keeps an idle daemon up");
+        assert!(
+            codes.p2p_code_outstanding(Some(&secret), start),
+            "checked, not used"
+        );
+        assert_eq!(
+            codes.claim_p2p_code(Some(&secret), start + MINUTE),
+            Some(true)
+        );
+        assert!(!codes.takes_p2p_codes(start + MINUTE));
+        assert_eq!(
+            codes.claim_p2p_code(Some(&secret), start + MINUTE),
+            None,
+            "used up"
+        );
+
+        let late = codes.mint_p2p_code(false, start).expect("pairing code");
+        assert_eq!(codes.p2p_codes_until(start), Some(start + CODE_TTL));
+        assert!(codes.takes_p2p_codes(start + CODE_TTL - Duration::from_millis(1)));
+        assert_eq!(codes.p2p_codes_until(start + CODE_TTL), None);
+        assert!(!codes.p2p_code_outstanding(Some(&late), start + CODE_TTL));
+        assert_eq!(
+            codes.claim_p2p_code(Some(&late), start + CODE_TTL),
+            None,
+            "expired"
+        );
+    }
+
+    /// Wrong or malformed secrets, however many, count nowhere and void
+    /// nothing. The pairing code and a short code minted before them still
+    /// work, and short codes are not paused.
+    #[test]
+    fn wrong_secrets_pause_and_void_nothing() {
+        let start = Instant::now();
+        let mut codes = Codes::default();
+        let code = codes.mint(start).expect("code");
+        let secret = codes.mint_p2p_code(false, start).expect("pairing code");
+        let mut wrong = secret;
+        wrong[0] ^= 1;
+        for _ in 0..MAX_FAILURES * 2 {
+            assert_eq!(codes.claim_p2p_code(Some(&wrong), start), None);
+            assert_eq!(codes.claim_p2p_code(None, start), None);
+        }
+        assert!(codes.failures.is_empty());
+        assert_eq!(codes.locked_for(start), None);
+        assert_eq!(codes.claim(&code, start), Ok(()), "the code still works");
+        assert_eq!(codes.claim_p2p_code(Some(&secret), start), Some(false));
+    }
+
+    /// Wrong short codes pause short codes only. Pairing connections are
+    /// still let in, and a pairing code minted before or during the pause
+    /// works. A wrong short code voids no pairing code.
+    #[test]
+    fn wrong_short_codes_pause_them_and_leave_p2p_codes_usable() {
+        let start = Instant::now();
+        let mut codes = Codes::default();
+        let before = codes.mint_p2p_code(false, start).expect("pairing code");
+        for _ in 0..MAX_FAILURES {
+            assert_eq!(codes.claim("0000-0000", start), Err(Refusal::Wrong));
+        }
+        assert!(matches!(codes.mint(start), Err(MintError::Paused(_))));
+        assert!(codes.takes_p2p_codes(start));
+        let during = codes
+            .mint_p2p_code(true, start)
+            .expect("pairing code while paused");
+        assert_eq!(
+            codes.claim_p2p_code(Some(&before), start + MINUTE),
+            Some(false)
+        );
+        assert_eq!(
+            codes.claim_p2p_code(Some(&during), start + MINUTE),
+            Some(true)
+        );
+    }
+
     /// Codes use the unambiguous alphabet, and the letters read as digits
     /// are accepted for them.
     #[test]
@@ -834,8 +1185,9 @@ mod tests {
         Ok(())
     }
 
-    /// A client's pairings make one entry: the name of the one used last,
-    /// the first pairing time, the last connection and their count.
+    /// A client's pairings, by token and peer to peer, make one entry. It
+    /// has the name of the one used last, the first pairing time, the last
+    /// connection, their count and the key of its peer-to-peer pairing.
     #[test]
     fn pairings_are_grouped_by_client() {
         let pairing =
@@ -846,11 +1198,30 @@ mod tests {
                 paired_at,
                 last_seen,
             };
-        let clients = by_client(&[
-            pairing("dl_cid_a", "laptop", 5, Some(9)),
-            pairing("dl_cid_a", "old-laptop", 2, Some(3)),
-            pairing("dl_cid_b", "desk", 4, None),
-        ]);
+        let p2p = |id: &str, name: &str, key: char, paired_at: i64| P2pClient {
+            peer_key: key.to_string().repeat(64),
+            client_id: id.into(),
+            name: name.into(),
+            paired_at,
+            last_seen: Some(paired_at),
+        };
+        let clients = by_client(
+            &[
+                pairing("dl_cid_a", "laptop", 5, Some(9)),
+                pairing("dl_cid_a", "old-laptop", 2, Some(3)),
+                pairing("dl_cid_b", "desk", 4, None),
+                pairing("dl_cid_d", "nas", 1, Some(30)),
+            ],
+            // The desk paired peer to peer since, under a new name. Another
+            // client paired only peer to peer. The NAS has two keys, the
+            // older listed first, and a token pairing used after both.
+            &[
+                p2p("dl_cid_b", "desk-2", 'b', 6),
+                p2p("dl_cid_c", "tower", 'c', 7),
+                p2p("dl_cid_d", "nas", 'f', 10),
+                p2p("dl_cid_d", "nas", 'e', 20),
+            ],
+        );
         assert_eq!(
             clients,
             [
@@ -860,13 +1231,31 @@ mod tests {
                     paired_at: 2,
                     last_seen: Some(9),
                     pairings: 2,
+                    p2p_key: None,
                 },
                 Paired {
                     id: "dl_cid_b".into(),
-                    name: "desk".into(),
+                    name: "desk-2".into(),
                     paired_at: 4,
-                    last_seen: None,
+                    last_seen: Some(6),
+                    pairings: 2,
+                    p2p_key: Some("bbbbbbbb".into()),
+                },
+                Paired {
+                    id: "dl_cid_d".into(),
+                    name: "nas".into(),
+                    paired_at: 1,
+                    last_seen: Some(30),
+                    pairings: 3,
+                    p2p_key: Some("eeeeeeee".into()),
+                },
+                Paired {
+                    id: "dl_cid_c".into(),
+                    name: "tower".into(),
+                    paired_at: 7,
+                    last_seen: Some(7),
                     pairings: 1,
+                    p2p_key: Some("cccccccc".into()),
                 },
             ]
         );
@@ -910,6 +1299,7 @@ mod tests {
             paired_at: 0,
             last_seen: None,
             pairings: 1,
+            p2p_key: None,
         };
         let clients = [
             client("dl_cid_aaaa1111", "laptop"),
