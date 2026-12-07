@@ -38,8 +38,9 @@ use crate::{
     model::lock,
 };
 
-/// Feeds one box holds at once, as many as the box serves one client.
-pub(super) const MAX_FEEDS: usize = devlanes_transport::MAX_LOG_STREAMS;
+/// Feeds one box holds at once: one fewer than the streams the box serves
+/// one client, so a read without `follow` always finds one.
+pub(super) const MAX_FEEDS: usize = devlanes_transport::MAX_LOG_STREAMS - 1;
 /// Lines a feed keeps for followers that join later.
 const RING_LINES: usize = 1000;
 /// Bytes of lines a feed keeps; the newest line stays even when it alone is
@@ -52,12 +53,12 @@ const CONNECT_WAIT: Duration = Duration::from_secs(5);
 /// Pause before a feed opens its stream again after it broke on a live
 /// session, so a box that keeps failing it is not asked in a loop.
 const RETRY: Duration = Duration::from_secs(1);
-/// How often and how far apart a feed asks a box again that has no stream
-/// left for it.
+/// How often a feed or read asks a box again that has no stream left for it.
 const FULL_TRIES: u32 = 10;
+/// The pause between those tries.
 const FULL_RETRY: Duration = Duration::from_millis(200);
 /// Items a slow follower may fall behind before it reads the ring instead.
-const BROADCAST: usize = 256;
+const BROADCAST: usize = 32;
 /// Counted for each line on top of its text, as the transport counts entries.
 const LINE_OVERHEAD: usize = 64;
 
@@ -92,8 +93,9 @@ struct Shared {
 #[derive(Clone)]
 enum Item {
     /// Lines of a page from the box: the first one, or after a reconnect the
-    /// lines written meanwhile.
-    Page(Arc<[LogLine]>),
+    /// lines written meanwhile. `true` when the box's log started over, so
+    /// followers forget which lines they saw.
+    Page(Arc<[LogLine]>, bool),
     /// New lines.
     Lines(Arc<[LogLine]>),
     /// The stream's state changed, or the box skipped lines.
@@ -168,7 +170,7 @@ fn weight(line: &LogLine) -> usize {
 
 /// `text` with its SGR color sequences (`ESC [ <digits ; :> m`) and tabs,
 /// and without every other escape sequence, control character and
-/// bidirectional control: a box must not be able to move the cursor, set the
+/// [`unsafe_char`]: a box must not be able to move the cursor, set the
 /// title, write to the clipboard or reorder what is shown around its text.
 pub(super) fn sgr_only(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
@@ -219,7 +221,7 @@ pub(super) fn sgr_only(text: &str) -> String {
                 Some(_) | None => {}
             },
             '\t' => out.push(c),
-            c if c.is_control() || bidi_control(c) => {}
+            c if c.is_control() || unsafe_char(c) => {}
             c => out.push(c),
         }
     }
@@ -231,9 +233,19 @@ pub(super) fn plain(text: &str) -> String {
     devlanes_logs::strip_sgr(&sgr_only(text))
 }
 
-/// Characters that reorder the text around them when shown.
-fn bidi_control(c: char) -> bool {
-    matches!(c, '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+/// Characters that reorder the text around them when shown, break lines
+/// outside the log's own lines, or hide in it without width.
+fn unsafe_char(c: char) -> bool {
+    matches!(
+        c,
+        '\u{061c}'
+            | '\u{200b}'..='\u{200f}'
+            | '\u{2028}'
+            | '\u{2029}'
+            | '\u{202a}'..='\u{202e}'
+            | '\u{2066}'..='\u{2069}'
+            | '\u{feff}'
+    )
 }
 
 /// A box's log entry as a line of unit `unit`, cleaned of what only colors
@@ -277,9 +289,11 @@ impl Filter {
                     .ok_or_else(|| bad(format!("unknown level {level}")))
             })
             .transpose()?;
+        // A box lane's start is not known here, so `start` sets no bound.
         let since = args
             .since
             .as_deref()
+            .filter(|since| *since != "start")
             .map(|since| devlanes_logs::resolve_since(since, super::now_ms()))
             .transpose()
             .map_err(|error| bad(format!("since: {error}")))?;
@@ -427,6 +441,8 @@ fn failure(conn: &HostConn, key: &UnitKey, error: LogStreamError) -> Failure {
     if matches!(error, LogStreamError::Unsupported) {
         return Failure::Fatal(box_logs_unsupported(conn));
     }
+    // Every text here may quote what the box sent.
+    let reason = feed::clean(&error.to_string());
     match error.code() {
         Some(LogError::NOT_REGISTERED) => Failure::Fatal(box_unit_unknown(
             &conn.name,
@@ -434,10 +450,17 @@ fn failure(conn: &HostConn, key: &UnitKey, error: LogStreamError) -> Failure {
             &key.name,
         )),
         Some(LogError::TOO_MANY_STREAMS) => Failure::Fatal(box_log_streams_full(&conn.name)),
-        Some(_) => Failure::Fatal(remote_failed(&conn.name, feed::clean(&error.to_string()))),
-        None => Failure::Broken(error.to_string()),
+        // The box's log source was slow, lost its daemon or failed a read;
+        // asking again may work.
+        Some(LogError::TIMEOUT | UNAVAILABLE | LOG_READ_FAILED) | None => Failure::Broken(reason),
+        Some(_) => Failure::Fatal(remote_failed(&conn.name, reason)),
     }
 }
+
+/// A box's answer when its log source lost the box daemon mid-stream.
+const UNAVAILABLE: &str = "unavailable";
+/// A box's answer when its log source failed to read the log.
+const LOG_READ_FAILED: &str = "log_read_failed";
 
 /// The service or task `unit` of box lane `lane` (`project@index`) in the
 /// box's registry as this machine has it, which never lists hidden units.
@@ -453,29 +476,23 @@ fn unit_key(registry: &Registry, lane: &str, unit: &str) -> Option<UnitKey> {
         .map(|info| info.key.clone())
 }
 
-/// The `before` and `after` sequence numbers of a `cursor` of `unit`:
-/// `before:<unit>#<seq>` or `<unit>#<seq>`.
-fn cursor(cursor: &str, unit: &str) -> Result<(Option<u64>, Option<u64>), RpcError> {
-    let (before, rest) = match cursor.strip_prefix("before:") {
-        Some(rest) => (true, rest),
-        None => (false, cursor),
-    };
-    let seq = rest
-        .rsplit_once('#')
+/// The sequence number a `before:<unit>#<seq>` cursor of `unit` pages back
+/// from.
+fn cursor(cursor: &str, unit: &str) -> Result<u64, RpcError> {
+    cursor
+        .strip_prefix("before:")
+        .and_then(|rest| rest.rsplit_once('#'))
         .filter(|(named, _)| *named == unit)
         .and_then(|(_, seq)| seq.parse::<u64>().ok())
         .ok_or_else(|| {
             RpcError::new(
                 "bad_request",
-                json!({"message": format!("cursor must be {unit}#<seq> or before:{unit}#<seq>")}),
+                json!({"message": format!(
+                    "the cursor of a box log must be before:{unit}#<seq>, as a page's next_cursor"
+                )}),
                 2,
             )
-        })?;
-    Ok(if before {
-        (Some(seq), None)
-    } else {
-        (None, Some(seq))
-    })
+        })
 }
 
 impl Inner {
@@ -540,25 +557,40 @@ async fn read(
         request.max_bytes = args.max_bytes;
     }
     if let Some(cursor_text) = &args.cursor {
-        (request.before, request.after) = cursor(cursor_text, &unit)?;
+        request.before = Some(cursor(cursor_text, &unit)?);
     }
     let fail = |error| match failure(conn, &key, error) {
         Failure::Fatal(error) => error,
         Failure::Broken(message) => remote_failed(&conn.name, message),
     };
-    let mut stream = box_session.open_logs(request).await.map_err(fail)?;
-    let (items, truncated) = match stream.next().await {
-        Some(Ok(LogEvent::Page {
-            items, truncated, ..
-        })) => (items, truncated),
-        Some(Ok(_)) => {
-            return Err(remote_failed(
-                &conn.name,
-                "the box sent lines before the page",
-            ));
+    let mut tries = 0;
+    let (items, truncated) = loop {
+        let answer = match box_session.open_logs(request.clone()).await {
+            Ok(mut stream) => match stream.next().await {
+                Some(Ok(LogEvent::Page {
+                    items, truncated, ..
+                })) => break (items, truncated),
+                Some(Ok(_)) => {
+                    return Err(remote_failed(
+                        &conn.name,
+                        "the box sent lines before the page",
+                    ));
+                }
+                Some(Err(error)) => error,
+                None => LogStreamError::Interrupted,
+            },
+            Err(error) => error,
+        };
+        // The box's streams are taken, by feeds and other reads: a feed
+        // nobody follows any more makes room, and a closed one frees its
+        // slot once the box saw it close.
+        if answer.code() == Some(LogError::TOO_MANY_STREAMS) && tries < FULL_TRIES {
+            tries += 1;
+            conn.logs.evict_idle();
+            tokio::time::sleep(FULL_RETRY).await;
+            continue;
         }
-        Some(Err(error)) => return Err(fail(error)),
-        None => return Err(fail(LogStreamError::Interrupted)),
+        return Err(fail(answer));
     };
     let oldest = items.first().map(|entry| entry.seq);
     let lines: Vec<LogLine> = items
@@ -634,15 +666,8 @@ fn join(conn: &Arc<HostConn>, key: UnitKey) -> Result<Watch, RpcError> {
         let feed = match feeds.get(&key) {
             Some(feed) => feed.clone(),
             None => {
-                if feeds.len() >= MAX_FEEDS {
-                    let idle = feeds
-                        .iter()
-                        .find(|(_, feed)| *feed.watchers.borrow() == 0)
-                        .map(|(key, _)| key.clone())
-                        .ok_or_else(|| box_log_streams_full(&conn.name))?;
-                    if let Some(idle) = feeds.remove(&idle) {
-                        idle.evicted.cancel();
-                    }
+                if feeds.len() >= MAX_FEEDS && !evict_idle(&mut feeds) {
+                    return Err(box_log_streams_full(&conn.name));
                 }
                 let feed = Arc::new(Feed {
                     key: key.clone(),
@@ -661,6 +686,29 @@ fn join(conn: &Arc<HostConn>, key: UnitKey) -> Result<Watch, RpcError> {
     };
     let events = feed.events.subscribe();
     Ok(Watch { feed, events })
+}
+
+impl Feeds {
+    /// Closes one feed nobody follows, if there is one.
+    fn evict_idle(&self) {
+        evict_idle(&mut lock(&self.0));
+    }
+}
+
+/// Closes one of `feeds` that nobody follows; false when every one has a
+/// follower.
+fn evict_idle(feeds: &mut HashMap<UnitKey, Arc<Feed>>) -> bool {
+    let Some(idle) = feeds
+        .iter()
+        .find(|(_, feed)| *feed.watchers.borrow() == 0)
+        .map(|(key, _)| key.clone())
+    else {
+        return false;
+    };
+    if let Some(idle) = feeds.remove(&idle) {
+        idle.evicted.cancel();
+    }
+    true
 }
 
 /// Sends a feed's lines and states to one follower.
@@ -701,8 +749,14 @@ impl Follower<'_> {
         }
         loop {
             match watch.events.recv().await {
-                Ok(Item::Page(lines)) if !self.primed => self.page(&lines).await?,
-                Ok(Item::Page(lines) | Item::Lines(lines)) => self.lines(&lines).await?,
+                Ok(Item::Page(lines, _)) if !self.primed => self.page(&lines).await?,
+                Ok(Item::Page(lines, restarted)) => {
+                    if restarted {
+                        self.last = None;
+                    }
+                    self.lines(&lines).await?;
+                }
+                Ok(Item::Lines(lines)) => self.lines(&lines).await?,
                 Ok(Item::State(state, skipped)) => self.state(state, skipped).await?,
                 Ok(Item::End(ended)) => return Ok(ended),
                 Err(broadcast::error::RecvError::Lagged(_)) => self.catch_up(watch).await?,
@@ -802,10 +856,20 @@ impl Feed {
         }
     }
 
-    /// Keeps and broadcasts the lines of a page, or of new lines, that are
-    /// newer than the ring's. The first page makes the feed live.
-    fn publish(&self, lines: Vec<LogLine>, page: bool) {
+    /// Keeps and broadcasts the lines of a page, with the page's `resume`, or
+    /// of new lines (`None`), that are newer than the ring's. A page makes
+    /// the feed live, announced before its lines. A page that resumes below
+    /// the ring's newest line means the box's log started over, so the ring
+    /// starts over with it.
+    fn publish(&self, lines: Vec<LogLine>, page: Option<Option<u64>>) {
         let mut shared = lock(&self.shared);
+        let restarted = page
+            .flatten()
+            .zip(shared.ring.last())
+            .is_some_and(|(resume, newest)| resume < newest);
+        if restarted {
+            shared.ring = Ring::default();
+        }
         let newest = shared.ring.last();
         let lines: Arc<[LogLine]> = lines
             .into_iter()
@@ -814,13 +878,13 @@ impl Feed {
         for line in lines.iter() {
             shared.ring.push(line.clone());
         }
-        if page {
+        if page.is_some() {
             shared.primed = true;
-            let _ = self.events.send(Item::Page(lines));
             if shared.state != State::Live {
                 shared.state = State::Live;
                 let _ = self.events.send(Item::State(State::Live, None));
             }
+            let _ = self.events.send(Item::Page(lines, restarted));
         } else if !lines.is_empty() {
             let _ = self.events.send(Item::Lines(lines));
         }
@@ -903,15 +967,19 @@ async fn stream(conn: &HostConn, feed: &Feed) -> Option<RpcError> {
                 feed.set_state(State::Loading);
                 loop {
                     match logs.next().await {
+                        // A full page after a reconnect leaves newer lines
+                        // unread; the box's follow continues after `resume`
+                        // and sends them as lines.
                         Some(Ok(LogEvent::Page { items, resume, .. })) => {
+                            full_tries = 0;
                             let lines = lines_of(&feed.key, items);
-                            last = last.max(resume).max(lines.last().map(|line| line.seq));
-                            feed.publish(lines, true);
+                            last = resume.or(lines.last().map(|line| line.seq)).or(last);
+                            feed.publish(lines, Some(resume));
                         }
                         Some(Ok(LogEvent::Lines(items))) => {
                             let lines = lines_of(&feed.key, items);
                             last = last.max(lines.last().map(|line| line.seq));
-                            feed.publish(lines, false);
+                            feed.publish(lines, None);
                         }
                         Some(Ok(LogEvent::Skipped { lines })) => {
                             let _ = feed.events.send(Item::State(State::Live, Some(lines)));
@@ -1016,8 +1084,8 @@ mod tests {
         assert!(ring.after(Some(6)).is_empty());
     }
 
-    /// Colors survive; every other escape, control and bidirectional
-    /// character a box could send to a terminal is dropped, and the plain
+    /// Colors survive; every other escape, control, bidirectional and
+    /// invisible character a box could send to a terminal is dropped, and the plain
     /// text keeps nothing but text and tabs.
     #[test]
     fn box_text_keeps_only_colors() {
@@ -1048,6 +1116,8 @@ mod tests {
             ),
             // Bidirectional overrides reorder what is shown around them.
             ("safe\u{202e}txt.exe\u{2066}", "safetxt.exe", "safetxt.exe"),
+            // Line separators and characters without width.
+            ("a\u{2028}b\u{2029}c\u{200b}d\u{feff}e", "abcde", "abcde"),
             // An unterminated sequence at the end.
             ("tail\x1b[31", "tail", "tail"),
         ];

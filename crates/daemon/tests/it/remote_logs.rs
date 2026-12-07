@@ -69,8 +69,8 @@ impl Drop for Open {
     }
 }
 
-/// A log source whose lines the test writes. Every unit shares them, which
-/// is all these tests need.
+/// A log source whose lines the test writes, paging as the box daemon's
+/// does. Every unit shares them, which is all these tests need.
 struct FakeLogs {
     written: Mutex<Vec<LogEntry>>,
     new: broadcast::Sender<LogEntry>,
@@ -78,15 +78,23 @@ struct FakeLogs {
     opened: Mutex<Vec<LogRequest>>,
     /// Follow feeds the box serves now.
     following: Arc<AtomicUsize>,
+    /// Lines of a page without `tail`.
+    page: usize,
 }
 
 impl FakeLogs {
     fn new() -> Arc<Self> {
+        Self::paging(100)
+    }
+
+    /// A source whose pages without `tail` hold `page` lines.
+    fn paging(page: usize) -> Arc<Self> {
         Arc::new(Self {
             written: Mutex::new(Vec::new()),
-            new: broadcast::channel(64).0,
+            new: broadcast::channel(4096).0,
             opened: Mutex::new(Vec::new()),
             following: Arc::default(),
+            page,
         })
     }
 
@@ -114,9 +122,14 @@ impl FakeLogs {
 
 #[async_trait::async_trait]
 impl LogSource for FakeLogs {
+    /// A page after `after` holds the first lines after it, any other page
+    /// the last ones. `truncated` means older lines exist, and `resume` is
+    /// the page's last line, or `after` for an empty page. A follow then
+    /// sends every line after `resume`.
     async fn open(&self, request: LogRequest) -> Result<LogFeed, LogError> {
         self.opened.lock().expect("opened").push(request.clone());
-        let (page, new) = {
+        let limit = request.tail.unwrap_or(self.page);
+        let (page, backlog, new) = {
             let written = self.written.lock().expect("written");
             let range: Vec<LogEntry> = written
                 .iter()
@@ -124,24 +137,51 @@ impl LogSource for FakeLogs {
                 .filter(|e| request.before.is_none_or(|before| e.seq < before))
                 .cloned()
                 .collect();
-            let skip = range.len().saturating_sub(request.tail.unwrap_or(100));
-            let page = LogEvent::Page {
-                truncated: range.first().is_some_and(|e| e.seq > 1) || skip > 0,
-                items: range[skip..].to_vec(),
-                resume: written.last().map(|e| e.seq),
+            let items: Vec<LogEntry> = if request.after.is_some() {
+                range.into_iter().take(limit).collect()
+            } else {
+                let skip = range.len().saturating_sub(limit);
+                range[skip..].to_vec()
             };
-            (page, self.new.subscribe())
+            let floor = items
+                .first()
+                .map(|e| e.seq)
+                .or(request.after.map(|after| after + 1))
+                .or(request.before)
+                .unwrap_or(u64::MAX);
+            let resume = items.last().map(|e| e.seq).or(request.after);
+            let backlog: Vec<LogEntry> = written
+                .iter()
+                .filter(|e| resume.is_none_or(|resume| e.seq > resume))
+                .cloned()
+                .collect();
+            let page = LogEvent::Page {
+                truncated: written.iter().any(|e| e.seq < floor),
+                items,
+                resume,
+            };
+            (page, backlog, self.new.subscribe())
         };
         if !request.follow {
             return Ok(futures_util::stream::iter([Ok(page)]).boxed());
         }
         self.following.fetch_add(1, Ordering::SeqCst);
         let open = Open(self.following.clone());
-        let lines = futures_util::stream::unfold((new, open), |(mut new, open)| async move {
-            let entry = new.recv().await.ok()?;
-            Some((Ok(LogEvent::Lines(vec![entry])), (new, open)))
+        let last = backlog.last().map(|e| e.seq);
+        let backlog = (!backlog.is_empty()).then_some(Ok(LogEvent::Lines(backlog)));
+        let lines = futures_util::stream::unfold((new, open), move |(mut new, open)| async move {
+            loop {
+                let entry = new.recv().await.ok()?;
+                // Lines the backlog already carried.
+                if last.is_none_or(|last| entry.seq > last) {
+                    return Some((Ok(LogEvent::Lines(vec![entry])), (new, open)));
+                }
+            }
         });
-        Ok(futures_util::stream::iter([Ok(page)]).chain(lines).boxed())
+        Ok(futures_util::stream::iter([Ok(page)])
+            .chain(futures_util::stream::iter(backlog))
+            .chain(lines)
+            .boxed())
     }
 }
 
@@ -320,6 +360,27 @@ impl Follow {
         }
     }
 
+    /// The sequence numbers of the lines up to line `last`, and how many
+    /// lines `remote.logs.state` said were skipped meanwhile.
+    async fn until(&mut self, last: u64) -> (Vec<u64>, u64) {
+        let (mut seqs, mut skipped) = (Vec::new(), 0);
+        while seqs.last() != Some(&last) {
+            let frame = tokio::time::timeout(SOON, self.frames.recv())
+                .await
+                .expect("a line in time")
+                .expect("an open session");
+            let Frame::Control(Control::Event(event)) = frame else {
+                continue;
+            };
+            if event.event == LOG {
+                seqs.push(event.data["line"]["seq"].as_u64().expect("seq"));
+            } else if event.event == remote::LOGS_STATE_EVENT {
+                skipped += event.data["skipped"].as_u64().unwrap_or(0);
+            }
+        }
+        (seqs, skipped)
+    }
+
     /// Leaves, as a client that disconnects, and returns the answer.
     async fn leave(self) -> Result<Value, RpcError> {
         self.session.disconnected().cancel();
@@ -376,13 +437,16 @@ async fn followers_share_one_box_stream_that_lingers() {
         let matched = read(json!({"grep": "GET", "tail": 1})).await.expect("grep");
         assert_eq!(texts(&matched), ["GET /two"], "{matched}");
         assert_eq!(matched["next_cursor"], "before:web#3", "{matched}");
+        let forward = read(json!({"cursor": "web#1"})).await.expect_err("forward");
+        assert_eq!(forward.code, "bad_request", "{forward:?}");
 
         let mut first = Follow::start(
             &h,
             json!({"host": "box", "lane": "acme@4", "unit": "web", "tail": 2}),
         );
-        assert_eq!(first.lines(2).await, ["GET /one", "GET /two"]);
+        // `live` comes before the page's lines.
         first.state("live").await;
+        assert_eq!(first.lines(2).await, ["GET /one", "GET /two"]);
         let mut second = Follow::start(
             &h,
             json!({"host": "box", "lane": "acme@4", "unit": "web", "grep": "boot"}),
@@ -420,12 +484,13 @@ async fn followers_share_one_box_stream_that_lingers() {
 }
 
 /// A follow waits while the box reconnects and then continues after the
-/// last line it got, without repeating or losing lines.
+/// last line it got, without repeating or losing lines, also when more
+/// lines were written meanwhile than the box's page after a cursor holds.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_follow_continues_after_the_box_reconnects() {
     tokio::time::timeout(LIMIT, async {
         let tmp = temp();
-        let logs = FakeLogs::new();
+        let logs = FakeLogs::paging(2);
         logs.write("one");
         logs.write("two");
         let side = serve_box(
@@ -436,22 +501,71 @@ async fn a_follow_continues_after_the_box_reconnects() {
         );
         let h = client(&tmp, &[("box", &side)]).await;
         let mut follow = Follow::start(&h, params("box", "migrate"));
-        assert_eq!(follow.lines(2).await, ["one", "two"]);
         follow.state("live").await;
+        assert_eq!(follow.lines(2).await, ["one", "two"]);
 
         // Kept away until the follow saw it go, however fast a retry is.
         side.transport.refuse(false);
         side.transport.last_link().expect("a link").sever();
         follow.state("waiting_for_box").await;
+        let written = ["three", "four", "five", "six", "seven"];
+        for text in written {
+            logs.write(text);
+        }
         side.transport.accept();
-        // Whether the box is back yet or not, both lines arrive once.
-        logs.write("three");
-        logs.write("four");
-        assert_eq!(follow.lines(2).await, ["three", "four"]);
+        follow.state("live").await;
+        logs.write("eight");
+        let mut expected = written.to_vec();
+        expected.push("eight");
+        assert_eq!(follow.lines(expected.len()).await, expected);
         let follows = logs.follows();
         assert_eq!(follows.len(), 2, "{follows:?}");
         assert_eq!(follows[1].after, Some(2), "{follows:?}");
         follow.leave().await.expect("leaves");
+        h.close().await;
+    })
+    .await
+    .expect("timeout");
+}
+
+/// A follower that reads slower than the box writes falls behind the feed,
+/// continues from its ring and hears how many lines the ring no longer
+/// had: it never gets a line twice or out of order.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_slow_follower_catches_up_from_the_ring() {
+    const LINES: u64 = 3000;
+    tokio::time::timeout(LIMIT, async {
+        let tmp = temp();
+        let logs = FakeLogs::new();
+        let side = serve_box(
+            vec![unit(UnitKind::Service, "web", false)],
+            Some(logs.clone()),
+            FEATURES,
+            "0.20.0",
+        );
+        let h = client(&tmp, &[("box", &side)]).await;
+        let mut slow = Follow::start(&h, params("box", "web"));
+        slow.state("live").await;
+        let mut quick = Follow::start(&h, params("box", "web"));
+        quick.state("live").await;
+        // In small groups, each its own broadcast item, which the quick one
+        // reads before the next. The slow one reads nothing until all lines
+        // went past it.
+        for group in (1..=LINES).collect::<Vec<_>>().chunks(5) {
+            for n in group {
+                logs.write(&format!("line {n}"));
+            }
+            quick.until(*group.last().expect("a line")).await;
+        }
+        let (seqs, skipped) = slow.until(LINES).await;
+        assert!(
+            seqs.windows(2).all(|pair| pair[0] < pair[1]),
+            "out of order"
+        );
+        assert!(skipped > 0, "the slow follower fell behind the ring");
+        assert_eq!(seqs.len() as u64 + skipped, LINES);
+        slow.leave().await.expect("leaves");
+        quick.leave().await.expect("leaves");
         h.close().await;
     })
     .await
@@ -515,26 +629,38 @@ async fn box_logs_refusals_say_why() {
             .expect_err("unsupported");
         assert_eq!(old_error.data["version"], "0.17.1", "{old_error:?}");
 
+        // Seven follows leave the box's eighth stream to reads.
         let mut follows = Vec::new();
-        for n in 0..8 {
+        for n in 0..7 {
             let mut follow = Follow::start(&h, params("box", &format!("svc{n}")));
             follow.state("live").await;
             follows.push(follow);
         }
+        h.call(
+            Method::RemoteLogs,
+            params("box", "svc8"),
+            Context::default(),
+        )
+        .await
+        .expect("a read while seven logs are followed");
         let full = Follow::start(&h, params("box", "svc8"))
             .call
             .await
             .expect("call");
-        assert_eq!(full.expect_err("full").code, "box_log_streams_full");
+        let full = full.expect_err("full");
+        assert_eq!(
+            (full.code.as_str(), &full.data["limit"]),
+            ("box_log_streams_full", &json!(7))
+        );
         follows
             .pop()
             .expect("a follow")
             .leave()
             .await
             .expect("leaves");
-        let mut ninth = Follow::start(&h, params("box", "svc8"));
-        ninth.state("live").await;
-        ninth.leave().await.expect("leaves");
+        let mut replacing = Follow::start(&h, params("box", "svc8"));
+        replacing.state("live").await;
+        replacing.leave().await.expect("leaves");
         for follow in follows {
             follow.leave().await.expect("leaves");
         }

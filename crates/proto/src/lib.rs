@@ -474,7 +474,9 @@ pub enum Method {
     /// Without `follow` the reply is a [`Page`] of [`LogLine`]s, oldest
     /// first, with `unit` the unit's name. `truncated` means older lines
     /// exist, and `next_cursor` (`before:<unit>#<seq>`) reads them as
-    /// `cursor`. With `follow` the page goes out as [`events::LOG`] events
+    /// `cursor`. A box has at most 8 log streams for this machine, and
+    /// followed logs leave one of them to reads. With `follow` the page goes
+    /// out as [`events::LOG`] events
     /// (`{unit, line, host, lane}`), then new lines as more of them, until
     /// the client leaves or the box ends the log; the reply is then an empty
     /// page. While following, [`remote::LOGS_STATE_EVENT`]s say what the
@@ -487,8 +489,8 @@ pub enum Method {
     /// (`version` and `label` of the box, `null` when unknown),
     /// `box_unit_unknown` (`lane`, `unit`: the box lists no such service or
     /// task to this machine, hidden ones included),
-    /// `box_log_streams_full` (`limit`), `remote_failed` (another failure on
-    /// the box). A follow that already sent lines ends with the same errors.
+    /// `box_log_streams_full` (`limit`, the logs one box may follow at
+    /// once), `remote_failed` (another failure on the box). A follow that already sent lines ends with the same errors.
     #[serde(rename = "remote.logs")]
     RemoteLogs,
     /// Box side, for `devlanes tunnel`: the registry a connected client mirrors,
@@ -1841,12 +1843,13 @@ pub mod remote {
         /// Byte budget of the page, at most 256 KiB.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub max_bytes: Option<usize>,
-        /// `before:<unit>#<seq>` (a page's `next_cursor`) for older lines,
-        /// `<unit>#<seq>` for lines after one. Not with `follow`.
+        /// `before:<unit>#<seq>`, a page's `next_cursor`, for older lines.
+        /// Any other cursor, and one with `follow`, is a `bad_request`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub cursor: Option<String>,
         /// Lines at or after this time, as `logs` takes it (`10m`, a Unix
-        /// millisecond time or an RFC 3339 time).
+        /// millisecond time or an RFC 3339 time). `start` sets no bound: a
+        /// box lane's start is not known here.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub since: Option<String>,
         /// Only lines whose text matches this regular expression.
@@ -1869,6 +1872,8 @@ pub mod remote {
     /// `waiting_for_box` (the box is reconnecting; the stream continues after
     /// the last line once it is back). `skipped` is set on a `live` event when
     /// lines were lost, by the box or because this follower read too slowly.
+    /// `live` comes before the `log` events of the first page, and the page
+    /// a reconnect brings.
     pub const LOGS_STATE_EVENT: &str = "remote.logs.state";
 
     /// Reads a field that must be present but may be `null`. Serde lets an
