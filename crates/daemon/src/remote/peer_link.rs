@@ -196,10 +196,10 @@ impl Transport for PeerTransport {
 /// A connection [`PeerTransport`] returned, which writes a refusal it sees
 /// into the transport's record.
 ///
-/// The session asks [`Connection::failure_within`] when the connection
-/// closes, on a read error and on a failed handshake, but not when it ends
-/// through a failed ping or report write, which can coincide with the
-/// box's refusal. Every ending calls [`Connection::shutdown`], so that and
+/// The session asks [`Connection::failure_within`] before it publishes its
+/// end when the connection closes, when the control stream fails and on a
+/// failed handshake, so the record is written before the link dials again.
+/// Every ending calls [`Connection::shutdown`], so that and
 /// [`Connection::closed`] look for the refusal too.
 struct Watched {
     inner: BoxConnection,
@@ -1095,6 +1095,19 @@ impl Inner {
             .await
             .map_err(crate::registry::store_error)?
             .is_some())
+    }
+
+    /// Whether `host` is a box paired peer to peer whose refusal of this
+    /// machine is stored. A name that is also a `remote.boxes` entry is
+    /// not, so connecting it still fails with `box_name_ambiguous`.
+    pub(super) async fn refused_pairing(&self, host: &str) -> Result<bool, RpcError> {
+        let refused = self
+            .store
+            .p2p_box(host.to_owned())
+            .await
+            .map_err(crate::registry::store_error)?
+            .is_some_and(|paired| paired.refused);
+        Ok(refused && self.configured_box(host).await.is_none())
     }
 
     /// The stored spelling of the box paired peer to peer that `host` names
