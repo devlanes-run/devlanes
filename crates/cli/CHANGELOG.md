@@ -1,5 +1,46 @@
 # devlanes-cli
 
+## 0.16.0 — 2026-12-07
+
+### Minor changes
+
+- [a75ba95b](https://github.com/devlanes-run/devlanes/commit/a75ba95bdd421c3a374f3bdf8425dbe67af6013e) Added `devlanes remote connect <pairing-code>`, which pairs with a box and connects to it peer to peer, without SSH.
+  
+  Run `devlanes daemon pair` on the box, then `devlanes remote connect <pairing-code>` here. The box needs `devlanes daemon install` to stay reachable. [Connect to a box](https://devlanes.run/docs/how-to/remote/connect/) has the steps.
+  
+  `devlanes daemon pair` now prints a pairing code in every output mode. For a box reached over SSH or through a command, `devlanes daemon pair --short` prints the short pairing code that `--code` takes. A script that read the code from `devlanes daemon pair --output plain` needs `--short` added.
+  
+  `devlanes daemon pair --ephemeral` pairs a throwaway box. Your machine forgets it when you disconnect it, or after `remote.forget_throwaway_after` without an answer (1 hour by default). Forgetting it deletes the folders synced from it.
+  
+  A `remote.boxes` name longer than 63 characters now fails the config. An older devlanes cannot open the state database once this release has run.
+  
+  <!-- highlight
+  title: Connect to a box without SSH
+  body: On the box, run `devlanes daemon pair` or press p in the Boxes view. Here, run `devlanes remote connect <pairing-code>`, or press n in the Boxes view and paste the code. The two machines connect peer to peer, with no SSH account on the box.
+  -->
+
+### Patch changes
+
+- [6347994c](https://github.com/devlanes-run/devlanes/commit/6347994c4c087a04cba9ef7bb5f81957422d2bb5) Fixed `remote connect` and other commands that name a port's holder sometimes hanging on macOS.
+  
+  `doctor`, `debug why` and `debug errors` say when they could not find out in time which process holds a port.
+- [c1136828](https://github.com/devlanes-run/devlanes/commit/c1136828a87dc67d1e7b3daf13a0025d6d4407a1) Added `devlanes logs --box BOX project@lane:unit` to read or follow a box service's or task's log here.
+  
+  The TUI shows a box service's or task's log in its pane, under its details. A box shares the logs of its services and tasks with every machine it serves. Hidden services and containers keep theirs. Both machines need this release.
+  
+  <!-- highlight
+  title: Read a box's logs from your machine
+  body: Select a box service or task in the TUI to see its log, or run `devlanes logs --box my-vps myapp@1:api -f`. Both machines need this release.
+  -->
+- [c18620fe](https://github.com/devlanes-run/devlanes/commit/c18620febcc91690c3de08c088c0f0a2af069bad) Changed boxes that revoke this machine to drop their lanes, ports and hostnames here and say they revoked it.
+- [3d0df955](https://github.com/devlanes-run/devlanes/commit/3d0df95597bfb8fc4c07640ab3350a24b7aa0325) Fixed `devlanes setup` and the TUI's setup prompt aborting without sudo: steps that need root are skipped with what to run instead.
+  
+  A failed `sudo -v` no longer stops the steps that need no root, the TUI and `devlanes start` stop offering steps setup cannot run, and `devlanes doctor` shows the system store as a warning with the commands to run as root.
+- [1aa049cd](https://github.com/devlanes-run/devlanes/commit/1aa049cd2ec94baec8585b0a7b80229c2a3d32c4) Changed `devlanes remote ls` to print one line per box, with `remote ls BOX` for a box's ports and URLs.
+  
+  `devlanes remote connect` ends with the box in one line, and `devlanes remote sync` prints a table.
+- [b65d5936](https://github.com/devlanes-run/devlanes/commit/b65d593621b02eb46a2eae79f2b66bfe516f142c) Changed `devlanes daemon clients` to say whether each client is connected peer to peer, over SSH or through a command.
+
 ## 0.15.0 — 2026-11-23
 
 ### Minor changes

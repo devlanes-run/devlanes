@@ -1,5 +1,51 @@
 # devlanes-tui
 
+## 0.18.0 — 2026-12-07
+
+### Minor changes
+
+- [a75ba95b](https://github.com/devlanes-run/devlanes/commit/a75ba95bdd421c3a374f3bdf8425dbe67af6013e) Added `devlanes remote connect <pairing-code>`, which pairs with a box and connects to it peer to peer, without SSH.
+  
+  Run `devlanes daemon pair` on the box, then `devlanes remote connect <pairing-code>` here. The box needs `devlanes daemon install` to stay reachable. [Connect to a box](https://devlanes.run/docs/how-to/remote/connect/) has the steps.
+  
+  `devlanes daemon pair` now prints a pairing code in every output mode. For a box reached over SSH or through a command, `devlanes daemon pair --short` prints the short pairing code that `--code` takes. A script that read the code from `devlanes daemon pair --output plain` needs `--short` added.
+  
+  `devlanes daemon pair --ephemeral` pairs a throwaway box. Your machine forgets it when you disconnect it, or after `remote.forget_throwaway_after` without an answer (1 hour by default). Forgetting it deletes the folders synced from it.
+  
+  A `remote.boxes` name longer than 63 characters now fails the config. An older devlanes cannot open the state database once this release has run.
+  
+  <!-- highlight
+  title: Connect to a box without SSH
+  body: On the box, run `devlanes daemon pair` or press p in the Boxes view. Here, run `devlanes remote connect <pairing-code>`, or press n in the Boxes view and paste the code. The two machines connect peer to peer, with no SSH account on the box.
+  -->
+
+### Patch changes
+
+- [4730426f](https://github.com/devlanes-run/devlanes/commit/4730426fce66fcf5d868fd00d21793f3928aeaab) Changed the TUI to mark box-only projects with `⇄` and box lanes as `read-only`.
+- [c3135f2d](https://github.com/devlanes-run/devlanes/commit/c3135f2dff8ff4382ec0b48256b9c7e0eefbaafe) Changed the TUI's Boxes view to one row per box, with the path its connection takes and its latency.
+- [c1136828](https://github.com/devlanes-run/devlanes/commit/c1136828a87dc67d1e7b3daf13a0025d6d4407a1) Added `devlanes logs --box BOX project@lane:unit` to read or follow a box service's or task's log here.
+  
+  The TUI shows a box service's or task's log in its pane, under its details. A box shares the logs of its services and tasks with every machine it serves. Hidden services and containers keep theirs. Both machines need this release.
+  
+  <!-- highlight
+  title: Read a box's logs from your machine
+  body: Select a box service or task in the TUI to see its log, or run `devlanes logs --box my-vps myapp@1:api -f`. Both machines need this release.
+  -->
+- [99e7c094](https://github.com/devlanes-run/devlanes/commit/99e7c0941f499af47d0df22ecd0d2f888a3bc573) Fixed a box paired peer to peer that revoked this machine showing as unreachable after a restart or a reconnect.
+  
+  An older devlanes cannot open the state database afterwards.
+- [c18620fe](https://github.com/devlanes-run/devlanes/commit/c18620febcc91690c3de08c088c0f0a2af069bad) Changed boxes that revoke this machine to drop their lanes, ports and hostnames here and say they revoked it.
+- [0cd61152](https://github.com/devlanes-run/devlanes/commit/0cd61152990699d911068bcb0d1ccd19e6df5384) Changed the TUI's Boxes view to give this machine's clients the room when no box is connected.
+- [0cd61152](https://github.com/devlanes-run/devlanes/commit/0cd61152990699d911068bcb0d1ccd19e6df5384) Changed the TUI's copy notice to say copied, or why the copy failed.
+- [3d0df955](https://github.com/devlanes-run/devlanes/commit/3d0df95597bfb8fc4c07640ab3350a24b7aa0325) Fixed `devlanes setup` and the TUI's setup prompt aborting without sudo: steps that need root are skipped with what to run instead.
+  
+  A failed `sudo -v` no longer stops the steps that need no root, the TUI and `devlanes start` stop offering steps setup cannot run, and `devlanes doctor` shows the system store as a warning with the commands to run as root.
+- [4730426f](https://github.com/devlanes-run/devlanes/commit/4730426fce66fcf5d868fd00d21793f3928aeaab) Changed the TUI's pairing code dialog to show only the code and to say when the other machine paired.
+  
+  Every confirm names its action in its border. The lane clean confirm (`C`) takes `y`, and `enter` no longer confirms it.
+- [0cd61152](https://github.com/devlanes-run/devlanes/commit/0cd61152990699d911068bcb0d1ccd19e6df5384) Changed the TUI's pairing code dialog to close once the other machine pairs.
+- [4730426f](https://github.com/devlanes-run/devlanes/commit/4730426fce66fcf5d868fd00d21793f3928aeaab) Changed the TUI's options page to show the `remote.*` keys on a tab of their own.
+
 ## 0.17.0 — 2026-11-28
 
 ### Patch changes

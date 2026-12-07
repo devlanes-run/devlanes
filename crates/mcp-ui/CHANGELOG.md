@@ -1,5 +1,11 @@
 # devlanes-mcp-ui
 
+## 0.4.0 — 2026-12-07
+
+### Patch changes
+
+- [c18620fe](https://github.com/devlanes-run/devlanes/commit/c18620febcc91690c3de08c088c0f0a2af069bad) Changed boxes that revoke this machine to drop their lanes, ports and hostnames here and say they revoked it.
+
 ## 0.3.1 — 2026-11-16
 
 Version bump only, to follow other packages.

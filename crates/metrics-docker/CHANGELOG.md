@@ -1,6 +1,6 @@
 # devlanes-metrics-docker
 
-## 0.4.1 ... 0.9.0 — 2026-11-23
+## 0.4.1 ... 0.10.0 — 2026-12-07
 
 Version bump only, to follow other packages.
 
