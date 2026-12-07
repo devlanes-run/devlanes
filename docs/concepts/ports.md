@@ -10,24 +10,14 @@ The lanes of all projects on a machine take their ports from one shared pool, so
 
 The pool runs from 20000 to 32767 by default, below the range Linux usually picks ports for outgoing connections from, so the system does not hand a lane's port to another program. [`ports.range`](/docs/reference/config/user/ports/) moves it.
 
-A new lane takes the lowest free block of consecutive ports, and no two blocks overlap, whatever project they belong to. A block holds the ports the project needs with room to spare, at least ten, so adding a service usually fits in the block the lane already has.
+A new lane takes the lowest free block of consecutive ports, and no two blocks overlap, whatever project they belong to. A block holds the ports the project needs with room to spare, at least ten, so adding a service usually fits in the block the lane already has. On a machine that runs nothing else, the first two lanes of myapp, with its api and web, get these ports:
 
-```mermaid
-flowchart LR
-  accTitle: The port pool holds a block for each lane, with api and web at the same place in each block
-  subgraph pool["The port pool, 20000 to 32767"]
-    subgraph b0["Block of lane 0"]
-      a0["api: first port"]
-      w0["web: second port"]
-      s0["spare"]
-    end
-    subgraph b1["Block of lane 1"]
-      a1["api: first port"]
-      w1["web: second port"]
-      s1["spare"]
-    end
-  end
-```
+| | Lane 0 | Lane 1 |
+|---|---|---|
+| Block | 20000 to 20009 | 20010 to 20019 |
+| api | 20000 | 20010 |
+| web | 20001 | 20011 |
+| Spare | 20002 to 20009 | 20012 to 20019 |
 
 ## A service has the same place in every lane
 
