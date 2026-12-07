@@ -1,7 +1,7 @@
 {
   "name": "devlanes",
   "version": "0.0.0",
-  "description": "Development environments in Git worktree lanes",
+  "description": "Run your dev stack per Git worktree and open it on localhost",
   "license": "Apache-2.0",
   "homepage": "https://devlanes.run",
   "repository": {

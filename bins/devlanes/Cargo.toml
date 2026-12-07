@@ -1,6 +1,6 @@
 [package]
 name = "devlanes"
-description = "Run a dev environment per git worktree, side by side: CLI, TUI and daemon in one binary"
+description = "Run your dev stack per Git worktree and open it on localhost"
 version = "0.17.1"
 edition.workspace = true
 rust-version.workspace = true
