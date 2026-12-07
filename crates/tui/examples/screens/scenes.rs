@@ -732,7 +732,7 @@ fn scenes() -> Vec<Scene> {
         },
         Scene {
             name: "box-unit-logs",
-            what: "a box service with its log: state, port and URL above it, read-only and where the log comes from in the title",
+            what: "a box service with its log: state, port and URL above it, read-only in the title, where the log comes from on the rule above it",
             setup: |f| {
                 f.remote_logs();
                 f.connect_boxes();
@@ -741,7 +741,7 @@ fn scenes() -> Vec<Scene> {
         },
         Scene {
             name: "box-unit-downloading",
-            what: "a box service while its log comes from the box: downloading in the title",
+            what: "a box service while its log comes from the box: loading on the rule above the log",
             setup: |f| {
                 f.box_logs = |generation, _| vec![box_state(generation, "connecting")];
                 f.remote_logs();

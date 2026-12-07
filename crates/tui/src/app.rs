@@ -1938,6 +1938,8 @@ impl App {
     pub fn update(&mut self, msg: Msg) -> Vec<Effect> {
         let mut effects = Vec::new();
         self.track_starts(&msg);
+        // A log line changes nothing above a box unit's log.
+        let refit = !matches!(msg, Msg::BoxLogLine { .. });
         match msg {
             Msg::QuitReady { error: None } => effects.push(Effect::Quit),
             Msg::QuitReady { error: Some(error) } => {
@@ -2098,6 +2100,10 @@ impl App {
             Msg::BoxLogLine { generation, line } => {
                 if let Some(attached) = self.attached_mut(generation) {
                     attached.screen.push_line(line);
+                    // Lines flow, whatever state event comes with them.
+                    if attached.state == AttachState::Opening {
+                        attached.state = AttachState::Live;
+                    }
                 }
             }
             // `live` comes before the page's lines, which follow at once; a log
@@ -2210,6 +2216,9 @@ impl App {
                 if clean {
                     attached.state = AttachState::Closed;
                 }
+                // A box that ends a log ended it for good (the unit went away
+                // or was hidden); only a reconnect follows it again.
+                let remote = attached.remote.is_some();
                 // Focus stays on the dead terminal so typed keys are dropped there
                 // instead of landing on list shortcuts such as `x` or `r`.
                 if self.focus == Focus::Terminal {
@@ -2221,6 +2230,7 @@ impl App {
                 let online = self.connection == Connection::Online;
                 if clean
                     && online
+                    && !remote
                     && self
                         .attached_unit()
                         .is_some_and(|unit| is_active(&unit.state))
@@ -2605,7 +2615,9 @@ impl App {
         self.track_question();
         // Banners above a box unit's log come and go with keys, ticks and
         // `host.list`; its grid takes the rows they leave.
-        self.fit_box_log();
+        if refit {
+            self.fit_box_log();
+        }
         effects
     }
 
@@ -4255,21 +4267,16 @@ impl App {
         {
             worded.summary = text::clean(message);
         }
-        let quiet = matches!(
-            worded.code.as_deref(),
-            Some("box_logs_unsupported" | "box_not_connected")
-        );
-        let what = match &attached.remote {
-            Some(remote) => format!(
-                "follow logs of {} on {}",
-                unit_ref(&remote.lane, &attached.unit),
-                remote.host
-            ),
-            None => format!("follow logs of {}", attached.unit),
-        };
+        let what = attached
+            .remote
+            .as_ref()
+            .map(|remote| box_log_what("follow", remote, &attached.unit));
         attached.held = None;
         attached.state = AttachState::Failed(worded.clone());
-        if !quiet && !expected {
+        if let Some(what) = what
+            && !quiet_box_error(&error)
+            && !expected
+        {
             self.report(&what, None, worded);
         }
     }
@@ -4333,6 +4340,16 @@ impl App {
                 state.cursor.1 = state.cursor.1.min(size.1.saturating_sub(1));
             }
         }
+    }
+
+    /// Whether the pane shows the selected box unit's log, so keys and
+    /// the mouse scroll and select it.
+    pub fn box_log_shown(&self) -> bool {
+        self.box_log_size().is_some()
+            && self
+                .attached
+                .as_ref()
+                .is_some_and(|a| !matches!(a.state, AttachState::Failed(_)))
     }
 
     /// The `(rows, columns)` of the selected box unit's log grid: the pane
@@ -5273,15 +5290,19 @@ impl App {
         }
     }
 
-    /// Follows a box unit's log again once its box is connected, when the
-    /// follow failed because it was not.
+    /// Follows a box unit's log again on a new `host.list` while its box is
+    /// connected, when the follow failed because the box was not, or had no
+    /// stream left for it.
     fn box_back(&mut self, effects: &mut Vec<Effect>) {
         let waiting = self
             .attached
             .as_ref()
             .and_then(|a| match (&a.remote, &a.state) {
                 (Some(remote), AttachState::Failed(worded))
-                    if worded.code.as_deref() == Some("box_not_connected") =>
+                    if matches!(
+                        worded.code.as_deref(),
+                        Some("box_not_connected" | "box_log_streams_full")
+                    ) =>
                 {
                     Some(remote.host.clone())
                 }
@@ -6587,11 +6608,7 @@ impl App {
         // what to run there. Moving, folding, filtering and `o` still work.
         if self.on_box() {
             // A box unit whose log shows scrolls and selects it as any pane.
-            let log = self.box_log_size().is_some()
-                && self
-                    .attached
-                    .as_ref()
-                    .is_some_and(|a| !matches!(a.state, AttachState::Failed(_)));
+            let log = self.box_log_shown();
             let refused = match key.code {
                 KeyCode::Char('c') | KeyCode::PageUp | KeyCode::PageDown if log => None,
                 KeyCode::Char('s') => Some(("s", "start")),
@@ -7988,14 +8005,17 @@ impl App {
             Err(error) => {
                 attached.screen.older_failed();
                 let what = match &attached.remote {
-                    Some(remote) => format!(
-                        "load logs of {} on {}",
-                        unit_ref(&remote.lane, &attached.unit),
-                        remote.host
-                    ),
-                    None => format!("load logs of {}", unit_ref(&attached.lane, &attached.unit)),
+                    // The pane or its banner says these; the next scroll asks again.
+                    Some(_) if quiet_box_error(&error) => None,
+                    Some(remote) => Some(box_log_what("load", remote, &attached.unit)),
+                    None => Some(format!(
+                        "load logs of {}",
+                        unit_ref(&attached.lane, &attached.unit)
+                    )),
                 };
-                self.api_error(&what, None, error, effects);
+                if let Some(what) = what {
+                    self.api_error(&what, None, error, effects);
+                }
             }
         }
     }
@@ -8422,16 +8442,23 @@ impl App {
                     return;
                 }
             }
-            // A box unit's log sits under its details, at the pane's bottom.
+            // A box unit whose log failed shows its details, no grid.
+            if self
+                .attached
+                .as_ref()
+                .is_some_and(|a| a.remote.is_some() && matches!(a.state, AttachState::Failed(_)))
+            {
+                self.pane_press = None;
+                return;
+            }
+            // A box unit's log sits under its details, at the pane's bottom. A
+            // press on the details does nothing; a drag past them stops at the
+            // log's first row.
             let top = layout.pane_inner.y
                 + self
                     .box_log_size()
                     .map_or(0, |(rows, _)| layout.pane_inner.height.saturating_sub(rows));
-            let scroll = matches!(
-                mouse.kind,
-                MouseEventKind::ScrollUp | MouseEventKind::ScrollDown
-            );
-            if mouse.row < top && !scroll {
+            if mouse.row < top && matches!(mouse.kind, MouseEventKind::Down(_)) {
                 return;
             }
             let cell = (
@@ -8483,9 +8510,13 @@ impl App {
                         self.focus_terminal(effects);
                     }
                 }
+                MouseEventKind::Up(_) => self.pane_press = None,
                 _ => {}
             }
             return;
+        }
+        if matches!(mouse.kind, MouseEventKind::Up(_)) {
+            self.pane_press = None;
         }
         let Some(list) = layout.list.filter(|list| list.contains(position)) else {
             return;
@@ -9269,6 +9300,27 @@ pub fn target_lane(target: &Target) -> &str {
     match target {
         Target::Lane(lane) | Target::Unit { lane, .. } => lane,
     }
+}
+
+/// `follow logs of acme@1:web on hetzner`: what failed on the box log
+/// `attached` shows, for the errors list.
+fn box_log_what(verb: &str, remote: &BoxLog, unit: &str) -> String {
+    format!(
+        "{verb} logs of {} on {}",
+        unit_ref(&remote.lane, unit),
+        remote.host
+    )
+}
+
+/// Box log failures the pane says without the errors list: a box too old to
+/// send logs, whose pane shows the daemon's words, a box that is away, which
+/// its banner names, and a box with no stream left, which is asked again on
+/// each `host.list` and would fill the list.
+fn quiet_box_error(error: &ApiError) -> bool {
+    matches!(error, ApiError::Rpc(rpc) if matches!(
+        rpc.code.as_str(),
+        "box_logs_unsupported" | "box_not_connected" | "box_log_streams_full"
+    ))
 }
 
 /// The read of the log page before the oldest line `attached`'s pane keeps,

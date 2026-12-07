@@ -180,7 +180,7 @@ a box service on a daemon that cannot read box logs: state, its port in use here
 
 ## box-unit-logs
 
-a box service with its log: state, port and URL above it, read-only and where the log comes from in the title
+a box service with its log: state, port and URL above it, read-only in the title, where the log comes from on the rule above it
 
 - 200x60: [txt](box-unit-logs-200x60.txt) · [png](box-unit-logs-200x60.png) · [ansi](box-unit-logs-200x60.ansi)
 - 120x40: [txt](box-unit-logs-120x40.txt) · [png](box-unit-logs-120x40.png) · [ansi](box-unit-logs-120x40.ansi)
@@ -188,7 +188,7 @@ a box service with its log: state, port and URL above it, read-only and where th
 
 ## box-unit-downloading
 
-a box service while its log comes from the box: downloading in the title
+a box service while its log comes from the box: loading on the rule above the log
 
 - 200x60: [txt](box-unit-downloading-200x60.txt) · [png](box-unit-downloading-200x60.png) · [ansi](box-unit-downloading-200x60.ansi)
 - 120x40: [txt](box-unit-downloading-120x40.txt) · [png](box-unit-downloading-120x40.png) · [ansi](box-unit-downloading-120x40.ansi)

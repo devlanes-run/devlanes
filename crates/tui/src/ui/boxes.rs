@@ -232,12 +232,18 @@ fn render_log(
 ) {
     let header = header_rows(lines.len(), area.height);
     if header > 0 {
-        details(
-            frame,
-            lines,
-            Rect::new(area.x, area.y, area.width, header - 1),
-            app,
-        );
+        let rect = Rect::new(area.x, area.y, area.width, header - 1);
+        if app.zoom {
+            // `z` would unzoom here: what did not fit ends in `…` alone.
+            let mut lines = lines;
+            if lines.len() > usize::from(rect.height) {
+                lines.truncate(usize::from(rect.height).saturating_sub(1));
+                lines.push(Line::styled("…", app.theme.quiet()));
+            }
+            frame.render_widget(Paragraph::new(lines), rect);
+        } else {
+            details(frame, lines, rect, app);
+        }
         let label = log_mode(host, attached);
         super::pane::divider(app, frame, boxed, area.y + header - 1, &label);
     }
@@ -254,14 +260,15 @@ fn render_log(
 }
 
 /// The label of the rule above a box unit's log: where the log comes from,
-/// and whether it is still downloading, ended or scrolled, or the copy keys.
-/// The title's right keeps `read-only`, which a narrow pane cuts its other
-/// words from, so the log's state goes here.
+/// and whether it is still loading, ended or scrolled, or the copy keys, as
+/// a container's pane words them. The title's right keeps `read-only`,
+/// which a narrow pane cuts its other words from, so the log's state goes
+/// here.
 fn log_mode(host: &BoxHost, attached: &Attached) -> String {
     let from = format!("logs from {}", clean(&host.host));
     match (&attached.mode, &attached.state) {
-        (PaneMode::Copy(_), _) => format!("{from} · v mark · y copy · esc cancel"),
-        (_, AttachState::Opening) => format!("{from} · downloading…"),
+        (PaneMode::Copy(_), _) => "selecting · v mark · y copy · esc cancel".to_owned(),
+        (_, AttachState::Opening) => format!("{from} · loading…"),
         (_, AttachState::Closed) => format!("{from} · ended"),
         _ if attached.screen.scroll_offset() > 0 => {
             format!("{from} · {} lines up", attached.screen.scroll_offset())

@@ -201,6 +201,121 @@ fn follows(effects: &[Effect]) -> Vec<(u64, LogsParams)> {
         .collect()
 }
 
+/// Line `seq` of box unit `unit`'s log, `job <seq> done`, sent by the
+/// follow `generation`.
+fn log_line(generation: u64, unit: &str, seq: u64) -> Msg {
+    Msg::BoxLogLine {
+        generation,
+        line: LogLine {
+            unit: unit.into(),
+            seq,
+            timestamp_ms: 0,
+            text: format!("job {seq} done"),
+            level: None,
+            styled: None,
+        },
+    }
+}
+
+/// A daemon error with `code` and `data`.
+fn rpc(code: &str, data: Value) -> devlanes_tui::ApiError {
+    devlanes_tui::ApiError::Rpc(devlanes_proto::RpcError::new(code, data, 4))
+}
+
+/// [`with_box_logs`] with box unit `worker` selected and the follow's
+/// generation.
+async fn following_worker(width: u16, height: u16) -> Result<(App, u64), &'static str> {
+    let mut app = with_box_logs(width, height).await;
+    let effects = select(&mut app, Selected::unit("acme@1 @hetzner", "worker"));
+    let (generation, _) = follows(&effects).pop().ok_or("no follow")?;
+    Ok((app, generation))
+}
+
+#[tokio::test]
+async fn a_box_log_the_box_ended_stays_ended() -> TestResult {
+    let (mut app, generation) = following_worker(100, 24).await?;
+    app.update(log_line(generation, "worker", 1));
+    let effects = app.update(Msg::AttachClosed { generation });
+    assert!(follows(&effects).is_empty(), "{effects:?}");
+    let text = screen_text(&draw(&app)?);
+    assert!(text.contains("logs from hetzner · ended"), "{text}");
+    assert!(text.contains("job 1 done"), "{text}");
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_failed_box_log_follows_again_once_the_box_or_the_daemon_is_back() -> TestResult {
+    let (mut app, generation) = following_worker(100, 24).await?;
+    let away = || {
+        rpc(
+            "box_not_connected",
+            json!({"host": "hetzner", "state": "reconnecting"}),
+        )
+    };
+    app.update(Msg::StreamError {
+        generation,
+        error: away(),
+    });
+    assert!(app.errors.is_empty(), "{:?}", app.errors);
+    // hetzner listed as reconnecting: nothing to follow yet.
+    let mut boxes = hosts();
+    boxes["items"][0]["state"] = json!("reconnecting");
+    let effects = app.update(Msg::Boxes(Ok(boxes)));
+    assert!(follows(&effects).is_empty(), "{effects:?}");
+    let effects = app.update(Msg::Boxes(Ok(hosts())));
+    let [(generation, params)] = follows(&effects).try_into().map_err(|_| "one follow")?;
+    assert_eq!(params.unit, "worker");
+    // A daemon that comes back reopens a follow that failed meanwhile.
+    app.update(Msg::StreamError {
+        generation,
+        error: away(),
+    });
+    app.update(Msg::EventsEnded(None));
+    let effects = app.update(Msg::Subscribed(Ok(vec![
+        devlanes_proto::features::REMOTE_LOGS.into(),
+    ])));
+    assert_eq!(follows(&effects).len(), 1, "{effects:?}");
+    Ok(())
+}
+
+#[tokio::test]
+async fn the_mouse_selects_a_box_log_under_its_details() -> TestResult {
+    let (mut app, generation) = following_worker(100, 24).await?;
+    for seq in 100..140u64 {
+        app.update(log_line(generation, "worker", seq));
+    }
+    draw(&app)?;
+    let pane = app.areas().ok_or("no layout")?.pane_inner;
+    let (rows, _) = app.box_log_size().ok_or("no log grid")?;
+    let top = pane.y + pane.height - rows;
+    assert!(top > pane.y, "details above the log");
+    let at = |kind, column: u16, row: u16| {
+        Msg::Mouse(MouseEvent {
+            kind,
+            column: pane.x + column,
+            row,
+            modifiers: KeyModifiers::NONE,
+        })
+    };
+    // A click on the details does nothing.
+    let mut effects = app.update(at(MouseEventKind::Down(MouseButton::Left), 2, pane.y));
+    effects.extend(app.update(at(MouseEventKind::Up(MouseButton::Left), 2, pane.y)));
+    assert!(effects.is_empty(), "{effects:?}");
+    assert_eq!(app.focus, Focus::List);
+    // A drag over the log's first row copies that row.
+    app.update(at(MouseEventKind::Down(MouseButton::Left), 0, top));
+    app.update(at(MouseEventKind::Drag(MouseButton::Left), 6, top));
+    let effects = app.update(at(MouseEventKind::Up(MouseButton::Left), 6, top));
+    let first = 140 - u64::from(rows);
+    assert!(
+        effects
+            .iter()
+            .any(|e| matches!(e, Effect::Copy(text) if *text == format!("job {first}"))),
+        "{effects:?}"
+    );
+    Ok(())
+}
+
 #[tokio::test]
 async fn a_box_service_follows_its_log_one_at_a_time_and_pages_back_on_the_box() -> TestResult {
     let mut app = with_box_logs(100, 24).await;
@@ -224,17 +339,7 @@ async fn a_box_service_follows_its_log_one_at_a_time_and_pages_back_on_the_box()
         state: "live".into(),
     });
     for seq in 100..140u64 {
-        app.update(Msg::BoxLogLine {
-            generation: *generation,
-            line: LogLine {
-                unit: "worker".into(),
-                seq,
-                timestamp_ms: 0,
-                text: format!("job {seq} done"),
-                level: None,
-                styled: None,
-            },
-        });
+        app.update(log_line(*generation, "worker", seq));
     }
     let text = screen_text(&draw(&app)?);
     assert!(text.contains("job 139 done"), "{text}");
@@ -258,6 +363,32 @@ async fn a_box_service_follows_its_log_one_at_a_time_and_pages_back_on_the_box()
     };
     assert_eq!(page.cursor.as_deref(), Some("before:worker#100"));
     assert!(!page.follow && page.unit == "worker" && page.host == "hetzner");
+    // A page the box could not send because it is away: its banner says so.
+    app.update(Msg::Logs {
+        generation: *generation,
+        result: Err(rpc(
+            "box_not_connected",
+            json!({"host": "hetzner", "state": "reconnecting"}),
+        )),
+    });
+    assert!(app.errors.is_empty(), "{:?}", app.errors);
+    // Another failure is reported, and the next scroll asks again.
+    let again = app.update(key(KeyCode::PageUp));
+    let generation = *generation;
+    assert!(
+        again
+            .iter()
+            .any(|e| matches!(e, Effect::FetchBoxLogs { .. })),
+        "{again:?}"
+    );
+    app.update(Msg::Logs {
+        generation,
+        result: Err(rpc(
+            "remote_failed",
+            json!({"host": "hetzner", "message": "disk full"}),
+        )),
+    });
+    assert_eq!(app.errors.len(), 1, "{:?}", app.errors);
     // Moving on ends the follow before the next one opens.
     let effects = select(&mut app, Selected::unit("acme@1 @hetzner", "web"));
     assert!(
@@ -265,6 +396,10 @@ async fn a_box_service_follows_its_log_one_at_a_time_and_pages_back_on_the_box()
         "{effects:?}"
     );
     assert_eq!(follows(&effects).len(), 1, "{effects:?}");
+    // A line the old follow sent late stays out of the new pane.
+    app.update(log_line(generation, "worker", 140));
+    let text = screen_text(&draw(&app)?);
+    assert!(!text.contains("job 140"), "{text}");
     // A box container keeps its details, with no stream.
     let effects = select(
         &mut app,

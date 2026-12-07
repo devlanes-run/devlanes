@@ -54,7 +54,7 @@ fn screens_are_current() -> Result<(), Box<dyn Error>> {
 /// choice rows the sponsor notice shares: the title in the border of
 /// the scene's dialog when it has one, and text that must show at every
 /// size.
-const SWEPT: [(&str, Option<&str>, Option<&str>); 28] = [
+const SWEPT: [(&str, Option<&str>, Option<&str>); 31] = [
     ("dialog-quit", Some("quit"), None),
     // The sponsor notice's choices are in the tail, kept at every size.
     (
@@ -87,6 +87,10 @@ const SWEPT: [(&str, Option<&str>, Option<&str>); 28] = [
     ("options-editing", Some("options"), Some("5 storage")),
     ("box-lane", None, None),
     ("box-refused", None, None),
+    // The rule above a box unit's log keeps saying where it comes from.
+    ("box-unit-logs", None, Some("logs from")),
+    ("box-unit-downloading", None, Some("logs from")),
+    ("box-unit-older-box", None, None),
     ("lanes-remote-project", None, None),
     ("boxes", None, None),
     // The selected box's name shows in its row or its detail at any size.
@@ -237,7 +241,10 @@ fn remote_dialogs_and_views_fit_every_size() -> Result<(), Box<dyn Error>> {
             for height in HEIGHTS {
                 let app = scenes::scene_at(scene, width, height).ok_or(scene)?;
                 // Below 10 rows the options page has no room for its tabs.
-                let shows = shows.filter(|_| height >= 10);
+                // At 40 columns a unit's pane is 8 columns wide, narrower
+                // than the words on the rule above a box log.
+                let narrow = width < 50 && scene.starts_with("box-unit");
+                let shows = shows.filter(|_| height >= 10 && !narrow);
                 if let Some(what) = misplaced(&scenes::render(&app)?, title, shows) {
                     wrong.push(format!("{scene} {width}x{height}: {what}"));
                 }

@@ -7,7 +7,7 @@
 │   ◉ wrk-email                ││                          the box accepted it │
 │   ● api-admin                ││                          (connection refused)│
 │   · web-docs                 ││ … z shows the rest                           │
-│   ● ext-build                │├─ logs from hetzner · downloading… ───────────┤
+│   ● ext-build                │├─ logs from hetzner · loading… ───────────────┤
 │                              ││                                              │
 │ ▾ tasks                    1 ││                                              │
 │   ■ migrate            ended ││                                              │
@@ -21,7 +21,7 @@
 │                              ││                                              │
 │                              ││                                              │
 └──────────────────────────────┘└──────────────────────────────────────────────┘
- o open in browser   z zoom   / filter   B boxes          ? all keys   q quit
+ o open in browser   pgup scroll back   c select text     ? all keys   q quit
 
 --- styles (row: columns style) ---
 0: 1-2 bold color220, 3 bold color221, 4-5 bold color214, 6 bold color215, 7-8 bold color208, 10-17 bold black on yellow, 20-21 dim, 22-28 yellow, 32-33 dim, 34-37 green, 61 bold, 64 bold, 67 bold, 68-78 red
@@ -47,4 +47,4 @@
 20: 0 darkgray, 31-32 darkgray, 79 darkgray
 21: 0 darkgray, 31-32 darkgray, 79 darkgray
 22: 0-79 darkgray
-23: 1 bold, 2-20 dim, 21 bold, 22-29 dim, 30 bold, 31-40 dim, 41 bold, 42-50 dim, 58 bold, 59-70 dim, 71 bold, 72-79 dim
+23: 1 bold, 2-20 dim, 21-24 bold, 25-39 dim, 40 bold, 41-55 dim, 58 bold, 59-70 dim, 71 bold, 72-79 dim

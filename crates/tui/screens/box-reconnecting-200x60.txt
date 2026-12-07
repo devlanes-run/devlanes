@@ -57,7 +57,7 @@
 │                                              ││                                                                                                                                                      │
 │                                              ││                                                                                                                                                      │
 └──────────────────────────────────────────────┘└──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
- o open in browser   z zoom   / filter   B boxes                                                                                                                                  ? all keys   q quit
+ o open in browser   pgup scroll back   c select text   z zoom   / filter   B boxes                                                                                               ? all keys   q quit
 
 --- styles (row: columns style) ---
 0: 1-2 bold color220, 3 bold color221, 4-5 bold color214, 6 bold color215, 7-8 bold color208, 11-12 dim, 13-16 red, 20-21 dim, 22-28 yellow, 31-38 bold black on yellow, 154-163 red, 166 bold, 167-172 dim, 175 bold, 176-180 dim, 183 bold, 184-187 dim, 188-198 red
@@ -119,4 +119,4 @@
 56: 0 darkgray, 47-48 darkgray, 199 darkgray
 57: 0 darkgray, 47-48 darkgray, 199 darkgray
 58: 0-199 darkgray
-59: 1 bold, 2-20 dim, 21 bold, 22-29 dim, 30 bold, 31-40 dim, 41 bold, 42-50 dim, 178 bold, 179-190 dim, 191 bold, 192-199 dim
+59: 1 bold, 2-20 dim, 21-24 bold, 25-39 dim, 40 bold, 41-55 dim, 56 bold, 57-64 dim, 65 bold, 66-75 dim, 76 bold, 77-85 dim, 178 bold, 179-190 dim, 191 bold, 192-199 dim

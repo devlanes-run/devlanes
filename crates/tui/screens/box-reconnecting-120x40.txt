@@ -37,7 +37,7 @@
 │                                              ││ 10:44:32 GET /checkout/566 200 6ms                                   │
 │                                              ││ 10:44:36 GET /checkout/573 200 7ms                                   │
 └──────────────────────────────────────────────┘└──────────────────────────────────────────────────────────────────────┘
- o open in browser   z zoom   / filter   B boxes                                                  ? all keys   q quit
+ o open in browser   pgup scroll back   c select text   z zoom   / filter   B boxes               ? all keys   q quit
 
 --- styles (row: columns style) ---
 0: 1-2 bold color220, 3 bold color221, 4-5 bold color214, 6 bold color215, 7-8 bold color208, 11-12 dim, 13-16 red, 20-21 dim, 22-28 yellow, 31-38 bold black on yellow, 74-83 red, 86 bold, 87-92 dim, 95 bold, 96-100 dim, 103 bold, 104-107 dim, 108-118 red
@@ -79,4 +79,4 @@
 36: 0 darkgray, 47-48 darkgray, 50-57 dim, 77-79 color2, 119 darkgray
 37: 0 darkgray, 47-48 darkgray, 50-57 dim, 77-79 color2, 119 darkgray
 38: 0-119 darkgray
-39: 1 bold, 2-20 dim, 21 bold, 22-29 dim, 30 bold, 31-40 dim, 41 bold, 42-50 dim, 98 bold, 99-110 dim, 111 bold, 112-119 dim
+39: 1 bold, 2-20 dim, 21-24 bold, 25-39 dim, 40 bold, 41-55 dim, 56 bold, 57-64 dim, 65 bold, 66-75 dim, 76 bold, 77-85 dim, 98 bold, 99-110 dim, 111 bold, 112-119 dim

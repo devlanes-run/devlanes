@@ -110,6 +110,19 @@ impl TerminalScreen {
         let Some(history) = self.history.as_mut() else {
             return;
         };
+        // A line no newer than the last means the log started over: the
+        // lines kept would page back from the wrong place.
+        if history
+            .lines
+            .back()
+            .is_some_and(|last| line.seq <= last.seq)
+        {
+            *history = History {
+                width: history.width,
+                ..History::default()
+            };
+            self.offset = 0;
+        }
         if history.lines.is_empty() {
             history.before = Some(format!("before:{}#{}", line.unit, line.seq));
             history.log_unit = line.unit;
