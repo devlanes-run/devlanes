@@ -71,6 +71,10 @@ pub mod features {
     /// this feature. An older daemon ignores it and answers with the cwd's
     /// scope.
     pub const HOSTS_ALL: &str = "hosts_all";
+    /// The daemon answers [`super::Method::RemoteLogs`]. A method of its own,
+    /// so an older daemon answers `unknown_method` instead of reading a local
+    /// unit of the same name.
+    pub const REMOTE_LOGS: &str = "remote_logs";
 }
 
 /// Attribution is supplied by clients and never inferred by the daemon.
@@ -463,6 +467,32 @@ pub enum Method {
     /// have). Calls run one at a time, and never during `remote disconnect`.
     #[serde(rename = "remote.use")]
     RemoteUse,
+    /// Client side, for `devlanes logs --box` and the TUI: the log of one
+    /// service or task of a connected box ([`remote::LogsParams`]). Advertised
+    /// as [`features::REMOTE_LOGS`].
+    ///
+    /// Without `follow` the reply is a [`Page`] of [`LogLine`]s, oldest
+    /// first, with `unit` the unit's name. `truncated` means older lines
+    /// exist, and `next_cursor` (`before:<unit>#<seq>`) reads them as
+    /// `cursor`. A box has at most 8 log streams for this machine, and
+    /// followed logs leave one of them to reads. With `follow` the page goes
+    /// out as [`events::LOG`] events
+    /// (`{unit, line, host, lane}`), then new lines as more of them, until
+    /// the client leaves or the box ends the log; the reply is then an empty
+    /// page. While following, [`remote::LOGS_STATE_EVENT`]s say what the
+    /// stream waits for. Followers of the same unit share one stream from the
+    /// box, which survives a reconnect of the box and continues after the
+    /// last line it sent.
+    ///
+    /// Errors, each with `host` and a `message`: `box_unknown`,
+    /// `box_not_connected` (`state`, the link's), `box_logs_unsupported`
+    /// (`version` and `label` of the box, `null` when unknown),
+    /// `box_unit_unknown` (`lane`, `unit`: the box lists no such service or
+    /// task to this machine, hidden ones included),
+    /// `box_log_streams_full` (`limit`, the logs one box may follow at
+    /// once), `remote_failed` (another failure on the box). A follow that already sent lines ends with the same errors.
+    #[serde(rename = "remote.logs")]
+    RemoteLogs,
     /// Box side, for `devlanes tunnel`: the registry a connected client mirrors,
     /// streamed as [`remote::REGISTRY_SNAPSHOT_EVENT`] and then
     /// [`remote::REGISTRY_CHANGE_EVENT`]s until the request's connection
@@ -1791,6 +1821,60 @@ pub mod remote {
             }
         }
     }
+
+    /// Params of `remote.logs`.
+    ///
+    /// The box applies `tail`, `cursor` and `max_bytes`. `grep`, `level`
+    /// and `since` are applied here, over the last 1000 lines the box sends
+    /// (or the 1000 before `cursor`), so a filtered page may hold fewer than
+    /// `tail` lines and paging back with `next_cursor` finds older matches.
+    /// While following, they filter new lines too.
+    #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+    pub struct LogsParams {
+        /// The box, as `remote ls` names it.
+        pub host: String,
+        /// Box lane reference, `project@index`.
+        pub lane: String,
+        /// The unit's name: a service or a task.
+        pub unit: String,
+        /// The last N lines (matching lines with a filter), at most 1000.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub tail: Option<usize>,
+        /// Byte budget of the page, at most 256 KiB.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub max_bytes: Option<usize>,
+        /// `before:<unit>#<seq>`, a page's `next_cursor`, for older lines.
+        /// Any other cursor, and one with `follow`, is a `bad_request`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub cursor: Option<String>,
+        /// Lines at or after this time, as `logs` takes it (`10m`, a Unix
+        /// millisecond time or an RFC 3339 time). `start` sets no bound: a
+        /// box lane's start is not known here.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub since: Option<String>,
+        /// Only lines whose text matches this regular expression.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub grep: Option<String>,
+        /// Only lines of this level or above.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub level: Option<String>,
+        /// Stream new lines after the page.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        pub follow: bool,
+        /// Also send `styled`, the line with its SGR colors.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        pub styled: bool,
+    }
+
+    /// `{host, lane, unit, state, skipped?}` to a `remote.logs` follower when
+    /// its stream changes state: `connecting` (opening it on the box),
+    /// `loading` (waiting for its first page), `live` (lines flow) or
+    /// `waiting_for_box` (the box is reconnecting; the stream continues after
+    /// the last line once it is back). `skipped` is set on a `live` event when
+    /// lines were lost, by the box or because this follower read too slowly.
+    /// `live` comes before the `log` events of the first page, and the page
+    /// a reconnect brings.
+    pub const LOGS_STATE_EVENT: &str = "remote.logs.state";
 
     /// Reads a field that must be present but may be `null`. Serde lets an
     /// `Option` field be left out unless it has a `deserialize_with`.

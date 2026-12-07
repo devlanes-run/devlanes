@@ -1244,6 +1244,42 @@ fn more_errors(code: &str, data: &Value) -> Option<(String, Option<Hint>)> {
             ),
             Some(Hint::command(["remote", "ls"])),
         ),
+        // `remote.logs` refusals.
+        "box_not_connected" => {
+            let host = text(data, "host");
+            (
+                format!("box {host} is not connected"),
+                Some(Hint::command(["remote", "connect", host.as_str()])),
+            )
+        }
+        "box_logs_unsupported" => {
+            let host = text(data, "host");
+            let runs = match data.get("version").and_then(Value::as_str) {
+                Some(version) => format!("devlanes {}", super::clean(version)),
+                None => "a devlanes version".into(),
+            };
+            (
+                format!("{host} runs {runs}, which cannot send logs here"),
+                Some(Hint(format!("update devlanes on {host}"))),
+            )
+        }
+        "box_unit_unknown" => (
+            format!(
+                "box {} has no service or task {} in lane {}",
+                field(data, "host"),
+                field(data, "unit"),
+                field(data, "lane")
+            ),
+            Some(Hint::command(["remote", "ls"])),
+        ),
+        "box_log_streams_full" => (
+            format!(
+                "this machine already follows {} logs of box {}",
+                field(data, "limit"),
+                field(data, "host")
+            ),
+            Some(Hint("close one of them and retry".into())),
+        ),
         // The commands in the order to run them.
         "local_lane_running" => {
             let (runs, stop) = local_hold(data, &text(data, "local_lane"));

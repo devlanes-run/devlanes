@@ -12,6 +12,12 @@
 //! credentials after a first success) waits in `needs_auth` for the next
 //! `connect`, keeping listeners and routes.
 //!
+//! `remote.logs` reads the log of one service or task the box shares
+//! ([`logs`]): followers of a unit share one stream from the box, kept in a
+//! ring and continued after a reconnect, with the box's text reduced to plain
+//! text and SGR colors. Hidden units never reach this machine's copy of the
+//! registry, so they cannot be named.
+//!
 //! Client and box exchange [`report`]s of what the client mirrors: the client
 //! sends one after its mirror changed, and the box keeps the latest per client.
 //!
@@ -44,6 +50,7 @@ mod choice;
 mod feed;
 mod identity;
 mod listeners;
+mod logs;
 mod mirror;
 mod pairing;
 mod peer;
@@ -647,6 +654,8 @@ pub(crate) struct HostConn {
     /// and never sent past a code's lifetime, so a stale code never goes out
     /// (a wrong code voids the box's other codes).
     code: pairing::GivenCode,
+    /// The unit logs `remote.logs` followers read from this box ([`logs`]).
+    logs: logs::Feeds,
 }
 
 /// What [`HostConn::lane_built`] found about a box lane.
@@ -1996,6 +2005,7 @@ impl Inner {
             changed: tokio::sync::Notify::new(),
             announce_task: Mutex::new(None),
             code,
+            logs: logs::Feeds::default(),
         });
         // Listed before the mirror starts: the assignment only sees listed
         // boxes, and a mirror that built its routes before the box was listed
@@ -3315,6 +3325,7 @@ mod tests {
             changed: tokio::sync::Notify::new(),
             announce_task: Mutex::new(None),
             code: Arc::default(),
+            logs: logs::Feeds::default(),
         })
     }
 
