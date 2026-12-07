@@ -2168,10 +2168,11 @@ impl Inner {
     /// ([`HostConn::list_json`]).
     /// A wanted box the restore could not open is `failed` with its error,
     /// and so is a box paired peer to peer that refused this machine, with
-    /// `revoked`. Every box lists its `chosen_lanes`, and `yielded_local_lanes` names this
-    /// machine's stopped lanes whose hostnames a chosen box lane serves. A
-    /// throwaway box has `ephemeral: true`. A connected box has `ping_ms`, and
-    /// one paired peer to peer its connection's `path` too.
+    /// `revoked`. Every box lists its `chosen_lanes`, and
+    /// `yielded_local_lanes` names this machine's stopped lanes whose
+    /// hostnames a chosen box lane serves. A throwaway box has `ephemeral:
+    /// true`. A connected box has `ping_ms`, and one paired peer to peer its
+    /// connection's `path` too.
     pub(crate) async fn host_list(self: &Arc<Self>) -> Result<Value, RpcError> {
         self.load_choices().await;
         let https_port = self.https_port;
@@ -2880,8 +2881,8 @@ async fn watch_link(engine: std::sync::Weak<Inner>, conn: Arc<HostConn>) {
             }
             conn.recorded.send_replace(true);
         }
-        // Stored before the state goes out, so a restart after a client saw
-        // `revoked` finds it. A pairing made again since is left alone.
+        // Stored before the `remote.state` event, so a restart after a
+        // client saw `revoked` finds it. A pairing made again since is left alone.
         if conn.p2p_refused()
             && let Some(outcome) = &conn.outcome
         {
