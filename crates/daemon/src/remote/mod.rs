@@ -538,8 +538,8 @@ struct Reach {
     /// How sessions present a token and ask for a code. `None` for a box
     /// paired peer to peer.
     pairing: Option<Arc<dyn devlanes_transport::PairingClient>>,
-    /// [`HostConn::forget`].
-    forget: Option<Forget>,
+    /// [`HostConn::outcome`].
+    outcome: Option<PeerOutcome>,
 }
 
 /// Which peer-to-peer pairing a link was opened for. Its box key and when it
@@ -552,12 +552,18 @@ pub(super) struct PeerPairing {
     pub(super) paired_at: i64,
 }
 
-/// What forgets an ephemeral box once its link gave up.
-struct Forget {
-    /// Set by the link's [`peer_link::PeerAttempts`] when it gave up.
-    gave_up: Arc<AtomicBool>,
-    /// The pairing the link was opened for, the only one forgetting deletes.
+/// How the link of a box paired peer to peer stopped, as its
+/// [`peer_link::PeerAttempts`] reports it.
+struct PeerOutcome {
+    /// The pairing the link was opened for, the only one forgetting deletes
+    /// and a refusal is stored for.
     pairing: PeerPairing,
+    /// A throwaway box, which is forgotten once its link gave up.
+    ephemeral: bool,
+    /// Set when the link gave up because the box stayed away.
+    gave_up: Arc<AtomicBool>,
+    /// Set when the link stopped because the box refused this machine's key.
+    refused: Arc<AtomicBool>,
 }
 
 /// Why [`Inner::open_host`] opens a link, which decides how it may reach
@@ -586,9 +592,9 @@ pub(crate) struct HostConn {
     /// The key of a box paired peer to peer, whose connection's path `remote
     /// ls` shows.
     peer: Option<PeerId>,
-    /// For a throwaway box: forgets the box once its link stopped trying
-    /// because the box stayed away.
-    forget: Option<Forget>,
+    /// For a box paired peer to peer: how its link stopped, which forgets a
+    /// throwaway box that stayed away and stores a refusal.
+    outcome: Option<PeerOutcome>,
     state: watch::Receiver<LinkState>,
     registry: ClientRegistry,
     link: tokio::sync::Mutex<Option<Link>>,
@@ -765,13 +771,13 @@ impl HostConn {
     }
 
     /// True when the link of a box paired peer to peer failed because the
-    /// box refused this machine's key, as after `daemon revoke` there.
+    /// box refused this machine's key, as after `daemon revoke` there, also
+    /// when an earlier link saw the refusal ([`peer_link::PeerTransport`]).
     fn p2p_refused(&self) -> bool {
-        self.kind == P2P
-            && matches!(
-                &*self.state.borrow(),
-                LinkState::Failed { error } if peer_link::is_refusal(&self.name, error)
-            )
+        self.outcome
+            .as_ref()
+            .is_some_and(|outcome| outcome.refused.load(Ordering::SeqCst))
+            && matches!(*self.state.borrow(), LinkState::Failed { .. })
     }
 
     /// Makes a link that makes one attempt retry like any other
@@ -1893,12 +1899,14 @@ impl Inner {
                 // ever sent to it; a refused session waits in
                 // `needs_pairing` for a new pairing code.
                 Reach {
-                    forget: paired.ephemeral.then(|| Forget {
-                        gave_up: attempts.gave_up(),
+                    outcome: Some(PeerOutcome {
                         pairing: PeerPairing {
                             key: paired.peer_key.clone(),
                             paired_at: paired.paired_at,
                         },
+                        ephemeral: paired.ephemeral,
+                        gave_up: attempts.gave_up(),
+                        refused: attempts.refused(),
                     }),
                     transport: Arc::new(attempts),
                     kind: P2P,
@@ -1943,7 +1951,7 @@ impl Inner {
                     address: host.to_owned(),
                     peer: None,
                     pairing: Some(pairing),
-                    forget: None,
+                    outcome: None,
                 }
             }
         };
@@ -1963,7 +1971,7 @@ impl Inner {
             kind: reach.kind,
             address: reach.address,
             peer: reach.peer,
-            forget: reach.forget,
+            outcome: reach.outcome,
             state: link.state(),
             registry: link.registry().clone(),
             link: tokio::sync::Mutex::new(Some(link)),
@@ -2158,11 +2166,13 @@ impl Inner {
     /// `remote ls`: boxes known from `remote_hosts` and `p2p_boxes` plus live
     /// connection state, with each live box's registry and mirror view
     /// ([`HostConn::list_json`]).
-    /// A wanted box the restore could not open is `failed` with its error.
-    /// Every box lists its `chosen_lanes`, and `yielded_local_lanes` names this
-    /// machine's stopped lanes whose hostnames a chosen box lane serves. A
-    /// throwaway box has `ephemeral: true`. A connected box has `ping_ms`, and
-    /// one paired peer to peer its connection's `path` too.
+    /// A wanted box the restore could not open is `failed` with its error,
+    /// and so is a box paired peer to peer that refused this machine, with
+    /// `revoked`. Every box lists its `chosen_lanes`, and
+    /// `yielded_local_lanes` names this machine's stopped lanes whose
+    /// hostnames a chosen box lane serves. A throwaway box has `ephemeral:
+    /// true`. A connected box has `ping_ms`, and one paired peer to peer its
+    /// connection's `path` too.
     pub(crate) async fn host_list(self: &Arc<Self>) -> Result<Value, RpcError> {
         self.load_choices().await;
         let https_port = self.https_port;
@@ -2209,6 +2219,13 @@ impl Inner {
             .filter(|paired| paired.ephemeral)
             .map(|paired| paired.name.clone())
             .collect();
+        // A pairing the box refused, with no link here, says so as a link
+        // for it would, which fails at once.
+        let refused: BTreeSet<String> = paired
+            .iter()
+            .filter(|paired| paired.refused)
+            .map(|paired| paired.name.clone())
+            .collect();
         for paired in paired {
             items.entry(paired.name.clone()).or_insert_with(|| {
                 json!({
@@ -2220,6 +2237,13 @@ impl Inner {
                     "state": "disconnected",
                 })
             });
+        }
+        for name in &refused {
+            if let Some(item) = items.get_mut(name) {
+                item["state"] = json!("failed");
+                item["error"] = json!(peer_link::refused_text(name));
+                item["revoked"] = json!(true);
+            }
         }
         let boxes = self.remote.all();
         for conn in &boxes {
@@ -2857,6 +2881,20 @@ async fn watch_link(engine: std::sync::Weak<Inner>, conn: Arc<HostConn>) {
             }
             conn.recorded.send_replace(true);
         }
+        // Stored before the `remote.state` event, so a restart after a
+        // client saw `revoked` finds it. A pairing made again since is left alone.
+        if conn.p2p_refused()
+            && let Some(outcome) = &conn.outcome
+        {
+            let pairing = &outcome.pairing;
+            let stored = inner
+                .store
+                .refuse_p2p_pairing(conn.name.clone(), pairing.key.clone(), pairing.paired_at)
+                .await;
+            if let Err(error) = stored {
+                tracing::warn!(%error, host = %conn.name, "cannot store that the box refused this machine");
+            }
+        }
         inner.bus.emit(wire::STATE_EVENT, conn.state_json());
         if let Some(session) = session {
             *lock(&conn.info) = session.box_info().clone();
@@ -2882,13 +2920,17 @@ async fn watch_link(engine: std::sync::Weak<Inner>, conn: Arc<HostConn>) {
             }
             inner.announce_findings();
             inner.reconcile_box_ports().await;
-            if let Some(forget) = &conn.forget
-                && forget.gave_up.swap(false, Ordering::SeqCst)
+            // A throwaway box that refused this machine stays listed as
+            // revoked: forgetting it would delete its synced folders at once,
+            // without the window a box that stays away gets. Disconnecting it
+            // forgets it.
+            if let Some(outcome) = conn.outcome.as_ref().filter(|outcome| outcome.ephemeral)
+                && outcome.gave_up.swap(false, Ordering::SeqCst)
             {
                 // In a task of its own: forgetting closes this link, and
                 // closing waits for this watcher.
                 let (engine, name, serial) = (inner.clone(), conn.name.clone(), conn.serial);
-                let pairing = forget.pairing.clone();
+                let pairing = outcome.pairing.clone();
                 tokio::spawn(async move { engine.forget_peer_box(&name, serial, &pairing).await });
             }
         }
@@ -3248,7 +3290,7 @@ mod tests {
             kind,
             address: name.into(),
             peer: None,
-            forget: None,
+            outcome: None,
             state,
             registry: ClientRegistry::default(),
             link: tokio::sync::Mutex::new(None),

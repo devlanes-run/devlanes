@@ -57,6 +57,10 @@ pub struct P2pBox {
     pub ephemeral: bool,
     /// Unix milliseconds of the pairing.
     pub paired_at: i64,
+    /// The box refused this machine's key for this pairing, as after
+    /// `daemon revoke` there ([`Store::refuse_p2p_pairing`]). A new pairing
+    /// stores false.
+    pub refused: bool,
 }
 
 impl From<P2pBoxRow> for P2pBox {
@@ -73,6 +77,7 @@ impl From<P2pBoxRow> for P2pBox {
                 .collect(),
             ephemeral: row.ephemeral != 0,
             paired_at: row.paired_at,
+            refused: row.refused != 0,
         }
     }
 }
@@ -115,6 +120,7 @@ impl Store {
                     direct_addrs: paired.direct_addrs.join(" "),
                     ephemeral: i32::from(ephemeral),
                     paired_at: paired.paired_at,
+                    refused: i32::from(paired.refused),
                 };
                 diesel::insert_into(p2p_boxes::table)
                     .values(&row)
@@ -125,6 +131,7 @@ impl Store {
                         p2p_boxes::direct_addrs.eq(&row.direct_addrs),
                         p2p_boxes::ephemeral.eq(row.ephemeral),
                         p2p_boxes::paired_at.eq(row.paired_at),
+                        p2p_boxes::refused.eq(row.refused),
                     ))
                     .execute(c)?;
                 Ok(P2pBox::from(row))
@@ -198,6 +205,29 @@ impl Store {
             )
             .execute(c)?;
             Ok(deleted > 0)
+        })
+        .await
+    }
+
+    /// Records that box `name` refused this machine's key, only while it is
+    /// the pairing with key `peer_key` made at `paired_at`, so a pairing made
+    /// again since stays usable. False when no such row was there.
+    pub async fn refuse_p2p_pairing(
+        &self,
+        name: String,
+        peer_key: String,
+        paired_at: i64,
+    ) -> Result<bool, Error> {
+        self.call(move |c| {
+            let changed = diesel::update(
+                p2p_boxes::table
+                    .find(name)
+                    .filter(p2p_boxes::peer_key.eq(peer_key))
+                    .filter(p2p_boxes::paired_at.eq(paired_at)),
+            )
+            .set(p2p_boxes::refused.eq(1))
+            .execute(c)?;
+            Ok(changed > 0)
         })
         .await
     }

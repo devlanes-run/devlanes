@@ -258,6 +258,7 @@ pub(crate) struct P2pBoxRow {
     pub direct_addrs: String,
     pub ephemeral: i32,
     pub paired_at: i64,
+    pub refused: i32,
 }
 #[derive(Queryable, Selectable, Insertable, AsChangeset)]
 #[diesel(table_name = remote_tokens, primary_key(host), check_for_backend(diesel::sqlite::Sqlite))]

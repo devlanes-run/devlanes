@@ -73,7 +73,7 @@ With `--output plain` it prints only the pairing code, so a script that reaches 
 $ devlanes remote connect "$(ssh my-vps '~/.devlanes/bin/devlanes daemon pair --ephemeral --output plain')" --background
 ```
 
-Your machine forgets a throwaway box at once when you disconnect it. It also forgets the box when the box has not answered for [`remote.forget_throwaway_after`](/docs/reference/config/user/remote/#remote-forget_throwaway_after), an hour by default. If your daemon was off when the box went away, that happens about 10 minutes after the daemon starts again.
+Your machine forgets a throwaway box at once when you disconnect it. It also forgets the box when the box has not answered for [`remote.forget_throwaway_after`](/docs/reference/config/user/remote/#remote-forget_throwaway_after), an hour by default. If your daemon was off when the box went away, that happens about 10 minutes after the daemon starts again. A throwaway box that revoked your machine stays listed as revoked until you disconnect it.
 
 Forgetting a throwaway box deletes the folders synced from it on this machine. Copy out what you need first.
 

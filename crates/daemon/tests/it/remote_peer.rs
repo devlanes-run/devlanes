@@ -1,11 +1,11 @@
 //! A client paired peer to peer over memory peer endpoints. `remote.connect`
 //! with a pairing code pairs with the phase 2 box and keeps the box under
 //! its name. The link reconnects while the box has no direct path. It stops
-//! for good once the box refuses this machine. A starting daemon restores
-//! such boxes from stored rows and gives each its own attempts, however
-//! long the machine was off. It never resolves a name paired peer to peer
-//! another way. Taken names fail and store nothing. A child of `remote`,
-//! whose box and client harness it reuses.
+//! for good once the box refuses this machine, also after a restart. A
+//! starting daemon restores such boxes from stored rows and gives each its
+//! own attempts, however long the machine was off. It never resolves a name
+//! paired peer to peer another way. Taken names fail and store nothing. A
+//! child of `remote`, whose box and client harness it reuses.
 
 use std::{
     path::Path,
@@ -54,7 +54,8 @@ async fn host_when(
 /// reason and comes back once there is one. Forgetting the box deletes its
 /// pairing and record, so a later pairing code pairs it as new. A revoke on
 /// the box, which then stops listening, ends the link `failed` with the
-/// pair-again text.
+/// pair-again text and stores the refusal, so connecting again fails the
+/// same way until a new pairing code clears it.
 async fn a_p2p_code_pairs_and_connects_until_the_box_refuses_the_key() {
     if !ipv6_loopback().await {
         eprintln!("skipping a_p2p_code_pairs_and_connects_until_the_box_refuses_the_key: no IPv6");
@@ -320,6 +321,47 @@ async fn a_p2p_code_pairs_and_connects_until_the_box_refuses_the_key() {
             "{failed}"
         );
         assert_eq!(failed["revoked"], true, "{failed}");
+
+        // The refusal is stored with the pairing, so a new link for it fails
+        // as refused at once instead of dialing a box that stopped
+        // listening, which would only be unreachable.
+        let stored = eventually(SOON, || async {
+            store
+                .p2p_box(name.clone())
+                .await
+                .expect("box")
+                .filter(|paired| paired.refused)
+        })
+        .await;
+        assert!(stored.is_some(), "the refusal is stored");
+        let again = connect_unattended(&client, json!({"host": name}))
+            .await
+            .expect_err("a pairing the box refused");
+        assert!(
+            again.data["message"]
+                .as_str()
+                .is_some_and(|message| message.contains("no longer accepts this machine")),
+            "{again:?}"
+        );
+        assert_eq!(client.host_named(&name).await["revoked"], true);
+        // A new pairing code pairs again and clears the refusal.
+        let fresh = new_p2p_code(&side).await.encode();
+        let repaired = client
+            .h
+            .call(
+                Method::Connect,
+                json!({"p2p_code": fresh, "background": true}),
+                Context::default(),
+            )
+            .await
+            .expect("pair after the revoke");
+        assert_eq!(
+            (&repaired["host"], &repaired["state"]),
+            (&json!(name), &json!("connected")),
+            "{repaired}"
+        );
+        let paired = store.p2p_box(name.clone()).await.expect("box");
+        assert!(paired.is_some_and(|paired| !paired.refused));
         store.close().await.expect("close");
         client.stop().await;
         side.stop().await;
@@ -499,6 +541,7 @@ fn paired_box(name: &str, key: char, ephemeral: bool, paired_hours: i64) -> P2pB
         direct_addrs: Vec::new(),
         ephemeral,
         paired_at: now_ms() - paired_hours * HOUR,
+        refused: false,
     }
 }
 
@@ -585,6 +628,89 @@ async fn a_restored_box_keeps_trying_after_the_machine_was_off() {
         }
         let store = Store::open(home.join("state.db")).await.expect("store");
         assert_eq!(store.p2p_boxes().await.expect("boxes").len(), rows.len());
+        store.close().await.expect("close");
+        client.stop().await;
+    })
+    .await
+    .expect("timeout");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+/// A starting daemon restores a pairing an earlier one stored as refused
+/// as `failed` and `revoked` at once, without dialing: no endpoint has the
+/// key, so a dial would only be unreachable. A throwaway box stays paired
+/// then. A refused pairing with no link is listed the same way and fails a
+/// connect, and forgetting it deletes it.
+async fn a_refusal_survives_a_restart() {
+    tokio::time::timeout(LIMIT, async {
+        let tmp = temp();
+        let home = tmp.path.join("client");
+        let refused = |name, key, ephemeral| P2pBox {
+            refused: true,
+            ..paired_box(name, key, ephemeral, 1)
+        };
+        seed(
+            &home,
+            &[
+                refused("kept", 'e', false),
+                refused("spent", 'f', true),
+                refused("idle", '7', false),
+            ],
+            &[
+                host_row("kept", "p2p", true, Some(1)),
+                host_row("spent", "p2p", true, Some(1)),
+            ],
+            None,
+        )
+        .await;
+        let client = ClientSide::start_peer(
+            &tmp,
+            "client",
+            "17200-17249",
+            &[],
+            MemoryPeers::new().endpoint(),
+        )
+        .await;
+        for name in ["kept", "spent", "idle"] {
+            let failed = host_when(&client, name, |host| host["state"] == "failed").await;
+            let Some(failed) = failed else {
+                panic!("{name}: {}", client.host_named(name).await);
+            };
+            assert_eq!(failed["revoked"], true, "{failed}");
+            assert!(
+                failed["error"]
+                    .as_str()
+                    .is_some_and(|error| error.contains("no longer accepts this machine")),
+                "{failed}"
+            );
+        }
+        let again = connect_unattended(&client, json!({"host": "idle"}))
+            .await
+            .expect_err("a pairing the box refused");
+        assert!(
+            again.data["message"]
+                .as_str()
+                .is_some_and(|message| message.contains("no longer accepts this machine")),
+            "{again:?}"
+        );
+        client
+            .h
+            .call(
+                Method::Disconnect,
+                json!({"host": "idle", "forget": true}),
+                Context::default(),
+            )
+            .await
+            .expect("forget");
+        let store = Store::open(home.join("state.db")).await.expect("store");
+        let names: Vec<String> = store
+            .p2p_boxes()
+            .await
+            .expect("boxes")
+            .into_iter()
+            .map(|paired| paired.name)
+            .collect();
+        assert_eq!(names, ["kept", "spent"]);
         store.close().await.expect("close");
         client.stop().await;
     })
