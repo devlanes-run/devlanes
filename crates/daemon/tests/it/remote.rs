@@ -15,6 +15,8 @@ mod choice;
 mod large_sync;
 #[path = "remote_lifecycle.rs"]
 mod lifecycle;
+#[path = "remote_logs.rs"]
+mod logs;
 #[path = "remote_pairing.rs"]
 mod pairing;
 #[path = "remote_peer.rs"]

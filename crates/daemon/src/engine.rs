@@ -624,6 +624,7 @@ impl Inner {
             Method::Disconnect => self.disconnect_method(params).await,
             Method::HostList => self.host_list().await,
             Method::RemoteUse => self.use_method(params).await,
+            Method::RemoteLogs => self.remote_logs_method(params, &session).await,
             Method::HostsRetry => self.hosts_retry().await,
             Method::UpdateCheck => self.update_check_method(params).await,
             // A newer client's method: answer instead of dropping the connection.
