@@ -432,6 +432,134 @@ fn infra_logs_sends_the_container_tail_and_follow() {
     );
 }
 
+/// `logs --box` asks the daemon for `remote.logs` with the box lane and unit
+/// apart, from `project@lane:unit` or from `--lane` and a bare unit, and never
+/// as a local `logs` query. What the box cannot read is refused before any
+/// request: several units, globs, tags, a lane without its project or
+/// number, a `--lane` that disagrees with the unit's, a cursor other than
+/// `before:`, `--cursor` while following, and the local-only flags.
+#[test]
+fn logs_box_reads_one_named_unit_of_the_box() {
+    let sent = |args: &[&str]| {
+        let cli = Cli::try_parse_from(std::iter::once("devlanes").chain(args.iter().copied()))
+            .map_err(|error| error.to_string())?;
+        cli.action_with(
+            &runtime(&cli, OutputMode::Agent),
+            PathBuf::from("/fixture/worktree"),
+            BTreeMap::new,
+        )
+        .map(request)
+        .map_err(|error| error.to_string())
+    };
+    let followed = sent(&[
+        "logs",
+        "--box",
+        "hetzner",
+        "acme@4:web",
+        "-f",
+        "--timeout",
+        "5s",
+        "--grep",
+        "boom",
+    ])
+    .expect("box follow");
+    assert_eq!(followed.method, Method::RemoteLogs);
+    assert_eq!(
+        followed.params,
+        json!({"host": "hetzner", "lane": "acme@4", "unit": "web", "tail": 100,
+            "max_bytes": 12288, "grep": "boom", "follow": true})
+    );
+    for args in [
+        &[
+            "--lane", "acme@4", "logs", "--box", "hetzner", "web", "--tail", "5",
+        ][..],
+        &[
+            "--lane",
+            "acme@4",
+            "logs",
+            "--box",
+            "hetzner",
+            "acme@4:web",
+            "--tail",
+            "5",
+        ],
+    ] {
+        let page = sent(args).expect("box page with --lane");
+        assert_eq!(
+            (
+                &page.params["lane"],
+                &page.params["unit"],
+                &page.params["tail"]
+            ),
+            (&json!("acme@4"), &json!("web"), &json!(5)),
+            "{args:?}"
+        );
+    }
+    let older = sent(&[
+        "logs",
+        "--box",
+        "hetzner",
+        "acme@4:web",
+        "--cursor",
+        "before:web#9",
+    ])
+    .expect("an older page");
+    assert_eq!(older.params["cursor"], "before:web#9");
+    for args in [
+        &[
+            "logs",
+            "--box",
+            "hetzner",
+            "acme@4:web",
+            "--cursor",
+            "web#3",
+        ][..],
+        &["--lane", "acme@5", "logs", "--box", "hetzner", "acme@4:web"],
+        &["logs", "--box", "hetzner", "acme@main:web"],
+        &["logs", "--box", "hetzner", "acme@:web"],
+        &["logs", "--box", "hetzner", "acme@4:web", "acme@4:api"][..],
+        &["logs", "--box", "hetzner", "acme@4:web-*"],
+        &["logs", "--box", "hetzner", "acme@4:+backend"],
+        &["logs", "--box", "hetzner", "web"],
+        &["--lane", "4", "logs", "--box", "hetzner", "web"],
+        &[
+            "logs",
+            "--box",
+            "hetzner",
+            "acme@4:web",
+            "-f",
+            "--timeout",
+            "5s",
+            "--cursor",
+            "web#3",
+        ],
+        &["logs", "--box", "hetzner", "acme@4:web", "--all"],
+        &["logs", "--box", "hetzner", "acme@4:web", "--mine"],
+        &["logs", "--box", "hetzner", "acme@4:web", "--head", "5"],
+        &[
+            "logs",
+            "--box",
+            "hetzner",
+            "acme@4:web",
+            "--around",
+            "web#3",
+        ],
+        &["logs", "--box", "hetzner"],
+    ] {
+        assert!(sent(args).is_err(), "{args:?}");
+    }
+    // An agent still needs --timeout to follow a box's log.
+    let cli = Cli::parse_from(["devlanes", "logs", "--box", "hetzner", "acme@4:web", "-f"]);
+    assert!(
+        cli.action_with(
+            &runtime(&cli, OutputMode::Agent),
+            PathBuf::from("/fixture/worktree"),
+            BTreeMap::new,
+        )
+        .is_err()
+    );
+}
+
 #[test]
 fn user_config_commands_stay_local_and_keep_values_as_typed() {
     let local = |args: &[&str]| {
@@ -1516,6 +1644,48 @@ fn followed_log_events_render_their_line() {
         .expect("json");
     let value: Value = serde_json::from_str(&json.stdout).expect("ndjson");
     assert_eq!(value["data"]["line"]["text"], "listening");
+}
+
+/// A box's followed lines print like local ones in every text mode, agents
+/// included. Of its stream states only a reconnecting box and lost lines
+/// are worth a line, so a follow neither looks stuck nor hides a gap.
+#[test]
+fn box_log_follow_prints_lines_and_a_reconnecting_box() {
+    let cli = Cli::parse_from(["devlanes", "logs", "api", "-f", "--timeout", "1s"]);
+    let state = |state: &str| Event {
+        seq: 1,
+        event: devlanes_proto::remote::LOGS_STATE_EVENT.into(),
+        data: json!({"host": "hetzner", "lane": "acme@4", "unit": "api", "state": state}),
+    };
+    for mode in [OutputMode::Human, OutputMode::Plain, OutputMode::Agent] {
+        let reporter = runtime(&cli, mode).reporter();
+        let line = reporter
+            .event(Method::RemoteLogs, &log_event(3, "listening"))
+            .expect("line");
+        assert_eq!(line.stdout, "api#3 listening\n", "{mode:?}");
+        for quiet in ["connecting", "loading", "live"] {
+            let rendered = reporter
+                .event(Method::RemoteLogs, &state(quiet))
+                .expect("state");
+            assert_eq!(rendered.stdout, "", "{mode:?} {quiet}");
+        }
+        let waiting = reporter
+            .event(Method::RemoteLogs, &state("waiting_for_box"))
+            .expect("waiting");
+        assert!(
+            waiting.stdout.contains("box hetzner is reconnecting"),
+            "{mode:?}: {}",
+            waiting.stdout
+        );
+        let mut lost = state("live");
+        lost.data["skipped"] = json!(12);
+        let skipped = reporter.event(Method::RemoteLogs, &lost).expect("skipped");
+        assert!(
+            skipped.stdout.contains("12 lines of api were skipped"),
+            "{mode:?}: {}",
+            skipped.stdout
+        );
+    }
 }
 
 #[test]

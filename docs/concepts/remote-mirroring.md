@@ -28,7 +28,9 @@ The session belongs to your daemon and not to a terminal, so it outlives the ter
 
 The box tells your machine which lanes and services it runs, then carries the bytes of each connection you make to them and the files of each synced folder. A synced folder goes one way, from the box to your machine, so something the box builds, such as a browser extension you load unpacked, appears on your machine as it changes.
 
-Environments, secrets, logs and commands do not cross, and neither does either machine's CA. Your machine cannot start, stop or run anything on the box through the session; to change a lane, you work on the box, over SSH or in an editor's remote terminal. A box serves only machines you paired with it, and [Security](security.md) explains what pairing protects.
+The box also shares the logs of its lanes' services and tasks, so `devlanes logs --box my-vps myapp@1:api` on your machine reads the box's `api` in lane 1. A hidden service keeps its logs on the box, and so does a container.
+
+Environments and commands do not cross, and secrets reach your machine only when a box service prints them in its logs. Neither machine's CA crosses either. Your machine cannot start, stop or run anything on the box through the session; to change a lane, you work on the box, over SSH or in an editor's remote terminal. A box serves only machines you paired with it, and [Security](security.md) explains what pairing protects.
 
 ## A box keeps its hostnames and ports
 

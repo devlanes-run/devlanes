@@ -88,10 +88,10 @@ fn pairing_code(boxed: &Lab) -> Result<String> {
 
 /// A box in `remote.boxes` connects through its command once paired with a
 /// short code from `daemon pair --short`: the client mirrors the box lane's ports, `remote
-/// ls` shows the command transport, and the box lists the client as paired
-/// and connected. `daemon revoke` on the box ends the tunnel and leaves the
-/// client waiting in `needs_pairing` as revoked, its mirror gone; a new code
-/// connects it again, and
+/// ls` shows the command transport, `logs --box` reads the box's api log,
+/// and the box lists the client as paired and connected. `daemon revoke` on
+/// the box ends the tunnel and leaves the client waiting in `needs_pairing`
+/// as revoked, its mirror gone; a new code connects it again, and
 /// `disconnect` ends the tunnel.
 #[test]
 fn a_command_box_mirrors_its_lane() -> Result<()> {
@@ -132,6 +132,45 @@ fn a_command_box_mirrors_its_lane() -> Result<()> {
     })?;
     assert_eq!(mirrored["transport"], "command", "{mirrored}");
     assert_eq!(mirrored["lanes"], 1, "{mirrored}");
+
+    // The box's api log reads here, from a folder with no project, as a page
+    // and while following; a unit the box does not share is refused.
+    let unit_ref = "fixture-two@0:api";
+    let page = client.json(
+        client.repo(),
+        &["logs", "--box", "acme", unit_ref, "--tail", "20"],
+    )?;
+    let items = page["items"].as_array().cloned().unwrap_or_default();
+    assert!(
+        items.iter().any(|line| line["unit"] == "api"
+            && line["text"]
+                .as_str()
+                .is_some_and(|text| text.starts_with("LISTENING"))),
+        "{page}"
+    );
+    let followed = client.devlanes(
+        client.repo(),
+        &["logs", "--box", "acme", unit_ref, "-f", "--timeout", "10s"],
+    )?;
+    followed.expect_code(0)?;
+    assert!(
+        followed
+            .ndjson()
+            .iter()
+            .any(|event| event["event"] == "log" && event["data"]["line"]["unit"] == "api"),
+        "{}",
+        followed.stdout
+    );
+    let unknown = client.devlanes(
+        client.repo(),
+        &["logs", "--box", "acme", "fixture-two@0:nope"],
+    )?;
+    unknown.expect_code(3)?;
+    assert!(
+        unknown.stderr.contains("has no service or task nope"),
+        "{}",
+        unknown.stderr
+    );
 
     let status = boxed.json(boxed.repo(), &["status", "--json"])?;
     let clients = status["clients"].as_array().cloned().unwrap_or_default();

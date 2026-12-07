@@ -160,7 +160,7 @@ impl Ring {
     }
 }
 
-/// What `line` counts against [`RING_BYTES`].
+/// What `line` counts against [`RING_BYTES`] and a page's `max_bytes`.
 fn weight(line: &LogLine) -> usize {
     LINE_OVERHEAD
         + line.text.len()
@@ -592,25 +592,53 @@ async fn read(
         }
         return Err(fail(answer));
     };
-    let oldest = items.first().map(|entry| entry.seq);
     let lines: Vec<LogLine> = items
         .into_iter()
         .map(|entry| line_of(&unit, entry))
         .collect();
-    let passed = filter.apply(&lines, None).len();
-    let kept = filter.apply(&lines, args.tail);
-    // Older lines exist on the box, or matches the tail left out.
-    let truncated = truncated || kept.len() < passed;
+    serde_json::to_value(page_of(&unit, &lines, truncated, filter, args))
+        .map_err(|error| crate::registry::internal("encode", error))
+}
+
+/// The page of `unit` made of `lines` the box sent, oldest first, and
+/// whether the box left older ones out: the filtered lines, cut to `tail`
+/// and then to the newest that fit `max_bytes` (the newest stays even when
+/// it alone is over), and a cursor to older matches when more may exist.
+fn page_of(
+    unit: &str,
+    lines: &[LogLine],
+    box_truncated: bool,
+    filter: &Filter,
+    args: &LogsParams,
+) -> Page<LogLine> {
+    let passed = filter.apply(lines, None).len();
+    let mut kept = filter.apply(lines, args.tail);
+    if let Some(budget) = args.max_bytes {
+        let (mut used, mut fit) = (0, 0);
+        for line in kept.iter().rev() {
+            if fit > 0 && used + weight(line) > budget {
+                break;
+            }
+            used += weight(line);
+            fit += 1;
+        }
+        kept.drain(..kept.len() - fit);
+    }
+    // Lines older than `since` match nothing, so once the box sent one, the
+    // older lines it left out cannot either.
+    let past_since = filter
+        .since
+        .is_some_and(|since| lines.first().is_some_and(|line| line.timestamp_ms < since));
+    let truncated = (box_truncated && !past_since) || kept.len() < passed;
     let next_cursor = truncated
-        .then(|| kept.first().map(|line| line.seq).or(oldest))
+        .then(|| kept.first().or(lines.first()).map(|line| line.seq))
         .flatten()
         .map(|seq| format!("before:{unit}#{seq}"));
-    serde_json::to_value(Page {
+    Page {
         items: kept,
         truncated,
         next_cursor,
-    })
-    .map_err(|error| crate::registry::internal("encode", error))
+    }
 }
 
 /// Follows `key`'s log for the client of `session` until it leaves or the
@@ -1082,6 +1110,56 @@ mod tests {
         assert_eq!(seqs(&ring), [6]);
         assert_eq!(ring.after(Some(5)).len(), 1);
         assert!(ring.after(Some(6)).is_empty());
+    }
+
+    /// A filtered page over `max_bytes` keeps the newest matches that fit,
+    /// and its cursor reads the older ones; a page that reaches past
+    /// `since` has nothing older to offer, even when the box had more.
+    #[test]
+    fn a_filtered_page_keeps_the_newest_matches_and_stops_at_since() {
+        let args = |extra: Value| {
+            let mut value = json!({"host": "box", "lane": "acme@4", "unit": "web"});
+            value
+                .as_object_mut()
+                .expect("object")
+                .extend(extra.as_object().cloned().unwrap_or_default());
+            serde_json::from_value::<LogsParams>(value).expect("params")
+        };
+        let page = |lines: &[LogLine], box_truncated, args: LogsParams| {
+            let filter = Filter::new(&args).expect("filter");
+            page_of("web", lines, box_truncated, &filter, &args)
+        };
+        let seqs = |page: &Page<LogLine>| page.items.iter().map(|l| l.seq).collect::<Vec<_>>();
+        // Every other line matches; three of them fit the budget.
+        let lines: Vec<LogLine> = (10..30)
+            .map(|seq| LogLine {
+                text: format!(
+                    "{} {}",
+                    if seq % 2 == 0 { "GET" } else { "tick" },
+                    "x".repeat(100)
+                ),
+                ..line(seq, 0)
+            })
+            .collect();
+        let budget = 3 * weight(&lines[0]) + 10;
+        let cut = page(
+            &lines,
+            false,
+            args(json!({"grep": "GET", "max_bytes": budget})),
+        );
+        assert_eq!(seqs(&cut), [24, 26, 28]);
+        assert!(cut.truncated);
+        assert_eq!(cut.next_cursor.as_deref(), Some("before:web#24"));
+
+        // The box left older lines out, but the page already starts before `since`.
+        let since = page(&lines, true, args(json!({"since": "15"})));
+        assert_eq!(seqs(&since).first(), Some(&15));
+        assert!(!since.truncated);
+        assert_eq!(since.next_cursor, None);
+        // Without reaching `since`, older matches may still be on the box.
+        let before = page(&lines, true, args(json!({"since": "5"})));
+        assert!(before.truncated);
+        assert_eq!(before.next_cursor.as_deref(), Some("before:web#10"));
     }
 
     /// Colors survive; every other escape, control, bidirectional and

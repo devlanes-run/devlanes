@@ -201,7 +201,7 @@ pub(crate) fn result(
         Method::DebugFreeze => lanes::freeze(data, cx),
         Method::DebugThaw => lanes::thaw(data),
         Method::Hosts => lanes::hosts(data, cx),
-        Method::Logs | Method::InfraLogs => other::logs(data, cx),
+        Method::Logs | Method::RemoteLogs | Method::InfraLogs => other::logs(data, cx),
         Method::Run => other::run(data, cx),
         Method::TaskList => other::tasks(data, cx),
         Method::Env => other::env(data),
@@ -281,6 +281,25 @@ pub(crate) fn event(method: Method, event: &Event, cx: &Ctx<'_>) -> Vec<String> 
             vec![other::forgotten_event(&event.data, cx)]
         }
         devlanes_proto::remote::STATE_EVENT => vec![state_line(method, event, cx)],
+        // Without the reconnect line a follow looks stuck; the other states
+        // pass too fast to matter. Lost lines are said where they were lost.
+        devlanes_proto::remote::LOGS_STATE_EVENT => {
+            let mut lines = Vec::new();
+            if let Some(skipped) = int(&event.data, "skipped").filter(|n| *n > 0) {
+                lines.push(cx.warning(&format!(
+                    "{} of {} were skipped",
+                    plural(usize::try_from(skipped).unwrap_or(usize::MAX), "line"),
+                    text(&event.data, "unit")
+                )));
+            }
+            if text(&event.data, "state") == "waiting_for_box" {
+                lines.push(cx.warning(&format!(
+                    "box {} is reconnecting; the log continues once it is back",
+                    text(&event.data, "host")
+                )));
+            }
+            lines
+        }
         _ => vec![other::event_line(event)],
     }
 }

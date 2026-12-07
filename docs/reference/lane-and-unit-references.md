@@ -42,6 +42,17 @@ Commands that take several units, such as `start`, `stop`, `restart` and `logs`,
 
 A shell expands a glob without quotes before devlanes sees it.
 
+## Units of a box
+
+`devlanes logs --box BOX` reads one service or task of a connected box. The current directory does not pick its project or lane, so the unit names both, with the lane's number. Globs, tags and a service's name for all its replicas do not apply.
+
+| Form | Example |
+|---|---|
+| `project@N:unit` | `devlanes logs --box my-vps myapp@1:api` |
+| `unit` with `--lane project@N` | `devlanes logs --box my-vps --lane myapp@1 api` |
+
+The box's lanes in the TUI list their units, and the `registry` field of `devlanes remote ls BOX --output json` lists them too.
+
 ## Picking the project
 
 | When you give | The project is |

@@ -158,6 +158,7 @@
       "flags": [
         "--all",
         "--around",
+        "--box",
         "--budget",
         "--context",
         "--cursor",

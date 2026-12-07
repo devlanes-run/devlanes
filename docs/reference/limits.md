@@ -55,5 +55,5 @@ What devlanes does not do, with the issue that tracks each limit. An empty Issue
 | A mirrored port keeps the box's number; when the number is taken on your machine, the port is not mirrored. | [#46](https://github.com/devlanes-run/devlanes/issues/46) |
 | On Windows, each connection to a box signs in to SSH again. | [#46](https://github.com/devlanes-run/devlanes/issues/46) |
 | Boxes made from one image run the same lane, so your machine mirrors one of them at a time. | [#98](https://github.com/devlanes-run/devlanes/issues/98) |
-| A box's unit logs are read on the box. | [#142](https://github.com/devlanes-run/devlanes/issues/142) |
+| A box's container logs are read on the box; your machine reads the logs of its services and tasks only. | [#369](https://github.com/devlanes-run/devlanes/issues/369) |
 | Windows of a desktop app or simulator are not streamed; a GUI tool reaches you only over HTTP or TCP. | [#30](https://github.com/devlanes-run/devlanes/issues/30) |

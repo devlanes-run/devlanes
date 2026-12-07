@@ -86,11 +86,15 @@ expression: tools(&harness).await
         },
         "cursor": {
           "type": "string",
-          "description": "Continue after this cursor, as printed by an earlier logs call"
+          "description": "Continue after this cursor, as printed by an earlier logs call. With --box, the before: cursor of a truncated page, for older lines"
         },
         "mine": {
           "type": "boolean",
           "description": "Only units this agent session started"
+        },
+        "box": {
+          "type": "string",
+          "description": "Read a service or task of this connected box, named as project@lane:unit, such as acme@4:web"
         },
         "lane": {
           "type": "string",
