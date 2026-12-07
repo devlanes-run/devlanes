@@ -11,11 +11,12 @@ A lane reads its config from the project file and from the local file next to it
 Unless you name a file with `--file`, devlanes loads the nearest `devlanes.yaml` in the folder you are in or one above it, up to the repository root. Next to it sits the local file, `devlanes.local.yaml`, which holds what you want on your machine only and wins where both set the same thing.
 
 ```mermaid
-flowchart LR
+flowchart TB
   accTitle: The project file and the local file merge into the lane's config, and a reload applies what differs from what runs
   a["devlanes.yaml"] --> c["The lane's config"]
   b["devlanes.local.yaml<br/>wins where both set a key"] --> c
-  c -- "differs from what runs: drift" --> r["devlanes reload applies it"]
+  c -- "differs from what runs" --> drift["Drift, shown in status"]
+  drift -- "devlanes reload" --> r["Services that differ<br/>restart, stop or start"]
 ```
 
 Settings merge by key, so a local file that sets one variable of a service keeps the others; a list in the local file replaces the whole list. A project file can also build on another project file, as a production file builds on the development one, and then the files merge in the order the diagram shows.

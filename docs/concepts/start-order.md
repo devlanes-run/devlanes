@@ -11,7 +11,7 @@ When you start a lane, devlanes brings up its parts in a fixed order: the contai
 Containers are the databases and other programs a project runs in Docker, such as one Postgres; [Glossary](../reference/glossary.md) has the other terms. Each phase begins once the one before it has ended, so a service finds its containers up and the work of setup and tasks done.
 
 ```mermaid
-flowchart LR
+flowchart TB
   accTitle: A start runs containers, setup, tasks, services, then the tasks that wait for services
   c["Containers<br/>postgres"] --> s["Setup<br/>create the database"]
   s --> t["Tasks<br/>install, then migrate"]

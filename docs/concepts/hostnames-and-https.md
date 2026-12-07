@@ -32,19 +32,10 @@ All hostnames arrive at the proxy on one port, 443 by default. The browser names
 
 ```mermaid
 flowchart TB
-  accTitle: A request for api.myapp1.localhost resolves to 127.0.0.1 and the proxy passes it to the api of lane 1
-  browser["Browser<br/>https://api.myapp1.localhost"]
-  dns["The name resolves to 127.0.0.1"]
-  proxy["Proxy in the daemon<br/>finds the route and signs a certificate with the devlanes CA"]
-  subgraph site0["Lane 0, the site myapp.localhost"]
-    web0["web"]
-    api0["api"]
-  end
-  subgraph site1["Lane 1, the site myapp1.localhost"]
-    web1["web"]
-    api1["api"]
-  end
-  browser --> dns --> proxy --> api1
+  accTitle: A request for api.myapp1.localhost resolves to 127.0.0.1, and the proxy passes it to the api of lane 1 over plain HTTP
+  browser["Browser<br/>https://api.myapp1.localhost"] -- "resolves to 127.0.0.1, port 443" --> proxy["Proxy in the daemon<br/>certificate signed by the devlanes CA"]
+  proxy -- "plain HTTP to the api's port" --> api1["api of lane 1"]
+  proxy -. "api.myapp.localhost" .-> api0["api of lane 0"]
 ```
 
 When the proxy cannot have port 443, it uses another one and the URLs carry that port; [Choose the proxy's ports](../how-to/hostnames/proxy-ports.md) covers it. Plain http on port 80 redirects to HTTPS.

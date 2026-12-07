@@ -11,21 +11,13 @@ A box is a machine that runs devlanes for its own lanes, such as a server that h
 Each machine runs its own daemon. The daemon on your machine owns the connection. It opens one session to the box: peer to peer, or over SSH or through a command for a box reached that way. Then it listens on the box's ports, adds the box's hostnames to its proxy and writes the folders the box syncs. The daemon on the box runs the box's lanes as it would with nobody connected.
 
 ```mermaid
-flowchart LR
+flowchart TB
   accTitle: A browser and a tool on your machine reach a service on the box through a mirrored port and one connection
-  subgraph you["Your machine"]
-    browser["Browser"]
-    proxy["Your proxy"]
-    tool["A tool such as psql"]
-    port["Mirrored port"]
-  end
-  subgraph box["The box"]
-    boxdaemon["devlanes on the box"]
-    svc["The lane's service"]
-  end
-  browser --> proxy --> port
-  tool --> port
-  port -- "one connection, peer to peer, by SSH or a command" --> boxdaemon --> svc
+  browser["Browser"] --> proxy["Your proxy"]
+  proxy --> port["Mirrored port<br/>on your machine"]
+  tool["A tool such as psql"] --> port
+  port -- "one session: peer to peer,<br/>SSH or a command" --> boxdaemon["devlanes on the box"]
+  boxdaemon --> svc["The lane's service<br/>on the box"]
 ```
 
 A peer-to-peer session is encrypted end to end and runs on the open-source iroh library. A relay helps the two machines find each other and open a path through their routers. devlanes does not keep a session going through the relay. [Connect to a box](../how-to/remote/connect.md) says what to do when no direct path forms.

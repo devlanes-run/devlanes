@@ -43,19 +43,11 @@ From then on, the hostnames of myapp's lane 0 lead to my-vps. A lane on your own
 You open `https://myapp.localhost` in the browser on your machine. Your daemon answers it with a certificate from the devlanes CA, a certificate authority devlanes creates on your machine, and sends the request over the connection to the web app on the box. The box's ports are mirrored on your machine under the same numbers, so a tool on your machine reaches them on `127.0.0.1` as well.
 
 ```mermaid
-flowchart LR
+flowchart TB
   accTitle: The browser on your machine reaches the web service on the box through the two daemons
-  subgraph you["Your machine"]
-    browser["Browser<br/>https://myapp.localhost"]
-    daemon["devlanes daemon"]
-  end
-  subgraph box["my-vps, the box"]
-    boxdaemon["devlanes daemon"]
-    web["myapp lane 0: web"]
-  end
-  browser --> daemon
-  daemon -- "one peer-to-peer connection" --> boxdaemon
-  boxdaemon --> web
+  browser["Browser on your machine<br/>https://myapp.localhost"] -- "HTTPS" --> daemon["devlanes daemon<br/>on your machine"]
+  daemon -- "one peer-to-peer connection" --> boxdaemon["devlanes daemon<br/>on my-vps"]
+  boxdaemon --> web["web of myapp lane 0<br/>on my-vps"]
 ```
 
 You start and stop the box's lane in a shell on the box, and work with it from your machine as if it ran here.

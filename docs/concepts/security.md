@@ -11,21 +11,12 @@ devlanes runs as your user. Its daemon answers processes of your account and no 
 The daemon listens on a socket, a named pipe on Windows, that only your account can open, and it turns away callers from other accounts. The daemon has no token or password: the account check is the whole of it.
 
 ```mermaid
-flowchart LR
-  accTitle: Processes running as you reach the daemon and the CA key, and the daemon reaches a box after the pairing check
-  subgraph you["Your account on your machine"]
-    procs["Anything running as you"]
-    sandbox["A process in a sandbox"]
-    daemon["devlanes daemon"]
-    key["CA key"]
-  end
-  subgraph box["A box"]
-    boxdaemon["devlanes daemon on the box"]
-  end
-  procs --> daemon
-  procs --> key
-  sandbox -. "only if the sandbox lets it out" .-> daemon
-  daemon -- "peer to peer, SSH or a command, then the pairing check" --> boxdaemon
+flowchart TB
+  accTitle: Any process running as you reaches the daemon and the CA key, a sandboxed process only if its sandbox lets it out, and the daemon reaches a box after the pairing check
+  procs["Anything running as you"] --> daemon["devlanes daemon"]
+  procs --> key["CA key"]
+  sandbox["A process in a sandbox"] -. "only if the sandbox<br/>lets it out" .-> daemon
+  daemon -- "pairing check" --> box["devlanes daemon on a box"]
 ```
 
 Any process running as you can do what you can through the daemon: start and stop services, run commands in a lane, read logs and a lane's environment, your shell's secrets included. A dev server, or a dependency's install script, runs as you too and can do the same. A sandboxed process that is allowed to reach the daemon gets the daemon's rights, outside its sandbox; [Use devlanes from an agent sandbox](../how-to/agents/sandboxes.md) covers that case.

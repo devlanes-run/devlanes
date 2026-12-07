@@ -24,18 +24,10 @@ To do it by hand, start with [Install devlanes](install.md).
 
 ```mermaid
 flowchart TB
-  accTitle: A browser request goes through the proxy in the daemon to the api of lane 1
-  browser["Browser<br/>https://api.myapp1.localhost"]
-  subgraph daemon["devlanes daemon"]
-    proxy["Proxy: HTTPS for each hostname"]
-    subgraph lane0["myapp lane 0, main"]
-      api0["api"]
-    end
-    subgraph lane1["myapp lane 1, feat/checkout"]
-      api1["api"]
-    end
-  end
-  browser --> proxy --> api1
+  accTitle: The proxy in the daemon answers https://api.myapp1.localhost and passes the request to the api of lane 1, while lane 0 has an api of its own
+  browser["Browser"] -- "https://api.myapp1.localhost" --> proxy["Proxy in the devlanes daemon"]
+  proxy -- "api.myapp1.localhost" --> api1["api of lane 1<br/>feat/checkout"]
+  proxy -. "api.myapp.localhost" .-> api0["api of lane 0<br/>main"]
 ```
 
 A daemon in the background runs the processes of each lane, so they keep running after you close the terminal. Its proxy answers each hostname over HTTPS and passes the request to the lane the hostname belongs to.
