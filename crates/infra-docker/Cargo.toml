@@ -9,7 +9,7 @@ publish.workspace = true
 
 [dependencies]
 devlanes-loopback = { path = "../loopback" }
-bollard = "0.21"
+bollard = "0.22"
 bytes.workspace = true
 futures-util.workspace = true
 serde.workspace = true

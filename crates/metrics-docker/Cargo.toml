@@ -9,7 +9,7 @@ publish.workspace = true
 
 [dependencies]
 async-trait.workspace = true
-bollard = "0.21"
+bollard = "0.22"
 devlanes-metrics = { path = "../metrics" }
 futures-util.workspace = true
 tokio.workspace = true
