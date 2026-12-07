@@ -60,9 +60,10 @@ pub const EXTERNAL_UNITS: &str = "external_units";
 pub const PAIRING_REVOKED: &str = "pairing_revoked";
 
 /// The client may open log streams of the box's services and tasks
-/// ([`crate::Session::open_logs`]). A box without it would drop the stream
-/// unanswered, so the client opens none then. Both ends of it decode zstd
-/// log payloads.
+/// ([`crate::Session::open_logs`]). A box lists it only when it has a log
+/// source ([`crate::BoxServices::with_logs`]). A box without it would drop
+/// the stream unanswered, so the client opens none then. Both ends of it
+/// decode zstd log payloads.
 pub const UNIT_LOGS: &str = "unit_logs";
 
 /// Names in both lists, sorted and without repeats: the features a session uses.

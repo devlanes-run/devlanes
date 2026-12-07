@@ -18,8 +18,9 @@
 //!   and their clients only see file bytes and values;
 //! - with [`UNIT_LOGS`], log streams of one service or task each
 //!   ([`Session::open_logs`], [`LogSource`]), at most [`MAX_LOG_STREAMS`] per
-//!   session. The box serves only units its registry shows the client, and
-//!   ends a stream when its unit goes away or becomes hidden.
+//!   session. A box lists the feature only when it has a log source
+//!   ([`BoxServices::with_logs`]). It serves only units its registry shows
+//!   the client, and ends a stream when its unit goes away or becomes hidden.
 //!
 //! [`PROTOCOL_VERSION`] must match exactly on both ends and changes only for
 //! breaking changes. Anything additive is a named feature instead: each end
@@ -69,8 +70,8 @@ mod transport;
 mod wire;
 
 pub use logs::{
-    LINES_BATCH_BYTES, LogEntry, LogError, LogEvent, LogFeed, LogRequest, LogSource, LogStream,
-    LogStreamError, MAX_LOG_STREAMS, MAX_PAGE_BYTES, MAX_TAIL, NoLogs,
+    CUT_MARK, LINES_BATCH_BYTES, LogEntry, LogError, LogEvent, LogFeed, LogRequest, LogSource,
+    LogStream, LogStreamError, MAX_ENTRY_BYTES, MAX_LOG_STREAMS, MAX_PAGE_BYTES, MAX_TAIL,
 };
 pub use mux::{mux_client, mux_server};
 pub use pair::{

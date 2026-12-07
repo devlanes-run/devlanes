@@ -495,8 +495,10 @@ impl Session {
     }
 
     /// Opens a log stream of one service or task, when both ends list
-    /// [`UNIT_LOGS`]; otherwise fails with [`LogStreamError::Unsupported`]
-    /// without opening anything. A unit the box does not share, hidden ones
+    /// [`UNIT_LOGS`], which a box does only with a log source. Otherwise it
+    /// fails with [`LogStreamError::Unsupported`] without opening anything; a
+    /// box that answers [`crate::LogError::UNSUPPORTED`] anyway ends the
+    /// stream with the same error. A unit the box does not share, hidden ones
     /// included, ends the stream with [`crate::LogError::NOT_REGISTERED`],
     /// and so does one that stops being shared while streaming.
     pub async fn open_logs(&self, request: LogRequest) -> Result<LogStream, LogStreamError> {

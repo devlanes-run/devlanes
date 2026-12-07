@@ -37,6 +37,17 @@ pub const LINES_BATCH_BYTES: usize = 64 * 1024;
 /// Log streams one client session may hold open at once.
 pub const MAX_LOG_STREAMS: usize = 8;
 
+/// Most bytes of each text field of an entry the box sends; a longer field is
+/// cut and ends in [`CUT_MARK`].
+pub const MAX_ENTRY_BYTES: usize = 64 * 1024;
+
+/// What a field cut at [`MAX_ENTRY_BYTES`] ends with.
+pub const CUT_MARK: char = '…';
+
+/// Payload bytes a frame may carry, leaving room for its header under the
+/// frame limit.
+const MAX_PAYLOAD: usize = crate::wire::MAX_FRAME_LEN - 64 * 1024;
+
 /// Counted for each entry on top of its text, for the JSON around it, so many
 /// short lines cannot make a frame much larger than its budget.
 const ENTRY_OVERHEAD: usize = 64;
@@ -50,6 +61,11 @@ const FAREWELL_TIMEOUT: Duration = Duration::from_secs(5);
 const CLIENT_QUEUE: usize = 2;
 
 /// What a client asks for when it opens a log stream.
+///
+/// Without `before` or `after` the page holds the newest lines. `before`
+/// pages back from a sequence number and cannot follow; `after` resumes after
+/// one and may. The box refuses `before` together with `after` or `follow`
+/// with [`LogError::INVALID_REQUEST`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LogRequest {
     /// The exact unit: a service or a task the box's registry shows.
@@ -90,6 +106,16 @@ impl LogRequest {
         }
     }
 
+    /// Why the box refuses this request whatever its unit, if it does.
+    pub(crate) fn invalid(&self) -> Option<LogError> {
+        let reason = match (self.before, self.after, self.follow) {
+            (Some(_), Some(_), _) => "`before` and `after` cannot be combined",
+            (Some(_), None, true) => "`before` pages back and cannot follow",
+            _ => return None,
+        };
+        Some(LogError::new(LogError::INVALID_REQUEST, reason))
+    }
+
     /// The request with `tail` and `max_bytes` within the box's limits.
     fn clamped(mut self) -> Self {
         self.tail = self.tail.map(|tail| tail.min(MAX_TAIL));
@@ -119,6 +145,18 @@ pub struct LogEntry {
 }
 
 impl LogEntry {
+    /// The entry with each text field cut to [`MAX_ENTRY_BYTES`].
+    fn capped(mut self) -> Self {
+        cap(&mut self.text, false);
+        if let Some(level) = &mut self.level {
+            cap(level, false);
+        }
+        if let Some(styled) = &mut self.styled {
+            cap(styled, true);
+        }
+        self
+    }
+
     /// What the entry counts against page and batch budgets.
     fn weight(&self) -> usize {
         ENTRY_OVERHEAD
@@ -126,6 +164,29 @@ impl LogEntry {
             + self.level.as_ref().map_or(0, String::len)
             + self.styled.as_ref().map_or(0, String::len)
     }
+}
+
+/// Cuts `field` to at most [`MAX_ENTRY_BYTES`] on a character boundary and
+/// marks the cut with [`CUT_MARK`]. A `styled` field also loses an escape
+/// sequence the cut split, and gets a reset, as a whole line ends in one.
+fn cap(field: &mut String, styled: bool) {
+    if field.len() <= MAX_ENTRY_BYTES {
+        return;
+    }
+    let reset = if styled { "\x1b[0m" } else { "" };
+    let mut end = MAX_ENTRY_BYTES - CUT_MARK.len_utf8() - reset.len();
+    while !field.is_char_boundary(end) {
+        end -= 1;
+    }
+    if styled
+        && let Some(escape) = field[..end].rfind('\x1b')
+        && !field[escape..end].contains('m')
+    {
+        end = escape;
+    }
+    field.truncate(end);
+    field.push(CUT_MARK);
+    field.push_str(reset);
 }
 
 /// One item of a log stream, as the box's source yields it and the client
@@ -169,8 +230,15 @@ impl LogError {
     pub const NOT_REGISTERED: &str = "not_registered";
     /// The session already has [`MAX_LOG_STREAMS`] log streams open.
     pub const TOO_MANY_STREAMS: &str = "too_many_streams";
-    /// The box cannot send logs.
+    /// The box cannot send logs. The client reports it as
+    /// [`LogStreamError::Unsupported`].
     pub const UNSUPPORTED: &str = "unsupported";
+    /// The request combines fields that do not go together ([`LogRequest`]).
+    pub const INVALID_REQUEST: &str = "invalid_request";
+    /// The box's log source did not start the stream in time.
+    pub const TIMEOUT: &str = "timeout";
+    /// A frame would exceed the frame limit; the stream ends.
+    pub const TOO_LARGE: &str = "too_large";
 
     /// Builds an error from a code and a message.
     pub fn new(code: impl Into<String>, message: impl Into<String>) -> Self {
@@ -197,20 +265,12 @@ pub trait LogSource: Send + Sync {
     /// with one [`LogEvent::Page`]; with `follow` it goes on with lines and
     /// may stay idle for as long as the unit writes nothing. The transport
     /// drops it when the client leaves or the unit stops being shared.
+    ///
+    /// Must return promptly, with the feed or an error: reading the page
+    /// belongs in the feed. A call still running after the handshake limit
+    /// ([`crate::Timing::handshake_timeout`]) is dropped and the client gets
+    /// [`LogError::TIMEOUT`].
     async fn open(&self, request: LogRequest) -> Result<LogFeed, LogError>;
-}
-
-/// A [`LogSource`] that refuses every stream, for boxes without logs.
-pub struct NoLogs;
-
-#[async_trait]
-impl LogSource for NoLogs {
-    async fn open(&self, _request: LogRequest) -> Result<LogFeed, LogError> {
-        Err(LogError::new(
-            LogError::UNSUPPORTED,
-            "logs are not available on this box",
-        ))
-    }
 }
 
 /// Whether the client may read the log of `unit`: a service or task the
@@ -234,12 +294,14 @@ pub(crate) async fn refuse(mut channel: Channel<BoxDuplex>, error: LogError) {
 }
 
 /// Serves one authorized log stream until the feed ends, the client leaves
-/// or `revoked` fires because the unit stopped being shared.
+/// or `revoked` fires because the unit stopped being shared. The source gets
+/// `open_timeout` to start the feed.
 pub(crate) async fn serve_stream(
     channel: Channel<BoxDuplex>,
     request: LogRequest,
     source: std::sync::Arc<dyn LogSource>,
     revoked: CancellationToken,
+    open_timeout: Duration,
 ) {
     let request = request.clamped();
     let budget = request.max_bytes.unwrap_or(MAX_PAGE_BYTES);
@@ -249,7 +311,14 @@ pub(crate) async fn serve_stream(
     let gone = async { while let Some(Ok(_)) = client.next().await {} };
     tokio::pin!(gone);
     let pump = async {
-        let mut feed = source.open(request).await?;
+        let mut feed = tokio::time::timeout(open_timeout, source.open(request))
+            .await
+            .map_err(|_| {
+                LogError::new(
+                    LogError::TIMEOUT,
+                    "the box's log source did not answer in time",
+                )
+            })??;
         let mut ahead = None;
         loop {
             let item = match ahead.take() {
@@ -262,6 +331,7 @@ pub(crate) async fn serve_stream(
                     truncated,
                     resume,
                 })) => {
+                    let items = items.into_iter().map(LogEntry::capped).collect();
                     let (items, cut) = clamp_page(items, budget);
                     let (encoding, payload) = encode(&items).await?;
                     let frame = LogFrame::Page {
@@ -283,6 +353,7 @@ pub(crate) async fn serve_stream(
                             None => break,
                         }
                     }
+                    let lines = lines.into_iter().map(LogEntry::capped).collect();
                     for batch in split_lines(lines) {
                         let (encoding, payload) = encode(&batch).await?;
                         wire::send_with_payload(&mut sink, &LogFrame::Lines { encoding }, payload)
@@ -335,12 +406,14 @@ enum Ended {
 }
 
 impl From<LogError> for Ended {
+    /// A failure the client is told about.
     fn from(error: LogError) -> Self {
         Self::Source(error)
     }
 }
 
 impl From<WireError> for Ended {
+    /// A write that failed because the client is gone.
     fn from(error: WireError) -> Self {
         Self::Wire(error)
     }
@@ -392,15 +465,34 @@ fn split_lines(lines: Vec<LogEntry>) -> Vec<Vec<LogEntry>> {
 }
 
 /// `entries` as the JSON payload of a frame, as zstd when that is smaller.
-async fn encode(entries: &[LogEntry]) -> Result<(PayloadEncoding, Bytes), WireError> {
-    let json = Bytes::from(serde_json::to_vec(entries)?);
-    if json.len() >= MIN_COMPRESSED
-        && let Some(compressed) = deflate(json.clone()).await
-    {
-        let size = json.len() as u64;
-        return Ok((PayloadEncoding::Zstd { size }, compressed));
+/// Fails with [`LogError::TOO_LARGE`] when the payload would not fit a frame,
+/// which capped entries within the budgets do not reach.
+async fn encode(entries: &[LogEntry]) -> Result<(PayloadEncoding, Bytes), LogError> {
+    let too_large = |detail: String| LogError::new(LogError::TOO_LARGE, detail);
+    let json = serde_json::to_vec(entries)
+        .map_err(|error| too_large(format!("log lines could not be encoded: {error}")))?;
+    let json = Bytes::from(json);
+    let compressed = if json.len() >= MIN_COMPRESSED {
+        deflate(json.clone()).await
+    } else {
+        None
+    };
+    let (encoding, payload) = match compressed {
+        Some(compressed) => (
+            PayloadEncoding::Zstd {
+                size: json.len() as u64,
+            },
+            compressed,
+        ),
+        None => (PayloadEncoding::Raw, json),
+    };
+    if payload.len() > MAX_PAYLOAD {
+        return Err(too_large(format!(
+            "{} bytes of log lines do not fit in a frame",
+            payload.len()
+        )));
     }
-    Ok((PayloadEncoding::Raw, json))
+    Ok((encoding, payload))
 }
 
 /// The entries of a frame's payload, decompressed on the blocking pool when
@@ -423,7 +515,8 @@ async fn decode(encoding: PayloadEncoding, payload: Bytes) -> Result<Vec<LogEntr
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum LogStreamError {
-    /// The box does not list [`crate::UNIT_LOGS`]; nothing was opened.
+    /// The box cannot send logs: it does not list [`crate::UNIT_LOGS`], so
+    /// nothing was opened, or it answered [`LogError::UNSUPPORTED`].
     #[error("the box runs a devlanes version that cannot send logs")]
     Unsupported,
     /// The session could not open the stream.
@@ -463,6 +556,7 @@ pub struct LogStream {
 }
 
 impl std::fmt::Debug for LogStream {
+    /// Names the type only; the queue and the reader task have no useful `Debug`.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("LogStream").finish_non_exhaustive()
     }
@@ -483,6 +577,7 @@ impl LogStream {
 impl Stream for LogStream {
     type Item = Result<LogEvent, LogStreamError>;
 
+    /// The next event the reader decoded; `None` once the stream ended.
     fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
         self.get_mut().events.poll_recv(cx)
     }
@@ -516,6 +611,9 @@ async fn read_frames(
                     .map(LogEvent::Lines)
                     .map_err(LogStreamError::BadFrame),
                 LogFrame::Skipped { lines } => Ok(LogEvent::Skipped { lines }),
+                LogFrame::Error { code, .. } if code == LogError::UNSUPPORTED => {
+                    Err(LogStreamError::Unsupported)
+                }
                 LogFrame::Error { code, message } => Err(LogError { code, message }.into()),
                 LogFrame::End => return,
             },
@@ -561,5 +659,107 @@ mod tests {
         let many: Vec<LogEntry> = (0..MAX_TAIL as u64 + 5).map(|seq| entry(seq, 1)).collect();
         let (kept, cut) = clamp_page(many, usize::MAX);
         assert_eq!((kept.len(), kept[0].seq, cut), (MAX_TAIL, 5, true));
+    }
+
+    /// Fields over the cap are cut on a character boundary and end in the
+    /// mark; a styled field drops the escape the cut split and ends in a
+    /// reset. Fields within the cap stay as they are.
+    #[test]
+    fn long_fields_are_cut_and_marked() {
+        let mut long = entry(1, 0);
+        // `é` is two bytes, so the cut lands inside one unless it moves back.
+        long.text = "é".repeat(MAX_ENTRY_BYTES);
+        let colored = "\x1b[32mok\x1b[0m ".repeat(MAX_ENTRY_BYTES / 4);
+        long.styled = Some(colored.clone());
+        let capped = long.capped();
+        assert!(capped.text.len() <= MAX_ENTRY_BYTES);
+        assert!(capped.text.ends_with(CUT_MARK));
+        assert!(
+            capped
+                .text
+                .trim_end_matches(CUT_MARK)
+                .chars()
+                .all(|c| c == 'é')
+        );
+        let styled = capped.styled.unwrap_or_default();
+        assert!(styled.len() <= MAX_ENTRY_BYTES);
+        let body = styled
+            .strip_suffix(&format!("{CUT_MARK}\x1b[0m"))
+            .unwrap_or_else(|| panic!("no mark and reset: {:?}", &styled[styled.len() - 20..]));
+        assert!(colored.starts_with(body), "the kept part changed");
+        let escape = body.rfind('\x1b').unwrap_or(0);
+        assert!(body[escape..].contains('m'), "a split escape was kept");
+        let short = entry(2, 10);
+        assert_eq!(short.clone().capped(), short);
+    }
+
+    /// Compressible lines go as zstd and decode back as they were.
+    #[tokio::test]
+    async fn compressed_lines_round_trip() -> Result<(), String> {
+        let lines: Vec<LogEntry> = (0..500).map(|seq| entry(seq, 80)).collect();
+        let (encoding, payload) = encode(&lines).await.map_err(|error| error.to_string())?;
+        assert!(
+            matches!(encoding, PayloadEncoding::Zstd { .. }),
+            "{encoding:?}"
+        );
+        assert_eq!(decode(encoding, payload).await?, lines);
+        Ok(())
+    }
+
+    /// Lines that would not fit a frame even compressed are refused with
+    /// `too_large` instead of failing the write.
+    #[tokio::test]
+    async fn frames_over_the_limit_are_too_large() {
+        // Text zstd cannot shrink much (xorshift over printable characters).
+        let mut state = 0x9e37_79b9_7f4a_7c15_u64;
+        // 94 symbols carry about 6.5 bits each, so zstd keeps over 80%.
+        let text: String = (0..crate::wire::MAX_FRAME_LEN * 3 / 2)
+            .map(|_| {
+                state ^= state << 13;
+                state ^= state >> 7;
+                state ^= state << 17;
+                char::from(b'!' + (state % 94) as u8)
+            })
+            .collect();
+        let mut line = entry(1, 0);
+        line.text = text;
+        let result = encode(&[line]).await;
+        assert!(
+            matches!(&result, Err(error) if error.code == LogError::TOO_LARGE),
+            "{:?}",
+            result.map(|(encoding, _)| encoding)
+        );
+    }
+
+    /// `before` pages back, so it goes with neither `after` nor `follow`.
+    #[test]
+    fn requests_that_mix_directions_are_invalid() {
+        let base = LogRequest::new(UnitKey {
+            lane: crate::LaneKey {
+                project: "acme".into(),
+                lane: "0".into(),
+            },
+            kind: UnitKind::Service,
+            name: "web".into(),
+        });
+        let with = |before, after, follow| LogRequest {
+            before,
+            after,
+            follow,
+            ..base.clone()
+        };
+        for (request, valid) in [
+            (with(Some(5), None, false), true),
+            (with(None, Some(5), true), true),
+            (with(None, None, true), true),
+            (with(Some(5), Some(2), false), false),
+            (with(Some(5), None, true), false),
+        ] {
+            let invalid = request.invalid();
+            assert_eq!(invalid.is_none(), valid, "{request:?}");
+            if let Some(error) = invalid {
+                assert_eq!(error.code, LogError::INVALID_REQUEST);
+            }
+        }
     }
 }

@@ -14,7 +14,7 @@ use tokio::task::JoinSet;
 use tokio::time::{Instant, timeout};
 use tokio_util::sync::CancellationToken;
 
-use crate::logs::{self, LogError, LogRequest, LogSource, MAX_LOG_STREAMS, NoLogs};
+use crate::logs::{self, LogError, LogRequest, LogSource, MAX_LOG_STREAMS};
 use crate::pairing::{PairingCheck, PairingClaim, PairingGate};
 use crate::registry::UnitKey;
 use crate::registry::{AuthorizedTarget, Registry, RegistrySource, RegistryUpdate};
@@ -63,12 +63,13 @@ pub struct BoxServices {
     pub sync: Arc<dyn SyncSource>,
     /// Which clients are served; use [`crate::NoPairing`] to serve every one.
     pub pairing: Arc<dyn PairingGate>,
-    /// Unit logs for clients with [`crate::UNIT_LOGS`]; [`NoLogs`] refuses them.
-    pub logs: Arc<dyn LogSource>,
+    /// Unit logs for clients with [`crate::UNIT_LOGS`]. Without a source the
+    /// box leaves that feature out of its welcome, so no client asks.
+    pub logs: Option<Arc<dyn LogSource>>,
 }
 
 impl BoxServices {
-    /// Services without logs ([`NoLogs`]); add them with [`Self::with_logs`].
+    /// Services without logs; add them with [`Self::with_logs`].
     pub fn new(
         registry: Arc<dyn RegistrySource>,
         dialer: Arc<dyn Dialer>,
@@ -80,13 +81,14 @@ impl BoxServices {
             dialer,
             sync,
             pairing,
-            logs: Arc::new(NoLogs),
+            logs: None,
         }
     }
 
-    /// These services with `logs` as the log source.
+    /// These services with `logs` as the log source, which makes the box
+    /// list [`crate::UNIT_LOGS`].
     pub fn with_logs(mut self, logs: Arc<dyn LogSource>) -> Self {
-        self.logs = logs;
+        self.logs = Some(logs);
         self
     }
 }
@@ -403,8 +405,15 @@ pub async fn serve(
             token,
         },
     ) = hello(&mut connection, timing).await?;
+    // A box lists only what it can serve: logs need a source.
+    let offered: Vec<String> = options
+        .features
+        .iter()
+        .filter(|name| services.logs.is_some() || *name != UNIT_LOGS)
+        .cloned()
+        .collect();
     let peer = ClientInfo {
-        features: negotiate(&options.features, &features),
+        features: negotiate(&offered, &features),
         label: client,
         id: client_id,
         name: client_name,
@@ -435,7 +444,7 @@ pub async fn serve(
     let welcome = BoxControl::Welcome {
         protocol: PROTOCOL_VERSION,
         server: options.server.clone(),
-        features: options.features.clone(),
+        features: offered,
         box_info: options.box_info.clone(),
     };
     send_control(&mut control, &welcome, timing).await?;
@@ -689,8 +698,15 @@ async fn handle_stream(stream: BoxDuplex, context: Arc<StreamContext>) {
 /// Authorizes one log stream, counts it against the session's limit and
 /// serves it until it ends or its unit stops being shared.
 async fn serve_logs(channel: Channel<BoxDuplex>, request: LogRequest, context: &StreamContext) {
-    if !context.unit_logs {
-        let error = LogError::new(LogError::UNSUPPORTED, "the client did not ask for logs");
+    let source = match &context.services.logs {
+        Some(source) if context.unit_logs => source.clone(),
+        _ => {
+            let error = LogError::new(LogError::UNSUPPORTED, "this box does not send logs");
+            logs::refuse(channel, error).await;
+            return;
+        }
+    };
+    if let Some(error) = request.invalid() {
         logs::refuse(channel, error).await;
         return;
     }
@@ -726,7 +742,7 @@ async fn serve_logs(channel: Channel<BoxDuplex>, request: LogRequest, context: &
         return;
     }
     let _open = LogGuard { context, id };
-    logs::serve_stream(channel, request, context.services.logs.clone(), cancel).await;
+    logs::serve_stream(channel, request, source, cancel, context.handshake_timeout).await;
 }
 
 /// What a client hears for a port no unit it may reach lists.
