@@ -9,7 +9,7 @@
 │ ── studio · p2p ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
 │ state     revoked                                                                                                                                                                                    │
 │ error     box studio no longer accepts this machine. To connect again, get a new pairing code with devlanes daemon pair on the box. Then run devlanes remote connect <pairing-code> here.            │
-│ fix       n pairs with a new pairing code. The box refuses this machine until then.                                                                                                                  │
+│ fix       n pairs with a new pairing code; enter cannot connect while the box refuses this machine                                                                                                   │
 │                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
@@ -71,7 +71,7 @@
 8: 0 bold yellow, 2-4 darkgray, 5-10 bold, 11-16 dim, 17-197 darkgray, 199 bold yellow
 9: 0 bold yellow, 2-11 dim, 12-18 red, 199 bold yellow
 10: 0 bold yellow, 2-11 dim, 12-186 red, 199 bold yellow
-11: 0 bold yellow, 2-11 dim, 12-84 bold, 199 bold yellow
+11: 0 bold yellow, 2-11 dim, 12-99 bold, 199 bold yellow
 12: 0 bold yellow, 199 bold yellow
 13: 0 bold yellow, 199 bold yellow
 14: 0 bold yellow, 199 bold yellow

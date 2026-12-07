@@ -171,6 +171,8 @@ pub enum SessionError {
         message: String,
         /// How long the box refuses every code.
         retry_after: Option<Duration>,
+        /// Why the box asked for the code.
+        reason: PairingReason,
     },
     /// The session already ended.
     #[error("{0}")]
@@ -674,6 +676,7 @@ async fn pair(
             )) => Err(SessionError::PairingRefused {
                 message,
                 retry_after: retry_after_ms.map(Duration::from_millis),
+                reason,
             }),
             Some(_) => Err(SessionError::Handshake("expected the pairing answer")),
             None => Err(SessionError::Handshake("box closed the control stream")),

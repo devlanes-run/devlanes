@@ -631,9 +631,10 @@ impl Inner {
     /// `remote.pairing.verify`: whether a client's token is one of its
     /// pairings'; an accepted one updates that pairing's name and last seen
     /// time. A refused token is logged with the client's id and address, and
-    /// answered `revoked` when the client has no pairing left.
-    /// Every pairing's hash is compared in constant time, and a placeholder
-    /// when the client has none, so the time tells nothing either way.
+    /// answered `revoked` when the client has no pairing left, so the answer
+    /// says whether the client id has any pairing. Only something that can
+    /// run the tunnel on this box can ask. Every pairing's hash is compared
+    /// in constant time, and a placeholder when the client has none.
     pub(crate) async fn verify_pairing(&self, value: Value) -> Result<Value, RpcError> {
         let args: VerifyParams = required(value)?;
         let Some(token) = args.token else {

@@ -608,7 +608,7 @@ impl Status {
         self.error = Some(message);
     }
 
-    /// Stores the status on the host.
+    /// Stores the status on the host, unless the host's mirror was dropped.
     fn publish(&mut self, conn: &HostConn, key: &str) {
         self.updated_ms = now_ms();
         let value = json!({
@@ -626,7 +626,16 @@ impl Status {
             "error": self.error,
             "updated_ms": self.updated_ms,
         });
-        let previous = lock(&conn.syncs).insert(key.to_owned(), value);
+        let previous = {
+            let mut syncs = lock(&conn.syncs);
+            // A sync of the session before a revoke may still finish its
+            // file. Checked under the lock `watch_link` clears the map with,
+            // after the link state changed, so its status cannot come back.
+            if conn.mirror_dropped() {
+                return;
+            }
+            syncs.insert(key.to_owned(), value)
+        };
         // Counters move with every file; only a new state or error is news.
         let news = previous.is_none_or(|previous| {
             previous["state"] != self.state || previous["error"] != json!(self.error)
