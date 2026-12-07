@@ -18,7 +18,9 @@ Works out what this machine needs and lists each step as ok, todo, info or skip:
 
 Then it asks once before doing the todo steps, and registers the browser host
 with them. With nothing else to do, it registers the host without asking. sudo
-asks for your password at most once. Without a terminal, pass --yes.
+asks for your password at most once. Without a terminal, pass --yes. On Linux
+without root or sudo, hosts and resolver show as skip, the CA skips the system
+store, and setup prints the commands to run as root.
 
 Usage: devlanes setup [OPTIONS]
 

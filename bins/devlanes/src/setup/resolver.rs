@@ -273,15 +273,44 @@ pub(super) async fn removal(paths: &Paths, tld: Option<String>) -> Result<Vec<Pa
     Ok(change.remove.into_iter().map(|file| file.path).collect())
 }
 
-/// Runs `change` with sudo, then tells the OS to reload. `command` is what to
-/// run from a terminal when this session cannot use sudo.
+/// Runs `change` with sudo, or directly as root, then tells the OS to
+/// reload. `command` is what to run from a terminal when this session cannot
+/// use sudo.
 async fn apply(runtime: &Runtime, change: &Change, command: &str) -> Result<(), RpcError> {
     let executor = super::sudo::privileged(runtime, command).await?;
-    let sudo = system_program("sudo")?;
+    let sudo = match super::sudo::root_access() {
+        super::RootAccess::Root | super::RootAccess::RootWithoutSudo => None,
+        _ => Some(system_program("sudo")?),
+    };
+    for step in commands(change, sudo.as_deref(), system_program)? {
+        let failure = match executor.run(&step).await {
+            Ok(output) if output.success() => continue,
+            Ok(output) => output.stderr.trim().to_owned(),
+            Err(error) => error.to_string(),
+        };
+        return Err(RpcError::new(
+            "resolver_install_failed",
+            json!({"message": format!("`{step}` failed: {failure}"), "command": step.to_string(), "stderr": failure}),
+            1,
+        ));
+    }
+    Ok(())
+}
+
+/// The commands that apply `change`, each through `sudo` when it is given
+/// and run directly as root otherwise, with programs from `find`.
+fn commands(
+    change: &Change,
+    sudo: Option<&str>,
+    find: impl Fn(&str) -> Result<String, RpcError>,
+) -> Result<Vec<CommandSpec>, RpcError> {
     let step = |program: &str, args: &[&str]| -> Result<CommandSpec, RpcError> {
-        Ok(CommandSpec::new(sudo.as_str())
-            .arg(system_program(program)?)
-            .args(args.iter().map(|arg| (*arg).to_owned())))
+        let program = find(program)?;
+        let spec = match sudo {
+            Some(sudo) => CommandSpec::new(sudo).arg(program),
+            None => CommandSpec::new(program),
+        };
+        Ok(spec.args(args.iter().map(|arg| (*arg).to_owned())))
     };
     let mut steps = Vec::new();
     let mut activations: Vec<Vec<String>> = Vec::new();
@@ -306,19 +335,7 @@ async fn apply(runtime: &Runtime, change: &Change, command: &str) -> Result<(), 
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
         steps.push(step(program, &args)?);
     }
-    for step in steps {
-        let failure = match executor.run(&step).await {
-            Ok(output) if output.success() => continue,
-            Ok(output) => output.stderr.trim().to_owned(),
-            Err(error) => error.to_string(),
-        };
-        return Err(RpcError::new(
-            "resolver_install_failed",
-            json!({"message": format!("`{step}` failed: {failure}"), "command": step.to_string(), "stderr": failure}),
-            1,
-        ));
-    }
-    Ok(())
+    Ok(steps)
 }
 
 /// `removed <path>` lines for the files `change` removed.
@@ -444,6 +461,39 @@ mod tests {
                 }
             );
         }
+    }
+
+    #[test]
+    /// With sudo each command goes through it; as root they run directly.
+    fn root_runs_the_commands_without_sudo() {
+        let change = Change {
+            remove: vec![file("/etc/resolver/old")],
+            write: Some(file("/etc/resolver/test")),
+        };
+        let find = |name: &str| Ok(format!("/usr/bin/{name}"));
+        let lines = |sudo| {
+            commands(&change, sudo, find)
+                .expect("commands")
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            lines(None),
+            [
+                "/usr/bin/rm -f /etc/resolver/old",
+                "/usr/bin/mkdir -p /etc/resolver",
+                "/usr/bin/tee /etc/resolver/test",
+                "/usr/bin/chmod 644 /etc/resolver/test",
+            ]
+        );
+        assert!(
+            lines(Some("/usr/bin/sudo"))
+                .iter()
+                .all(|line| line.starts_with("/usr/bin/sudo /usr/bin/")),
+            "{:?}",
+            lines(Some("/usr/bin/sudo"))
+        );
     }
 
     #[test]

@@ -44,6 +44,18 @@ Then check that each store trusts the CA. The doctor prints a fix under any stor
 $ devlanes doctor
 ```
 
+## If the machine has no sudo
+
+On Linux the system store needs root. When you are not root and `sudo` is not installed, as in many containers, setup skips the system store, adds the CA to the other stores you listed, and prints the commands to run as root instead. The doctor shows the same commands.
+
+The commands trust your user's CA for every program on the machine, copied from a file your user can change. Before you run them as root, check that the file's fingerprint matches the SHA-256 fingerprint setup printed:
+
+```console
+$ openssl x509 -noout -fingerprint -sha256 -in ~/.devlanes/ca/ca.pem
+```
+
+A [box](../remote/prepare-a-box.md) needs none of this, because your machine serves the box's hostnames with its own certificates.
+
 ## Give your own commands the CA
 
 Node, Bun, Deno, Python, Rust, Go and Java services that devlanes starts already trust the CA. For commands you start yourself, open a shell with the same variables from the worktree:

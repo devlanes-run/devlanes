@@ -6,6 +6,7 @@
 use std::{sync::Arc, time::Duration};
 
 use crossterm::event::{Event as TermEvent, KeyCode, KeyEvent, KeyModifiers};
+use devlanes_client::setup::LocalSetup;
 use devlanes_tui::welcome::KEY as WELCOME;
 use devlanes_tui::{
     ExitReason,
@@ -46,7 +47,7 @@ async fn the_prompt_follows_the_welcome_and_shows_once() -> TestResult {
         method: InstallMethod::Npm,
         dismissed: Vec::new(),
     });
-    app.update(Msg::SetupMissing(vec!["ca".into()]));
+    app.update(Msg::SetupMissing(LocalSetup::from(vec!["ca".to_owned()])));
     daemon_reports(&mut app, &["hosts"]);
     assert!(matches!(app.dialog, Some(Dialog::Welcome(_))));
     app.update(key(KeyCode::Enter));
@@ -82,7 +83,7 @@ async fn confirming_closes_the_tui_to_set_up() -> TestResult {
         dismissed: vec![WELCOME.into()],
     });
     daemon_reports(&mut app, &[]);
-    app.update(Msg::SetupMissing(vec!["ca".into()]));
+    app.update(Msg::SetupMissing(LocalSetup::from(vec!["ca".to_owned()])));
     // Enter confirms: nothing stops.
     let effects = app.update(key(KeyCode::Enter));
     assert!(
@@ -107,7 +108,7 @@ async fn it_waits_for_both_checks_and_shows_nothing_when_all_is_set_up() -> Test
     });
     daemon_reports(&mut app, &["resolver"]);
     assert!(app.dialog.is_none(), "this side has not answered yet");
-    app.update(Msg::SetupMissing(Vec::new()));
+    app.update(Msg::SetupMissing(LocalSetup::default()));
     let (_, detail) = confirm(&app).ok_or("no setup prompt")?;
     assert_eq!(
         detail[0],
@@ -119,7 +120,7 @@ async fn it_waits_for_both_checks_and_shows_nothing_when_all_is_set_up() -> Test
         method: InstallMethod::Npm,
         dismissed: vec![WELCOME.into()],
     });
-    app.update(Msg::SetupMissing(Vec::new()));
+    app.update(Msg::SetupMissing(LocalSetup::default()));
     daemon_reports(&mut app, &[]);
     app.update(Msg::Tick);
     assert!(app.dialog.is_none());
@@ -135,7 +136,7 @@ async fn it_never_opens_over_another_dialog() -> TestResult {
         dismissed: vec![WELCOME.into()],
     });
     app.update(key(KeyCode::Char('?')));
-    app.update(Msg::SetupMissing(vec!["ca".into()]));
+    app.update(Msg::SetupMissing(LocalSetup::from(vec!["ca".to_owned()])));
     daemon_reports(&mut app, &[]);
     assert!(matches!(app.dialog, Some(Dialog::Help)));
     app.update(key(KeyCode::Esc));
@@ -167,7 +168,11 @@ async fn serving(urls: &[&str], held: &[&str], missing: &[&str], daemon: &[&str]
             .collect(),
     });
     app.update(Msg::SetupMissing(
-        missing.iter().map(|step| (*step).to_owned()).collect(),
+        missing
+            .iter()
+            .map(|step| (*step).to_owned())
+            .collect::<Vec<_>>()
+            .into(),
     ));
     daemon_reports(&mut app, daemon);
     app.update(Msg::Tick);
@@ -214,6 +219,24 @@ async fn the_key_names_only_the_steps_the_lanes_need() -> TestResult {
         "{effects:?}"
     );
     let app = serving(&http, &["setup:hosts"], &["ca"], &["hosts"]).await;
+    assert!(app.dialog.is_none(), "{:?}", app.dialog);
+    Ok(())
+}
+
+/// A step the daemon reports that setup cannot run here, such as the hosts
+/// helper without sudo, is not offered.
+#[tokio::test]
+async fn steps_setup_cannot_run_are_not_offered() -> TestResult {
+    let http = ["http://api.acme.localhost:8080"];
+    // The same lane with every step able to run gets the prompt.
+    assert!(confirm(&serving(&http, &[], &[], &["hosts"]).await).is_some());
+    let mut app = serving(&http, &[], &[], &[]).await;
+    app.update(Msg::SetupMissing(LocalSetup {
+        missing: Vec::new(),
+        cannot_run: vec!["hosts".into()],
+    }));
+    daemon_reports(&mut app, &["hosts"]);
+    app.update(Msg::Tick);
     assert!(app.dialog.is_none(), "{:?}", app.dialog);
     Ok(())
 }
