@@ -742,6 +742,17 @@ async fn lost(connection: &dyn Connection) -> SessionEnd {
     }
 }
 
+/// Ends a session whose control stream read or write failed with `error`,
+/// preferring the connection's failure reason, such as the box refusing
+/// this machine's key. Asking before the end is published lets a transport
+/// that records the reason do so before the link dials again.
+async fn stream_failed(connection: &dyn Connection, error: &impl std::fmt::Display) -> SessionEnd {
+    match connection.failure_within(FAILURE_GRACE).await {
+        Some(reason) => SessionEnd::Failed(reason),
+        None => SessionEnd::Failed(error.to_string()),
+    }
+}
+
 /// What the control task of one session works with.
 struct Control {
     registry: ClientRegistry,
@@ -793,10 +804,7 @@ async fn run_control(mut control: Channel<BoxDuplex>, parts: Control) {
                 }
                 Ok(Some(_)) => break SessionEnd::Failed("unexpected control message".into()),
                 Ok(None) => break lost(&*connection).await,
-                Err(error) => break match connection.failure_within(FAILURE_GRACE).await {
-                    Some(reason) => SessionEnd::Failed(reason),
-                    None => SessionEnd::Failed(error.to_string()),
-                },
+                Err(error) => break stream_failed(&*connection, &error).await,
             },
             _ = ticker.tick(), if outstanding.is_none() => {
                 nonce += 1;
@@ -805,7 +813,7 @@ async fn run_control(mut control: Channel<BoxDuplex>, parts: Control) {
                 // A stalled write counts against the same budget as a missing pong.
                 match timeout(timing.ping_timeout, wire::send(&mut control, &ping)).await {
                     Ok(Ok(())) => outstanding = Some((nonce, sent)),
-                    Ok(Err(error)) => break SessionEnd::Failed(error.to_string()),
+                    Ok(Err(error)) => break stream_failed(&*connection, &error).await,
                     Err(_) => break SessionEnd::PingTimeout,
                 }
             }
@@ -816,7 +824,7 @@ async fn run_control(mut control: Channel<BoxDuplex>, parts: Control) {
                 // A stalled write is as dead as a stalled ping.
                 match timeout(timing.ping_timeout, wire::send(&mut control, &message)).await {
                     Ok(Ok(())) => {}
-                    Ok(Err(error)) => break SessionEnd::Failed(error.to_string()),
+                    Ok(Err(error)) => break stream_failed(&*connection, &error).await,
                     Err(_) => break SessionEnd::PingTimeout,
                 }
             }

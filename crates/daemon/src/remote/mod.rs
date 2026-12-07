@@ -355,17 +355,14 @@ impl Remotes {
             .collect()
     }
 
-    /// Ends the registry feed, and with it the session, of every client whose
-    /// id `ended` picks; returns how many feeds it ended.
-    fn end_feeds(&self, ended: impl Fn(&str) -> bool) -> usize {
-        let mut count = 0;
-        for (id, revoked) in lock(&self.feeds).values() {
-            if ended(id) {
-                revoked.cancel();
-                count += 1;
-            }
-        }
-        count
+    /// The tokens that end the registry feed, and with it the session, of
+    /// every client whose id `ended` picks.
+    fn feeds_of(&self, ended: impl Fn(&str) -> bool) -> Vec<CancellationToken> {
+        lock(&self.feeds)
+            .values()
+            .filter(|(id, _)| ended(id))
+            .map(|(_, revoked)| revoked.clone())
+            .collect()
     }
 
     /// Every connection, in connect order.

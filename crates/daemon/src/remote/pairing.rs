@@ -34,6 +34,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
+use tokio_util::sync::CancellationToken;
 use zeroize::Zeroize;
 
 use super::{ClientKey, feed::clean, now_ms};
@@ -911,10 +912,15 @@ impl Inner {
         let keys = self.unpin_peers(&rule, |_, id| ids.iter().any(|revoked| revoked == id));
         drop(rule);
         // Counted before the connections close, which ends the feeds too.
-        let ended = self
+        let feeds = self
             .remote
-            .end_feeds(|id| ids.iter().any(|revoked| revoked == id));
+            .feeds_of(|id| ids.iter().any(|revoked| revoked == id));
+        let ended = feeds.len();
+        // The refusal goes out before a feed ends: a session that ends
+        // first closes the connection cleanly, and the client would take
+        // the box for unreachable once it stops listening.
         self.close_peers(&keys);
+        feeds.iter().for_each(CancellationToken::cancel);
         // Last: with no client and no pairing code left the endpoint stops
         // listening, after `close_peer` sent the refusal while it listened.
         if let Err(error) = self.refresh_listening().await {
@@ -941,8 +947,11 @@ impl Inner {
         let keys = self.unpin_peers(&rule, |_, _| true);
         self.remote.peer.forget_failed_load();
         drop(rule);
-        let ended = self.remote.end_feeds(|_| true);
+        let feeds = self.remote.feeds_of(|_| true);
+        let ended = feeds.len();
+        // Refused before the feeds end, as in a revoke.
         self.close_peers(&keys);
+        feeds.iter().for_each(CancellationToken::cancel);
         if ended > 0 {
             tracing::info!(ended, "ended every client's session after a state reset");
         }
