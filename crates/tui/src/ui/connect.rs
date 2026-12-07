@@ -750,17 +750,11 @@ fn offer(app: &App, dialog: &PairDialog, offer: &Offer, width: usize) -> Parts {
 /// The pairing modal's title.
 const TITLE: &str = "pairing code";
 
-/// The pairing modal once a machine paired with a code it showed: `studio is
-/// paired`, or `studio is paired and connected` once its tunnel is up. A
-/// pairing peer to peer adds the sponsor notice when `sponsor` is on, with
+/// The pairing modal once a machine paired peer to peer with a code it
+/// showed, which only stays open for the sponsor notice: `studio is
+/// paired`, or `studio is paired and connected` once its tunnel is up, with
 /// `choice` selected.
-fn paired_parts(
-    theme: &Theme,
-    paired: &PairedClient,
-    sponsor: bool,
-    choice: usize,
-    width: usize,
-) -> Parts {
+fn paired_parts(theme: &Theme, paired: &PairedClient, choice: usize, width: usize) -> Parts {
     let bold = Style::new().add_modifier(Modifier::BOLD);
     let line = if paired.connected {
         format!("{} is paired and connected", paired.name)
@@ -769,18 +763,11 @@ fn paired_parts(
     };
     // A sentence, so at the left as R4 and R7 put one.
     let mut body = wrapped(&line, width, bold);
-    if paired.p2p && sponsor {
-        body.extend(sponsor_lines(theme, width));
-        return (
-            "paired".to_owned(),
-            body,
-            sponsor_tail(theme, choice, width),
-        );
-    }
+    body.extend(sponsor_lines(theme, width));
     (
         "paired".to_owned(),
         body,
-        vec![keys(theme, &[("enter", "close")])],
+        sponsor_tail(theme, choice, width),
     )
 }
 
@@ -793,13 +780,7 @@ pub(super) fn pair(app: &App, dialog: &PairDialog, width: usize) -> Parts {
     let bold = Style::new().add_modifier(Modifier::BOLD);
     let close = ("esc", "close");
     if let Some(paired) = &dialog.paired {
-        return paired_parts(
-            theme,
-            paired,
-            app.sponsor_notice,
-            dialog.sponsor_choice,
-            width,
-        );
+        return paired_parts(theme, paired, dialog.sponsor_choice, width);
     }
     let (body, pairs) = match &dialog.state {
         PairState::Loading => (vec![Line::raw("getting a pairing code…")], vec![close]),

@@ -76,7 +76,7 @@ The daemon's checks and its log.
 
 The boxes this machine connects to, and the machines connected to this one.
 
-Each box has a row with its state and the path its connection takes, such as `direct · local network · 3 ms`. The path reads `relay · finding a direct path` while devlanes looks for a direct path again after a network change. A box reached over SSH or through a command shows its ping instead. The detail under the table shows the selected box's address. Under this machine, each machine connected peer to peer shows its path the same way. [Remote connection states](remote-states.md) explains each state.
+Each box has a row with its state and the path its connection takes, such as `direct · local network · 3 ms`. The path reads `relay · finding a direct path` while devlanes looks for a direct path again after a network change. A box reached over SSH or through a command shows its ping instead. The detail under the table shows the selected box's address. Under this machine, each machine connected peer to peer shows its path the same way. With no box, the machines connected to this one take the view, with the selected one's detail under them. [Remote connection states](remote-states.md) explains each state.
 
 | Key | Action |
 |---|---|
@@ -87,7 +87,7 @@ Each box has a row with its state and the path its connection takes, such as `di
 | `p` | Show a pairing code for another machine. In the dialog, `y` copies it, `s` adds a short pairing code and `c` copies that. |
 | `x` | Revoke the selected machine |
 
-The other machine takes the pairing code in its own Boxes view, after `n`, or in a shell as `devlanes remote connect <pairing-code>`. It reaches this machine only while this machine's daemon runs. Once it pairs, the dialog says so. A machine that reaches this one over SSH or through a command needs the short pairing code instead. It runs `devlanes remote connect <box> --code <short-pairing-code>`, where `<box>` is this machine's SSH name there. `y` copies through the terminal. Some terminals block that copy. `devlanes daemon pair` in a shell prints a pairing code too.
+The other machine takes the pairing code in its own Boxes view, after `n`, or in a shell as `devlanes remote connect <pairing-code>`. It reaches this machine only while this machine's daemon runs. Once it pairs, the dialog closes and the top bar names that machine. A machine that reaches this one over SSH or through a command needs the short pairing code instead. It runs `devlanes remote connect <box> --code <short-pairing-code>`, where `<box>` is this machine's SSH name there. `y` copies through the terminal. Some terminals block that copy. `devlanes daemon pair` in a shell prints a pairing code too.
 
 After a pairing peer to peer, the dialog can end in a sponsor notice, as [Remote mirroring](../concepts/remote-mirroring.md#devlanes-runs-two-relays) says. In it, `s` opens the devlanes repository and `d` opens its sponsor page. `enter` on `close` closes the notice. `enter` on "don't show this again" also turns the notice off on this machine.
 

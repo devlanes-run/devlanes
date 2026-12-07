@@ -1095,6 +1095,8 @@ pub struct PairDialog {
 /// A machine that paired with a code the pairing modal showed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PairedClient {
+    /// Its `dl_cid_…`, which the clients list selects it by.
+    pub id: String,
     pub name: String,
     /// Whether a tunnel serves it now.
     pub connected: bool,
@@ -1187,6 +1189,7 @@ impl PairDialog {
             .max_by_key(|(_, at, _)| *at);
         if let Some((client, _, p2p)) = found {
             self.paired = Some(PairedClient {
+                id: client.id.clone(),
                 name: text::clean(&client.name),
                 connected: client.connected(),
                 p2p,

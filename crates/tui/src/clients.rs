@@ -168,30 +168,33 @@ impl Client {
         self.shown()?.path.as_ref()
     }
 
-    /// How the connection a row shows reaches this machine: the daemon's
+    /// How the connection a row shows reaches this machine, as
+    /// [`Client::via_of`] words it. `None` while it is not connected.
+    pub fn via(&self) -> Option<&'static str> {
+        self.shown().map(|c| self.via_of(c))
+    }
+
+    /// How `connection`, one of its own, reaches this machine: the daemon's
     /// word for it, or from an older daemon `p2p` with a path or for a
     /// client paired peer to peer, `ssh` with an address from
-    /// `$SSH_CONNECTION`, else `command`. `None` while it is not connected.
-    pub fn via(&self) -> Option<&'static str> {
-        let connection = self.shown()?;
+    /// `$SSH_CONNECTION`, else `command`.
+    pub fn via_of(&self, connection: &Connection) -> &'static str {
         // A word this release does not know falls back to the guess.
         match connection.transport.as_deref() {
-            Some("p2p") => return Some("p2p"),
-            Some("ssh") => return Some("ssh"),
-            Some("command") => return Some("command"),
+            Some("p2p") => return "p2p",
+            Some("ssh") => return "ssh",
+            Some("command") => return "command",
             _ => {}
         }
-        Some(
-            if connection.path.is_some()
-                || (self.transport.as_deref() == Some("p2p") && connection.address.is_none())
-            {
-                "p2p"
-            } else if connection.address.is_some() {
-                "ssh"
-            } else {
-                "command"
-            },
-        )
+        if connection.path.is_some()
+            || (self.transport.as_deref() == Some("p2p") && connection.address.is_none())
+        {
+            "p2p"
+        } else if connection.address.is_some() {
+            "ssh"
+        } else {
+            "command"
+        }
     }
 
     /// The first mirror report among its connections.

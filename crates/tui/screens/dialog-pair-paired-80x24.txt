@@ -2,24 +2,24 @@
 ┌ boxes ───────────────────────────────────────────────────────────────────────┐
 │ no boxes yet                                                                 │
 │                                                                              │
-│   n   ┌ paired ──────────────────────────────────────────────────────┐       │
-│       │ studio is paired                                             │       │
-│ A box │                                                              │he top │
-│ bar. T│ The relays that let your machines find each other depend on  │       │
-│       │ donations. Sponsors keep them online without a subscription. │       │
-│       │                                                              │       │
-│       │ Sponsor devlanes, or give it a star:                         │       │
+│   n   connect to a box with a pairing code, its SSH name or a command        │
+│       ┌ paired ──────────────────────────────────────────────────────┐       │
+│ A box │ studio is paired                                             │he top │
+│ bar. T│                                                              │       │
+└───────│ The relays that let your machines find each other depend on  │───────┘
+┌ this m│ donations. Sponsors keep them online without a subscription. │paired ┐
+│   mach│                                                              │       │
+│▌· stud│ Sponsor devlanes, or give it a star:                         │       │
 │       │ github.com/devlanes-run/devlanes?sponsor=1                   │       │
-│       │                                                              │       │
-│       │ ▌ close                                                      │       │
-│       │   don't show this again (remote.sponsor_notice)              │       │
-│       │                                                              │       │
-│       │ s star   d donate   ↑↓ select   enter choose                 │       │
+│ ── stu│                                                              │────── │
+│ state │ ▌ close                                                      │       │
+│ via   │   don't show this again (remote.sponsor_notice)              │       │
+│ pairin│                                                              │       │
+│ id    │ s star   d donate   ↑↓ select   enter choose                 │e4b6d8 │
 │       └──────────────────────────────────────────────────────────────┘       │
-└──────────────────────────────────────────────────────────────────────────────┘
-┌ this machine ────────────────────────────────────────────────────── 1 paired ┐
-│   machine  id               state               pairing                      │
-│▌· studio   dl_cid_9a1c3e5b  last seen just now  paired                       │
+│                                                                              │
+│                                                                              │
+│                                                                              │
 └──────────────────────────────────────────────────────────────────────────────┘
  x revoke   n new box   p pair   esc back                 ? all keys   q quit
 
@@ -28,23 +28,23 @@
 1: 0 darkgray, 1-7 bold, 8-79 darkgray
 2: 0 darkgray, 2-13 bold, 79 darkgray
 3: 0 darkgray, 79 darkgray
-4: 0 darkgray, 4 bold, 8-71 bold magenta, 79 darkgray
-5: 0 darkgray, 8 bold magenta, 10-25 bold, 71 bold magenta, 79 darkgray
-6: 0 darkgray, 2-7 dim, 8 bold magenta, 71 bold magenta, 72-77 dim, 79 darkgray
+4: 0 darkgray, 4 bold, 8-70 dim, 79 darkgray
+5: 0 darkgray, 8-71 bold magenta, 79 darkgray
+6: 0 darkgray, 2-7 dim, 8 bold magenta, 10-25 bold, 71 bold magenta, 72-77 dim, 79 darkgray
 7: 0 darkgray, 2-7 dim, 8 bold magenta, 71 bold magenta, 79 darkgray
-8: 0 darkgray, 8 bold magenta, 71 bold magenta, 79 darkgray
-9: 0 darkgray, 8 bold magenta, 71 bold magenta, 79 darkgray
-10: 0 darkgray, 8 bold magenta, 10-16 magenta, 41-44 yellow, 71 bold magenta, 79 darkgray
-11: 0 darkgray, 8 bold magenta, 71 bold magenta, 79 darkgray
-12: 0 darkgray, 8 bold magenta, 71 bold magenta, 79 darkgray
-13: 0 darkgray, 8 bold magenta, 10 bold reversed yellow, 11-17 reversed, 71 bold magenta, 79 darkgray
-14: 0 darkgray, 8 bold magenta, 10 bold yellow, 34-56 dim, 71 bold magenta, 79 darkgray
-15: 0 darkgray, 8 bold magenta, 71 bold magenta, 79 darkgray
-16: 0 darkgray, 8 bold magenta, 10 bold, 11-15 yellow, 19 bold, 20-26 magenta, 30-31 bold, 32-38 dim, 42-46 bold, 47-53 dim, 71 bold magenta, 79 darkgray
-17: 0 darkgray, 8-71 bold magenta, 79 darkgray
-18: 0-79 darkgray
-19: 0 bold yellow, 1-14 bold, 15-68 bold yellow, 69 bold, 70-77 bold dim, 78 bold, 79 bold yellow
-20: 0 bold yellow, 4-56 dim, 79 bold yellow
-21: 0 bold yellow, 1 bold reversed, 2-3 reversed, 4-12 bold reversed, 13-78 reversed, 79 bold yellow
+8: 0-7 darkgray, 8 bold magenta, 71 bold magenta, 72-79 darkgray
+9: 0 bold yellow, 1-7 bold, 8 bold magenta, 71 bold magenta, 72-77 bold dim, 78 bold, 79 bold yellow
+10: 0 bold yellow, 4-7 dim, 8 bold magenta, 71 bold magenta, 79 bold yellow
+11: 0 bold yellow, 1 bold reversed, 2-3 reversed, 4-7 bold reversed, 8 bold magenta, 10-16 magenta, 41-44 yellow, 71 bold magenta, 72-78 reversed, 79 bold yellow
+12: 0 bold yellow, 8 bold magenta, 71 bold magenta, 79 bold yellow
+13: 0 bold yellow, 2-4 darkgray, 5-7 bold, 8 bold magenta, 71 bold magenta, 72-77 darkgray, 79 bold yellow
+14: 0 bold yellow, 2-7 dim, 8 bold magenta, 10 bold reversed yellow, 11-17 reversed, 71 bold magenta, 79 bold yellow
+15: 0 bold yellow, 2-7 dim, 8 bold magenta, 10 bold yellow, 34-56 dim, 71 bold magenta, 79 bold yellow
+16: 0 bold yellow, 2-7 dim, 8 bold magenta, 71 bold magenta, 79 bold yellow
+17: 0 bold yellow, 2-7 dim, 8 bold magenta, 10 bold, 11-15 yellow, 19 bold, 20-26 magenta, 30-31 bold, 32-38 dim, 42-46 bold, 47-53 dim, 71 bold magenta, 72-77 dim, 79 bold yellow
+18: 0 bold yellow, 2-7 dim, 8-71 bold magenta, 79 bold yellow
+19: 0 bold yellow, 79 bold yellow
+20: 0 bold yellow, 79 bold yellow
+21: 0 bold yellow, 79 bold yellow
 22: 0-79 bold yellow
 23: 1 bold, 2-11 dim, 12 bold, 13-23 dim, 24 bold, 25-32 dim, 33-35 bold, 36-43 dim, 58 bold, 59-70 dim, 71 bold, 72-79 dim

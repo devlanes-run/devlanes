@@ -6,19 +6,19 @@
 │                                                                                                                      │
 │ A box is another machine that runs devlanes. Its projects show up in the top bar. Their ports and hostnames work on  │
 │ this machine.                                                                                                        │
+└──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+┌ this machine ──────────────────────────────────────────────────────────────────────────────── 1 connected · 3 paired ┐
+│   machine    id               via  state                 version  pairing     mirror                                 │
+│▌● laptop     dl_cid_3f2a9c1e  ssh  connected for 2h 14m  1.0.0    2 pairings  5 of 6 ports · 1 lane skipped          │
+│ · ci-runner  dl_cid_0b9e44d1       last seen 1h ago               paired                                             │
+│ · desktop    dl_cid_7c41e0a9       last seen 3d ago               paired                                             │
 │                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                             ┌ revoke ─────────────────────────────────────────────────┐                              │
-│                             │ Revoke laptop (dl_cid_3f2a9c1e)?                        │                              │
-│                             │                                                         │                              │
-│                             │ It deletes laptop's 2 pairings and ends its connection. │                              │
-│                             │ laptop needs a new pairing code to connect again.       │                              │
+│ ── laptop · ssh · devlanes 1.0.0 ─────────────────────────────────────────────────────────────────────────────────── │
+│ state     connected for 2h 1┌ revoke ─────────────────────────────────────────────────┐                              │
+│ via       over SSH from 203.│ Revoke laptop (dl_cid_3f2a9c1e)?                        │                              │
+│ mirror    5 of 6 ports · 1 l│                                                         │                              │
+│ pairing   paired 2026-10-07 │ It deletes laptop's 2 pairings and ends its connection. │                              │
+│ id        dl_cid_3f2a9c1e5b7│ laptop needs a new pairing code to connect again.       │                              │
 │                             │                                                         │                              │
 │                             │ y revoke   n cancel                                     │                              │
 │                             └─────────────────────────────────────────────────────────┘                              │
@@ -30,12 +30,12 @@
 │                                                                                                                      │
 │                                                                                                                      │
 │                                                                                                                      │
-└──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
-┌ this machine ──────────────────────────────────────────────────────────────────────────────── 1 connected · 3 paired ┐
-│   machine    id               via  state                 version  pairing     mirror                                 │
-│▌● laptop     dl_cid_3f2a9c1e  ssh  connected for 2h 14m  1.0.0    2 pairings  5 of 6 ports · 1 lane skipped          │
-│ · ci-runner  dl_cid_0b9e44d1       last seen 1h ago               paired                                             │
-│ · desktop    dl_cid_7c41e0a9       last seen 3d ago               paired                                             │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
 └──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
  x revoke   n new box   p pair   j k select   esc back                                            ? all keys   q quit
 
@@ -48,35 +48,35 @@
 5: 0 darkgray, 119 darkgray
 6: 0 darkgray, 2-116 dim, 119 darkgray
 7: 0 darkgray, 2-14 dim, 119 darkgray
-8: 0 darkgray, 119 darkgray
-9: 0 darkgray, 119 darkgray
-10: 0 darkgray, 119 darkgray
-11: 0 darkgray, 119 darkgray
-12: 0 darkgray, 119 darkgray
-13: 0 darkgray, 119 darkgray
-14: 0 darkgray, 119 darkgray
-15: 0 darkgray, 119 darkgray
-16: 0 darkgray, 30-88 bold yellow, 119 darkgray
-17: 0 darkgray, 30 bold yellow, 32-63 bold, 88 bold yellow, 119 darkgray
-18: 0 darkgray, 30 bold yellow, 88 bold yellow, 119 darkgray
-19: 0 darkgray, 30 bold yellow, 88 bold yellow, 119 darkgray
-20: 0 darkgray, 30 bold yellow, 88 bold yellow, 119 darkgray
-21: 0 darkgray, 30 bold yellow, 88 bold yellow, 119 darkgray
-22: 0 darkgray, 30 bold yellow, 32 bold, 33-39 dim, 43 bold, 44-50 dim, 88 bold yellow, 119 darkgray
-23: 0 darkgray, 30-88 bold yellow, 119 darkgray
-24: 0 darkgray, 119 darkgray
-25: 0 darkgray, 119 darkgray
-26: 0 darkgray, 119 darkgray
-27: 0 darkgray, 119 darkgray
-28: 0 darkgray, 119 darkgray
-29: 0 darkgray, 119 darkgray
-30: 0 darkgray, 119 darkgray
-31: 0 darkgray, 119 darkgray
-32: 0-119 darkgray
-33: 0 bold yellow, 1-14 bold, 15-94 bold yellow, 95 bold, 96-106 bold green, 107-117 bold dim, 118 bold, 119 bold yellow
-34: 0 bold yellow, 4-85 dim, 119 bold yellow
-35: 0 bold yellow, 1 bold reversed, 2-3 reversed, 4-14 bold reversed, 15-118 reversed, 119 bold yellow
-36: 0 bold yellow, 2-3 dim, 4-14 bold, 15-79 dim, 119 bold yellow
-37: 0 bold yellow, 2-3 dim, 4-14 bold, 15-79 dim, 119 bold yellow
+8: 0-119 darkgray
+9: 0 bold yellow, 1-14 bold, 15-94 bold yellow, 95 bold, 96-106 bold green, 107-117 bold dim, 118 bold, 119 bold yellow
+10: 0 bold yellow, 4-85 dim, 119 bold yellow
+11: 0 bold yellow, 1 bold reversed, 2-3 reversed, 4-14 bold reversed, 15-118 reversed, 119 bold yellow
+12: 0 bold yellow, 2-3 dim, 4-14 bold, 15-79 dim, 119 bold yellow
+13: 0 bold yellow, 2-3 dim, 4-14 bold, 15-79 dim, 119 bold yellow
+14: 0 bold yellow, 119 bold yellow
+15: 0 bold yellow, 2-4 darkgray, 5-10 bold, 11-33 dim, 34-117 darkgray, 119 bold yellow
+16: 0 bold yellow, 2-11 dim, 12-29 green, 30-88 bold yellow, 119 bold yellow
+17: 0 bold yellow, 2-11 dim, 30 bold yellow, 32-63 bold, 88 bold yellow, 119 bold yellow
+18: 0 bold yellow, 2-11 dim, 30 bold yellow, 88 bold yellow, 119 bold yellow
+19: 0 bold yellow, 2-11 dim, 30 bold yellow, 88 bold yellow, 119 bold yellow
+20: 0 bold yellow, 2-29 dim, 30 bold yellow, 88 bold yellow, 119 bold yellow
+21: 0 bold yellow, 30 bold yellow, 88 bold yellow, 119 bold yellow
+22: 0 bold yellow, 30 bold yellow, 32 bold, 33-39 dim, 43 bold, 44-50 dim, 88 bold yellow, 119 bold yellow
+23: 0 bold yellow, 30-88 bold yellow, 119 bold yellow
+24: 0 bold yellow, 119 bold yellow
+25: 0 bold yellow, 119 bold yellow
+26: 0 bold yellow, 119 bold yellow
+27: 0 bold yellow, 119 bold yellow
+28: 0 bold yellow, 119 bold yellow
+29: 0 bold yellow, 119 bold yellow
+30: 0 bold yellow, 119 bold yellow
+31: 0 bold yellow, 119 bold yellow
+32: 0 bold yellow, 119 bold yellow
+33: 0 bold yellow, 119 bold yellow
+34: 0 bold yellow, 119 bold yellow
+35: 0 bold yellow, 119 bold yellow
+36: 0 bold yellow, 119 bold yellow
+37: 0 bold yellow, 119 bold yellow
 38: 0-119 bold yellow
 39: 1 bold, 2-11 dim, 12 bold, 13-23 dim, 24 bold, 25-32 dim, 33-35 bold, 36-45 dim, 46-48 bold, 49-56 dim, 98 bold, 99-110 dim, 111 bold, 112-119 dim

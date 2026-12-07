@@ -412,6 +412,26 @@ async fn the_error_list_shows_and_copies_the_whole_error() -> TestResult {
 }
 
 #[tokio::test]
+/// A copy too large for the terminal is refused before anything says it
+/// was copied.
+async fn a_copy_over_100_kib_is_refused() -> TestResult {
+    let mut app = portal_app(100, 30).await?;
+    app.update(Msg::Failed {
+        what: "open".into(),
+        message: "x".repeat(101 * 1024),
+    });
+    app.update(key(KeyCode::Char('e')));
+    let effects = app.update(key(KeyCode::Char('y')));
+    assert!(effects.is_empty(), "{effects:?}");
+    assert_eq!(app.errors.len(), 2);
+    assert_eq!(
+        app.notice.as_ref().map(|n| n.text.as_str()),
+        Some("copy failed: the text is over 100 KiB")
+    );
+    Ok(())
+}
+
+#[tokio::test]
 /// A run of a task that has not run since the daemon started keeps its error
 /// on the task's row and pane instead of the lane.
 async fn a_failed_run_of_a_listed_task_stays_on_its_row() -> TestResult {
