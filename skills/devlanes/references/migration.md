@@ -462,7 +462,7 @@ Never run portless under devlanes: it replaces `PORT` with a port of its own and
 | bare `portless`, `portless run` without a command | `run_script: { file: <package dir>/package.json, name: <script> }`, with the script portless would run |
 | Turborepo setup: `"dev": "portless"` and `script: "dev:app"` | `run_script` with `name: dev:app` in each package; keep the root `turbo run dev` for others |
 | `name`, `--name`, `apps.<path>.name` | `project:` takes the base name; `myapp` becomes `hosts: "${{ lane.domain }}"`, `api.myapp` becomes `hosts: "api.${{ lane.domain }}"` |
-| `--name` given several times | a `hosts:` list |
+| `--name a --name b` | a `hosts:` list |
 | `apps.<path>`, discovered workspace packages | a service per package, `run_script.file: <path>/package.json` |
 | `appPort`, `--app-port`, `PORTLESS_APP_PORT` | dropped; the service listens on `${{ self.port }}` |
 | `portVar`, `hostVar`, `--port-var`, `--host-var` | `env: { SERVER_PORT: "${{ self.port }}", SERVER_HOST: 127.0.0.1 }` with the names it used |
