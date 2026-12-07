@@ -51,7 +51,7 @@ A shell expands a glob without quotes before devlanes sees it.
 | `project@N:unit` | `devlanes logs --box my-vps myapp@1:api` |
 | `unit` with `--lane project@N` | `devlanes logs --box my-vps --lane myapp@1 api` |
 
-The box's lanes in the TUI list their units. So does the `registry` field of `devlanes remote ls BOX --output json`.
+The box's lanes in the TUI list their units, and the `registry` field of `devlanes remote ls BOX --output json` lists them too.
 
 ## Picking the project
 
