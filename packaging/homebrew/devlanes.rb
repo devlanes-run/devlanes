@@ -1,7 +1,7 @@
 # Template for Formula/devlanes.rb in devlanes-run/homebrew-tap.
 # packaging/homebrew/render.sh replaces the @...@ placeholders from a release's SHA256SUMS.
 class Devlanes < Formula
-  desc "Development environments in Git worktree lanes"
+  desc "Run your dev stack per Git worktree and open it on localhost"
   homepage "https://devlanes.run"
   license "Apache-2.0"
 

@@ -107,7 +107,7 @@ def metadata(version):
         "Metadata-Version: 2.4",
         f"Name: {NAME}",
         f"Version: {version}",
-        "Summary: Development environments in Git worktree lanes",
+        "Summary: Run your dev stack per Git worktree and open it on localhost",
         "License-Expression: Apache-2.0",
         "License-File: LICENSE",
         "Project-URL: Homepage, https://devlanes.run",
