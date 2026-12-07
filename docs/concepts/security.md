@@ -73,6 +73,8 @@ The token is a bearer secret: any process running as you on the paired machine c
 
 A box's services see your connections as coming from the box itself. A service there that trusts local connections without a password, such as an admin page or a database, trusts every machine the box serves.
 
+Every machine the box serves can also read the logs of its services and tasks, so a secret a service prints reaches those machines. A hidden service's logs stay on the box, as [Choose what a box shares](../how-to/remote/what-a-box-shares.md) shows.
+
 ## The browser extension holds test passwords
 
 The browser extension saves the usernames and passwords you sign in with on lanes. They are stored unencrypted in that browser. A page gets saved logins only when it is on an HTTPS lane route, and only those of that lane's project. Through devlanes, the extension can read your lanes, switch boxes and stop a lane on your machine before a switch. It never receives environments, secrets or logs. devlanes answers the devlanes extension installed from the Chrome Web Store, which has the id `konofbnhgejkgkonkleipkkpkphbfgee`. The extension's manifest carries the store's public key, so an unpacked build with that key gets the same id and the same access. Install the extension from the Chrome Web Store or build it from devlanes-run/browser.

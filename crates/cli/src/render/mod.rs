@@ -201,7 +201,7 @@ pub(crate) fn result(
         Method::DebugFreeze => lanes::freeze(data, cx),
         Method::DebugThaw => lanes::thaw(data),
         Method::Hosts => lanes::hosts(data, cx),
-        Method::Logs | Method::InfraLogs => other::logs(data, cx),
+        Method::Logs | Method::RemoteLogs | Method::InfraLogs => other::logs(data, cx),
         Method::Run => other::run(data, cx),
         Method::TaskList => other::tasks(data, cx),
         Method::Env => other::env(data),
@@ -281,6 +281,18 @@ pub(crate) fn event(method: Method, event: &Event, cx: &Ctx<'_>) -> Vec<String> 
             vec![other::forgotten_event(&event.data, cx)]
         }
         devlanes_proto::remote::STATE_EVENT => vec![state_line(method, event, cx)],
+        // Without this line a follow looks stuck while the box reconnects;
+        // the other states pass too fast to matter.
+        devlanes_proto::remote::LOGS_STATE_EVENT => {
+            if text(&event.data, "state") == "waiting_for_box" {
+                vec![cx.warning(&format!(
+                    "box {} is reconnecting; the log continues once it is back",
+                    text(&event.data, "host")
+                ))]
+            } else {
+                Vec::new()
+            }
+        }
         _ => vec![other::event_line(event)],
     }
 }

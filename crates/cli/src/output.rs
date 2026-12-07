@@ -186,7 +186,9 @@ pub trait Reporter: Send + Sync {
             lines.push(format!("next: {}", next.0));
         }
         if report.data.get("truncated").and_then(Value::as_bool) == Some(true)
-            || agent && report.method == Method::Logs && logs_shaped(report.data)
+            || agent
+                && matches!(report.method, Method::Logs | Method::RemoteLogs)
+                && logs_shaped(report.data)
         {
             lines.push(continuation(report));
         }
@@ -232,14 +234,20 @@ pub trait Reporter: Send + Sync {
             || self.mode() == OutputMode::Agent
                 && !matches!(
                     method,
-                    Method::Logs | Method::InfraLogs | Method::Subscribe | Method::Status
+                    Method::Logs
+                        | Method::RemoteLogs
+                        | Method::InfraLogs
+                        | Method::Subscribe
+                        | Method::Status
                 )
                 && !task_output
         {
             return Ok(Rendered::default());
         }
-        let stdout = if matches!(method, Method::Logs | Method::InfraLogs | Method::Run)
-            && event.event == devlanes_proto::events::LOG
+        let stdout = if matches!(
+            method,
+            Method::Logs | Method::RemoteLogs | Method::InfraLogs | Method::Run
+        ) && event.event == devlanes_proto::events::LOG
         {
             // Followed lines arrive as `{unit, line: LogLine}`; render the line itself.
             let line = event.data.get("line").unwrap_or(&Value::Null);

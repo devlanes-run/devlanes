@@ -23,7 +23,7 @@ Each tool runs the devlanes command of the same name and takes that command's op
 | `status` | Show lanes and units with their state and URLs | `lane`, `mine` |
 | `start` | Start the lane and wait until it is ready | `units`, `profile`, `timeout` |
 | `exec` | Run a dev server, watcher or other long-running command as a unit of the lane | `name`, `command` |
-| `logs` | Read the logs of units | `units`, `tail`, `grep`, `since` |
+| `logs` | Read the logs of units | `units`, `tail`, `grep`, `since`, `box` |
 | `stop` | Stop units, or the whole lane | `units`, `mine` |
 | `restart` | Restart units, or the whole lane | `units` |
 | `reload` | Apply changes to the project file or `.env` | `units` |

@@ -47,7 +47,8 @@ Examples:
   devlanes logs api --tail 200
   devlanes logs acme@2:api --since 5m --grep 'timeout|refused'
   devlanes logs api -f --timeout 30s
-  devlanes logs --all --since start";
+  devlanes logs --all --since start
+  devlanes logs --box my-vps acme@4:web -f";
 
 const STATUS_AFTER: &str = "\
 Examples:
@@ -177,7 +178,9 @@ command once you have read why; running a unit again also replaces its failure."
         long_about = "Read unit logs; each line carries a cursor to continue from.\n\n\
 Lines of several units are merged by time. Each line starts with a cursor such\n\
 as api#120 that --cursor and --around accept. In agent mode and without a\n\
-terminal the output defaults to the last 100 lines within the output budget.",
+terminal the output defaults to the last 100 lines within the output budget.\n\n\
+With --box it reads one service or task of a connected box, named with the\n\
+box's lane as project@lane:unit, as devlanes remote ls BOX shows them.",
         after_help = LOGS_AFTER
     )]
     Logs(LogArgs),
@@ -454,6 +457,15 @@ pub struct LogArgs {
     /// Only units this agent session started
     #[arg(long)]
     pub mine: bool,
+    /// Read a service or task of this connected box, named as project@lane:unit, such as acme@4:web
+    #[arg(
+        id = "box",
+        long = "box",
+        value_name = "BOX",
+        requires = "units",
+        conflicts_with_all = ["all", "mine", "head", "around", "context_lines"]
+    )]
+    pub box_name: Option<String>,
 }
 
 #[derive(Debug, Args)]
@@ -1403,34 +1415,52 @@ impl Cli {
                     ));
                 }
                 let bounded = runtime.mode == OutputMode::Agent || !runtime.stdout_tty;
-                (
-                    Method::Logs,
-                    serde_json::to_value(crate::LaneLogQuery {
-                        all: args.all,
-                        query: LogQuery {
-                            units: args.units.clone(),
-                            tail: args
-                                .tail
-                                .or((bounded && args.head.is_none()).then_some(100)),
-                            head: args.head,
+                if let Some(host) = &args.box_name {
+                    let (lane, unit) = box_unit(args, self.lane.as_deref())?;
+                    (
+                        Method::RemoteLogs,
+                        serde_json::to_value(devlanes_proto::remote::LogsParams {
+                            host: host.clone(),
+                            lane,
+                            unit,
+                            tail: args.tail.or(bounded.then_some(100)),
                             max_bytes: self.budget.or(bounded.then_some(crate::DEFAULT_BUDGET)),
                             cursor: args.cursor.clone(),
                             since: args.since.clone(),
                             grep: args.grep.clone(),
                             level: args.level.clone(),
-                            around: args.around.clone(),
-                            context_lines: args.context_lines.unwrap_or(if args.around.is_some() {
-                                3
-                            } else {
-                                0
-                            }),
                             follow: args.follow,
-                            mine: args.mine,
-                            // Colors come along only where they are shown.
                             styled: runtime.color,
-                        },
-                    })?,
-                )
+                        })?,
+                    )
+                } else {
+                    (
+                        Method::Logs,
+                        serde_json::to_value(crate::LaneLogQuery {
+                            all: args.all,
+                            query: LogQuery {
+                                units: args.units.clone(),
+                                tail: args
+                                    .tail
+                                    .or((bounded && args.head.is_none()).then_some(100)),
+                                head: args.head,
+                                max_bytes: self.budget.or(bounded.then_some(crate::DEFAULT_BUDGET)),
+                                cursor: args.cursor.clone(),
+                                since: args.since.clone(),
+                                grep: args.grep.clone(),
+                                level: args.level.clone(),
+                                around: args.around.clone(),
+                                context_lines: args
+                                    .context_lines
+                                    .unwrap_or(if args.around.is_some() { 3 } else { 0 }),
+                                follow: args.follow,
+                                mine: args.mine,
+                                // Colors come along only where they are shown.
+                                styled: runtime.color,
+                            },
+                        })?,
+                    )
+                }
             }
             Some(Command::Wait { target }) => (
                 Method::Wait,
@@ -2275,6 +2305,32 @@ pub fn about(path: &[&str]) -> String {
         .get_about()
         .map(ToString::to_string)
         .unwrap_or_default()
+}
+
+/// The box lane (`project@lane`) and unit name of `logs --box`, from
+/// `project@lane:unit` or from `--lane` and a bare unit. The box knows
+/// nothing of this machine's projects, and reads one exact unit.
+fn box_unit(args: &LogArgs, lane: Option<&str>) -> Result<(String, String), Error> {
+    let usage = |message: &str| Err(Error::Usage(message.into()));
+    let [unit] = args.units.as_slice() else {
+        return usage("--box reads one unit, such as acme@4:web");
+    };
+    if args.follow && args.cursor.is_some() {
+        return usage("--cursor cannot be used with --follow and --box");
+    }
+    let (lane, name) = match unit.rsplit_once(':') {
+        Some((lane, name)) => (Some(lane), name),
+        None => (lane, unit.as_str()),
+    };
+    if name.starts_with('+') || name.contains(['*', '?', '[']) {
+        return usage("--box takes a unit's name, not a glob or +tag");
+    }
+    match lane {
+        Some(lane) if lane.contains('@') && !name.is_empty() => Ok((lane.into(), name.into())),
+        _ => usage(
+            "with --box, name the unit with its box lane as project@lane:unit, such as acme@4:web",
+        ),
+    }
 }
 
 /// Validates assignment names before building an explicit override map.

@@ -80,13 +80,14 @@ impl Call {
 
     /// Whether this is `logs` with a query an agent narrows its reading with
     /// (`--around`, `--grep`, `--cursor`, `--since`, `--head`, `--level`,
-    /// `--follow`), rather than a plain read of the latest lines.
+    /// `--follow`), rather than a plain read of the latest lines. A box's
+    /// unit (`--box`) counts too: the cards read this machine's lanes only.
     pub fn log_query(&self) -> bool {
         matches!(
             &self.cli.command,
             Some(Command::Logs(args)) if args.follow
                 || args.head.is_some()
-                || [&args.around, &args.grep, &args.cursor, &args.since, &args.level]
+                || [&args.around, &args.grep, &args.cursor, &args.since, &args.level, &args.box_name]
                     .iter()
                     .any(|value| value.is_some())
         )

@@ -60,6 +60,7 @@ pub fn command_title(request: &Request) -> Option<CommandTitle> {
         Method::Wait => ("wait", strings("target")),
         Method::Logs if flag("follow") => ("logs -f", strings("units")),
         Method::InfraLogs if flag("follow") => ("infra logs -f", strings("container")),
+        Method::RemoteLogs if flag("follow") => ("logs -f", strings("unit")),
         Method::Attach => ("attach", strings("unit")),
         _ => return None,
     };

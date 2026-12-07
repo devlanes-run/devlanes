@@ -579,7 +579,7 @@ async fn rpc_start(
     });
     let open_ended = matches!(
         method,
-        Method::Logs | Method::InfraLogs | Method::Subscribe | Method::Status
+        Method::Logs | Method::RemoteLogs | Method::InfraLogs | Method::Subscribe | Method::Status
     );
     // The tab's progress bar while a start is followed; a no-op otherwise.
     let progress = crate::progress::Follower::start(runtime, &request);
@@ -755,7 +755,14 @@ async fn rpc_start(
                                 data["log_tail"] = json!(stream.hidden_tail());
                             }
                             let mut report = Report::new(method, &data).with_streamed(streamed);
-                            if let Some(more) = more_hint(method, &request) {
+                            let cursor = data.get("next_cursor").and_then(Value::as_str);
+                            let more = match cursor {
+                                Some(cursor) if method == Method::RemoteLogs => {
+                                    Some(box_logs(&request, Some(cursor)))
+                                }
+                                _ => more_hint(method, &request),
+                            };
+                            if let Some(more) = more {
                                 report = report.with_more(more);
                             }
                             // A plain `lane new` ends here, with its lane not started.
@@ -1152,6 +1159,9 @@ fn streamed_output(request: &Request) -> Option<Option<Hint>> {
         Method::Logs if params.get("follow").and_then(Value::as_bool) == Some(true) => {
             Some(more_hint(Method::Logs, request))
         }
+        Method::RemoteLogs if params.get("follow").and_then(Value::as_bool) == Some(true) => {
+            Some(more_hint(Method::RemoteLogs, request))
+        }
         Method::InfraLogs if params.get("follow").and_then(Value::as_bool) == Some(true) => {
             Some(None)
         }
@@ -1194,6 +1204,36 @@ fn scoped(request: &Request, args: &[&str]) -> Hint {
     Hint::command(all)
 }
 
+/// `devlanes logs --box BOX LANE:UNIT` for the box unit of `request`
+/// (`remote.logs`): from `cursor` with the same filters, else the last 1000 lines.
+fn box_logs(request: &Request, cursor: Option<&str>) -> Hint {
+    let field = |key: &str| {
+        request
+            .params
+            .get(key)
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+    };
+    let unit = format!("{}:{}", field("lane"), field("unit"));
+    let mut args = vec!["logs", "--box", field("host"), unit.as_str()];
+    match cursor {
+        Some(cursor) => {
+            args.extend(["--cursor", cursor]);
+            for (flag, key) in [
+                ("--since", "since"),
+                ("--grep", "grep"),
+                ("--level", "level"),
+            ] {
+                if !field(key).is_empty() {
+                    args.extend([flag, field(key)]);
+                }
+            }
+        }
+        None => args.extend(["--tail", "1000"]),
+    }
+    Hint::command(args)
+}
+
 /// Truncated logs say how to get the rest.
 fn more_hint(method: Method, request: &Request) -> Option<Hint> {
     match method {
@@ -1205,6 +1245,8 @@ fn more_hint(method: Method, request: &Request) -> Option<Hint> {
                 .unwrap_or("");
             Some(scoped_logs(request, &[unit, "--tail", "500"]))
         }
+        // The most lines a box sends at once.
+        Method::RemoteLogs => Some(box_logs(request, None)),
         Method::InfraLogs => {
             let container = request
                 .params
@@ -1758,6 +1800,28 @@ mod tests {
             2,
         );
         assert!(hint_for(&named, &request).is_none());
+    }
+
+    /// A box's truncated log continues on the same box unit: from the page's
+    /// cursor with its filters, or further back while following.
+    #[test]
+    fn box_log_hints_stay_on_the_box() {
+        let request = Request {
+            id: 0,
+            method: Method::RemoteLogs,
+            params: json!({"host": "hetzner", "lane": "acme@4", "unit": "web", "grep": "boom"}),
+            context: devlanes_proto::Context::default(),
+        };
+        assert_eq!(
+            box_logs(&request, Some("before:web#120")).0,
+            "devlanes logs --box hetzner acme@4:web --cursor 'before:web#120' --grep boom"
+        );
+        assert_eq!(
+            more_hint(Method::RemoteLogs, &request)
+                .map(|hint| hint.0)
+                .as_deref(),
+            Some("devlanes logs --box hetzner acme@4:web --tail 1000")
+        );
     }
 
     /// Hints keep the lane and project the user chose.

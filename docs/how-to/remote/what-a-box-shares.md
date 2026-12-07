@@ -4,7 +4,7 @@ description: Keep a service or container on the box, and make a server devlanes 
 kind: how-to
 ---
 
-A connected machine mirrors each service and container that the box's lanes run, and you can keep some of them on the box or add a server you run there yourself. Environments, secrets and logs stay on the box either way, as [Remote mirroring](../../concepts/remote-mirroring.md) explains.
+A connected machine mirrors each service and container that the box's lanes run, and you can keep some of them on the box or add a server you run there yourself. Environments and secrets stay on the box either way. Connected machines can read the logs of the services and tasks they see, as [Remote mirroring](../../concepts/remote-mirroring.md) explains.
 
 ::example{slug="remote-docker-box"}
 
@@ -12,7 +12,7 @@ Put these lines in the project file on the box, or in the local file next to it 
 
 ## Keep a service on the box
 
-Mark the service as hidden with [`services.<name>.hidden`](/docs/reference/config/project/services/#services-name-hidden). Machines that connect never see it, and it runs on the box as before.
+Mark the service as hidden with [`services.<name>.hidden`](/docs/reference/config/project/services/#services-name-hidden). Machines that connect never see it or its logs, and it runs on the box as before.
 
 ```yaml devlanes
 # devlanes.local.yaml on the box

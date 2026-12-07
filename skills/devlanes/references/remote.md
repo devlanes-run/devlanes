@@ -9,7 +9,7 @@ The box and the user's machine must run matching releases. Releases on another p
 | You run on | You can | You cannot |
 |---|---|---|
 | The box | Everything in [SKILL.md](../SKILL.md) for the box's lanes: start, stop, logs, tests. `devlanes daemon pair`, `devlanes daemon clients`, `devlanes daemon revoke CLIENT`. | Open anything on the user's machine. |
-| The user's machine | `devlanes remote ls`, `devlanes url ls`, `devlanes remote sync`; `devlanes remote connect`, `remote disconnect` and `remote use` when the user asks. | Start, stop or restart a box unit, read its logs or run a command on the box through devlanes. The connection carries traffic, the list of lanes, ports and hostnames, and synced folders, nothing that runs a command. |
+| The user's machine | `devlanes remote ls`, `devlanes url ls`, `devlanes remote sync`; `devlanes logs --box my-vps myapp@1:api` for a box service or task (one exact unit as `project@lane:unit`, `-f` with `--timeout`, `--tail`, `--grep`, `--level`, `--since`, `--cursor`); `devlanes remote connect`, `remote disconnect` and `remote use` when the user asks. | Start, stop or restart a box unit, read a box container's or hidden service's logs, or run a command on the box through devlanes. The connection carries traffic, the list of lanes, ports and hostnames, synced folders and unit logs, nothing that runs a command. |
 
 To act on a box lane from the user's machine, run devlanes on the box over SSH when the user has SSH access set up, as in `ssh my-vps 'cd ~/dev/myapp && ~/.devlanes/bin/devlanes status'`, or ask the user. A box installed with `--dir ~/.devlanes/bin` may not have devlanes on the `PATH` of a non-interactive SSH command; call it by that path. A daemon started by such a command keeps that command's short `PATH`, which can lack Docker or a version manager; `devlanes daemon restart` from an interactive shell on the box fixes it, and asks first when processes run.
 
@@ -146,6 +146,8 @@ A machine that waits in `needs_pairing` (SSH or a command) needs a new short pai
 | `failed` with `"revoked": true` (`revoked` in `remote ls`), `box my-vps no longer accepts this machine` | The box revoked this machine | A new pairing code from `devlanes daemon pair` on the box, then `devlanes remote connect <pairing-code>`. |
 | `failed`, `box my-vps has not been reachable for 24 hours` | The box stayed offline; devlanes stopped trying | `devlanes remote connect my-vps` once the box is back. |
 | A warning that the releases differ, or a protocol error | The machines run different releases | Install the same release on both, then `devlanes daemon restart` on the box. |
+| `my-vps runs devlanes X, which cannot send logs here` | The box's release predates box logs | Install the same release on the box as here. |
+| `box my-vps has no service or task NAME in lane LANE` | A typo, a container, or a hidden service | `devlanes remote ls my-vps` shows its units; read the others on the box. |
 | `the box stops your processes at logout` | Linger is off on the Linux box | `sudo loginctl enable-linger "$USER"` on the box. |
 | `port PORT is not mirrored because ...` | The port is taken on the user's machine | Free it there, or split `ports.range` as above. |
 | `this machine does not accept connections because remote.allow_connections is false` | The box turns clients away | Only the box's user changes `remote.allow_connections`. |

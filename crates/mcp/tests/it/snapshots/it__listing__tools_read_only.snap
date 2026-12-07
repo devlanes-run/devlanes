@@ -92,6 +92,10 @@ expression: tools(&harness).await
           "type": "boolean",
           "description": "Only units this agent session started"
         },
+        "box": {
+          "type": "string",
+          "description": "Read a service or task of this connected box, named as project@lane:unit, such as acme@4:web"
+        },
         "lane": {
           "type": "string",
           "description": "Use this lane ([project@]lane, such as 2, feat/checkout or acme@2) instead of the current worktree's"

@@ -153,7 +153,7 @@ mod tests {
         assert_eq!(select("stop", 0, &Value::Null), None);
     }
 
-    /// Logs an agent reads with a query get no card.
+    /// Logs an agent reads with a query, or of a box, get no card.
     #[test]
     fn log_queries_get_no_card() {
         for line in [
@@ -165,6 +165,8 @@ mod tests {
             "logs api --level warn",
             "logs api --follow --timeout 5s",
             "logs api -f --timeout 5s",
+            // The cards' log viewer reads this machine's lanes only.
+            "logs --box hetzner acme@4:web",
         ] {
             assert_eq!(select(&call(line), 0, &Value::Null), None, "{line}");
         }

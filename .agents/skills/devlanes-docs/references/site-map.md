@@ -178,6 +178,7 @@ Read in order. One project, myapp, from one service to lanes on a box.
 | Pairing: the steps | `how-to/remote/connect.md` (peer to peer), `how-to/remote/connect-over-ssh.md` (over SSH, with a short pairing code) | `learn/remote.md` shows it once; the skill's `references/remote.md` |
 | Pairing: what it protects | `concepts/security.md` | Nowhere else |
 | The relays devlanes runs and where | `concepts/remote-mirroring.md` | Linked from `troubleshooting.md` |
+| What crosses to a connected machine: traffic, synced folders, service and task logs | `concepts/remote-mirroring.md` | One sentence each in `how-to/remote/what-a-box-shares.md` and `concepts/security.md`; `--box` unit names in `reference/lane-and-unit-references.md` |
 | What a pairing code, the relay and n0's DNS reveal | `concepts/security.md` | Nowhere else |
 | What a lane page can do with the browser extension's saved logins | `concepts/security.md` | Linked from `how-to/fill-test-logins.md` |
 | Installing devlanes on a box | `how-to/remote/prepare-a-box.md` | Linked from the other remote guides |
