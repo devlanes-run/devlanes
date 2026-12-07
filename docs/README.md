@@ -11,11 +11,7 @@ devlanes runs your dev stack once per Git worktree, so two branches of the same 
 Your coding agent can set it up for you.
 
 ```prompt
-Install the devlanes skill:
-npx skills add devlanes-run/devlanes --skill devlanes
-
-Then install devlanes on this machine, set up everything it needs,
-and help me port this project to devlanes from whatever runs it today.
+Use https://devlanes.run/SKILL.md to install devlanes and run this repo with it.
 ```
 
 To do it by hand, start with [Install devlanes](install.md).

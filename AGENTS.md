@@ -56,7 +56,7 @@ The daemon owns managed resources and SQLite. Clients own rendering and actor de
 
 ## Skills
 
-`skills/` holds the skills users install with `npx skills add devlanes-run/devlanes`. `.agents/skills/` holds the skills for people and agents working on this repository.
+`skills/` holds the skills users install. Each release, the website publishes `skills/devlanes/` from the release tag, like the docs: `SKILL.md` at `https://devlanes.run/SKILL.md` with its `references/` beside it, and the whole skill for `npx skills add https://devlanes.run`. So a change to the skill reaches users with the next release, and `npx skills add devlanes-run/devlanes` still installs it from `main`. `.agents/skills/` holds the skills for people and agents working on this repository.
 
 - Every skill under `.agents/skills/` has `metadata.internal: true` in its frontmatter. Without it, `npx skills add` offers the skill to users next to the public one.
 - No skill under `skills/` has it.

@@ -51,15 +51,11 @@ $ devlanes daemon pair
 
 ````markdown
 ```prompt
-Install the devlanes skill:
-npx skills add devlanes-run/devlanes --skill devlanes
-
-Then install devlanes on this machine, set up everything it needs,
-and help me port this project to devlanes from whatever runs it today.
+Use https://devlanes.run/SKILL.md to install devlanes and run this repo with it.
 ```
 ````
 
-Text for the reader to paste into a coding agent. Break its lines by hand at about 70 characters, with the skill's install command on a line of its own, so the block needs no sideways scrolling on the website or on GitHub. The docs use this one prompt wherever a page hands the work to an agent; only `how-to/agents/set-up.md` has its own. It asks for the install outright, because the skill installs devlanes only when asked. It renders as a card with a copy button. Write it as one instruction a person would give, in plain sentences. Use it on the overview and the install page, and on a how-to guide when the guide, or its first step, is something an agent does.
+Text for the reader to paste into a coding agent. Keep it to one line of about 80 characters, so the block needs no sideways scrolling on the website or on GitHub. The docs use this one prompt wherever a page hands the setup to an agent, and the README and the website's install control use it too; only `how-to/agents/set-up.md` and `how-to/projects/migrate.md` have their own. It points the agent at the skill the website publishes from the latest release, so the agent needs no skill installer. It asks for the install outright, because the skill installs devlanes only when asked. It renders as a card with a copy button. Write it as one instruction a person would give, in plain sentences. Use it on the overview and the install page, and on a how-to guide when the guide, or its first step, is something an agent does.
 
 ## Config blocks
 

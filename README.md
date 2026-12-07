@@ -10,7 +10,7 @@
 
 <p align="center" title="devlanes">
   <a href="https://devlanes.run" target="_blank" rel="noopener noreferrer">
-    <img src="https://devlanes.run/assets/banner.png" alt="devlanes: Sandboxes for your agents. localhost for you." />
+    <img src="https://devlanes.run/assets/banner.png" alt="devlanes: Run your stack anywhere. Open it on localhost." />
   </a>
 </p>
 
@@ -33,7 +33,7 @@
 
 <br />
 
-devlanes runs your dev stack once per Git worktree, so you and your coding agents can work on different branches at the same time. Each worktree gets a lane with its own ports, HTTPS hostnames and data. Lanes run on your machine or on a remote one, and open in your browser either way.
+[devlanes](https://devlanes.run/) runs your dev stack once per Git worktree, so you and your coding agents can work on different branches at the same time. Each worktree gets a lane with its own ports, HTTPS hostnames and data. Lanes run on your machine or on a remote one, and open in your browser either way.
 
 It runs on macOS, Linux and Windows 11, and it is in beta.
 
@@ -58,11 +58,7 @@ It runs on macOS, Linux and Windows 11, and it is in beta.
 Paste this into your coding agent:
 
 ```text
-Install the devlanes skill:
-npx skills add devlanes-run/devlanes --skill devlanes
-
-Then install devlanes on this machine, set up everything it needs,
-and help me port this project to devlanes from whatever runs it today.
+Use https://devlanes.run/SKILL.md to install devlanes and run this repo with it.
 ```
 
 Or install it yourself, with the package manager you already use:

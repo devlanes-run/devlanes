@@ -8,7 +8,7 @@ Set this up when a coding agent works in a repository that runs on devlanes. You
 
 ```prompt
 Install the devlanes skill:
-npx skills add devlanes-run/devlanes --skill devlanes
+npx skills add https://devlanes.run
 
 Then check that your shell can run devlanes in this repository.
 If it cannot, register the devlanes MCP server with this agent.
@@ -20,7 +20,7 @@ Tell me which steps I have to do myself, such as restarting you.
 The skill teaches the agent to run dev servers and watchers through the daemon, so they outlive its shell commands, and to test and stop what it started.
 
 ```console
-$ npx skills add devlanes-run/devlanes --skill devlanes
+$ npx skills add https://devlanes.run
 ```
 
 ## Register the MCP server
