@@ -59,9 +59,57 @@ pub fn needed<'a, S: AsRef<str>>(
     (steps, first)
 }
 
+/// What the client finds about setup on its own side, by the names
+/// `daemon.status` uses in `setup.missing`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LocalSetup {
+    /// Steps only the client can check that are missing (`ca`).
+    pub missing: Vec<String>,
+    /// Steps setup cannot run on this machine, such as `hosts` without sudo,
+    /// so a daemon reporting them missing is not a reason to offer setup.
+    pub cannot_run: Vec<String>,
+}
+
+impl From<Vec<String>> for LocalSetup {
+    /// `missing` steps, and every step can run.
+    fn from(missing: Vec<String>) -> Self {
+        Self {
+            missing,
+            cannot_run: Vec::new(),
+        }
+    }
+}
+
+impl LocalSetup {
+    /// [`Self::missing`] followed by the daemon's `daemon_missing`, without
+    /// the steps in [`Self::cannot_run`].
+    pub fn with_daemon<'a>(
+        &self,
+        daemon_missing: impl IntoIterator<Item = &'a str>,
+    ) -> Vec<String> {
+        self.missing
+            .iter()
+            .cloned()
+            .chain(daemon_missing.into_iter().map(str::to_owned))
+            .filter(|step| !self.cannot_run.contains(step))
+            .collect()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A step setup cannot run here is dropped from the daemon's report too.
+    #[test]
+    fn steps_that_cannot_run_are_not_offered() {
+        let local = LocalSetup {
+            missing: vec!["ca".into()],
+            cannot_run: vec!["hosts".into()],
+        };
+        assert_eq!(local.with_daemon(["hosts", "resolver"]), ["ca", "resolver"]);
+        assert_eq!(LocalSetup::default().with_daemon(["hosts"]), ["hosts"]);
+    }
 
     #[test]
     fn hosts_drop_ports_user_info_and_brackets() {

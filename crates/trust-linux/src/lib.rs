@@ -42,7 +42,7 @@ pub const CERTUTIL_HINT: &str = "install NSS tools: `sudo apt install libnss3-to
 const CA_TOOLS_HINT: &str = "install the `ca-certificates` package";
 
 /// Shown when sudo is missing.
-const SUDO_HINT: &str = "run `devlanes setup` as root or install sudo";
+const SUDO_HINT: &str = "install sudo, or run the commands devlanes setup prints as root";
 
 /// Shown if `install` or `rm` is missing from the system directories.
 const COREUTILS_HINT: &str = "install coreutils";
@@ -287,7 +287,7 @@ impl SystemStore {
                     .map(|layout| self.sysroot.join(layout.anchor_dir()).display().to_string())
                     .collect::<Vec<_>>()
                     .join(", ");
-                TrustError::UnsupportedSystem(format!("none of {searched} exist"))
+                TrustError::UnsupportedSystem(format!("none of {searched} exist; {CA_TOOLS_HINT}"))
             })
     }
 
@@ -297,6 +297,36 @@ impl SystemStore {
             "{}.{}",
             ca.file_stem(),
             layout.extension()
+        ))
+    }
+
+    /// The shell line that trusts `ca`, read from `pem`, when run as root:
+    /// `install -m 0644 <pem> <anchor> && <refresh>`. For people who cannot
+    /// use sudo and must run it from a root shell themselves.
+    pub async fn root_commands(
+        &self,
+        ca: &CaCertificate,
+        pem: &Path,
+    ) -> Result<String, TrustError> {
+        let layout = self.layout().await?;
+        let anchor = self.anchor_path(layout, ca);
+        Ok(format!(
+            "install -m 0644 {} {} && {}",
+            shell_word(&path_arg(pem)?),
+            shell_word(&path_arg(&anchor)?),
+            refresh_line(layout)
+        ))
+    }
+
+    /// The shell line that removes `ca`'s anchor when run as root:
+    /// `rm -f <anchor> && <refresh>`, the counterpart of [`Self::root_commands`].
+    pub async fn root_uninstall_commands(&self, ca: &CaCertificate) -> Result<String, TrustError> {
+        let layout = self.layout().await?;
+        let anchor = self.anchor_path(layout, ca);
+        Ok(format!(
+            "rm -f {} && {}",
+            shell_word(&path_arg(&anchor)?),
+            refresh_line(layout)
         ))
     }
 
@@ -457,6 +487,26 @@ impl TrustStore for SystemStore {
                 reason: error.to_string(),
             },
         })
+    }
+}
+
+/// `layout`'s refresh command as typed in a shell, without a path.
+fn refresh_line(layout: CaStoreLayout) -> String {
+    let (refresh, args) = layout.refresh();
+    std::iter::once(refresh)
+        .chain(args.iter().copied())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// `word` as one POSIX shell word: unchanged when it has only safe characters,
+/// else in single quotes.
+fn shell_word(word: &str) -> String {
+    let safe = |c: char| c.is_ascii_alphanumeric() || "/._-+:@=,".contains(c);
+    if !word.is_empty() && word.chars().all(safe) {
+        word.to_owned()
+    } else {
+        format!("'{}'", word.replace('\'', r"'\''"))
     }
 }
 

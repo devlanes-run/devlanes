@@ -964,6 +964,24 @@ fn doctor_without_a_daemon() {
         text.contains("fail tls: CA not trusted by system"),
         "{text}"
     );
+    // Without sudo, setup cannot change the system store: doctor skips it
+    // and names the commands to run as root.
+    data["ca"]["trust"] = json!([{
+        "store": "system", "state": "untrusted",
+        "reason": "sudo is not installed, so run this as root",
+        "fix": "install -m 0644 /home/u/.devlanes/ca/ca.pem /usr/local/share/ca-certificates/devlanes.crt && update-ca-certificates",
+    }]);
+    let text = render_text(Method::Doctor, &data);
+    assert!(text.contains("--- plain (exit 0)"), "{text}");
+    assert!(
+        text.contains("CA not trusted by system: sudo is not installed, so run this as root"),
+        "{text}"
+    );
+    assert!(
+        text.contains("install -m 0644 /home/u/.devlanes/ca/ca.pem /usr/local/share/ca-certificates/devlanes.crt && update-ca-certificates"),
+        "{text}"
+    );
+    assert!(!text.contains("fail tls"), "{text}");
 }
 
 /// Windows facts: an elevated daemon or terminal and a terminal job that kills
@@ -4443,6 +4461,12 @@ fn remote_connect_ends_with_the_box_in_one_line() {
         (
             "the box revoked this machine's pairing and needs a new short code from `devlanes daemon pair --short` on the box",
             "vps revoked this machine. The box revoked this machine's pairing and needs a new short code from devlanes daemon pair --short on the box. Then run devlanes remote connect vps --code <code>.\n",
+        ),
+        // A wrong code after the revoke keeps the box revoked, with the box's
+        // refusal as the error.
+        (
+            "the short pairing code is wrong, expired or already used. Get a new one with `devlanes daemon pair --short` on the box",
+            "vps revoked this machine. The short pairing code is wrong, expired or already used. Get a new one with devlanes daemon pair --short on the box. Then run devlanes remote connect vps --code <code>.\n",
         ),
     ] {
         assert_eq!(

@@ -216,9 +216,9 @@ impl DaemonApi for FakeApi {
         Ok(status)
     }
 
-    async fn setup_missing(&self) -> Vec<String> {
+    async fn setup_missing(&self) -> devlanes_client::setup::LocalSetup {
         self.record("setup.missing".into());
-        self.setup.clone()
+        self.setup.clone().into()
     }
 
     async fn update_check(&self, force: bool) -> Result<Value, ApiError> {

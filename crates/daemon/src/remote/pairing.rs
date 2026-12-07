@@ -643,9 +643,10 @@ impl Inner {
     /// `remote.pairing.verify`: whether a client's token is one of its
     /// pairings'; an accepted one updates that pairing's name and last seen
     /// time. A refused token is logged with the client's id and address, and
-    /// answered `revoked` when the client has no pairing left.
-    /// Every pairing's hash is compared in constant time, and a placeholder
-    /// when the client has none, so the time tells nothing either way.
+    /// answered `revoked` when the client has no pairing left, so the answer
+    /// says whether the client id has any pairing. Only something that can
+    /// run the tunnel on this box can ask. Every pairing's hash is compared
+    /// in constant time, and a placeholder when the client has none.
     pub(crate) async fn verify_pairing(&self, value: Value) -> Result<Value, RpcError> {
         let args: VerifyParams = required(value)?;
         let Some(token) = args.token else {
@@ -702,7 +703,7 @@ impl Inner {
         // A pairing code given as `--code` is a mix-up, not a guess, so it
         // does not count towards the pause.
         if devlanes_proto::remote::holds_p2p_code(&args.code) {
-            tracing::info!(client_id = %id, %name, "refused a pairing code given as a short code");
+            tracing::info!(client_id = %id, %name, "refused a pairing code given as a short pairing code");
             return Err(RpcError::new(
                 "pairing_refused",
                 json!({
@@ -719,7 +720,7 @@ impl Inner {
             match refusal {
                 Refusal::Wrong => tracing::warn!(
                     client_id = %id, %name, address = ?address,
-                    "refused a short pairing code; every outstanding short code is void now"
+                    "refused a short pairing code; every outstanding short pairing code is void now"
                 ),
                 Refusal::Locked { retry_after } => tracing::warn!(
                     client_id = %id, %name, address = ?address,

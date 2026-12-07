@@ -1651,7 +1651,7 @@ fn scenes() -> Vec<Scene> {
                     method: InstallMethod::Homebrew,
                     dismissed: vec![devlanes_tui::welcome::KEY.into()],
                 });
-                f.send(Msg::SetupMissing(vec!["ca".into()]));
+                f.send(Msg::SetupMissing(vec!["ca".to_owned()].into()));
             },
         },
         Scene {

@@ -11,6 +11,7 @@ use std::{net::Ipv6Addr, path::Path, sync::Arc};
 use bytes::Bytes;
 use devlanes_daemon::{Handler, Session};
 use devlanes_ipc::Frame;
+use devlanes_pki::CertificateAuthority;
 use devlanes_proto::{
     Context, Control, Method, Request, RpcError,
     remote::{CLIENTS_EVENT, PAIRING_CODE_TTL_MS, PROMPT_EVENT, TOKEN_PREFIX, is_random_id},
@@ -32,8 +33,8 @@ use super::{BOX, BoxSide, ClientSide, SOON, box_port, echo, http_get, ipv6_loopb
 use crate::{LIMIT, cx, eventually, repo, temp};
 
 // Port ranges: 15400-15799 and 16000-16999, between the DNS server's 15353
-// and `remote_sync.rs`'s 17000, and 11300-11699, which no other test in this
-// binary uses. Each test has its own slice, given where it starts its box.
+// and `remote_sync.rs`'s 17000, and 11300-11699 and 17200-17449, which no
+// other test in this binary uses. Each test has its own slice, given where it starts its box.
 
 /// The `fix` of a client waiting for pairing with box `host`.
 fn pair_fix(host: &str) -> String {
@@ -227,8 +228,9 @@ async fn a_code_pairs_a_client_whose_token_serves_later_connections() {
 #[tokio::test(flavor = "multi_thread")]
 /// `daemon revoke` deletes the pairing and ends the client's session at once.
 /// The box refuses the client's token as revoked, and the client waits in
-/// `needs_pairing` with `revoked`, its listener and route gone. A new code
-/// pairs it again and mirrors the box again.
+/// `needs_pairing` with `revoked`, its listener, route and the box's HTTPS
+/// port gone. A wrong code then keeps it that way. A new code pairs it
+/// again and mirrors the box again, its HTTPS port included.
 async fn revoking_a_client_ends_its_session_until_it_pairs_again() {
     if !ipv6_loopback().await {
         eprintln!("skipping revoking_a_client_ends_its_session_until_it_pairs_again: no IPv6");
@@ -236,21 +238,43 @@ async fn revoking_a_client_ends_its_session_until_it_pairs_again() {
     }
     tokio::time::timeout(LIMIT * 2, async {
         let tmp = temp();
+        let path = tmp.path.join("ca");
+        let ca = Arc::new(
+            tokio::task::spawn_blocking(move || CertificateAuthority::load_or_create(&path))
+                .await
+                .expect("ca task")
+                .expect("ca"),
+        );
         let main = repo(&tmp.path, "boxrepo", BOX);
-        let side = BoxSide::start(&tmp, "box", "16250-16374").await;
+        // Past the block the box's single lane takes.
+        let side = BoxSide::start_on_https(&tmp, "box", "16250-16374", 16370).await;
         side.h
             .call(Method::Start, json!({"units": ["web", "echo"]}), cx(&main))
             .await
             .expect("box start");
         let echo_port = box_port(&side.h, 0, "echo").await;
-        let client = ClientSide::start(&tmp, "client", "16375-16499", &side).await;
+        // The client's own HTTPS port differs, so it opens the box's.
+        let client = ClientSide::start_with(
+            &tmp,
+            "client",
+            "16375-16499",
+            &[("box", &side)],
+            Some((1, ca)),
+        )
+        .await;
         client.connect("box").await;
+        let box_port_open = || async { client.host().await["proxy"]["open"] == true };
         let served = eventually(SOON, || async {
             let web = http_get(client.proxy_port, "web.boxapp.localhost").await?;
-            (web.contains("hello-from-box") && echo(echo_port).await).then_some(())
+            (web.contains("hello-from-box") && echo(echo_port).await && box_port_open().await)
+                .then_some(())
         })
         .await;
-        assert!(served.is_some(), "the box is mirrored");
+        assert!(
+            served.is_some(),
+            "the box is mirrored: {}",
+            client.host().await
+        );
 
         let id = client_id(&client).await;
         let mut bus = side.h.engine.subscribe();
@@ -293,14 +317,28 @@ async fn revoking_a_client_ends_its_session_until_it_pairs_again() {
                 .await
                 .is_err();
             let unrouted = client.route_state("web.boxapp.localhost").await.is_none();
-            (closed && unrouted).then_some(())
+            (closed && unrouted && !box_port_open().await).then_some(())
         })
         .await;
         assert!(
             dropped.is_some(),
-            "the listener and the route go with the revoke: {}",
+            "the listener, the route and the HTTPS port go with the revoke: {}",
             client.host().await
         );
+
+        // A wrong code is refused for a revoked client: it stays revoked,
+        // and the box's HTTPS port stays closed.
+        let wrong = connect_unattended(
+            &client,
+            json!({"host": "box", "background": true, "code": "0000-0000"}),
+        )
+        .await
+        .expect_err("paired with a wrong code");
+        assert_eq!(wrong.code, "remote_needs_pairing", "{wrong:?}");
+        let host = client.host().await;
+        assert_eq!(host["state"], "needs_pairing", "{host}");
+        assert_eq!(host["revoked"], true, "{host}");
+        assert_eq!(host["proxy"]["open"], false, "{host}");
         let gone = eventually(SOON, || async {
             listed(&side, &id).await.is_none().then_some(())
         })
@@ -319,11 +357,98 @@ async fn revoking_a_client_ends_its_session_until_it_pairs_again() {
 
         // A new code pairs the same link again.
         client.connect("box").await;
-        let back = eventually(SOON, || async { echo(echo_port).await.then_some(()) }).await;
-        assert!(back.is_some(), "the mirrored port works again");
+        let back = eventually(SOON, || async {
+            let routed = client.route_state("web.boxapp.localhost").await.is_some();
+            (echo(echo_port).await && routed && box_port_open().await).then_some(())
+        })
+        .await;
+        assert!(
+            back.is_some(),
+            "the port, the route and the HTTPS port come back: {}",
+            client.host().await
+        );
         let entry = listed(&side, &id).await.expect("paired again");
         assert_eq!(entry["paired"], true, "{entry}");
 
+        client.stop().await;
+        side.stop().await;
+    })
+    .await
+    .expect("timeout");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+/// A client that lost its token, whose session then ends, sends no token
+/// and waits in `needs_pairing` without `revoked`, keeping its listener and
+/// its route, which serves the pairing page.
+async fn a_client_without_its_token_keeps_its_mirror_while_it_waits() {
+    use diesel::{Connection, RunQueryDsl};
+    if !ipv6_loopback().await {
+        eprintln!("skipping a_client_without_its_token_keeps_its_mirror_while_it_waits: no IPv6");
+        return;
+    }
+    // Port ranges: 17200-17449, which no other test in this binary uses.
+    tokio::time::timeout(LIMIT * 2, async {
+        let tmp = temp();
+        let main = repo(&tmp.path, "boxrepo", BOX);
+        let side = BoxSide::start(&tmp, "box", "17200-17324").await;
+        side.h
+            .call(Method::Start, json!({"units": ["web", "echo"]}), cx(&main))
+            .await
+            .expect("box start");
+        let echo_port = box_port(&side.h, 0, "echo").await;
+        let client = ClientSide::start(&tmp, "client", "17325-17449", &side).await;
+        client.connect("box").await;
+        let served = eventually(SOON, || async {
+            let web = http_get(client.proxy_port, "web.boxapp.localhost").await?;
+            (web.contains("hello-from-box") && echo(echo_port).await).then_some(())
+        })
+        .await;
+        assert!(served.is_some(), "the box is mirrored");
+
+        let db = client.h.home.join("state.db");
+        let mut c = diesel::SqliteConnection::establish(db.to_str().expect("path")).expect("db");
+        diesel::sql_query("DELETE FROM remote_tokens")
+            .execute(&mut c)
+            .expect("forget the token");
+        drop(c);
+        // Ends the session; the next attempt goes without a token.
+        let id = client_id(&client).await;
+        side.h
+            .call(
+                Method::RemoteRevoke,
+                json!({"client": id}),
+                Context::default(),
+            )
+            .await
+            .expect("revoke");
+
+        let host = eventually(SOON, || async {
+            let host = client.host().await;
+            (host["state"] == "needs_pairing").then_some(host)
+        })
+        .await;
+        let Some(host) = host else {
+            panic!("the client needs pairing: {}", client.host().await);
+        };
+        assert_eq!(host.get("revoked"), None, "{host}");
+        assert_eq!(host["lanes"], 1, "{host}");
+        assert!(
+            TcpStream::connect((Ipv6Addr::LOCALHOST, echo_port))
+                .await
+                .is_ok(),
+            "the listener stays while the box waits for pairing"
+        );
+        let route = eventually(SOON, || async {
+            let state = client.route_state("web.boxapp.localhost").await;
+            (state.as_deref() == Some("pairing_needed")).then_some(())
+        })
+        .await;
+        assert!(route.is_some(), "the route waits for pairing");
+        let page = http_get(client.proxy_port, "web.boxapp.localhost")
+            .await
+            .unwrap_or_default();
+        assert!(page.contains("box-pairing-needed"), "{page}");
         client.stop().await;
         side.stop().await;
     })
@@ -645,7 +770,8 @@ async fn a_state_reset_on_the_box_ends_every_pairing() {
 #[tokio::test(flavor = "multi_thread")]
 /// A machine that reaches one box under two names pairs once per name, and
 /// the second pairing leaves the first working: the box lists one client
-/// with two pairings, and a restarted client connects under both names with
+/// with two pairings, refuses a token it does not know without calling the
+/// client revoked, and a restarted client connects under both names with
 /// their tokens.
 async fn two_names_for_one_box_keep_both_pairings() {
     tokio::time::timeout(LIMIT, async {
@@ -662,6 +788,22 @@ async fn two_names_for_one_box_keep_both_pairings() {
             stored_token(&client.h.home, "box").await,
             stored_token(&client.h.home, "alias").await,
             "one token per name"
+        );
+        // A token the box does not know, from a client that still has its
+        // pairings, is refused without calling the client revoked.
+        let verdict = side
+            .h
+            .call(
+                Method::RemotePairingVerify,
+                json!({"id": id, "name": "client", "token": format!("{TOKEN_PREFIX}{}", "0".repeat(64))}),
+                Context::default(),
+            )
+            .await
+            .expect("verify");
+        assert_eq!(
+            (&verdict["paired"], &verdict["reason"], &verdict["revoked"]),
+            (&json!(false), &json!("invalid"), &json!(false)),
+            "{verdict}"
         );
         client.stop().await;
 

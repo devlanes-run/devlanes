@@ -2058,10 +2058,23 @@ fn tls_and_hosts_checks(data: &Value, running: bool) -> Vec<Check> {
             let store = text(entry, "store");
             checks.push(match text(entry, "state").as_str() {
                 "trusted" => Check::new("tls", Outcome::Ok, format!("CA trusted by {store}")),
-                "untrusted" => {
-                    Check::new("tls", Outcome::Fail, format!("CA not trusted by {store}"))
-                        .fix("devlanes setup")
-                }
+                // With a `fix`, setup cannot change this store (Linux without
+                // sudo), so it is not a failure; the fix names what root runs.
+                "untrusted" => match entry.get("fix").and_then(Value::as_str) {
+                    Some(fix) => Check::new(
+                        "tls",
+                        Outcome::Skip,
+                        match entry.get("reason").and_then(Value::as_str) {
+                            Some(reason) => {
+                                format!("CA not trusted by {store}: {}", clean(reason))
+                            }
+                            None => format!("CA not trusted by {store}"),
+                        },
+                    )
+                    .fix(fix),
+                    None => Check::new("tls", Outcome::Fail, format!("CA not trusted by {store}"))
+                        .fix("devlanes setup"),
+                },
                 _ => Check::new(
                     "tls",
                     Outcome::Skip,

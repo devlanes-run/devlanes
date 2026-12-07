@@ -60,12 +60,7 @@ pub(crate) async fn certificate(
     let home = paths.home.clone();
     let pem = tokio::task::spawn_blocking(move || -> Result<Option<String>, String> {
         if mkcert {
-            let output = std::process::Command::new("mkcert")
-                .arg("-CAROOT")
-                .stdin(std::process::Stdio::null())
-                .output()
-                .map_err(|error| format!("mkcert: {error}"))?;
-            let root = mkcert_caroot(&output)?;
+            let root = mkcert_root()?;
             let ca = devlanes_pki::CertificateAuthority::from_mkcert(&root)
                 .map_err(|error| error.to_string())?;
             return Ok(Some(ca.certificate_pem().to_owned()));
@@ -93,6 +88,16 @@ pub(crate) async fn certificate(
             .map_err(|error| RpcError::new("ca_invalid", json!({"message": error.to_string()}), 1))
     })
     .transpose()
+}
+
+/// mkcert's CAROOT, from `mkcert -CAROOT`. Blocking.
+fn mkcert_root() -> Result<PathBuf, String> {
+    let output = std::process::Command::new("mkcert")
+        .arg("-CAROOT")
+        .stdin(std::process::Stdio::null())
+        .output()
+        .map_err(|error| format!("mkcert: {error}"))?;
+    mkcert_caroot(&output)
 }
 
 /// The TLD a new devlanes CA should also permit: `hostnames.tld` when it passes the
@@ -168,6 +173,95 @@ fn targets(config: &UserConfig) -> Vec<TrustTarget> {
 /// user, and macOS and Windows confirm changes in their own dialogs.
 pub(super) fn needs_root(config: &UserConfig) -> bool {
     cfg!(target_os = "linux") && targets(config).contains(&TrustTarget::System)
+}
+
+/// Why setup leaves the system store alone when it cannot get root.
+pub(super) const NO_SUDO: &str = "needs root and sudo is not installed";
+
+/// Why doctor skips an untrusted system store that setup cannot change.
+const NO_SUDO_DOCTOR: &str = "sudo is not installed, so run this as root";
+
+/// Whether the configured stores need root (Linux's system store) and this
+/// user is not root and has no sudo, so setup cannot change them.
+pub(super) fn root_unavailable(config: &UserConfig) -> bool {
+    needs_root(config) && super::root_access() == super::RootAccess::Unavailable
+}
+
+/// The shell line that trusts `certificate` in Linux's system store when
+/// run as root (or untrusts it, without `install`), and the PEM file it
+/// copies; `None` on other OSes or when it cannot be worked out.
+async fn root_commands(
+    paths: &Paths,
+    config: &UserConfig,
+    certificate: &CaCertificate,
+    install: bool,
+) -> Option<(String, PathBuf)> {
+    #[cfg(target_os = "linux")]
+    {
+        let pem = if mkcert_selected(config) {
+            tokio::task::spawn_blocking(mkcert_root)
+                .await
+                .ok()?
+                .ok()?
+                .join("rootCA.pem")
+        } else {
+            paths.home.join("ca").join("ca.pem")
+        };
+        let store = devlanes_trust_linux::SystemStore::new(
+            Arc::new(devlanes_trust::SystemExecutor),
+            "/",
+            devlanes_trust_linux::Privilege::Root,
+        );
+        let commands = if install {
+            store.root_commands(certificate, &pem).await
+        } else {
+            store.root_uninstall_commands(certificate).await
+        };
+        Some((commands.ok()?, pem))
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (paths, config, certificate, install);
+        None
+    }
+}
+
+/// `AB:CD:...`, the SHA-256 fingerprint as `openssl x509 -fingerprint
+/// -sha256` prints it.
+fn fingerprint(certificate: &CaCertificate) -> String {
+    let hex = certificate.sha256_hex();
+    hex.as_bytes()
+        .chunks(2)
+        .map(|pair| String::from_utf8_lossy(pair).into_owned())
+        .collect::<Vec<_>>()
+        .join(":")
+}
+
+/// The note with the commands root runs to trust the CA system-wide, when
+/// setup cannot change the system store and it does not trust the CA yet.
+/// The command copies a file this user can write, so the note gives the
+/// fingerprint to compare before running it.
+pub(super) async fn root_note(paths: &Paths, config: &UserConfig) -> Option<String> {
+    if !root_unavailable(config) {
+        return None;
+    }
+    let certificate = certificate(paths, config, false).await.ok()??;
+    let system = store(TrustTarget::System, !mkcert_selected(config), false).ok()?;
+    if system.status(&certificate).await.ok()? == TrustStatus::Installed {
+        return None;
+    }
+    let (commands, pem) = root_commands(paths, config, &certificate, true).await?;
+    Some(install_note(&commands, &pem, &fingerprint(&certificate)))
+}
+
+/// [`root_note`]'s text for `commands` that copy `pem`, whose SHA-256
+/// fingerprint is `fingerprint`.
+fn install_note(commands: &str, pem: &Path, fingerprint: &str) -> String {
+    format!(
+        "note: to trust the CA system-wide, run as root: {commands}\n\
+         note: this trusts this user's CA for every program on the machine; its SHA-256 fingerprint is {fingerprint}, which `openssl x509 -noout -fingerprint -sha256 -in {}` shows\n",
+        pem.display()
+    )
 }
 
 /// What `setup --remove` does to the CA, read-only: `None` when nothing
@@ -247,13 +341,36 @@ fn store(
 /// Read-only and never prompts: a store that would need a password is `unknown`.
 pub(crate) async fn report(paths: &Paths, config: &UserConfig) -> Value {
     match certificate(paths, config, false).await {
-        Ok(Some(certificate)) => store_report(config, &certificate).await,
+        Ok(Some(certificate)) => store_report(paths, config, &certificate).await,
         _ => Value::Null,
     }
 }
 
 /// [`report`] for a loaded `certificate`: one entry per configured store.
-pub(super) async fn store_report(config: &UserConfig, certificate: &CaCertificate) -> Value {
+/// An untrusted system store that setup cannot change (no root, no sudo)
+/// gets a `reason` and, as `fix`, the commands to run as root.
+pub(super) async fn store_report(
+    paths: &Paths,
+    config: &UserConfig,
+    certificate: &CaCertificate,
+) -> Value {
+    let mut report = trust_report(config, certificate).await;
+    if root_unavailable(config)
+        && let Some(entry) = report.as_array_mut().and_then(|entries| {
+            entries.iter_mut().find(|entry| {
+                entry["store"] == TrustTarget::System.as_str() && entry["state"] == "untrusted"
+            })
+        })
+        && let Some((commands, _)) = root_commands(paths, config, certificate, true).await
+    {
+        entry["reason"] = NO_SUDO_DOCTOR.into();
+        entry["fix"] = commands.into();
+    }
+    report
+}
+
+/// One `{store, state, reason?}` entry per configured store.
+async fn trust_report(config: &UserConfig, certificate: &CaCertificate) -> Value {
     let mkcert = mkcert_selected(config);
     let mut done = BTreeSet::new();
     let mut report = Vec::new();
@@ -296,17 +413,29 @@ fn trust_entry(target: TrustTarget, status: &TrustStatus) -> Value {
 }
 
 /// Creates devlanes' CA when there is none yet and trusts it (or mkcert's) in
-/// every configured store; one failure doesn't skip the rest.
+/// every configured store; one failure doesn't skip the rest. With
+/// `skip_system`, why setup cannot get root, the system store is left as it
+/// is, and without sudo the commands for root follow.
 pub(super) async fn install(
     runtime: &Runtime,
     paths: &Paths,
     config: &UserConfig,
+    skip_system: Option<&str>,
 ) -> Result<u8, RpcError> {
     let mkcert = mkcert_selected(config);
     let certificate = certificate(paths, config, true)
         .await?
         .ok_or_else(|| RpcError::new("ca_unavailable", json!({"message": "no CA"}), 1))?;
-    let code = apply(runtime, config, &certificate, true).await;
+    let code = apply(runtime, config, &certificate, true, skip_system).await;
+    if skip_system.is_some()
+        && !runtime.quiet
+        && let Some(note) = root_note(paths, config).await
+    {
+        emit(&Rendered {
+            stderr: note,
+            ..Rendered::default()
+        });
+    }
     // mkcert roots are never constrained and not ours to replace.
     if !mkcert && let Some(hint) = unconstrained_ca_hint(&certificate, &paths.home) {
         emit(&Rendered {
@@ -318,11 +447,13 @@ pub(super) async fn install(
 }
 
 /// Removes devlanes' CA from every configured store. mkcert's CA stays trusted:
-/// `mkcert -install` may have added that trust for other tools.
+/// `mkcert -install` may have added that trust for other tools. With
+/// `skip_system`, why setup cannot get root, the system store is left as it is.
 pub(super) async fn remove(
     runtime: &Runtime,
     paths: &Paths,
     config: &UserConfig,
+    skip_system: Option<&str>,
 ) -> Result<u8, RpcError> {
     let say = |text: String| {
         if !runtime.quiet {
@@ -346,23 +477,41 @@ pub(super) async fn remove(
         ));
         return Ok(0);
     };
-    Ok(apply(runtime, config, &certificate, false).await)
+    let code = apply(runtime, config, &certificate, false, skip_system).await;
+    // Shown even with --quiet: it is how to finish what the exit status
+    // reports as undone.
+    if skip_system.is_some()
+        && root_unavailable(config)
+        && let Ok(system) = store(TrustTarget::System, true, false)
+        && system.status(&certificate).await.ok() == Some(TrustStatus::Installed)
+        && let Some((commands, _)) = root_commands(paths, config, &certificate, false).await
+    {
+        emit(&Rendered {
+            stderr: format!("note: to untrust the CA system-wide, run as root: {commands}\n"),
+            ..Rendered::default()
+        });
+    }
+    Ok(code)
 }
 
 /// Installs (or removes) `certificate` in every configured store and prints
-/// each store's state; 1 when a store failed.
+/// each store's state; 1 when a store failed or a removal left the system
+/// store trusting the CA. With `skip_system`, the system store is only read
+/// ([`skipped_system`]).
 async fn apply(
     runtime: &Runtime,
     config: &UserConfig,
     certificate: &CaCertificate,
     install: bool,
+    skip_system: Option<&str>,
 ) -> u8 {
     let own_ca = !mkcert_selected(config);
     let mut done = BTreeSet::new();
     let mut failed = false;
+    let mut undone = false;
     let mut lines = String::new();
     for target in targets(config) {
-        let result = async {
+        let result: Result<Option<String>, devlanes_trust::TrustError> = async {
             target.ensure_supported()?;
             let store: Arc<dyn TrustStore> =
                 Arc::from(store(target, own_ca, runtime.can_prompt())?);
@@ -370,23 +519,27 @@ async fn apply(
             if !done.insert(store.id()) {
                 return Ok(None);
             }
+            if target == TrustTarget::System
+                && let Some(reason) = skip_system
+            {
+                let (line, left) = skipped_system(install, store.status(certificate).await, reason);
+                undone |= left;
+                return Ok(Some(line));
+            }
             if install {
                 store.install(certificate).await?;
             } else {
                 store.uninstall(certificate).await?;
             }
-            store.status(certificate).await.map(Some)
+            let status = store.status(certificate).await?;
+            Ok(Some(format!("{} {target}", status_word(&status))))
         }
         .await;
         match result {
             Ok(None) => {}
-            Ok(Some(status)) => {
-                let word = match status {
-                    TrustStatus::Installed => "trusted",
-                    TrustStatus::Missing => "untrusted",
-                    TrustStatus::Unknown { .. } => "unknown",
-                };
-                lines.push_str(&format!("{word} {target}\n"));
+            Ok(Some(line)) => {
+                lines.push_str(&line);
+                lines.push('\n');
             }
             Err(error) => {
                 failed = true;
@@ -394,25 +547,55 @@ async fn apply(
             }
         }
     }
-    // --quiet keeps only the failures, on stderr, so a command that prints
-    // JSON on stdout (`devlanes uninstall --json`) keeps it parseable.
+    // --quiet keeps only the failures and the system store a removal left
+    // trusted, on stderr, so a command that prints JSON on stdout
+    // (`devlanes uninstall --json`) keeps it parseable.
     if runtime.quiet {
         let failures = lines
             .lines()
-            .filter(|line| line.starts_with("failed "))
+            .filter(|line| line.starts_with("failed ") || (undone && line.starts_with("skipped ")))
             .map(|line| format!("{line}\n"))
             .collect();
         emit(&Rendered {
             stderr: failures,
             ..Rendered::default()
         });
-        return u8::from(failed);
+        return u8::from(failed || undone);
     }
     emit(&Rendered {
         stdout: lines,
         ..Rendered::default()
     });
-    u8::from(failed)
+    u8::from(failed || undone)
+}
+
+/// `trusted`, `untrusted` or `unknown`.
+fn status_word(status: &TrustStatus) -> &'static str {
+    match status {
+        TrustStatus::Installed => "trusted",
+        TrustStatus::Missing => "untrusted",
+        TrustStatus::Unknown { .. } => "unknown",
+    }
+}
+
+/// The line for the system store when setup cannot change it (`reason`),
+/// from its `status`, and whether that leaves `--remove` undone: a removal
+/// that finds the CA still trusted. A skipped install is not a failure; a
+/// store that cannot tell (no CA directory, as in slim images) says why.
+fn skipped_system(
+    install: bool,
+    status: Result<TrustStatus, devlanes_trust::TrustError>,
+    reason: &str,
+) -> (String, bool) {
+    let target = TrustTarget::System;
+    match status {
+        Ok(TrustStatus::Installed) if install => (format!("trusted {target}"), false),
+        Ok(TrustStatus::Missing) if !install => (format!("untrusted {target}"), false),
+        Ok(TrustStatus::Installed) => (format!("skipped {target}: {reason}"), true),
+        Ok(TrustStatus::Missing) => (format!("skipped {target}: {reason}"), false),
+        Ok(TrustStatus::Unknown { reason }) => (format!("skipped {target}: {reason}"), false),
+        Err(error) => (format!("skipped {target}: {error}"), false),
+    }
 }
 
 #[cfg(test)]
@@ -526,6 +709,70 @@ oA==
         assert_eq!(needs_root(&config(Vec::new())), linux);
         assert_eq!(needs_root(&config(vec![System, Firefox])), linux);
         assert!(!needs_root(&config(vec![Firefox, Chrome])));
+    }
+
+    #[test]
+    /// Without root the system store is only read: already as wanted it
+    /// says so, otherwise it is skipped, and only a removal that leaves the
+    /// CA trusted counts as undone. A store that cannot tell says why.
+    fn the_system_store_is_skipped_without_root() {
+        let line = |install, status| skipped_system(install, status, NO_SUDO);
+        let skipped = format!("skipped system: {NO_SUDO}");
+        assert_eq!(
+            line(true, Ok(TrustStatus::Installed)),
+            ("trusted system".into(), false)
+        );
+        assert_eq!(
+            line(true, Ok(TrustStatus::Missing)),
+            (skipped.clone(), false)
+        );
+        assert_eq!(
+            line(false, Ok(TrustStatus::Missing)),
+            ("untrusted system".into(), false)
+        );
+        assert_eq!(line(false, Ok(TrustStatus::Installed)), (skipped, true));
+        let unsupported = devlanes_trust::TrustError::UnsupportedSystem(
+            "none of /etc/pki/ca-trust/source/anchors exist; install the `ca-certificates` package"
+                .into(),
+        );
+        for install in [true, false] {
+            let (text, undone) = line(
+                install,
+                Ok(TrustStatus::Unknown {
+                    reason: unsupported.to_string(),
+                }),
+            );
+            assert!(text.contains("ca-certificates"), "{text}");
+            assert!(!undone);
+        }
+        let (text, undone) = line(true, Err(unsupported));
+        assert!(text.starts_with("skipped system: "), "{text}");
+        assert!(!undone);
+    }
+
+    #[test]
+    /// The note gives the fingerprint as openssl prints it, and how to check it.
+    fn the_root_note_names_the_fingerprint() {
+        let old = CaCertificate::from_pem(UNCONSTRAINED_CA, CA_NAME).expect("parse");
+        let print = fingerprint(&old);
+        assert_eq!(print.len(), 32 * 3 - 1);
+        assert_eq!(print.replace(':', ""), old.sha256_hex());
+        let note = install_note(
+            "install -m 0644 /home/a/.devlanes/ca/ca.pem /x.crt && update-ca-certificates",
+            Path::new("/home/a/.devlanes/ca/ca.pem"),
+            &print,
+        );
+        assert!(
+            note.starts_with("note: to trust the CA system-wide, run as root: install -m 0644"),
+            "{note}"
+        );
+        assert!(note.contains(&print), "{note}");
+        assert!(
+            note.contains(
+                "openssl x509 -noout -fingerprint -sha256 -in /home/a/.devlanes/ca/ca.pem"
+            ),
+            "{note}"
+        );
     }
 
     #[test]

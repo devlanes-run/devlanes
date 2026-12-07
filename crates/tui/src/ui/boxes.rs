@@ -2156,7 +2156,9 @@ fn detail_lines(
         )),
         // A new link would dial a box that stopped listening for this machine.
         "failed" if host.is_p2p() && host.revoked => Some(
-            "n pairs with a new pairing code. The box refuses this machine until then.".to_owned(),
+            "n pairs with a new pairing code; enter cannot connect while the box refuses this \
+             machine"
+                .to_owned(),
         ),
         // Back after an absence: the link's own error says since when.
         "failed" if host.is_p2p() => {

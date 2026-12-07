@@ -689,7 +689,7 @@ async fn p2p_box_names_are_never_resolved_another_way() {
         assert!(
             coded.data["message"]
                 .as_str()
-                .is_some_and(|message| message.contains("takes no short code")),
+                .is_some_and(|message| message.contains("takes no short pairing code")),
             "{coded:?}"
         );
         client.stop().await;

@@ -74,10 +74,14 @@ impl From<devlanes_client::Error> for ApiError {
 
 /// The setup steps this machine misses that only the client can see, by the
 /// names `daemon.status` gives them in `setup.missing` (`ca`): the trust
-/// stores belong to the user, not to the daemon. Read-only and bounded in
-/// time by whoever provides it.
-pub type SetupCheck =
-    Arc<dyn Fn() -> futures_util::future::BoxFuture<'static, Vec<String>> + Send + Sync>;
+/// stores belong to the user, not to the daemon. Also the steps setup cannot
+/// run on this machine, which the prompt leaves out of the daemon's report.
+/// Read-only and bounded in time by whoever provides it.
+pub type SetupCheck = Arc<
+    dyn Fn() -> futures_util::future::BoxFuture<'static, devlanes_client::setup::LocalSetup>
+        + Send
+        + Sync,
+>;
 
 /// What the monitor asks `metrics` for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -720,8 +724,8 @@ pub trait DaemonApi: Send + Sync {
     }
     /// The setup steps missing on this machine that the daemon cannot see
     /// (see [`SetupCheck`]); `daemon.status` reports the others.
-    async fn setup_missing(&self) -> Vec<String> {
-        Vec::new()
+    async fn setup_missing(&self) -> devlanes_client::setup::LocalSetup {
+        devlanes_client::setup::LocalSetup::default()
     }
     /// The daemon's own log file, read directly because the TUI runs on the
     /// same machine. `None` when there is no local file.
@@ -1605,10 +1609,10 @@ impl DaemonApi for ClientApi {
     }
 
     /// Runs the binary's [`SetupCheck`]; nothing without one.
-    async fn setup_missing(&self) -> Vec<String> {
+    async fn setup_missing(&self) -> devlanes_client::setup::LocalSetup {
         match &self.setup_check {
             Some(check) => check().await,
-            None => Vec::new(),
+            None => devlanes_client::setup::LocalSetup::default(),
         }
     }
 

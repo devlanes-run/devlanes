@@ -90,8 +90,8 @@ pub enum LinkState {
     NeedsPairing {
         /// What the box said.
         error: String,
-        /// Why the box asked for pairing; `None` when it refused a code.
-        reason: Option<crate::PairingReason>,
+        /// Why the box asked for pairing, also when it then refused a code.
+        reason: crate::PairingReason,
         /// The box refused a code the attempt sent; false when nobody gave one.
         refused: bool,
         /// When the box takes codes again, after too many wrong ones: a time,
@@ -336,16 +336,18 @@ async fn supervise(
             Err(error) if error.is_needs_auth() || error.is_needs_pairing() => {
                 let waiting = if error.is_needs_pairing() {
                     tracing::debug!("waiting for pairing: {error}");
-                    let retry_after = match &error {
-                        SessionError::PairingRefused { retry_after, .. } => *retry_after,
-                        _ => None,
+                    let (reason, retry_after) = match &error {
+                        SessionError::PairingRefused {
+                            retry_after,
+                            reason,
+                            ..
+                        } => (*reason, *retry_after),
+                        SessionError::NeedsPairing(reason) => (*reason, None),
+                        _ => (crate::PairingReason::Missing, None),
                     };
                     LinkState::NeedsPairing {
                         error: error.to_string(),
-                        reason: match &error {
-                            SessionError::NeedsPairing(reason) => Some(*reason),
-                            _ => None,
-                        },
+                        reason,
                         refused: matches!(error, SessionError::PairingRefused { .. }),
                         retry_at: retry_after
                             .and_then(|wait| std::time::SystemTime::now().checked_add(wait)),
@@ -607,7 +609,7 @@ mod tests {
         let parked = |state: &LinkState| matches!(state, LinkState::NeedsPairing { .. });
         tokio::time::timeout(Duration::from_secs(5), async {
             let (error, parked_for) = match &*state.wait_for(parked).await? {
-                LinkState::NeedsPairing { error, reason, .. } => (error.clone(), *reason),
+                LinkState::NeedsPairing { error, reason, .. } => (error.clone(), Some(*reason)),
                 _ => (String::new(), None),
             };
             assert!(error.contains("devlanes daemon pair"), "{error}");

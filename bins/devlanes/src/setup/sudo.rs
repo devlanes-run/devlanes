@@ -9,6 +9,8 @@ use devlanes_proto::RpcError;
 use devlanes_resolver_hosts::{CommandOutput, CommandSpec, Executor, SystemExecutor};
 use serde_json::json;
 
+use super::RootAccess;
+
 /// The executor for privileged steps. sudo may prompt in an interactive terminal;
 /// agents and CI get `sudo -n` on every step, and only when it already works.
 /// `command` is what the user should run from a terminal instead.
@@ -16,7 +18,8 @@ pub(super) async fn privileged(
     runtime: &Runtime,
     command: &str,
 ) -> Result<Box<dyn Executor>, RpcError> {
-    if runtime.can_prompt() {
+    // Root never gets a password prompt, and may have no sudo to probe.
+    if runtime.can_prompt() || rustix::process::geteuid().is_root() {
         return Ok(Box::new(SystemExecutor));
     }
     let probe = CommandSpec::new("sudo").args(["-n", "true"]);
@@ -37,10 +40,23 @@ pub(super) async fn privileged(
     Ok(Box::new(NonInteractive(SystemExecutor)))
 }
 
+/// How this process can run commands as root. A few `stat` calls.
+pub(super) fn root_access() -> RootAccess {
+    let sudo =
+        devlanes_trust::find_system_program(&devlanes_trust::SystemExecutor, "sudo").is_some();
+    match (rustix::process::geteuid().is_root(), sudo) {
+        (true, true) => RootAccess::Root,
+        (true, false) => RootAccess::RootWithoutSudo,
+        (false, true) => RootAccess::Sudo,
+        (false, false) => RootAccess::Unavailable,
+    }
+}
+
 /// Asks for the password once with `sudo -v`, in this terminal, before the
-/// steps run; root and sessions that cannot prompt skip it.
+/// steps run; root, sessions that cannot prompt and machines without sudo
+/// skip it, and the plan already skips what needs sudo there.
 pub(super) async fn refresh(runtime: &Runtime) -> Result<(), RpcError> {
-    if !runtime.can_prompt() || rustix::process::geteuid().is_root() {
+    if !runtime.can_prompt() || root_access() != RootAccess::Sudo {
         return Ok(());
     }
     let sudo = super::resolver::system_program("sudo")?;
@@ -54,7 +70,7 @@ pub(super) async fn refresh(runtime: &Runtime) -> Result<(), RpcError> {
     }
     Err(RpcError::new(
         "sudo_failed",
-        json!({"message": "sudo -v failed, so nothing was changed"}),
+        json!({"message": "sudo -v failed, so the steps that need root were skipped"}),
         1,
     ))
 }
