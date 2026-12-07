@@ -1,6 +1,6 @@
 # devlanes-platform-node
 
-## 0.8.0 ... 0.10.0 — 2026-11-23
+## 0.8.0 ... 0.11.0 — 2026-12-07
 
 Version bump only, to follow other packages.
 

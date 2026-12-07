@@ -1,5 +1,13 @@
 # devlanes-client
 
+## 0.16.0 — 2026-12-07
+
+### Patch changes
+
+- [3d0df955](https://github.com/devlanes-run/devlanes/commit/3d0df95597bfb8fc4c07640ab3350a24b7aa0325) Fixed `devlanes setup` and the TUI's setup prompt aborting without sudo: steps that need root are skipped with what to run instead.
+  
+  A failed `sudo -v` no longer stops the steps that need no root, the TUI and `devlanes start` stop offering steps setup cannot run, and `devlanes doctor` shows the system store as a warning with the commands to run as root.
+
 ## 0.13.1 ... 0.15.0 — 2026-11-23
 
 Version bump only, to follow other packages.

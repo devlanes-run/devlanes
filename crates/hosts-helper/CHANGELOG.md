@@ -1,6 +1,6 @@
 # devlanes-hosts-helper
 
-## 0.11.0 ... 0.17.1 — 2026-11-30
+## 0.11.0 ... 0.18.0 — 2026-12-07
 
 Version bump only, to follow other packages.
 

@@ -1,6 +1,6 @@
 # devlanes-run-script-gradle
 
-## 0.9.0 — 2026-11-23
+## 0.9.0 ... 0.10.0 — 2026-12-07
 
 Version bump only, to follow other packages.
 

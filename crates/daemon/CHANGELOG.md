@@ -1,5 +1,48 @@
 # devlanes-daemon
 
+## 0.18.0 — 2026-12-07
+
+### Minor changes
+
+- [a75ba95b](https://github.com/devlanes-run/devlanes/commit/a75ba95bdd421c3a374f3bdf8425dbe67af6013e) Added `devlanes remote connect <pairing-code>`, which pairs with a box and connects to it peer to peer, without SSH.
+  
+  Run `devlanes daemon pair` on the box, then `devlanes remote connect <pairing-code>` here. The box needs `devlanes daemon install` to stay reachable. [Connect to a box](https://devlanes.run/docs/how-to/remote/connect/) has the steps.
+  
+  `devlanes daemon pair` now prints a pairing code in every output mode. For a box reached over SSH or through a command, `devlanes daemon pair --short` prints the short pairing code that `--code` takes. A script that read the code from `devlanes daemon pair --output plain` needs `--short` added.
+  
+  `devlanes daemon pair --ephemeral` pairs a throwaway box. Your machine forgets it when you disconnect it, or after `remote.forget_throwaway_after` without an answer (1 hour by default). Forgetting it deletes the folders synced from it.
+  
+  A `remote.boxes` name longer than 63 characters now fails the config. An older devlanes cannot open the state database once this release has run.
+  
+  <!-- highlight
+  title: Connect to a box without SSH
+  body: On the box, run `devlanes daemon pair` or press p in the Boxes view. Here, run `devlanes remote connect <pairing-code>`, or press n in the Boxes view and paste the code. The two machines connect peer to peer, with no SSH account on the box.
+  -->
+- [99e7c094](https://github.com/devlanes-run/devlanes/commit/99e7c0941f499af47d0df22ecd0d2f888a3bc573) Fixed a box paired peer to peer that revoked this machine showing as unreachable after a restart or a reconnect.
+  
+  An older devlanes cannot open the state database afterwards.
+
+### Patch changes
+
+- [6347994c](https://github.com/devlanes-run/devlanes/commit/6347994c4c087a04cba9ef7bb5f81957422d2bb5) Fixed `remote connect` and other commands that name a port's holder sometimes hanging on macOS.
+  
+  `doctor`, `debug why` and `debug errors` say when they could not find out in time which process holds a port.
+- [b65d5936](https://github.com/devlanes-run/devlanes/commit/b65d593621b02eb46a2eae79f2b66bfe516f142c) Fixed `devlanes remote use` exiting 4 instead of 3 for a box this machine does not know.
+- [c1136828](https://github.com/devlanes-run/devlanes/commit/c1136828a87dc67d1e7b3daf13a0025d6d4407a1) Added `devlanes logs --box BOX project@lane:unit` to read or follow a box service's or task's log here.
+  
+  The TUI shows a box service's or task's log in its pane, under its details. A box shares the logs of its services and tasks with every machine it serves. Hidden services and containers keep theirs. Both machines need this release.
+  
+  <!-- highlight
+  title: Read a box's logs from your machine
+  body: Select a box service or task in the TUI to see its log, or run `devlanes logs --box my-vps myapp@1:api -f`. Both machines need this release.
+  -->
+- [45c0bec8](https://github.com/devlanes-run/devlanes/commit/45c0bec8cc764343aee90644f01af07d34e53e54) Fixed `status` briefly marking a lane's config as changed, with no unit to show why, after a removed service exited.
+- [c18620fe](https://github.com/devlanes-run/devlanes/commit/c18620febcc91690c3de08c088c0f0a2af069bad) Changed boxes that revoke this machine to drop their lanes, ports and hostnames here and say they revoked it.
+- [a8c340f3](https://github.com/devlanes-run/devlanes/commit/a8c340f3e6c2a6c4b507858794e036a3cbd7970f) Fixed a revoked box showing as needing pairing again, and reopening its HTTPS port, after a wrong pairing code.
+- [b65d5936](https://github.com/devlanes-run/devlanes/commit/b65d593621b02eb46a2eae79f2b66bfe516f142c) Changed `devlanes daemon clients` to say whether each client is connected peer to peer, over SSH or through a command.
+- [e2727c62](https://github.com/devlanes-run/devlanes/commit/e2727c62c34b113491eeb1bfc0f5c77cec8e529d) Fixed the terminal progress bar of `devlanes wait` sometimes missing a change made just as the wait began.
+- [e38987ec](https://github.com/devlanes-run/devlanes/commit/e38987ecc3b1f698c76ac71f873720a640d279e5) Added the connection's path and latency to `devlanes remote ls` and to `devlanes daemon clients --json`.
+
 ## 0.17.1 — 2026-11-30
 
 ### Patch changes

@@ -1,5 +1,9 @@
 # devlanes-resolve
 
+## 0.17.0 — 2026-12-07
+
+Version bump only, to follow other packages.
+
 ## 0.16.0 — 2026-11-23
 
 ### Minor changes

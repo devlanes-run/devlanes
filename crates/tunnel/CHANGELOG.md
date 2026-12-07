@@ -1,5 +1,19 @@
 # devlanes-tunnel
 
+## 0.17.0 — 2026-12-07
+
+### Patch changes
+
+- [c1136828](https://github.com/devlanes-run/devlanes/commit/c1136828a87dc67d1e7b3daf13a0025d6d4407a1) Added `devlanes logs --box BOX project@lane:unit` to read or follow a box service's or task's log here.
+  
+  The TUI shows a box service's or task's log in its pane, under its details. A box shares the logs of its services and tasks with every machine it serves. Hidden services and containers keep theirs. Both machines need this release.
+  
+  <!-- highlight
+  title: Read a box's logs from your machine
+  body: Select a box service or task in the TUI to see its log, or run `devlanes logs --box my-vps myapp@1:api -f`. Both machines need this release.
+  -->
+- [c18620fe](https://github.com/devlanes-run/devlanes/commit/c18620febcc91690c3de08c088c0f0a2af069bad) Changed boxes that revoke this machine to drop their lanes, ports and hostnames here and say they revoked it.
+
 ## 0.11.0 ... 0.16.0 — 2026-11-28
 
 Version bump only, to follow other packages.

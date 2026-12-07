@@ -1,6 +1,6 @@
 # devlanes-git
 
-## 0.11.0 — 2026-11-23
+## 0.11.0 ... 0.12.0 — 2026-12-07
 
 Version bump only, to follow other packages.
 
