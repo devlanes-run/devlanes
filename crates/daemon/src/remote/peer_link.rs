@@ -1097,6 +1097,19 @@ impl Inner {
             .is_some())
     }
 
+    /// Whether `host` is a box paired peer to peer whose refusal of this
+    /// machine is stored. A name that is also a `remote.boxes` entry is
+    /// not, so connecting it still fails with `box_name_ambiguous`.
+    pub(super) async fn refused_pairing(&self, host: &str) -> Result<bool, RpcError> {
+        let refused = self
+            .store
+            .p2p_box(host.to_owned())
+            .await
+            .map_err(crate::registry::store_error)?
+            .is_some_and(|paired| paired.refused);
+        Ok(refused && self.configured_box(host).await.is_none())
+    }
+
     /// The stored spelling of the box paired peer to peer that `host` names
     /// in another case. Such a name must not become an SSH destination: on a
     /// file system that ignores case, the two would share a sync directory.

@@ -1781,6 +1781,14 @@ impl Inner {
             Some(held) => held,
             None => self.remote.connecting.clone().lock_owned().await,
         };
+        // A pairing the box refused fails here, before any link: a new link
+        // would fail at once too, but in its own task, so an attached
+        // `connect` whose CLI is gone could answer before the link failed.
+        // Read under `connecting`, which a new pairing code holds while it
+        // clears the refusal.
+        if opening == Opening::Asked && self.refused_pairing(host).await? {
+            return Err(remote_failed(host, peer_link::refused_text(host)));
+        }
         if !once {
             // Before `replace_host` looks at the link: its one attempt has
             // either failed by then, and the link is replaced, or it retries.
