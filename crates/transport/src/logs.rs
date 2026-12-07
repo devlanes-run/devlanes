@@ -239,6 +239,9 @@ impl LogError {
     pub const TIMEOUT: &str = "timeout";
     /// A frame would exceed the frame limit; the stream ends.
     pub const TOO_LARGE: &str = "too_large";
+    /// The box's log source is not reachable right now, or went away while
+    /// streaming; opening the stream again later may work.
+    pub const UNAVAILABLE: &str = "unavailable";
 
     /// Builds an error from a code and a message.
     pub fn new(code: impl Into<String>, message: impl Into<String>) -> Self {

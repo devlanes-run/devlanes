@@ -27,10 +27,6 @@ use serde_json::{Value, json};
 /// unknown unit or a lost connection, such as a log it could not read.
 pub(crate) const READ_FAILED: &str = "log_read_failed";
 
-/// Code of a stream whose box daemon could not be reached or went away; the
-/// client may open it again later.
-pub(crate) const UNAVAILABLE: &str = "unavailable";
-
 /// Page lines when the client names no `tail`; the transport's page budget
 /// may cut it further.
 const DEFAULT_TAIL: usize = devlanes_transport::MAX_TAIL;
@@ -206,11 +202,11 @@ fn own(line: LogLine, name: &str) -> Option<LogEntry> {
     })
 }
 
-/// An [`UNAVAILABLE`] error for a daemon that could not be reached or went
-/// away; `error` stays on the box.
+/// A [`LogError::UNAVAILABLE`] error for a daemon that could not be reached
+/// or went away; `error` stays on the box.
 fn unavailable(error: &dyn std::fmt::Display) -> LogError {
     tracing::debug!(%error, "lost the box daemon while serving a unit log");
-    LogError::new(UNAVAILABLE, "the box daemon is not available")
+    LogError::new(LogError::UNAVAILABLE, "the box daemon is not available")
 }
 
 /// The client's error for a failed daemon request.
@@ -436,7 +432,7 @@ mod tests {
                 }
             };
             assert_eq!(seqs(&followed), [3, 4]);
-            assert_eq!(ended.code, UNAVAILABLE, "{ended}");
+            assert_eq!(ended.code, LogError::UNAVAILABLE, "{ended}");
             assert!(feed.next().await.is_none(), "the feed ends after its error");
             let page = requests.recv().await.ok_or("no page request")?;
             assert_eq!(page.method, Method::Logs);
