@@ -147,7 +147,7 @@ A machine that waits in `needs_pairing` (SSH or a command) needs a new short pai
 | `failed`, `box my-vps has not been reachable for 24 hours` | The box stayed offline; devlanes stopped trying | `devlanes remote connect my-vps` once the box is back. |
 | A warning that the releases differ, or a protocol error | The machines run different releases | Install the same release on both, then `devlanes daemon restart` on the box. |
 | `my-vps runs devlanes X, which cannot send logs here` | The box's release predates box logs | Install the same release on the box as here. |
-| `box my-vps has no service or task NAME in lane LANE` | A typo, a container, or a hidden service | `devlanes remote ls my-vps` shows its units; read the others on the box. |
+| `box my-vps has no service or task NAME in lane LANE` | A typo, a container, or a hidden service | The `registry` field of `devlanes remote ls my-vps --output json` lists its units; read the others on the box. |
 | `the box stops your processes at logout` | Linger is off on the Linux box | `sudo loginctl enable-linger "$USER"` on the box. |
 | `port PORT is not mirrored because ...` | The port is taken on the user's machine | Free it there, or split `ports.range` as above. |
 | `this machine does not accept connections because remote.allow_connections is false` | The box turns clients away | Only the box's user changes `remote.allow_connections`. |

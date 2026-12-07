@@ -8,7 +8,7 @@ kind: reference
 
 Lines of several units are merged by time. Each line starts with a cursor such as api#120 that --cursor and --around accept. In agent mode and without a terminal the output defaults to the last 100 lines within the output budget.
 
-With --box it reads one service or task of a connected box, named with the box's lane as project@lane:unit, as devlanes remote ls BOX shows them.
+With --box it reads one service or task of a connected box, named with the box's lane as project@lane:unit. The TUI lists a box's units under its lanes, and so does the registry field of devlanes remote ls BOX --output json.
 
 ```text
 devlanes logs [OPTIONS] [UNIT]...
@@ -24,7 +24,7 @@ devlanes logs [OPTIONS] [UNIT]...
 - `--level <LEVEL>`: Only lines at this level or above: debug, info, warn or error.
 - `--around <CURSOR>`: Show the lines around this cursor, such as api#120.
 - `-C, --context <N>`: Lines before and after --around, or around each --grep or --level match [default: 3 with --around, else 0].
-- `--cursor <CURSOR>`: Continue after this cursor, as printed by an earlier logs call.
+- `--cursor <CURSOR>`: Continue after this cursor, as printed by an earlier logs call. With --box, the before: cursor of a truncated page, for older lines.
 - `--mine`: Only units this agent session started.
 - `--box <BOX>`: Read a service or task of this connected box, named as project@lane:unit, such as acme@4:web.
 

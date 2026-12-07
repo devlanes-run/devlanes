@@ -180,7 +180,8 @@ Lines of several units are merged by time. Each line starts with a cursor such\n
 as api#120 that --cursor and --around accept. In agent mode and without a\n\
 terminal the output defaults to the last 100 lines within the output budget.\n\n\
 With --box it reads one service or task of a connected box, named with the\n\
-box's lane as project@lane:unit, as devlanes remote ls BOX shows them.",
+box's lane as project@lane:unit. The TUI lists a box's units under its lanes,\n\
+and so does the registry field of devlanes remote ls BOX --output json.",
         after_help = LOGS_AFTER
     )]
     Logs(LogArgs),
@@ -451,7 +452,7 @@ pub struct LogArgs {
     /// Lines before and after --around, or around each --grep or --level match [default: 3 with --around, else 0]
     #[arg(short = 'C', long = "context", value_name = "N")]
     pub context_lines: Option<usize>,
-    /// Continue after this cursor, as printed by an earlier logs call
+    /// Continue after this cursor, as printed by an earlier logs call. With --box, the before: cursor of a truncated page, for older lines.
     #[arg(long, value_name = "CURSOR")]
     pub cursor: Option<String>,
     /// Only units this agent session started
@@ -1424,7 +1425,12 @@ impl Cli {
                             lane,
                             unit,
                             tail: args.tail.or(bounded.then_some(100)),
-                            max_bytes: self.budget.or(bounded.then_some(crate::DEFAULT_BUDGET)),
+                            // Below the output budget, so the newest lines, their
+                            // cursors and the hint to older ones all fit.
+                            max_bytes: self
+                                .budget
+                                .or(bounded.then_some(crate::DEFAULT_BUDGET))
+                                .map(|budget| budget / 4 * 3),
                             cursor: args.cursor.clone(),
                             since: args.since.clone(),
                             grep: args.grep.clone(),
@@ -2318,19 +2324,39 @@ fn box_unit(args: &LogArgs, lane: Option<&str>) -> Result<(String, String), Erro
     if args.follow && args.cursor.is_some() {
         return usage("--cursor cannot be used with --follow and --box");
     }
+    if args
+        .cursor
+        .as_deref()
+        .is_some_and(|cursor| !cursor.starts_with("before:"))
+    {
+        return usage(
+            "with --box, --cursor takes the before: cursor of a truncated page, for older lines",
+        );
+    }
     let (lane, name) = match unit.rsplit_once(':') {
-        Some((lane, name)) => (Some(lane), name),
+        Some((named, name)) => {
+            if lane.is_some_and(|lane| lane != named) {
+                return usage("--lane names another lane than the unit; give the lane once");
+            }
+            (Some(named), name)
+        }
         None => (lane, unit.as_str()),
     };
     if name.starts_with('+') || name.contains(['*', '?', '[']) {
         return usage("--box takes a unit's name, not a glob or +tag");
     }
-    match lane {
-        Some(lane) if lane.contains('@') && !name.is_empty() => Ok((lane.into(), name.into())),
-        _ => usage(
+    let Some(lane) = lane.filter(|lane| lane.contains('@') && !name.is_empty()) else {
+        return usage(
             "with --box, name the unit with its box lane as project@lane:unit, such as acme@4:web",
-        ),
+        );
+    };
+    let number = lane.rsplit_once('@').map_or("", |(_, number)| number);
+    if number.is_empty() || !number.bytes().all(|byte| byte.is_ascii_digit()) {
+        return usage(
+            "with --box, the lane is the box's project@number, such as acme@4; devlanes remote ls BOX --output json lists them",
+        );
     }
+    Ok((lane.into(), name.into()))
 }
 
 /// Validates assignment names before building an explicit override map.

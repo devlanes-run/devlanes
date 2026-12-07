@@ -185,7 +185,7 @@ expression: tools(&harness).await
         },
         "cursor": {
           "type": "string",
-          "description": "Continue after this cursor, as printed by an earlier logs call"
+          "description": "Continue after this cursor, as printed by an earlier logs call. With --box, the before: cursor of a truncated page, for older lines"
         },
         "mine": {
           "type": "boolean",

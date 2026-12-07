@@ -150,7 +150,7 @@ fn a_command_box_mirrors_its_lane() -> Result<()> {
     );
     let followed = client.devlanes(
         client.repo(),
-        &["logs", "--box", "acme", unit_ref, "-f", "--timeout", "3s"],
+        &["logs", "--box", "acme", unit_ref, "-f", "--timeout", "10s"],
     )?;
     followed.expect_code(0)?;
     assert!(

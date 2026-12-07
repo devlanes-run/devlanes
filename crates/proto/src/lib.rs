@@ -1828,7 +1828,9 @@ pub mod remote {
     /// and `since` are applied here, over the last 1000 lines the box sends
     /// (or the 1000 before `cursor`), so a filtered page may hold fewer than
     /// `tail` lines and paging back with `next_cursor` finds older matches.
-    /// While following, they filter new lines too.
+    /// `max_bytes` then keeps the newest matches that fit. A page that
+    /// reaches past `since` is not `truncated`. While following, the filters
+    /// apply to new lines too.
     #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
     pub struct LogsParams {
         /// The box, as `remote ls` names it.

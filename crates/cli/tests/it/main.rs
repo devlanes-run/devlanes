@@ -435,8 +435,9 @@ fn infra_logs_sends_the_container_tail_and_follow() {
 /// `logs --box` asks the daemon for `remote.logs` with the box lane and unit
 /// apart, from `project@lane:unit` or from `--lane` and a bare unit, and never
 /// as a local `logs` query. What the box cannot read is refused before any
-/// request: several units, globs, tags, a lane without its project,
-/// `--cursor` while following, and the local-only flags.
+/// request: several units, globs, tags, a lane without its project or
+/// number, a `--lane` that disagrees with the unit's, a cursor other than
+/// `before:`, `--cursor` while following, and the local-only flags.
 #[test]
 fn logs_box_reads_one_named_unit_of_the_box() {
     let sent = |args: &[&str]| {
@@ -466,21 +467,56 @@ fn logs_box_reads_one_named_unit_of_the_box() {
     assert_eq!(
         followed.params,
         json!({"host": "hetzner", "lane": "acme@4", "unit": "web", "tail": 100,
-            "max_bytes": 16384, "grep": "boom", "follow": true})
-    );
-    let page = sent(&[
-        "--lane", "acme@4", "logs", "--box", "hetzner", "web", "--tail", "5",
-    ])
-    .expect("box page with --lane");
-    assert_eq!(
-        (
-            &page.params["lane"],
-            &page.params["unit"],
-            &page.params["tail"]
-        ),
-        (&json!("acme@4"), &json!("web"), &json!(5))
+            "max_bytes": 12288, "grep": "boom", "follow": true})
     );
     for args in [
+        &[
+            "--lane", "acme@4", "logs", "--box", "hetzner", "web", "--tail", "5",
+        ][..],
+        &[
+            "--lane",
+            "acme@4",
+            "logs",
+            "--box",
+            "hetzner",
+            "acme@4:web",
+            "--tail",
+            "5",
+        ],
+    ] {
+        let page = sent(args).expect("box page with --lane");
+        assert_eq!(
+            (
+                &page.params["lane"],
+                &page.params["unit"],
+                &page.params["tail"]
+            ),
+            (&json!("acme@4"), &json!("web"), &json!(5)),
+            "{args:?}"
+        );
+    }
+    let older = sent(&[
+        "logs",
+        "--box",
+        "hetzner",
+        "acme@4:web",
+        "--cursor",
+        "before:web#9",
+    ])
+    .expect("an older page");
+    assert_eq!(older.params["cursor"], "before:web#9");
+    for args in [
+        &[
+            "logs",
+            "--box",
+            "hetzner",
+            "acme@4:web",
+            "--cursor",
+            "web#3",
+        ][..],
+        &["--lane", "acme@5", "logs", "--box", "hetzner", "acme@4:web"],
+        &["logs", "--box", "hetzner", "acme@main:web"],
+        &["logs", "--box", "hetzner", "acme@:web"],
         &["logs", "--box", "hetzner", "acme@4:web", "acme@4:api"][..],
         &["logs", "--box", "hetzner", "acme@4:web-*"],
         &["logs", "--box", "hetzner", "acme@4:+backend"],
@@ -1611,8 +1647,8 @@ fn followed_log_events_render_their_line() {
 }
 
 /// A box's followed lines print like local ones in every text mode, agents
-/// included. Of its stream states only a reconnecting box is worth a line,
-/// so a follow does not look stuck.
+/// included. Of its stream states only a reconnecting box and lost lines
+/// are worth a line, so a follow neither looks stuck nor hides a gap.
 #[test]
 fn box_log_follow_prints_lines_and_a_reconnecting_box() {
     let cli = Cli::parse_from(["devlanes", "logs", "api", "-f", "--timeout", "1s"]);
@@ -1640,6 +1676,14 @@ fn box_log_follow_prints_lines_and_a_reconnecting_box() {
             waiting.stdout.contains("box hetzner is reconnecting"),
             "{mode:?}: {}",
             waiting.stdout
+        );
+        let mut lost = state("live");
+        lost.data["skipped"] = json!(12);
+        let skipped = reporter.event(Method::RemoteLogs, &lost).expect("skipped");
+        assert!(
+            skipped.stdout.contains("12 lines of api were skipped"),
+            "{mode:?}: {}",
+            skipped.stdout
         );
     }
 }

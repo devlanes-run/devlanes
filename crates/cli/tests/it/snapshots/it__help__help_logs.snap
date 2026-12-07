@@ -9,7 +9,8 @@ as api#120 that --cursor and --around accept. In agent mode and without a
 terminal the output defaults to the last 100 lines within the output budget.
 
 With --box it reads one service or task of a connected box, named with the
-box's lane as project@lane:unit, as devlanes remote ls BOX shows them.
+box's lane as project@lane:unit. The TUI lists a box's units under its lanes,
+and so does the registry field of devlanes remote ls BOX --output json.
 
 Usage: devlanes logs [OPTIONS] [UNIT]...
 
@@ -46,7 +47,7 @@ Options:
           Lines before and after --around, or around each --grep or --level match [default: 3 with --around, else 0]
 
       --cursor <CURSOR>
-          Continue after this cursor, as printed by an earlier logs call
+          Continue after this cursor, as printed by an earlier logs call. With --box, the before: cursor of a truncated page, for older lines
 
       --mine
           Only units this agent session started

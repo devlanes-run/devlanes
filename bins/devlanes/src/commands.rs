@@ -755,14 +755,7 @@ async fn rpc_start(
                                 data["log_tail"] = json!(stream.hidden_tail());
                             }
                             let mut report = Report::new(method, &data).with_streamed(streamed);
-                            let cursor = data.get("next_cursor").and_then(Value::as_str);
-                            let more = match cursor {
-                                Some(cursor) if method == Method::RemoteLogs => {
-                                    Some(box_logs(&request, Some(cursor)))
-                                }
-                                _ => more_hint(method, &request),
-                            };
-                            if let Some(more) = more {
+                            if let Some(more) = result_more(&request, &data) {
                                 report = report.with_more(more);
                             }
                             // A plain `lane new` ends here, with its lane not started.
@@ -1204,8 +1197,20 @@ fn scoped(request: &Request, args: &[&str]) -> Hint {
     Hint::command(all)
 }
 
+/// The command that reads what a result of `request` left out: for a box's
+/// page, the lines before its `next_cursor`.
+fn result_more(request: &Request, data: &Value) -> Option<Hint> {
+    match data.get("next_cursor").and_then(Value::as_str) {
+        Some(cursor) if request.method == Method::RemoteLogs => {
+            Some(box_logs(request, Some(cursor)))
+        }
+        _ => more_hint(request.method, request),
+    }
+}
+
 /// `devlanes logs --box BOX LANE:UNIT` for the box unit of `request`
-/// (`remote.logs`): from `cursor` with the same filters, else the last 1000 lines.
+/// (`remote.logs`), with its `--grep` and `--level`: from `cursor` with
+/// `--since` too, else the last 1000 lines.
 fn box_logs(request: &Request, cursor: Option<&str>) -> Hint {
     let field = |key: &str| {
         request
@@ -1216,20 +1221,18 @@ fn box_logs(request: &Request, cursor: Option<&str>) -> Hint {
     };
     let unit = format!("{}:{}", field("lane"), field("unit"));
     let mut args = vec!["logs", "--box", field("host"), unit.as_str()];
+    let mut filters = vec![("--grep", "grep"), ("--level", "level")];
     match cursor {
         Some(cursor) => {
             args.extend(["--cursor", cursor]);
-            for (flag, key) in [
-                ("--since", "since"),
-                ("--grep", "grep"),
-                ("--level", "level"),
-            ] {
-                if !field(key).is_empty() {
-                    args.extend([flag, field(key)]);
-                }
-            }
+            filters.insert(0, ("--since", "since"));
         }
         None => args.extend(["--tail", "1000"]),
+    }
+    for (flag, key) in filters {
+        if !field(key).is_empty() {
+            args.extend([flag, field(key)]);
+        }
     }
     Hint::command(args)
 }
@@ -1812,15 +1815,26 @@ mod tests {
             params: json!({"host": "hetzner", "lane": "acme@4", "unit": "web", "grep": "boom"}),
             context: devlanes_proto::Context::default(),
         };
-        assert_eq!(
-            box_logs(&request, Some("before:web#120")).0,
-            "devlanes logs --box hetzner acme@4:web --cursor 'before:web#120' --grep boom"
+        // A truncated page prints the read of the lines before it.
+        let page = json!({
+            "items": [{"unit": "web", "seq": 120, "timestamp_ms": 1, "text": "boom", "level": null}],
+            "truncated": true,
+            "next_cursor": "before:web#120",
+        });
+        let report = Report::new(Method::RemoteLogs, &page)
+            .with_more(result_more(&request, &page).expect("hint"));
+        let printed = runtime().reporter().result(&report).expect("render").stdout;
+        assert!(
+            printed.ends_with(
+                "truncated; more: devlanes logs --box hetzner acme@4:web --cursor 'before:web#120' --grep boom\n"
+            ),
+            "{printed}"
         );
         assert_eq!(
             more_hint(Method::RemoteLogs, &request)
                 .map(|hint| hint.0)
                 .as_deref(),
-            Some("devlanes logs --box hetzner acme@4:web --tail 1000")
+            Some("devlanes logs --box hetzner acme@4:web --tail 1000 --grep boom")
         );
     }
 
