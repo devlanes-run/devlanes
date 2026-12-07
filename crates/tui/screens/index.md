@@ -172,15 +172,39 @@ a connected box's lane in the tab of its project (@4 hetzner), selected: read-on
 
 ## box-unit
 
-a box service: state, its port in use here (relayed), the URL that opens it here
+a box service on a daemon that cannot read box logs: state, its port in use here (relayed), the URL that opens it here, and how to read its logs on the box
 
 - 200x60: [txt](box-unit-200x60.txt) · [png](box-unit-200x60.png) · [ansi](box-unit-200x60.ansi)
 - 120x40: [txt](box-unit-120x40.txt) · [png](box-unit-120x40.png) · [ansi](box-unit-120x40.ansi)
 - 80x24: [txt](box-unit-80x24.txt) · [png](box-unit-80x24.png) · [ansi](box-unit-80x24.ansi)
 
+## box-unit-logs
+
+a box service with its log: state, port and URL above it, read-only in the title, where the log comes from on the rule above it
+
+- 200x60: [txt](box-unit-logs-200x60.txt) · [png](box-unit-logs-200x60.png) · [ansi](box-unit-logs-200x60.ansi)
+- 120x40: [txt](box-unit-logs-120x40.txt) · [png](box-unit-logs-120x40.png) · [ansi](box-unit-logs-120x40.ansi)
+- 80x24: [txt](box-unit-logs-80x24.txt) · [png](box-unit-logs-80x24.png) · [ansi](box-unit-logs-80x24.ansi)
+
+## box-unit-downloading
+
+a box service while its log comes from the box: loading on the rule above the log
+
+- 200x60: [txt](box-unit-downloading-200x60.txt) · [png](box-unit-downloading-200x60.png) · [ansi](box-unit-downloading-200x60.ansi)
+- 120x40: [txt](box-unit-downloading-120x40.txt) · [png](box-unit-downloading-120x40.png) · [ansi](box-unit-downloading-120x40.ansi)
+- 80x24: [txt](box-unit-downloading-80x24.txt) · [png](box-unit-downloading-80x24.png) · [ansi](box-unit-downloading-80x24.ansi)
+
+## box-unit-older-box
+
+a box service on a box whose devlanes cannot send logs: the daemon's words above the details, and how to read the log on the box
+
+- 200x60: [txt](box-unit-older-box-200x60.txt) · [png](box-unit-older-box-200x60.png) · [ansi](box-unit-older-box-200x60.ansi)
+- 120x40: [txt](box-unit-older-box-120x40.txt) · [png](box-unit-older-box-120x40.png) · [ansi](box-unit-older-box-120x40.ansi)
+- 80x24: [txt](box-unit-older-box-80x24.txt) · [png](box-unit-older-box-80x24.png) · [ansi](box-unit-older-box-80x24.ansi)
+
 ## box-unit-sync
 
-a box service with a synced folder and a hostname this machine does not route
+a box service with a synced folder and a hostname this machine does not route, above its log
 
 - 200x60: [txt](box-unit-sync-200x60.txt) · [png](box-unit-sync-200x60.png) · [ansi](box-unit-sync-200x60.ansi)
 - 120x40: [txt](box-unit-sync-120x40.txt) · [png](box-unit-sync-120x40.png) · [ansi](box-unit-sync-120x40.ansi)
@@ -212,7 +236,7 @@ fork-b's grey shop@0: which lane is in use, and m to use this one
 
 ## lane-box-local-running
 
-a box lane while this machine runs shop@0: grey, and m offers to stop the local lane and switch
+a box lane while this machine runs shop@0: grey, and m offers to stop the local lane and switch; the unit's log still shows
 
 - 200x60: [txt](lane-box-local-running-200x60.txt) · [png](lane-box-local-running-200x60.png) · [ansi](lane-box-local-running-200x60.ansi)
 - 120x40: [txt](lane-box-local-running-120x40.txt) · [png](lane-box-local-running-120x40.png) · [ansi](lane-box-local-running-120x40.ansi)
@@ -260,7 +284,7 @@ this machine's stopped shop@0 after shop@0 was chosen for fork-a: grey, and m gi
 
 ## box-reconnecting
 
-a box reached by a command while its link reconnects: the lane as last reported, a failed service
+a box reached by a command while its link reconnects: the lane as last reported, a failed service, the log lines it sent before
 
 - 200x60: [txt](box-reconnecting-200x60.txt) · [png](box-reconnecting-200x60.png) · [ansi](box-reconnecting-200x60.ansi)
 - 120x40: [txt](box-reconnecting-120x40.txt) · [png](box-reconnecting-120x40.png) · [ansi](box-reconnecting-120x40.ansi)

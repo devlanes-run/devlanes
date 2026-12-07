@@ -795,6 +795,20 @@ impl Executor {
                 ));
                 self.attach = Some((task, input_tx));
             }
+            Effect::FollowBoxLogs { generation, params } => {
+                // In the attach slot as a container's logs are: one follow at a
+                // time, ended by the next attach or detach.
+                self.detach();
+                let (input_tx, _) = mpsc::channel(1);
+                let task = tokio::spawn(pump_box_logs(api, sender, generation, params));
+                self.attach = Some((task, input_tx));
+            }
+            Effect::FetchBoxLogs { generation, params } => {
+                tokio::spawn(async move {
+                    let result = api.box_logs(params).await;
+                    deliver(&sender, Msg::Logs { generation, result }).await;
+                });
+            }
             Effect::SettleResize { token, after_ms } => {
                 tokio::spawn(async move {
                     sleep(Duration::from_millis(after_ms)).await;
@@ -1309,6 +1323,56 @@ async fn pump_container(
             Err(error) => {
                 deliver(&sender, Msg::StreamError { generation, error }).await;
                 break;
+            }
+        };
+        if !deliver(&sender, msg).await {
+            return;
+        }
+    }
+    deliver(&sender, Msg::AttachClosed { generation }).await;
+}
+
+/// Follows a box unit's log through `remote.logs` and hands each line and
+/// state change to the app, until the box ends the log or the app detaches.
+async fn pump_box_logs(
+    api: Arc<dyn DaemonApi>,
+    sender: mpsc::Sender<Msg>,
+    generation: u64,
+    params: devlanes_proto::remote::LogsParams,
+) {
+    let mut stream = match api.follow_box_logs(params).await {
+        Ok(stream) => stream,
+        Err(error) => {
+            deliver(&sender, Msg::StreamError { generation, error }).await;
+            return;
+        }
+    };
+    while let Some(item) = stream.next().await {
+        let msg = match item {
+            Ok(event) if event.event == devlanes_proto::events::LOG => {
+                let line = event
+                    .data
+                    .get("line")
+                    .cloned()
+                    .and_then(|line| serde_json::from_value(line).ok());
+                match line {
+                    Some(line) => Msg::BoxLogLine { generation, line },
+                    None => continue,
+                }
+            }
+            Ok(event) if event.event == devlanes_proto::remote::LOGS_STATE_EVENT => {
+                match event.data.get("state").and_then(serde_json::Value::as_str) {
+                    Some(state) => Msg::BoxLogsState {
+                        generation,
+                        state: state.to_owned(),
+                    },
+                    None => continue,
+                }
+            }
+            Ok(_) => continue,
+            Err(error) => {
+                deliver(&sender, Msg::StreamError { generation, error }).await;
+                return;
             }
         };
         if !deliver(&sender, msg).await {

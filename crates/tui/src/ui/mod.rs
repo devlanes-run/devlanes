@@ -5,7 +5,7 @@
 //! reaches the buffer (see [`crate::text`]), so long or hostile text cannot
 //! spill into another widget or move the real terminal's cursor.
 
-mod boxes;
+pub(crate) mod boxes;
 mod connect;
 pub(crate) mod daemon;
 mod dialog;
@@ -1563,6 +1563,17 @@ fn lane_hints(app: &App, lane: &LaneSummary) -> Vec<Hint> {
                 filter,
                 ("B", "boxes", ch('B')),
             ],
+            // A box unit whose log shows scrolls and selects it as a container's pane.
+            _ if app.box_log_shown() => {
+                vec![
+                    ("o", "open in browser", ch('o')),
+                    ("pgup", "scroll back", KeyCode::PageUp),
+                    ("c", "select text", ch('c')),
+                    ("z", "zoom", ch('z')),
+                    filter,
+                    ("B", "boxes", ch('B')),
+                ]
+            }
             _ => vec![
                 ("o", "open in browser", ch('o')),
                 ("z", "zoom", ch('z')),

@@ -34,6 +34,9 @@ pub struct TerminalScreen {
     history: Option<History>,
     /// Rows scrolled back from the bottom, with `history`.
     offset: usize,
+    /// The surface is `history` alone, with no screen under it: a log read
+    /// line by line, as a box unit's.
+    lines_only: bool,
 }
 
 /// The lines above a unit's screen, oldest first.
@@ -71,6 +74,7 @@ impl TerminalScreen {
             pane: (rows, columns),
             history: None,
             offset: 0,
+            lines_only: false,
         }
     }
 
@@ -85,6 +89,47 @@ impl TerminalScreen {
                 ..History::default()
             }),
             offset: 0,
+            lines_only: false,
+        }
+    }
+
+    /// A surface for log lines that arrive one by one ([`Self::push_line`]),
+    /// filling the pane from the top, with older lines read before the
+    /// first one's `seq`.
+    pub fn for_lines(rows: u16, columns: u16) -> Self {
+        Self {
+            lines_only: true,
+            ..Self::with_history(rows, columns)
+        }
+    }
+
+    /// Adds a log line below the others. The first one gives the cursor for
+    /// the lines before it. A pane scrolled back keeps showing the same rows.
+    pub fn push_line(&mut self, line: LogLine) {
+        let before = self.total_rows();
+        let Some(history) = self.history.as_mut() else {
+            return;
+        };
+        // A line no newer than the last means the log started over: the
+        // lines kept would page back from the wrong place.
+        if history
+            .lines
+            .back()
+            .is_some_and(|last| line.seq <= last.seq)
+        {
+            *history = History {
+                width: history.width,
+                ..History::default()
+            };
+            self.offset = 0;
+        }
+        if history.lines.is_empty() {
+            history.before = Some(format!("before:{}#{}", line.unit, line.seq));
+            history.log_unit = line.unit;
+        }
+        history.push_back(line.styled.unwrap_or(line.text), line.seq);
+        if self.offset > 0 {
+            self.offset = (self.offset + self.total_rows()).saturating_sub(before);
         }
     }
 
@@ -285,6 +330,9 @@ impl TerminalScreen {
     /// last one with text, so a stopped unit's last output sits right under
     /// whatever is above it.
     fn screen_rows(&self, tail: bool) -> usize {
+        if self.lines_only {
+            return 0;
+        }
         let screen = self.parser.screen();
         let rows = screen.size().0.get();
         if !tail {
@@ -351,7 +399,8 @@ impl TerminalScreen {
         // The program's cursor, when its row is in the pane.
         let (cursor_row, cursor_column) = screen.cursor_position();
         let at = (history.total + usize::from(cursor_row)).checked_sub(top);
-        match at.filter(|&at| at < height && !tail && !screen.hide_cursor()) {
+        let shows = !tail && !self.lines_only && !screen.hide_cursor();
+        match at.filter(|&at| at < height && shows) {
             Some(at) => drawn.push_str(&format!("\x1b[{};{}H\x1b[?25h", at + 1, cursor_column + 1)),
             None => drawn.push_str("\x1b[?25l"),
         }

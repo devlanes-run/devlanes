@@ -7,21 +7,21 @@
 │                              ││ state     failed on the box                  │
 │                              ││ ports     default 30001  mirrored once it    │
 │                              ││                          runs                │
-│                              ││                                              │
-│                              ││ Logs on devbox: devlanes logs                │
-│                              ││ shop@0:checkout-api                          │
-│                              ││                                              │
-│                              ││                                              │
-│                              ││                                              │
-│                              ││                                              │
-│                              ││                                              │
-│                              ││                                              │
-│                              ││                                              │
-│                              ││                                              │
-│                              ││                                              │
-│                              ││                                              │
+│                              │├─ logs from devbox ───────────────────────────┤
+│                              ││ 10:43:52 GET /checkout/496 200 8ms           │
+│                              ││ 10:43:56 GET /checkout/503 200 9ms           │
+│                              ││ 10:44:00 GET /checkout/510 200 4ms           │
+│                              ││ 10:44:04 GET /checkout/517 404 5ms           │
+│                              ││ 10:44:08 GET /checkout/524 200 6ms           │
+│                              ││ 10:44:12 GET /checkout/531 200 7ms           │
+│                              ││ 10:44:16 GET /checkout/538 200 8ms           │
+│                              ││ 10:44:20 GET /checkout/545 200 9ms           │
+│                              ││ 10:44:24 GET /checkout/552 200 4ms           │
+│                              ││ 10:44:28 GET /checkout/559 200 5ms           │
+│                              ││ 10:44:32 GET /checkout/566 200 6ms           │
+│                              ││ 10:44:36 GET /checkout/573 200 7ms           │
 └──────────────────────────────┘└──────────────────────────────────────────────┘
- o open in browser   z zoom   / filter   B boxes          ? all keys   q quit
+ o open in browser   pgup scroll back   c select text     ? all keys   q quit
 
 --- styles (row: columns style) ---
 0: 1-2 bold color220, 3 bold color221, 4-5 bold color214, 6 bold color215, 7-8 bold color208, 11-12 dim, 13-16 red, 20-21 dim, 22-28 yellow, 31-38 bold black on yellow, 45-54 red, 57 bold, 60 bold, 63 bold, 64-67 dim, 68-78 red
@@ -33,18 +33,18 @@
 6: 0 darkgray, 31-32 darkgray, 34-43 dim, 44-60 red, 79 darkgray
 7: 0 darkgray, 31-32 darkgray, 34-43 dim, 59-74 dim, 79 darkgray
 8: 0 darkgray, 31-32 darkgray, 34-43 dim, 59-62 dim, 79 darkgray
-9: 0 darkgray, 31-32 darkgray, 79 darkgray
-10: 0 darkgray, 31-32 darkgray, 79 darkgray
-11: 0 darkgray, 31-32 darkgray, 79 darkgray
-12: 0 darkgray, 31-32 darkgray, 79 darkgray
-13: 0 darkgray, 31-32 darkgray, 79 darkgray
-14: 0 darkgray, 31-32 darkgray, 79 darkgray
-15: 0 darkgray, 31-32 darkgray, 79 darkgray
-16: 0 darkgray, 31-32 darkgray, 79 darkgray
-17: 0 darkgray, 31-32 darkgray, 79 darkgray
-18: 0 darkgray, 31-32 darkgray, 79 darkgray
-19: 0 darkgray, 31-32 darkgray, 79 darkgray
-20: 0 darkgray, 31-32 darkgray, 79 darkgray
-21: 0 darkgray, 31-32 darkgray, 79 darkgray
+9: 0 darkgray, 31-79 darkgray
+10: 0 darkgray, 31-32 darkgray, 34-41 dim, 61-63 color2, 79 darkgray
+11: 0 darkgray, 31-32 darkgray, 34-41 dim, 61-63 color2, 79 darkgray
+12: 0 darkgray, 31-32 darkgray, 34-41 dim, 61-63 color2, 79 darkgray
+13: 0 darkgray, 31-32 darkgray, 34-41 dim, 61-63 color3, 79 darkgray
+14: 0 darkgray, 31-32 darkgray, 34-41 dim, 61-63 color2, 79 darkgray
+15: 0 darkgray, 31-32 darkgray, 34-41 dim, 61-63 color2, 79 darkgray
+16: 0 darkgray, 31-32 darkgray, 34-41 dim, 61-63 color2, 79 darkgray
+17: 0 darkgray, 31-32 darkgray, 34-41 dim, 61-63 color2, 79 darkgray
+18: 0 darkgray, 31-32 darkgray, 34-41 dim, 61-63 color2, 79 darkgray
+19: 0 darkgray, 31-32 darkgray, 34-41 dim, 61-63 color2, 79 darkgray
+20: 0 darkgray, 31-32 darkgray, 34-41 dim, 61-63 color2, 79 darkgray
+21: 0 darkgray, 31-32 darkgray, 34-41 dim, 61-63 color2, 79 darkgray
 22: 0-79 darkgray
-23: 1 bold, 2-20 dim, 21 bold, 22-29 dim, 30 bold, 31-40 dim, 41 bold, 42-50 dim, 58 bold, 59-70 dim, 71 bold, 72-79 dim
+23: 1 bold, 2-20 dim, 21-24 bold, 25-39 dim, 40 bold, 41-55 dim, 58 bold, 59-70 dim, 71 bold, 72-79 dim
