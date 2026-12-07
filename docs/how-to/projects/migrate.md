@@ -8,7 +8,7 @@ Use this guide when mprocs, a Procfile, process-compose, pm2, tmuxinator, concur
 
 ```prompt
 Install the devlanes skill:
-npx skills add devlanes-run/devlanes --skill devlanes
+npx skills add https://devlanes.run
 
 Then install devlanes on this machine, set up everything it needs,
 and help me port this project to devlanes from whatever runs it today.

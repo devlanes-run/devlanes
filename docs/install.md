@@ -9,11 +9,7 @@ devlanes is a single command. Its background daemon starts by itself the first t
 Your coding agent can install it for you, apart from one dialog your operating system shows you.
 
 ```prompt
-Install the devlanes skill:
-npx skills add devlanes-run/devlanes --skill devlanes
-
-Then install devlanes on this machine, set up everything it needs,
-and help me port this project to devlanes from whatever runs it today.
+Use https://devlanes.run/SKILL.md to install devlanes and run this repo with it.
 ```
 
 ## Install the command
