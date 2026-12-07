@@ -564,7 +564,7 @@ pub enum PeerError {
         obstacle: Option<Obstacle>,
     },
     /// The box could not be reached at all: offline, or no relay or address works.
-    #[error("the box is not reachable ({0}); check that its devlanes daemon is running")]
+    #[error("the box is not reachable ({0}). Check that its devlanes daemon is running")]
     Unreachable(String),
     /// The box refused this machine's key.
     #[error("the box does not accept this machine; pair it again with a new pairing code")]

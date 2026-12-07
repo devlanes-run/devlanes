@@ -302,7 +302,7 @@ fn sponsor_tail(theme: &Theme, choice: usize, width: usize) -> Vec<Line<'static>
         .iter()
         .enumerate()
         .map(|(index, label)| {
-            let mut label = vec![Span::raw(format!(" {label} "))];
+            let mut label = vec![Span::raw(format!("{label} "))];
             // The key it sets, dim as the quit dialog's `(tui.on_quit)`.
             if index == 1 {
                 label.push(Span::styled(
@@ -739,7 +739,7 @@ fn offer(app: &App, dialog: &PairDialog, offer: &Offer, width: usize) -> Parts {
             if short.is_some() {
                 "new short"
             } else {
-                "short code"
+                "short pairing code"
             },
         ));
     }

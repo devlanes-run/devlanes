@@ -1,0 +1,82 @@
+ devlanes  1 acme   2 billing   3 shop                     starting feat/checkout: 4 of 8 ready  Monitor  Daemon  Boxes
+┌ boxes ───────────────────────────────────────────────────────────────────────────────────────────── 1 of 1 connected ┐
+│   box                        via  state      path                           now                                      │
+│ ● acme-studio-macbook-local  p2p  connected  direct · local network · 3 ms  1 lane · 73 of 73 ports · 56 hostnames   │
+│                                                                                                                      │
+│ ── acme-studio-macbook-local · p2p · devlanes 1.0.0 ──────────────────────────────────────────────────────────────── │
+│ state     connected for 14m (since 2026-10-14 17:32)                                                                 │
+│ path      direct to 192.168.1.20:41641 on your local network                                                         │
+│ latency   3 ms                                                                                                       │
+│ mirror    1 lane · 73 of 73 ports · 56 hostnames                                                                     │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+└──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+┌ this machine ──────────────────────────────────────────────────────────────────────────────── 4 connected · 4 paired ┐
+│   machine        id               via  state              path                           version  pairing            │
+│▌● laptop         dl_cid_3f2a9c1e  p2p  connected for 25m  direct · local network · 2 ms  1.0.0    paired             │
+│ ● phone-hotspot  dl_cid_0b9e44d1  p2p  connected for 25m  relay · finding a direct path  1.0.0    paired             │
+│ ● desktop        dl_cid_7c41e0a9  ssh  connected for 25m                                 1.0.0    paired             │
+│ ● ci-runner      dl_cid_5d2b8f1e  p2p  connected for 25m                                 1.0.0    2 pairings         │
+└──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+ x revoke   n new box   p pair   j k select   esc back                                            ? all keys   q quit
+
+--- styles (row: columns style) ---
+0: 1-2 bold color220, 3 bold color221, 4-5 bold color214, 6 bold color215, 7-8 bold color208, 11-12 dim, 13-16 red, 20-21 dim, 22-28 yellow, 32-33 dim, 34-37 green, 97 bold, 98-103 dim, 106 bold, 107-111 dim, 114 bold underlined, 115-118 bold underlined yellow
+1: 0 darkgray, 1-7 bold, 8-100 darkgray, 101-118 dim, 119 darkgray
+2: 0 darkgray, 4-28 dim, 31-33 dim, 36-44 dim, 47-75 dim, 78-80 dim, 119 darkgray
+3: 0 darkgray, 2-3 green, 4-28 bold, 31-33 dim, 36-44 green, 119 darkgray
+4: 0 darkgray, 119 darkgray
+5: 0 darkgray, 2-4 darkgray, 5-29 bold, 30-52 dim, 53-117 darkgray, 119 darkgray
+6: 0 darkgray, 2-11 dim, 12-53 green, 119 darkgray
+7: 0 darkgray, 2-11 dim, 119 darkgray
+8: 0 darkgray, 2-11 dim, 119 darkgray
+9: 0 darkgray, 2-11 dim, 119 darkgray
+10: 0 darkgray, 119 darkgray
+11: 0 darkgray, 119 darkgray
+12: 0 darkgray, 119 darkgray
+13: 0 darkgray, 119 darkgray
+14: 0 darkgray, 119 darkgray
+15: 0 darkgray, 119 darkgray
+16: 0 darkgray, 119 darkgray
+17: 0 darkgray, 119 darkgray
+18: 0 darkgray, 119 darkgray
+19: 0 darkgray, 119 darkgray
+20: 0 darkgray, 119 darkgray
+21: 0 darkgray, 119 darkgray
+22: 0 darkgray, 119 darkgray
+23: 0 darkgray, 119 darkgray
+24: 0 darkgray, 119 darkgray
+25: 0 darkgray, 119 darkgray
+26: 0 darkgray, 119 darkgray
+27: 0 darkgray, 119 darkgray
+28: 0 darkgray, 119 darkgray
+29: 0 darkgray, 119 darkgray
+30: 0 darkgray, 119 darkgray
+31: 0-119 darkgray
+32: 0 bold yellow, 1-14 bold, 15-94 bold yellow, 95 bold, 96-106 bold green, 107-117 bold dim, 118 bold, 119 bold yellow
+33: 0 bold yellow, 4-106 dim, 119 bold yellow
+34: 0 bold yellow, 1 bold reversed, 2-3 reversed, 4-18 bold reversed, 19-118 reversed, 119 bold yellow
+35: 0 bold yellow, 2-3 green, 4-18 bold, 19-40 dim, 91-105 dim, 119 bold yellow
+36: 0 bold yellow, 2-3 green, 4-18 bold, 19-40 dim, 91-105 dim, 119 bold yellow
+37: 0 bold yellow, 2-3 green, 4-18 bold, 19-40 dim, 91-109 dim, 119 bold yellow
+38: 0-119 bold yellow
+39: 1 bold, 2-11 dim, 12 bold, 13-23 dim, 24 bold, 25-32 dim, 33-35 bold, 36-45 dim, 46-48 bold, 49-56 dim, 98 bold, 99-110 dim, 111 bold, 112-119 dim

@@ -283,7 +283,7 @@ impl ErrorCode {
             ],
             Self::BoxPairingNeeded => vec![
                 run(
-                    "Get a short code on the box",
+                    "Get a short pairing code on the box",
                     "devlanes daemon pair --short",
                 ),
                 run(

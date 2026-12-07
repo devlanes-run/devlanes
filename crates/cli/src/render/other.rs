@@ -2819,6 +2819,12 @@ pub(super) fn daemon_clients(data: &Value, cx: &Ctx<'_>) -> Vec<String> {
             let id = text(item, "id");
             let paired = item.get("paired").and_then(Value::as_bool) == Some(true);
             let connections = list(item, "connections");
+            // How the first connection reaches this machine. Older daemons
+            // do not say.
+            let via = connections
+                .first()
+                .map(|connection| text(connection, "transport"))
+                .filter(|via| matches!(via.as_str(), "p2p" | "ssh" | "command"));
             let seen = match connections.first() {
                 Some(connection) => {
                     let since = connection
@@ -2827,7 +2833,13 @@ pub(super) fn daemon_clients(data: &Value, cx: &Ctx<'_>) -> Vec<String> {
                         .map(age)
                         .unwrap_or_default();
                     let from = text(connection, "address");
-                    let mut word = format!("connected for {since}");
+                    let how = match via.as_deref() {
+                        Some("p2p") => " peer to peer",
+                        Some("ssh") => " over SSH",
+                        Some("command") => " through a command",
+                        _ => "",
+                    };
+                    let mut word = format!("connected{how} for {since}");
                     if !from.is_empty() {
                         word.push_str(&format!(" from {from}"));
                     }
@@ -2866,7 +2878,7 @@ pub(super) fn daemon_clients(data: &Value, cx: &Ctx<'_>) -> Vec<String> {
             let p2p = text(item, "transport") == "p2p";
             if cx.agent() {
                 return vec![format!(
-                    "client {} id={id} paired={paired}{} connections={}{} {seen}{}",
+                    "client {} id={id} paired={paired}{} connections={}{}{} {seen}{}",
                     text(item, "name"),
                     if p2p {
                         format!(" transport=p2p key={key}")
@@ -2876,6 +2888,9 @@ pub(super) fn daemon_clients(data: &Value, cx: &Ctx<'_>) -> Vec<String> {
                     connections.len(),
                     version
                         .map(|version| format!(" version={version}"))
+                        .unwrap_or_default(),
+                    via.as_deref()
+                        .map(|via| format!(" via={via}"))
                         .unwrap_or_default(),
                     if mirror.is_empty() {
                         String::new()

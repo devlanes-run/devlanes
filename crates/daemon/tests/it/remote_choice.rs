@@ -491,8 +491,22 @@ async fn remote_use_switches_a_lane_between_boxes() {
         assert!(bound.is_some(), "{}", client.host_named("alpha").await);
         let (session, mut frames, events) = subscribe(&client, 9_201).await;
 
+        // A box that matches nothing exits 3, as a lane that matches nothing does.
+        let unknown = client
+            .h
+            .call(
+                Method::RemoteUse,
+                json!({"lane": "forkapp@0", "host": "gamma"}),
+                Context::default(),
+            )
+            .await
+            .expect_err("gamma is unknown");
+        assert_eq!(
+            (unknown.code.as_str(), unknown.exit_code),
+            ("box_unknown", 3),
+            "{unknown:?}"
+        );
         for (lane, host, code) in [
-            ("forkapp@0", Some("gamma"), "box_unknown"),
             ("forkapp@7", Some("beta"), "lane_not_on_box"),
             ("forkapp@0", None, "local_lane_unknown"),
         ] {

@@ -304,12 +304,41 @@ fn exited(name: &str, what: &str, exit: &Exit, output: &[u8]) -> String {
     let printed = shown(output);
     match &exit.status {
         Ok(status) if status.code() == Some(EXIT_NOT_FOUND) => format!(
-            "{what} exited with {status}{detail}{printed}. Check that devlanes is installed on \
-             {name}"
+            "{what} {}{detail}{printed}. Check that devlanes is installed on {name}",
+            ended(status)
         ),
-        Ok(status) => format!("{what} exited with {status}{detail}{printed}"),
+        Ok(status) => format!("{what} {}{detail}{printed}", ended(status)),
         Err(error) => format!("{what} failed: {error}{detail}{printed}"),
     }
+}
+
+/// How a command ended, after its subject: `exited with code 127`, or on
+/// Unix `was killed by signal 9` for a command a signal ended. A Windows
+/// status code above `i32::MAX` (an NTSTATUS such as `0xc000013a`) is shown
+/// in hex, as Windows tools show it.
+fn ended(status: &ExitStatus) -> String {
+    match status.code() {
+        Some(code) if code < 0 => format!("exited with code {:#x}", code.cast_unsigned()),
+        Some(code) => format!("exited with code {code}"),
+        None => killed(status),
+    }
+}
+
+/// [`ended`] for a status without a code: a signal ended the command.
+#[cfg(unix)]
+fn killed(status: &ExitStatus) -> String {
+    use std::os::unix::process::ExitStatusExt as _;
+    match status.signal() {
+        Some(signal) => format!("was killed by signal {signal}"),
+        // Stopped or continued: `wait` reports neither for a child it reaps.
+        None => format!("ended with {status}"),
+    }
+}
+
+/// [`ended`] for a status without a code, which Windows never reports.
+#[cfg(not(unix))]
+fn killed(status: &ExitStatus) -> String {
+    format!("ended with {status}")
 }
 
 /// `: <stderr>`, or nothing when it is empty.

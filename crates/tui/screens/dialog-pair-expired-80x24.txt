@@ -7,11 +7,11 @@
 │ A box is another machine that runs devlanes. Its projects show up in the top │
 │ bar. Their ports and hostnames work on this machine.                         │
 │                                                                              │
-│                  ┌ pairing code ─────────────────────────┐                   │
-│                  │      This pairing code expired.       │                   │
-│                  │                                       │                   │
-│                  │ s short code   p new code   esc close │                   │
-│                  └───────────────────────────────────────┘                   │
+│              ┌ pairing code ─────────────────────────────────┐               │
+│              │          This pairing code expired.           │               │
+│              │                                               │               │
+│              │ s short pairing code   p new code   esc close │               │
+│              └───────────────────────────────────────────────┘               │
 │                                                                              │
 │                                                                              │
 │                                                                              │
@@ -33,11 +33,11 @@
 6: 0 darkgray, 2-77 dim, 79 darkgray
 7: 0 darkgray, 2-53 dim, 79 darkgray
 8: 0 darkgray, 79 darkgray
-9: 0 darkgray, 19-59 bold yellow, 79 darkgray
-10: 0 darkgray, 19 bold yellow, 26-51 bold, 59 bold yellow, 79 darkgray
-11: 0 darkgray, 19 bold yellow, 59 bold yellow, 79 darkgray
-12: 0 darkgray, 19 bold yellow, 21 bold, 22-32 dim, 36 bold, 37-45 dim, 49-51 bold, 52-57 dim, 59 bold yellow, 79 darkgray
-13: 0 darkgray, 19-59 bold yellow, 79 darkgray
+9: 0 darkgray, 15-63 bold yellow, 79 darkgray
+10: 0 darkgray, 15 bold yellow, 26-51 bold, 63 bold yellow, 79 darkgray
+11: 0 darkgray, 15 bold yellow, 63 bold yellow, 79 darkgray
+12: 0 darkgray, 15 bold yellow, 17 bold, 18-36 dim, 40 bold, 41-49 dim, 53-55 bold, 56-61 dim, 63 bold yellow, 79 darkgray
+13: 0 darkgray, 15-63 bold yellow, 79 darkgray
 14: 0 darkgray, 79 darkgray
 15: 0 darkgray, 79 darkgray
 16: 0 darkgray, 79 darkgray

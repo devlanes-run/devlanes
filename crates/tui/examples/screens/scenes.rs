@@ -584,6 +584,14 @@ fn scenes() -> Vec<Scene> {
             setup: |f| f.lane("acme@0"),
         },
         Scene {
+            name: "dialog-quit",
+            what: "q while lanes of the project run: close and keep them running, selected, or close and stop them, and whether to remember the choice",
+            setup: |f| {
+                f.lane("acme@0");
+                f.key(KeyCode::Char('q'));
+            },
+        },
+        Scene {
             name: "lane-starting",
             what: "a lane in the middle of its start: phases in the pane, ] to reach it",
             setup: |f| {
@@ -898,7 +906,7 @@ fn scenes() -> Vec<Scene> {
         },
         Scene {
             name: "boxes-this-machine",
-            what: "this machine with three clients connected: peer to peer on the local network, peer to peer on a relay path, over SSH; laptop selected",
+            what: "this machine with four clients connected: peer to peer on the local network, peer to peer on a relay path, over SSH, and through a command for a machine paired peer to peer before; laptop selected",
             setup: |f| {
                 f.clients = data::clients_this_machine();
                 f.show_boxes(data::boxes_one_box());
@@ -907,8 +915,18 @@ fn scenes() -> Vec<Scene> {
             },
         },
         Scene {
+            name: "boxes-this-machine-older",
+            what: "the same four clients from a daemon that does not say how each connects: the view guesses, and takes the machine paired peer to peer before as connected peer to peer",
+            setup: |f| {
+                f.clients = data::clients_this_machine_older();
+                f.show_boxes(data::boxes_one_box());
+                f.shifted('B');
+                f.key(KeyCode::Char('j'));
+            },
+        },
+        Scene {
             name: "boxes-clients-no-boxes",
-            what: "this machine's three clients and no box: the boxes keep their empty state, the clients take the rest, with laptop's detail under the rows",
+            what: "this machine's four clients and no box: the boxes keep their empty state, the clients take the rest, with laptop's detail under the rows",
             setup: |f| {
                 f.clients = data::clients_this_machine();
                 f.shifted('B');

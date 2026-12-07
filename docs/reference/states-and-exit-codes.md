@@ -45,7 +45,7 @@ Human output and the TUI show a `ready` service of an unused lane as `throttled`
 | `0` | Success. |
 | `1` | Failure. `status` also exits 1 while a unit it shows has failed. |
 | `2` | Usage error, or a confirmation that needs `--yes`. |
-| `3` | A lane, unit or project that matches nothing or several things, or no `devlanes.yaml` in the directory or its parents. |
+| `3` | A lane, unit, project or box that matches nothing or several things, or no `devlanes.yaml` in the directory or its parents. |
 | `4` | The daemon cannot be reached or cannot start. |
 | `124` | `--timeout` passed before the units were ready. |
 | `130` | Ctrl-C detached the command and left the units running. |

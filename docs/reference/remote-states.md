@@ -21,7 +21,7 @@ The second column is the state as `--json` and agent output name it.
 | failed or revoked, box paired peer to peer | `failed` | The box revoked this machine, or it stayed unreachable for 24 hours, and devlanes stopped trying. After a revoke the state reads revoked and `--json` adds `"revoked": true`. A throwaway box, paired from `devlanes daemon pair --ephemeral`, gets the time in `remote.forget_throwaway_after`, an hour by default. It is then forgotten, and the folders synced from it are deleted. | After a revoke, or for a forgotten box, run `devlanes daemon pair` on the box and `devlanes remote connect <pairing-code>` here. Otherwise run `devlanes remote connect BOX` once the box is back. |
 | disconnected | `disconnected` | The box is known but not connected, as after `devlanes remote disconnect`. | Run `devlanes remote connect BOX` to connect again. |
 
-When a box that was connected is connecting again, reconnecting, needs sign-in, or needs pairing because no short code was given, its ports stay bound on your machine. The `PORTS` column then counts them as kept. A box that no longer accepts this machine's pairing, as after `devlanes daemon revoke` or `devlanes daemon reset-state` there, keeps nothing: its lanes, ports and hostnames leave your machine until you pair again. The folders synced from it stay.
+When a box that was connected is connecting again, reconnecting, needs sign-in, or needs pairing because no short pairing code was given, its ports stay bound on your machine. The `PORTS` column then counts them as kept. A box that no longer accepts this machine's pairing, as after `devlanes daemon revoke` or `devlanes daemon reset-state` there, keeps nothing: its lanes, ports and hostnames leave your machine until you pair again. The folders synced from it stay.
 
 A pairing code or a short pairing code from `devlanes daemon pair` works once and expires after 10 minutes. [Connect to a box](../how-to/remote/connect.md) and [Connect to a box over SSH](../how-to/remote/connect-over-ssh.md) have the steps.
 
@@ -49,15 +49,15 @@ A box paired peer to peer also gives `path`, the way its connection runs now:
 
 While a connection has no path, `path` is absent. `ping_ms` is null until the first round trip. Times are whole milliseconds rounded down, so `0` means under 1 ms.
 
-On the box, `devlanes daemon clients --json` gives the same `path` for each connection of a machine paired peer to peer. Each connection's `address`, also shown by `devlanes daemon clients`, is the IP of a direct path.
+On the box, `devlanes daemon clients --json` gives the same `path` for each connection of a machine paired peer to peer. Each connection's `address`, also shown by `devlanes daemon clients`, is the IP of a direct path. Each connection's `transport` is `p2p`, `ssh` or `command`.
 
 ## Warnings
 
 | Warning | What to do |
 |---|---|
 | `the box runs devlanes VERSION and this machine VERSION. Install the same release on both.` | Update the machine that is behind ([Update and uninstall](../how-to/update.md)). |
-| ``the box stops your processes at logout. Run `sudo loginctl enable-linger "$USER"` there.`` | Run that command on the box. |
-| ``the box daemon stops when this SSH session ends. Run `devlanes daemon install` on the box`` | Run that command on the box. |
+| `the box stops your processes at logout. Run sudo loginctl enable-linger "$USER" there.` | Run that command on the box. |
+| `the box daemon stops when this SSH session ends. Run devlanes daemon install on the box` | Run that command on the box. |
 | `port PORT is not mirrored because ...`, `N ports are not mirrored because ...` | The line names the cause. `devlanes remote ls BOX` gives each port's cause. Free the port, or keep the service on the box ([Choose what a box shares](../how-to/remote/what-a-box-shares.md)). |
 | `hostname HOSTNAME is not mirrored because ...` | The box serves a hostname that is not valid or does not end in a suffix this machine routes. On the box, give the service a hostname that ends in one of the suffixes `devlanes remote ls` lists. |
 | `this machine cannot use the box's HTTPS port PORT (...). Open its hostnames on port PORT.` | Open the box's hostnames on the port the message names. |

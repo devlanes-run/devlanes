@@ -887,8 +887,8 @@ pub fn boxes_pairing() -> Value {
 }
 
 /// [`boxes`] after `hetzner` revoked this machine: its link waits for a new
-/// short code, and its lanes, ports, hostnames, syncs and HTTPS port are
-/// gone from this machine.
+/// short pairing code, and its lanes, ports, hostnames, syncs and HTTPS
+/// port are gone from this machine.
 pub fn boxes_revoked() -> Value {
     let mut list = boxes();
     let hetzner = list["items"]
@@ -898,7 +898,7 @@ pub fn boxes_revoked() -> Value {
         hetzner["state"] = json!("needs_pairing");
         hetzner["revoked"] = json!(true);
         hetzner["error"] = json!(
-            "the box revoked this machine's pairing and needs a new short code from `devlanes daemon pair --short` on the box"
+            "the box revoked this machine's pairing. Run `devlanes daemon pair --short` on the box for a new short pairing code"
         );
         hetzner["fix"] = json!(
             "devlanes daemon pair --short on hetzner, then devlanes remote connect hetzner --code <code>"
@@ -1082,18 +1082,22 @@ pub fn boxes_port_problem() -> Value {
     list
 }
 
-/// `remote.clients` with three clients connected here: a laptop peer to
-/// peer on the local network, a phone peer to peer on a relay path and a
-/// desktop over SSH.
+/// `remote.clients` with four clients connected here: a laptop peer to
+/// peer on the local network, a phone peer to peer on a relay path, a
+/// desktop over SSH and a CI runner, paired peer to peer before, through a
+/// command. Each connection says how it connects.
 pub fn clients_this_machine() -> Value {
-    let connection = |address: Value, path: Value| {
-        json!({"address": address, "since_ms": NOW_MS - 1_500_000, "version": VERSION,
-               "mirror": {"ports": 6, "bound": 6, "skipped_lanes": 0}, "path": path})
+    let connection = |transport: &str, address: Value, path: Value| {
+        let mut connection = json!({"transport": transport, "address": address,
+               "since_ms": NOW_MS - 1_500_000, "version": VERSION,
+               "mirror": {"ports": 6, "bound": 6, "skipped_lanes": 0}});
+        if !path.is_null() {
+            connection["path"] = path;
+        }
+        connection
     };
-    let mut ssh = connection(json!("203.0.113.24"), Value::Null);
-    if let Some(ssh) = ssh.as_object_mut() {
-        ssh.remove("path");
-    }
+    let ssh = connection("ssh", json!("203.0.113.24"), Value::Null);
+    let command = connection("command", Value::Null, Value::Null);
     json!({
         "now_ms": NOW_MS,
         "require_pairing": true,
@@ -1102,18 +1106,36 @@ pub fn clients_this_machine() -> Value {
             {"id": "dl_cid_3f2a9c1e5b7d40a8c6e2f1b9d3a7c5e0b8f4d2a6c1e9b7d5f3a0c8e6b4d2f1a9",
              "name": "laptop", "paired": true, "pairings": 1, "transport": "p2p", "key": "1a2b3c4d",
              "paired_at_ms": NOW_MS - 604_800_000, "last_seen_ms": NOW_MS,
-             "connections": [connection(json!("192.168.1.30"),
+             "connections": [connection("p2p", json!("192.168.1.30"),
                                         direct("192.168.1.30:52011", "local_network", 2))]},
             {"id": "dl_cid_0b9e44d1c7a35f2e8a6d0c1b9f4e7a2d3c5b8e1f0a9d6c4b2e7f3a1d5c8b0e9f",
              "name": "phone-hotspot", "paired": true, "pairings": 1, "transport": "p2p", "key": "9f8e7d6c",
              "paired_at_ms": NOW_MS - 7_200_000, "last_seen_ms": NOW_MS,
-             "connections": [connection(Value::Null, relayed())]},
+             "connections": [connection("p2p", Value::Null, relayed())]},
             {"id": "dl_cid_7c41e0a9b2d85f3c6e1a4d7b0c9f2e5a8d3b6c1f4e7a0d9c2b5e8f1a4d7c0b3e",
              "name": "desktop", "paired": true, "pairings": 1,
              "paired_at_ms": NOW_MS - 1_209_600_000, "last_seen_ms": NOW_MS,
              "connections": [ssh]},
+            {"id": "dl_cid_5d2b8f1e4a7c0d3b6e9f2a5c8d1b4e7f0a3c6d9b2e5f8a1c4d7b0e3f6a9c2d5b",
+             "name": "ci-runner", "paired": true, "pairings": 2, "transport": "p2p", "key": "4c3b2a19",
+             "paired_at_ms": NOW_MS - 2_419_200_000, "last_seen_ms": NOW_MS,
+             "connections": [command]},
         ],
     })
+}
+
+/// [`clients_this_machine`] as a daemon before connections said how they
+/// connect answers it, so the view guesses.
+pub fn clients_this_machine_older() -> Value {
+    let mut list = clients_this_machine();
+    for item in list["items"].as_array_mut().into_iter().flatten() {
+        for connection in item["connections"].as_array_mut().into_iter().flatten() {
+            if let Some(connection) = connection.as_object_mut() {
+                connection.remove("transport");
+            }
+        }
+    }
+    list
 }
 
 /// `remote.clients` with nobody paired or connected, pairing required.
@@ -1207,7 +1229,8 @@ pub fn clients() -> Value {
             {"id": "dl_cid_3f2a9c1e5b7d40a8c6e2f1b9d3a7c5e0b8f4d2a6c1e9b7d5f3a0c8e6b4d2f1a9",
              "name": "laptop", "paired": true, "pairings": 2,
              "paired_at_ms": NOW_MS - 604_800_000, "last_seen_ms": NOW_MS - 8_040_000,
-             "connections": [{"address": "203.0.113.24", "since_ms": NOW_MS - 8_040_000,
+             "connections": [{"transport": "ssh", "address": "203.0.113.24",
+                              "since_ms": NOW_MS - 8_040_000,
                               "version": VERSION,
                               "mirror": {"ports": 6, "bound": 5, "skipped_lanes": 1}}]},
             {"id": "dl_cid_0b9e44d1c7a35f2e8a6d0c1b9f4e7a2d3c5b8e1f0a9d6c4b2e7f3a1d5c8b0e9f",
@@ -1227,8 +1250,8 @@ pub fn clients() -> Value {
 /// tunnel is up too.
 pub fn clients_just_paired(connected: bool) -> Value {
     let connections = if connected {
-        json!([{"address": null, "since_ms": NOW_MS + 2_000, "version": VERSION,
-                "mirror": null}])
+        json!([{"transport": "p2p", "address": null, "since_ms": NOW_MS + 2_000,
+                "version": VERSION, "mirror": null}])
     } else {
         json!([])
     };
@@ -1240,7 +1263,8 @@ pub fn clients_just_paired(connected: bool) -> Value {
             {"id": "dl_cid_9a1c3e5b7d0f2a4c6e8b1d3f5a7c9e0b2d4f6a8c1e3b5d7f9a0c2e4b6d8f1a3c",
              "name": "studio", "paired": true, "pairings": 1, "transport": "p2p",
              "key": "5e6f7a8b",
-             "paired_at_ms": NOW_MS + 1_000, "last_seen_ms": NOW_MS + 2_000,
+             "paired_at_ms": NOW_MS + 1_000, "last_paired_at_ms": NOW_MS + 1_000,
+             "last_paired_transport": "p2p", "last_seen_ms": NOW_MS + 2_000,
              "connections": connections},
         ],
     })

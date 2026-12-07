@@ -512,12 +512,18 @@ pub enum Method {
     RemotePairingClaim,
     /// Box side, for `devlanes daemon clients` and the TUI: paired and
     /// connected clients, connected ones first, then by name, `{items: [{id, name, paired, pairings,
-    /// paired_at_ms, last_seen_ms, connections: [{address, since_ms, version,
-    /// mirror}]}], now_ms}`; a client connected without pairing
+    /// paired_at_ms, last_paired_at_ms, last_seen_ms, connections: [{transport,
+    /// address, since_ms, version, mirror}]}], now_ms}`; a client connected without pairing
     /// (`remote.require_pairing: false`) has `paired: false` and no times.
     /// `pairings` counts each token pairing and each key paired peer to
-    /// peer. A client with a key also has `transport: "p2p"` and `key`, the
-    /// first 8 hex digits of the key it used last. A connection paired
+    /// peer. `paired_at_ms` is its first pairing and `last_paired_at_ms` its
+    /// newest, which has `last_paired_transport: "p2p"` when it is a key
+    /// paired peer to peer; daemons before them send neither. A client with
+    /// a key also has `transport: "p2p"` and `key`, the
+    /// first 8 hex digits of the key it used last. A connection's
+    /// `transport` says how it reached this box: `p2p` for a session paired
+    /// peer to peer, `ssh` for a tunnel with `$SSH_CONNECTION`, `command`
+    /// for any other; daemons before it send none. A connection paired
     /// peer to peer has `path`, as in [`Method::HostList`] (absent while it
     /// has no selected path), and its `address` is the IP of a direct path.
     /// `now_ms` is the daemon's clock, which the times are measured against.

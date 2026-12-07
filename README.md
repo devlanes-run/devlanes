@@ -1,5 +1,5 @@
 <p align="center">
-   <b>Using devlanes?</b> Please consider <a href="https://github.com/sponsors/arthurfiorette" target="_blank">donating</a> to support my open source work ❤️
+   <b>Using devlanes?</b> Please consider <a href="https://github.com/devlanes-run/devlanes?sponsor=1" target="_blank">donating</a> to support my open source work ❤️
   <br />
   <sup>
    Help devlanes grow! Star and share this amazing repository with your friends and co-workers!

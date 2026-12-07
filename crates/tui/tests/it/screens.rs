@@ -50,10 +50,12 @@ fn screens_are_current() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-/// The dialogs and views the remote work draws: the title in the border of
+/// The dialogs and views the remote work draws, and the quit dialog, whose
+/// choice rows the sponsor notice shares: the title in the border of
 /// the scene's dialog when it has one, and text that must show at every
 /// size.
-const SWEPT: [(&str, Option<&str>, Option<&str>); 26] = [
+const SWEPT: [(&str, Option<&str>, Option<&str>); 28] = [
+    ("dialog-quit", Some("quit"), None),
     // The sponsor notice's choices are in the tail, kept at every size.
     (
         "dialog-connected",
@@ -92,6 +94,7 @@ const SWEPT: [(&str, Option<&str>, Option<&str>); 26] = [
     ("boxes-mixed", None, Some("studio")),
     ("boxes-no-path-data", None, Some("studio")),
     ("boxes-this-machine", None, Some("laptop")),
+    ("boxes-this-machine-older", None, Some("laptop")),
     ("boxes-clients-no-boxes", None, Some("laptop")),
     ("boxes-port-problem", None, Some("hetzner")),
     ("boxes-revoked", None, Some("hetzner")),

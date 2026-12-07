@@ -410,6 +410,10 @@ struct Paired {
     name: String,
     /// When its first pairing was made.
     paired_at: i64,
+    /// When its newest pairing was made: a pairing again shows here only.
+    last_paired_at: i64,
+    /// Whether its newest pairing is a key paired peer to peer.
+    last_paired_p2p: bool,
     last_seen: Option<i64>,
     pairings: usize,
     /// The short form of the most recently used of its peer-to-peer keys.
@@ -426,6 +430,7 @@ fn by_client(pairings: &[RemotePairing], p2p: &[P2pClient]) -> Vec<Paired> {
             &pairing.name,
             pairing.paired_at,
             pairing.last_seen,
+            false,
         )
     });
     let keys = p2p.iter().map(|client| {
@@ -434,14 +439,19 @@ fn by_client(pairings: &[RemotePairing], p2p: &[P2pClient]) -> Vec<Paired> {
             &client.name,
             client.paired_at,
             client.last_seen,
+            true,
         )
     });
-    for (id, name, paired_at, last_seen) in tokens.chain(keys) {
+    for (id, name, paired_at, last_seen, is_p2p) in tokens.chain(keys) {
         let recent = last_seen.unwrap_or(paired_at);
         match clients.iter_mut().find(|c| c.id == *id) {
             Some(client) => {
                 if recent > client.last_seen.unwrap_or(client.paired_at) {
                     client.name.clone_from(name);
+                }
+                if paired_at > client.last_paired_at {
+                    client.last_paired_at = paired_at;
+                    client.last_paired_p2p = is_p2p;
                 }
                 client.paired_at = client.paired_at.min(paired_at);
                 client.last_seen = client.last_seen.max(last_seen);
@@ -451,6 +461,8 @@ fn by_client(pairings: &[RemotePairing], p2p: &[P2pClient]) -> Vec<Paired> {
                 id: id.clone(),
                 name: name.clone(),
                 paired_at,
+                last_paired_at: paired_at,
+                last_paired_p2p: is_p2p,
                 last_seen,
                 pairings: 1,
                 p2p_key: None,
@@ -691,7 +703,7 @@ impl Inner {
         // A pairing code given as `--code` is a mix-up, not a guess, so it
         // does not count towards the pause.
         if devlanes_proto::remote::holds_p2p_code(&args.code) {
-            tracing::info!(client_id = %id, %name, "refused a pairing code given as a short code");
+            tracing::info!(client_id = %id, %name, "refused a pairing code given as a short pairing code");
             return Err(RpcError::new(
                 "pairing_refused",
                 json!({
@@ -708,7 +720,7 @@ impl Inner {
             match refusal {
                 Refusal::Wrong => tracing::warn!(
                     client_id = %id, %name, address = ?address,
-                    "refused a short pairing code; every outstanding short code is void now"
+                    "refused a short pairing code; every outstanding short pairing code is void now"
                 ),
                 Refusal::Locked { retry_after } => tracing::warn!(
                     client_id = %id, %name, address = ?address,
@@ -774,6 +786,7 @@ impl Inner {
                     "paired": true,
                     "pairings": client.pairings,
                     "paired_at_ms": client.paired_at,
+                    "last_paired_at_ms": client.last_paired_at,
                     "last_seen_ms": client.last_seen,
                     "connections": [],
                 });
@@ -781,6 +794,9 @@ impl Inner {
                 if let Some(key) = client.p2p_key {
                     item["transport"] = Value::from("p2p");
                     item["key"] = Value::from(key);
+                }
+                if client.last_paired_p2p {
+                    item["last_paired_transport"] = Value::from("p2p");
                 }
                 item
             })
@@ -799,7 +815,17 @@ impl Inner {
                 Some(path) => path.address.map(|address| address.ip().to_string()),
                 None => client_address(client.ssh.as_deref()),
             };
+            // What the box can tell: a session it paired peer to peer, a
+            // tunnel started by sshd, or else a command that started one.
+            let transport = if client.peer_key.is_some() {
+                "p2p"
+            } else if client.ssh.is_some() {
+                "ssh"
+            } else {
+                "command"
+            };
             let mut connection = json!({
+                "transport": transport,
                 "address": address,
                 "since_ms": client.since_ms,
                 "version": client.version,
@@ -828,6 +854,7 @@ impl Inner {
                     "paired": false,
                     "pairings": 0,
                     "paired_at_ms": null,
+                    "last_paired_at_ms": null,
                     "last_seen_ms": null,
                     "connections": [connection],
                 })),
@@ -1238,8 +1265,9 @@ mod tests {
     }
 
     /// A client's pairings, by token and peer to peer, make one entry. It
-    /// has the name of the one used last, the first pairing time, the last
-    /// connection, their count and the key of its peer-to-peer pairing.
+    /// has the name of the one used last, the first and the newest pairing
+    /// time with the newest one's kind, the last connection, their count and
+    /// the key of its peer-to-peer pairing.
     #[test]
     fn pairings_are_grouped_by_client() {
         let pairing =
@@ -1263,10 +1291,12 @@ mod tests {
                 pairing("dl_cid_a", "old-laptop", 2, Some(3)),
                 pairing("dl_cid_b", "desk", 4, None),
                 pairing("dl_cid_d", "nas", 1, Some(30)),
+                pairing("dl_cid_c", "tower", 8, None),
             ],
-            // The desk paired peer to peer since, under a new name. Another
-            // client paired only peer to peer. The NAS has two keys, the
-            // older listed first, and a token pairing used after both.
+            // The desk paired peer to peer since, under a new name. The
+            // tower paired peer to peer, then with a short pairing code. The
+            // NAS has two keys, the older listed first, and a token pairing
+            // used after both.
             &[
                 p2p("dl_cid_b", "desk-2", 'b', 6),
                 p2p("dl_cid_c", "tower", 'c', 7),
@@ -1281,6 +1311,8 @@ mod tests {
                     id: "dl_cid_a".into(),
                     name: "laptop".into(),
                     paired_at: 2,
+                    last_paired_at: 5,
+                    last_paired_p2p: false,
                     last_seen: Some(9),
                     pairings: 2,
                     p2p_key: None,
@@ -1289,6 +1321,8 @@ mod tests {
                     id: "dl_cid_b".into(),
                     name: "desk-2".into(),
                     paired_at: 4,
+                    last_paired_at: 6,
+                    last_paired_p2p: true,
                     last_seen: Some(6),
                     pairings: 2,
                     p2p_key: Some("bbbbbbbb".into()),
@@ -1297,6 +1331,8 @@ mod tests {
                     id: "dl_cid_d".into(),
                     name: "nas".into(),
                     paired_at: 1,
+                    last_paired_at: 20,
+                    last_paired_p2p: true,
                     last_seen: Some(30),
                     pairings: 3,
                     p2p_key: Some("eeeeeeee".into()),
@@ -1305,8 +1341,10 @@ mod tests {
                     id: "dl_cid_c".into(),
                     name: "tower".into(),
                     paired_at: 7,
+                    last_paired_at: 8,
+                    last_paired_p2p: false,
                     last_seen: Some(7),
-                    pairings: 1,
+                    pairings: 2,
                     p2p_key: Some("cccccccc".into()),
                 },
             ]
@@ -1349,6 +1387,8 @@ mod tests {
             id: id.into(),
             name: name.into(),
             paired_at: 0,
+            last_paired_at: 0,
+            last_paired_p2p: false,
             last_seen: None,
             pairings: 1,
             p2p_key: None,

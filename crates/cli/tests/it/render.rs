@@ -3155,13 +3155,13 @@ fn mixed_boxes() -> Value {
         "preview",
         "p2p",
         "reconnecting",
-        "the box is not reachable (timed out); check that its devlanes daemon is running",
+        "the box is not reachable (timed out). Check that its devlanes daemon is running",
     );
     preview["ephemeral"] = json!(true);
     preview["retry_in_ms"] = json!(30_000);
     hosts(vec![
         json!({"host": "ci-runner", "transport": "command", "state": "failed",
-               "error": "the command for ci-runner exited with exit status: 127: bash: line 1: devlanes: command not found. Check that devlanes is installed on ci-runner",
+               "error": "the command for ci-runner exited with code 127: bash: line 1: devlanes: command not found. Check that devlanes is installed on ci-runner",
                "address": null, "daemon_version": "devlanes 0.17.1",
                "last_connected_ms": null, "chosen_lanes": []}),
         hetzner,
@@ -3257,9 +3257,9 @@ fn remote_ls_lists_only_what_needs_attention() {
         ["ci-runner", "command", "failed", "–", "–", "–"]
     );
     for line in [
-        "! the command for ci-runner exited with exit status: 127: bash: line 1: devlanes: command not found. Check that devlanes is installed on ci-runner.\n",
+        "! the command for ci-runner exited with code 127: bash: line 1: devlanes: command not found. Check that devlanes is installed on ci-runner.\n",
         "! ssh to hetzner failed (255): Permission denied (publickey). Run devlanes remote connect hetzner.\n",
-        "! preview is not reachable (timed out); check that its devlanes daemon is running.\n",
+        "! preview is not reachable (timed out). Check that its devlanes daemon is running.\n",
         "! studio: 3 ports are not mirrored because they are used here by programs (5432, 6379, +1).\n",
         "! studio: port 80 is not mirrored because this machine cannot listen on it. Run devlanes remote ls studio to see why.\n",
         &format!("! studio: {half}.\n"),
@@ -3456,7 +3456,7 @@ fn boxes_that_need_pairing_name_each_step_once() {
     let host = |retry_at: u64| {
         hosts(vec![json!({
             "host": "hetzner", "state": "needs_pairing", "transport": "ssh",
-            "error": "the box no longer accepts this machine's pairing and needs a new short code from `devlanes daemon pair --short` on the box",
+            "error": "the box no longer accepts this machine's pairing and needs a new short pairing code from `devlanes daemon pair --short` on the box",
             "fix": "devlanes daemon pair --short on hetzner, then devlanes remote connect hetzner --code <code>",
             "pairing_retry_at_ms": retry_at, "ports": [],
         })])
@@ -3468,7 +3468,7 @@ fn boxes_that_need_pairing_name_each_step_once() {
     );
     assert!(
         text.contains(
-            "! hetzner no longer accepts this machine's pairing and needs a new short code from `devlanes daemon pair --short` on the box. Then run devlanes remote connect hetzner --code <code>.\n\
+            "! hetzner no longer accepts this machine's pairing and needs a new short pairing code from devlanes daemon pair --short on the box. Then run devlanes remote connect hetzner --code <code>.\n\
              ! hetzner takes pairing codes again in 3 minutes.\n"
         ),
         "{text}"
@@ -3477,7 +3477,7 @@ fn boxes_that_need_pairing_name_each_step_once() {
     assert!(!later.contains("takes pairing codes"), "{later}");
     let revoked = hosts(vec![json!({
         "host": "hetzner", "state": "needs_pairing", "transport": "ssh", "revoked": true,
-        "error": "the box revoked this machine's pairing and needs a new short code from `devlanes daemon pair --short` on the box",
+        "error": "the box revoked this machine's pairing. Run `devlanes daemon pair --short` on the box for a new short pairing code",
         "fix": "devlanes daemon pair --short on hetzner, then devlanes remote connect hetzner --code <code>",
         "ports": [],
     })]);
@@ -3487,7 +3487,7 @@ fn boxes_that_need_pairing_name_each_step_once() {
         ["hetzner", "ssh", "revoked", "–", "–", "–"]
     );
     assert!(
-        text.contains("! hetzner revoked this machine's pairing"),
+        text.contains("! hetzner revoked this machine's pairing. Run devlanes daemon pair --short on the box for a new short pairing code. Then run devlanes remote connect hetzner --code <code>.\n"),
         "{text}"
     );
 }
@@ -3512,15 +3512,59 @@ fn link_errors_name_their_box_once() {
         ),
         (
             "ci/runner",
+            "the command for ci/runner exited with code 1",
+            "",
+            "! the command for ci/runner exited with code 1.",
+        ),
+        // A box on an older release words the same errors the old way.
+        (
+            "ci/runner",
             "the command for ci/runner exited with exit status: 1",
             "",
             "! the command for ci/runner exited with exit status: 1.",
         ),
         (
             "devlanes",
+            "the box is not reachable (timed out). Check that its devlanes daemon is running",
+            "",
+            "! devlanes is not reachable (timed out). Check that its devlanes daemon is running.",
+        ),
+        (
+            "devlanes",
             "the box is not reachable (timed out); check that its devlanes daemon is running",
             "",
             "! devlanes is not reachable (timed out); check that its devlanes daemon is running.",
+        ),
+        (
+            "hetzner",
+            "the box no longer accepts this machine's pairing and needs a new short pairing code from `devlanes daemon pair --short` on the box",
+            "devlanes daemon pair --short on hetzner, then devlanes remote connect hetzner --code <code>",
+            "! hetzner no longer accepts this machine's pairing and needs a new short pairing code from devlanes daemon pair --short on the box. Then run devlanes remote connect hetzner --code <code>.",
+        ),
+        (
+            "hetzner",
+            "the box no longer accepts this machine's pairing and needs a new short code from `devlanes daemon pair --short` on the box",
+            "devlanes daemon pair --short on hetzner, then devlanes remote connect hetzner --code <code>",
+            "! hetzner no longer accepts this machine's pairing and needs a new short code from devlanes daemon pair --short on the box. Then run devlanes remote connect hetzner --code <code>.",
+        ),
+        (
+            "hetzner",
+            "the box revoked this machine's pairing. Run `devlanes daemon pair --short` on the box for a new short pairing code",
+            "devlanes daemon pair --short on hetzner, then devlanes remote connect hetzner --code <code>",
+            "! hetzner revoked this machine's pairing. Run devlanes daemon pair --short on the box for a new short pairing code. Then run devlanes remote connect hetzner --code <code>.",
+        ),
+        // The same, as daemons built before the text was split word it.
+        (
+            "hetzner",
+            "the box revoked this machine's pairing and needs a new short code from `devlanes daemon pair --short` on the box",
+            "devlanes daemon pair --short on hetzner, then devlanes remote connect hetzner --code <code>",
+            "! hetzner revoked this machine's pairing and needs a new short code from devlanes daemon pair --short on the box. Then run devlanes remote connect hetzner --code <code>.",
+        ),
+        (
+            "hetzner",
+            "the box needs a short pairing code from `devlanes daemon pair --short` on the box",
+            "devlanes daemon pair --short on hetzner, then devlanes remote connect hetzner --code <code>",
+            "! hetzner needs a short pairing code from devlanes daemon pair --short on the box. Then run devlanes remote connect hetzner --code <code>.",
         ),
         (
             "studio",
@@ -3762,7 +3806,7 @@ fn daemon_clients_and_revoke_name_each_client() {
     let clients = json!({"items": [
         {"id": id, "name": "laptop", "paired": true, "pairings": 1,
          "paired_at_ms": now - 86_400_000,
-         "last_seen_ms": now, "connections": [{"address": "203.0.113.4",
+         "last_seen_ms": now, "connections": [{"transport": "ssh", "address": "203.0.113.4",
          "since_ms": now - 5 * 60_000, "version": "0.9.0",
          "mirror": {"ports": 4, "bound": 3, "skipped_lanes": 0}}]},
         {"id": format!("dl_cid_{}", "cd34".repeat(16)), "name": "desk", "paired": true,
@@ -3776,12 +3820,28 @@ fn daemon_clients_and_revoke_name_each_client() {
     // The state column is as wide as the peer-to-peer client's.
     assert!(
         text.contains(&format!(
-            "laptop  dl_cid_ab12ab12  {:<38}  connected for 5m from 203.0.113.4  devlanes 0.9.0  \
-             mirrors 3 of 4 ports",
+            "laptop  dl_cid_ab12ab12  {:<38}  connected over SSH for 5m from 203.0.113.4  devlanes \
+             0.9.0  mirrors 3 of 4 ports",
             "paired"
         )),
         "{text}"
     );
+    // An older daemon does not say how the client connects.
+    let mut older = clients.clone();
+    older["items"][0]["connections"][0]
+        .as_object_mut()
+        .map(|connection| connection.remove("transport"));
+    let older = render_text(Method::RemoteClients, &older);
+    assert!(
+        older.contains("connected for 5m from 203.0.113.4  devlanes 0.9.0"),
+        "{older}"
+    );
+    // Agents get the kind as a key of its own, apart from the pairing's.
+    assert!(
+        text.contains("version=0.9.0 via=ssh connected over SSH for 5m"),
+        "{text}"
+    );
+    assert!(!older.contains("via="), "{older}");
     assert!(
         text.contains(&format!(
             "desk    dl_cid_cd34cd34  {:<38}  last seen 3h ago",
@@ -3933,11 +3993,11 @@ fn p2p_connects_show_the_daemons_text_as_it_is() {
     let unnamed = error(
         "remote_failed",
         json!({"host": "p2p:1a2b3c4d",
-               "message": "the box is not reachable (timed out); check that its devlanes daemon is running"}),
+               "message": "the box is not reachable (timed out). Check that its devlanes daemon is running"}),
     );
     assert_eq!(
         unnamed,
-        "error: the box is not reachable (timed out); check that its devlanes daemon is running\n"
+        "error: the box is not reachable (timed out). Check that its devlanes daemon is running\n"
     );
     let direct = error(
         "remote_failed",
@@ -4344,6 +4404,79 @@ fn remote_connect_ends_with_the_box_in_one_line() {
         ),
         "reconnecting to vps in 5s. The box is not reachable (timed out).\n"
     );
+    // The current texts and an older box's, each with the command printed
+    // as the fix the line adds prints it.
+    for (state, error, fix, line) in [
+        (
+            "reconnecting",
+            "the box is not reachable (timed out). Check that its devlanes daemon is running",
+            "",
+            "reconnecting to vps. The box is not reachable (timed out). Check that its devlanes daemon is running.\n",
+        ),
+        (
+            "reconnecting",
+            "the box is not reachable (timed out); check that its devlanes daemon is running",
+            "",
+            "reconnecting to vps. The box is not reachable (timed out); check that its devlanes daemon is running.\n",
+        ),
+        (
+            "needs_pairing",
+            "the box no longer accepts this machine's pairing and needs a new short pairing code from `devlanes daemon pair --short` on the box",
+            "devlanes daemon pair --short on vps, then devlanes remote connect vps --code <code>",
+            "vps needs pairing. The box no longer accepts this machine's pairing and needs a new short pairing code from devlanes daemon pair --short on the box. Then run devlanes remote connect vps --code <code>.\n",
+        ),
+        (
+            "needs_pairing",
+            "the box no longer accepts this machine's pairing and needs a new short code from `devlanes daemon pair --short` on the box",
+            "devlanes daemon pair --short on vps, then devlanes remote connect vps --code <code>",
+            "vps needs pairing. The box no longer accepts this machine's pairing and needs a new short code from devlanes daemon pair --short on the box. Then run devlanes remote connect vps --code <code>.\n",
+        ),
+        (
+            "failed",
+            "the command for vps exited with code 127: sh: devlanes: not found. Check that devlanes is installed on vps",
+            "",
+            "connecting to vps failed. The command for vps exited with code 127: sh: devlanes: not found. Check that devlanes is installed on vps.\n",
+        ),
+        (
+            "failed",
+            "the command for vps exited with exit status: 127: sh: devlanes: not found. Check that devlanes is installed on vps",
+            "",
+            "connecting to vps failed. The command for vps exited with exit status: 127: sh: devlanes: not found. Check that devlanes is installed on vps.\n",
+        ),
+    ] {
+        assert_eq!(
+            event(json!({"host": "vps", "state": state, "error": error, "fix": fix})),
+            line
+        );
+    }
+    // A box that revoked this machine is named so first, and the error's
+    // sentence that says it again is left out. An older box's one sentence
+    // stays whole.
+    let fix = "devlanes daemon pair --short on vps, then devlanes remote connect vps --code <code>";
+    for (error, line) in [
+        (
+            "the box revoked this machine's pairing. Run `devlanes daemon pair --short` on the box for a new short pairing code",
+            "vps revoked this machine. Run devlanes daemon pair --short on the box for a new short pairing code. Then run devlanes remote connect vps --code <code>.\n",
+        ),
+        (
+            "the box revoked this machine's pairing and needs a new short code from `devlanes daemon pair --short` on the box",
+            "vps revoked this machine. The box revoked this machine's pairing and needs a new short code from devlanes daemon pair --short on the box. Then run devlanes remote connect vps --code <code>.\n",
+        ),
+        // A wrong code after the revoke keeps the box revoked, with the box's
+        // refusal as the error.
+        (
+            "the short pairing code is wrong, expired or already used. Get a new one with `devlanes daemon pair --short` on the box",
+            "vps revoked this machine. The short pairing code is wrong, expired or already used. Get a new one with devlanes daemon pair --short on the box. Then run devlanes remote connect vps --code <code>.\n",
+        ),
+    ] {
+        assert_eq!(
+            event(
+                json!({"host": "vps", "state": "needs_pairing", "revoked": true,
+                         "error": error, "fix": fix})
+            ),
+            line
+        );
+    }
     assert_eq!(
         event(json!({"host": "vps", "state": "connecting", "attempt": 2})),
         "connecting to vps (attempt 2)\n"

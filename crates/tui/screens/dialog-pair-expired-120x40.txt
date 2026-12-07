@@ -15,11 +15,11 @@
 │                                                                                                                      │
 │                                                                                                                      │
 │                                                                                                                      │
-│                                      ┌ pairing code ─────────────────────────┐                                       │
-│                                      │      This pairing code expired.       │                                       │
-│                                      │                                       │                                       │
-│                                      │ s short code   p new code   esc close │                                       │
-│                                      └───────────────────────────────────────┘                                       │
+│                                  ┌ pairing code ─────────────────────────────────┐                                   │
+│                                  │          This pairing code expired.           │                                   │
+│                                  │                                               │                                   │
+│                                  │ s short pairing code   p new code   esc close │                                   │
+│                                  └───────────────────────────────────────────────┘                                   │
 │                                                                                                                      │
 │                                                                                                                      │
 │                                                                                                                      │
@@ -57,11 +57,11 @@
 14: 0 darkgray, 119 darkgray
 15: 0 darkgray, 119 darkgray
 16: 0 darkgray, 119 darkgray
-17: 0 darkgray, 39-79 bold yellow, 119 darkgray
-18: 0 darkgray, 39 bold yellow, 46-71 bold, 79 bold yellow, 119 darkgray
-19: 0 darkgray, 39 bold yellow, 79 bold yellow, 119 darkgray
-20: 0 darkgray, 39 bold yellow, 41 bold, 42-52 dim, 56 bold, 57-65 dim, 69-71 bold, 72-77 dim, 79 bold yellow, 119 darkgray
-21: 0 darkgray, 39-79 bold yellow, 119 darkgray
+17: 0 darkgray, 35-83 bold yellow, 119 darkgray
+18: 0 darkgray, 35 bold yellow, 46-71 bold, 83 bold yellow, 119 darkgray
+19: 0 darkgray, 35 bold yellow, 83 bold yellow, 119 darkgray
+20: 0 darkgray, 35 bold yellow, 37 bold, 38-56 dim, 60 bold, 61-69 dim, 73-75 bold, 76-81 dim, 83 bold yellow, 119 darkgray
+21: 0 darkgray, 35-83 bold yellow, 119 darkgray
 22: 0 darkgray, 119 darkgray
 23: 0 darkgray, 119 darkgray
 24: 0 darkgray, 119 darkgray

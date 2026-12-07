@@ -1,15 +1,15 @@
  devlanes  1 acme   2 billing   3 shop   starting feat…  M  D  Boxes · 4 issues
 ┌ boxes ───────────────────────────────────────────────────── 0 of 4 connected ┐
 │   box      via      state          now                                       │
-│▌! hetzner  ssh      revoked        the box revoked this machine's pairing a… │
+│▌! hetzner  ssh      revoked        the box revoked this machine's pairing    │
 │ ⠋ devbox   command  reconnecting   next try in 8s                            │
 │ ! gpu      ssh      needs sign-in  ssh to gpu failed (255): Permission deni… │
 │ ✕ studio   p2p      failed         box studio has not been reachable for 24… │
 │                                                                              │
 │ ── hetzner · ssh · devlanes 0.9.2 ────────────────────────────────────────── │
 │ state     revoked                                                            │
-│ error     the box revoked this machine's pairing and needs a new short code  │
-│           from devlanes daemon pair --short on the box                       │
+│ error     the box revoked this machine's pairing. Run devlanes daemon pair   │
+│           --short on the box for a new short pairing code                    │
 │ fix       run devlanes daemon pair --short on hetzner, then press enter here │
 │ ! the box runs devlanes 0.9.2 and this machine 1.0.0. Install the same       │
 │   release on both.                                                           │
@@ -21,7 +21,7 @@
 ┌ this machine ────────────────────────────────────────────────────────────────┐
 │ No other machine connects here yet. Press p for a pairing code.              │
 └──────────────────────────────────────────────────────────────────────────────┘
- enter type short code   d disconnect   n new box         ? all keys   q quit
+ enter type code   d disconnect   n new box   p pair      ? all keys   q quit
 
 --- styles (row: columns style) ---
 0: 1-2 bold color220, 3 bold color221, 4-5 bold color214, 6 bold color215, 7-8 bold color208, 11-12 dim, 13-16 red, 20-21 dim, 22-28 yellow, 32-33 dim, 34-37 green, 57 bold, 60 bold, 63 bold underlined, 64-67 bold underlined yellow, 68-78 red
@@ -34,8 +34,8 @@
 7: 0 bold yellow, 79 bold yellow
 8: 0 bold yellow, 2-4 darkgray, 5-11 bold, 12-20 dim, 21-34 yellow, 35-77 darkgray, 79 bold yellow
 9: 0 bold yellow, 2-11 dim, 12-18 yellow, 79 bold yellow
-10: 0 bold yellow, 2-11 dim, 12-76 yellow, 79 bold yellow
-11: 0 bold yellow, 2-11 dim, 12-55 yellow, 79 bold yellow
+10: 0 bold yellow, 2-11 dim, 12-75 yellow, 79 bold yellow
+11: 0 bold yellow, 2-11 dim, 12-58 yellow, 79 bold yellow
 12: 0 bold yellow, 2-11 dim, 12-77 bold, 79 bold yellow
 13: 0 bold yellow, 2-71 yellow, 79 bold yellow
 14: 0 bold yellow, 4-19 yellow, 79 bold yellow
@@ -47,4 +47,4 @@
 20: 0 darkgray, 1-14 bold, 15-79 darkgray
 21: 0 darkgray, 2-64 dim, 79 darkgray
 22: 0-79 darkgray
-23: 1-5 bold, 6-24 dim, 25 bold, 26-39 dim, 40 bold, 41-51 dim, 58 bold, 59-70 dim, 71 bold, 72-79 dim
+23: 1-5 bold, 6-18 dim, 19 bold, 20-33 dim, 34 bold, 35-45 dim, 46 bold, 47-54 dim, 58 bold, 59-70 dim, 71 bold, 72-79 dim

@@ -7,11 +7,12 @@
 │ A box is another machine that runs devlanes. Its projects show up in the top bar. Their ports and hostnames work on  │
 │ this machine.                                                                                                        │
 └──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
-┌ this machine ──────────────────────────────────────────────────────────────────────────────── 3 connected · 3 paired ┐
-│   machine        id               via  state              path                           version  pairing            │
-│▌● laptop         dl_cid_3f2a9c1e  p2p  connected for 25m  direct · local network · 2 ms  1.0.0    paired             │
-│ ● phone-hotspot  dl_cid_0b9e44d1  p2p  connected for 25m  relay · finding a direct path  1.0.0    paired             │
-│ ● desktop        dl_cid_7c41e0a9  ssh  connected for 25m                                 1.0.0    paired             │
+┌ this machine ──────────────────────────────────────────────────────────────────────────────── 4 connected · 4 paired ┐
+│   machine        id               via      state              path                           version  pairing        │
+│▌● laptop         dl_cid_3f2a9c1e  p2p      connected for 25m  direct · local network · 2 ms  1.0.0    paired         │
+│ ● phone-hotspot  dl_cid_0b9e44d1  p2p      connected for 25m  relay · finding a direct path  1.0.0    paired         │
+│ ● desktop        dl_cid_7c41e0a9  ssh      connected for 25m                                 1.0.0    paired         │
+│ ● ci-runner      dl_cid_5d2b8f1e  command  connected for 25m                                 1.0.0    2 pairings     │
 │                                                                                                                      │
 │ ── laptop · p2p · devlanes 1.0.0 ─────────────────────────────────────────────────────────────────────────────────── │
 │ state     connected for 25m (since 2026-10-14 17:21)                                                                 │
@@ -20,7 +21,6 @@
 │ mirror    6 of 6 ports                                                                                               │
 │ pairing   paired 2026-10-07 17:46                                                                                    │
 │ id        dl_cid_3f2a9c1e5b7d40a8c6e2f1b9d3a7c5e0b8f4d2a6c1e9b7d5f3a0c8e6b4d2f1a9                                    │
-│                                                                                                                      │
 │                                                                                                                      │
 │                                                                                                                      │
 │                                                                                                                      │
@@ -50,19 +50,19 @@
 7: 0 darkgray, 2-14 dim, 119 darkgray
 8: 0-119 darkgray
 9: 0 bold yellow, 1-14 bold, 15-94 bold yellow, 95 bold, 96-106 bold green, 107-117 bold dim, 118 bold, 119 bold yellow
-10: 0 bold yellow, 4-106 dim, 119 bold yellow
+10: 0 bold yellow, 4-110 dim, 119 bold yellow
 11: 0 bold yellow, 1 bold reversed, 2-3 reversed, 4-18 bold reversed, 19-118 reversed, 119 bold yellow
-12: 0 bold yellow, 2-3 green, 4-18 bold, 19-40 dim, 91-105 dim, 119 bold yellow
-13: 0 bold yellow, 2-3 green, 4-18 bold, 19-40 dim, 91-105 dim, 119 bold yellow
-14: 0 bold yellow, 119 bold yellow
-15: 0 bold yellow, 2-4 darkgray, 5-10 bold, 11-33 dim, 34-117 darkgray, 119 bold yellow
-16: 0 bold yellow, 2-11 dim, 12-53 green, 119 bold yellow
-17: 0 bold yellow, 2-11 dim, 119 bold yellow
+12: 0 bold yellow, 2-3 green, 4-18 bold, 19-44 dim, 95-109 dim, 119 bold yellow
+13: 0 bold yellow, 2-3 green, 4-18 bold, 19-44 dim, 95-109 dim, 119 bold yellow
+14: 0 bold yellow, 2-3 green, 4-18 bold, 19-44 dim, 95-113 dim, 119 bold yellow
+15: 0 bold yellow, 119 bold yellow
+16: 0 bold yellow, 2-4 darkgray, 5-10 bold, 11-33 dim, 34-117 darkgray, 119 bold yellow
+17: 0 bold yellow, 2-11 dim, 12-53 green, 119 bold yellow
 18: 0 bold yellow, 2-11 dim, 119 bold yellow
 19: 0 bold yellow, 2-11 dim, 119 bold yellow
 20: 0 bold yellow, 2-11 dim, 119 bold yellow
-21: 0 bold yellow, 2-82 dim, 119 bold yellow
-22: 0 bold yellow, 119 bold yellow
+21: 0 bold yellow, 2-11 dim, 119 bold yellow
+22: 0 bold yellow, 2-82 dim, 119 bold yellow
 23: 0 bold yellow, 119 bold yellow
 24: 0 bold yellow, 119 bold yellow
 25: 0 bold yellow, 119 bold yellow

@@ -643,7 +643,7 @@ impl Inner {
                 format!(
                     "this machine knows no box called {host}. Run devlanes remote ls to see the boxes"
                 ),
-                4,
+                3,
             ));
         };
         let on_box = conn

@@ -31,7 +31,7 @@
 │                                                                 │ h3dexamplew6yr5jtnexamplepq7xkexamplem2vz4h3dexamplew6yr5jtnex  │                                                                  │
 │                                                                 │                   works once, expires in 10m                    │                                                                  │
 │                                                                 │                                                                 │                                                                  │
-│                                                                 │ y copy   s short code   p new code   esc close                  │                                                                  │
+│                                                                 │ y copy   s short pairing code   p new code   esc close          │                                                                  │
 │                                                                 └─────────────────────────────────────────────────────────────────┘                                                                  │
 │                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
@@ -93,7 +93,7 @@
 30: 0 darkgray, 66 bold yellow, 68-129 bold, 132 bold yellow, 199 darkgray
 31: 0 darkgray, 66 bold yellow, 132 bold yellow, 199 darkgray
 32: 0 darkgray, 66 bold yellow, 132 bold yellow, 199 darkgray
-33: 0 darkgray, 66 bold yellow, 68 bold, 69-73 dim, 77 bold, 78-88 dim, 92 bold, 93-101 dim, 105-107 bold, 108-113 dim, 132 bold yellow, 199 darkgray
+33: 0 darkgray, 66 bold yellow, 68 bold, 69-73 dim, 77 bold, 78-96 dim, 100 bold, 101-109 dim, 113-115 bold, 116-121 dim, 132 bold yellow, 199 darkgray
 34: 0 darkgray, 66-132 bold yellow, 199 darkgray
 35: 0 darkgray, 199 darkgray
 36: 0 darkgray, 199 darkgray

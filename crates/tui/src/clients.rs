@@ -33,7 +33,12 @@ pub struct Client {
     pub paired: bool,
     /// How many pairings it has: one per box name it paired under.
     pub pairings: u64,
+    /// When its first pairing was made.
     pub paired_at_ms: Option<u64>,
+    /// When its newest pairing was made; `None` from older daemons.
+    pub last_paired_at_ms: Option<u64>,
+    /// `p2p` when its newest pairing is peer to peer.
+    pub last_paired_transport: Option<String>,
     pub last_seen_ms: Option<u64>,
     pub connections: Vec<Connection>,
     /// `p2p` when one of its pairings is peer to peer.
@@ -44,6 +49,9 @@ pub struct Client {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(default)]
 pub struct Connection {
+    /// How it reaches this machine, `p2p`, `ssh` or `command`, as the
+    /// daemon knows it; `None` from older daemons.
+    pub transport: Option<String>,
     /// The client's address from `$SSH_CONNECTION`, or the IP of a direct
     /// path peer to peer; `None` over a command.
     pub address: Option<String>,
@@ -119,14 +127,35 @@ impl Client {
         self.paired && !self.id.is_empty()
     }
 
+    /// When its newest pairing was made and whether it is peer to peer. An
+    /// older daemon sends only the first pairing and whether any is peer to
+    /// peer, so a pairing again does not show there.
+    pub fn newest_pairing(&self) -> Option<(u64, bool)> {
+        match self.last_paired_at_ms {
+            Some(at) => Some((at, self.last_paired_transport.as_deref() == Some("p2p"))),
+            None => Some((self.paired_at_ms?, self.transport.as_deref() == Some("p2p"))),
+        }
+    }
+
     /// When its oldest live connection began.
     pub fn connected_since(&self) -> Option<u64> {
         self.connections.iter().filter_map(|c| c.since_ms).min()
     }
 
-    /// The first live connection's address.
+    /// The live connection a row describes: the first with a path, else
+    /// the first with an address, else the first. The row's kind, address
+    /// and path all come from it, so they agree.
+    pub fn shown(&self) -> Option<&Connection> {
+        self.connections
+            .iter()
+            .find(|c| c.path.is_some())
+            .or_else(|| self.connections.iter().find(|c| c.address.is_some()))
+            .or_else(|| self.connections.first())
+    }
+
+    /// The address of the connection a row shows.
     pub fn address(&self) -> Option<&str> {
-        self.connections.iter().find_map(|c| c.address.as_deref())
+        self.shown()?.address.as_deref()
     }
 
     /// The devlanes version of its first live connection that sent one.
@@ -134,21 +163,29 @@ impl Client {
         self.connections.iter().find_map(|c| c.version.as_deref())
     }
 
-    /// The path of its first live connection that has one.
+    /// The path of the connection a row shows.
     pub fn path(&self) -> Option<&crate::boxes::ConnPath> {
-        self.connections.iter().find_map(|c| c.path.as_ref())
+        self.shown()?.path.as_ref()
     }
 
-    /// How its first live connection reaches this machine: `p2p` with a
-    /// path or for a client paired peer to peer, `ssh` with an address from
-    /// `$SSH_CONNECTION`, else `command`. `None` while it is not connected.
+    /// How the connection a row shows reaches this machine, as
+    /// [`Client::via_of`] words it. `None` while it is not connected.
     pub fn via(&self) -> Option<&'static str> {
-        self.connections.first().map(|c| self.via_of(c))
+        self.shown().map(|c| self.via_of(c))
     }
 
-    /// How `connection`, one of its own, reaches this machine, as
-    /// [`Client::via`] words it.
+    /// How `connection`, one of its own, reaches this machine: the daemon's
+    /// word for it, or from an older daemon `p2p` with a path or for a
+    /// client paired peer to peer, `ssh` with an address from
+    /// `$SSH_CONNECTION`, else `command`.
     pub fn via_of(&self, connection: &Connection) -> &'static str {
+        // A word this release does not know falls back to the guess.
+        match connection.transport.as_deref() {
+            Some("p2p") => return "p2p",
+            Some("ssh") => return "ssh",
+            Some("command") => return "command",
+            _ => {}
+        }
         if connection.path.is_some()
             || (self.transport.as_deref() == Some("p2p") && connection.address.is_none())
         {
@@ -219,5 +256,56 @@ mod tests {
         assert_eq!(short_id(&laptop.id), "dl_cid_01234567");
         assert!(!parsed.items[1].revocable());
         assert_eq!(parse(&json!({})), Clients::default());
+    }
+
+    /// The daemon's kind wins over the guess, which takes a client paired
+    /// peer to peer without an address for one connected peer to peer. With
+    /// several connections, the kind, the address and the path come from
+    /// one: the first with a path, else the first with an address.
+    #[test]
+    fn the_daemon_says_how_a_client_connects() {
+        let shown = |connections: Value| {
+            let client: Client = serde_json::from_value(json!({
+                "name": "mac", "paired": true, "transport": "p2p", "connections": connections,
+            }))
+            .expect("client");
+            (
+                client.via(),
+                client.address().map(str::to_owned),
+                client.path().is_some(),
+            )
+        };
+        let relay = json!({"kind": "relay", "address": null, "scope": null,
+                           "relay": "relay.example.invalid", "rtt_ms": null});
+        let ssh = Some("198.51.100.7".to_owned());
+        for (connections, expected) in [
+            (json!([{"address": null}]), (Some("p2p"), None, false)),
+            (
+                json!([{"address": null, "transport": "command"}]),
+                (Some("command"), None, false),
+            ),
+            (
+                json!([{"address": null, "transport": "later"}]),
+                (Some("p2p"), None, false),
+            ),
+            (
+                json!([{"address": null, "transport": "command"},
+                       {"address": "198.51.100.7", "transport": "ssh"}]),
+                (Some("ssh"), ssh.clone(), false),
+            ),
+            (
+                json!([{"address": null}, {"address": "198.51.100.7"}]),
+                (Some("ssh"), ssh.clone(), false),
+            ),
+            // Over SSH and peer to peer on a relay: the row is the relay
+            // connection's, without the SSH address.
+            (
+                json!([{"address": "198.51.100.7", "transport": "ssh"},
+                       {"address": null, "transport": "p2p", "path": relay}]),
+                (Some("p2p"), None, true),
+            ),
+        ] {
+            assert_eq!(shown(connections.clone()), expected, "{connections}");
+        }
     }
 }

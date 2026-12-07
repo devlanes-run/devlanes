@@ -1,0 +1,82 @@
+ devlanes  1 acme   2 billing   3 shop                     starting feat/checkout: 4 of 8 ready  Monitor  Daemon  Boxes
+ lanes  1 main  2 feat/checkout 4/8  3 fix/cache  4 spike/old-search                            1-9 or [ ] switch lanes
+┌ @0 · 34/38 up ───────────────────────────────┐┌ main @0 · 1 failed · 1 starting · 34 up ─────────────────────────────┐
+│ ▾ services                                34 ││ branch    main                                                       │
+│   ● Gateway API                              ││ worktree  /work/acme                                                 │
+│   ● api-auth                                 ││ profile   web                                                        │
+│   ● api-users                                ││ domain    acme.localhost                                             │
+│   ● api-billing                              ││ ports     41000-41099                                                │
+│   ● api-orders                               ││ services  30 of 34 up                                                │
+│   ● api-search                               ││           ✕ wrk-export       failed, exit 1                          │
+│   ● api-catalog                              ││           ◆ stub-twilio      orphaned, pid 48211                     │
+│   ● api-inventory                            ││           · web-storybook    stopped                                 │
+│   ● api-notify                               ││           ⠋ ml-embed         starting                                │
+│   ● api-reports                              ││ tasks     3 done, 4 not run                                          │
+│   ● web-app                        ┌ quit ──────────────────────────────────────┐                                    │
+│   ● web-admin                      │ acme@0, acme@1 are running.                │res :5432 (shared), rabbitmq :5672, │
+│   ● web-docs                       │                                            │                                    │
+│   · web-storybook                  │ ▌ Close the TUI; lanes keep running        │                                    │
+│   ● web-landing                    │   Close and stop the running lanes         │                                    │
+│   ◉ wrk-email                      │   Cancel                                   │ed · 1 starting · 34 up             │
+│   ◉ wrk-billing                    │                                            │ng · 4 of 8 ready                   │
+│   ◉ wrk-index                      │   [ ] remember this choice (tui.on_quit)   │nning                               │
+│   ◉ wrk-thumbs                     │                                            │ee missing                          │
+│   ✕ wrk-export               failed│ enter choose   space remember   esc cancel │                                    │
+│   ◉ wrk-cron                       └────────────────────────────────────────────┘, [ and ] or a click on a chip      │
+│   ◉ wrk-webhooks                             ││ switch lanes. devlanes start in a new git worktree adds one.         │
+│   ◉ wrk-ledger                               ││                                                                      │
+│   ● stub-stripe                              ││                                                                      │
+│   ● stub-s3                                  ││                                                                      │
+│   ◆ stub-twilio         orphaned · pid 48211 ││                                                                      │
+│   ● stub-sendgrid                            ││                                                                      │
+│   ● stub-segment                             ││                                                                      │
+│   ● stub-auth0                               ││                                                                      │
+│   ● proxy-edge                               ││                                                                      │
+│   ● docs-search                              ││                                                                      │
+│   ● ml-ranker                                ││                                                                      │
+│   ⠋ ml-embed                        starting ││                                                                      │
+│   ● cache-warm                               ││                                                                      │
+└──────────────────────────────────────────────┘└──────────────────────────────────────────────────────────────────────┘
+ x stop lane   r restart lane   p start with profiles   C clean lane   [ ] switch lane            ? all keys   q quit
+
+--- styles (row: columns style) ---
+0: 1-2 bold color220, 3 bold color221, 4-5 bold color214, 6 bold color215, 7-8 bold color208, 10-17 bold black on yellow, 20-21 dim, 22-28 yellow, 32-33 dim, 34-37 green, 97 bold, 98-103 dim, 106 bold, 107-111 dim, 114 bold, 115-118 dim
+1: 0-6 dim, 7-14 bold reversed, 16-17 dim, 18-34 yellow, 37-47 dim, 50-51 dim, 52-67 yellow, 96-98 bold, 99-102 dim, 103-105 bold, 106-119 dim
+2: 0 darkgray, 1-15 bold reversed, 16-48 darkgray, 50-53 bold, 57-59 dim, 60-67 red, 68-70 dim, 81-88 dim, 90-119 darkgray
+3: 0 darkgray, 2-3 dim, 44-45 dim, 47-48 darkgray, 50-59 dim, 119 darkgray
+4: 0 darkgray, 4-5 green, 6-16 blue, 47-48 darkgray, 50-59 dim, 119 darkgray
+5: 0 darkgray, 4-5 green, 6-13 blue, 47-48 darkgray, 50-59 dim, 119 darkgray
+6: 0 darkgray, 4-5 green, 6-14 blue, 47-48 darkgray, 50-59 dim, 119 darkgray
+7: 0 darkgray, 4-5 green, 6-16 blue, 47-48 darkgray, 50-59 dim, 119 darkgray
+8: 0 darkgray, 4-5 green, 6-15 blue, 47-48 darkgray, 50-59 dim, 119 darkgray
+9: 0 darkgray, 4-5 green, 6-15 blue, 47-48 darkgray, 60-61 red, 79-92 red, 119 darkgray
+10: 0 darkgray, 4-5 green, 6-16 blue, 47-48 darkgray, 60-61 yellow, 79-97 yellow, 119 darkgray
+11: 0 darkgray, 4-5 green, 6-18 blue, 47-48 darkgray, 60-61 dim, 79-85 dim, 119 darkgray
+12: 0 darkgray, 4-5 green, 6-15 blue, 47-48 darkgray, 119 darkgray
+13: 0 darkgray, 4-5 green, 6-16 blue, 47-48 darkgray, 50-59 dim, 119 darkgray
+14: 0 darkgray, 4-12 green, 37-82 bold yellow, 119 darkgray
+15: 0 darkgray, 4-14 green, 37 bold yellow, 39-65 bold, 82 bold yellow, 119 darkgray
+16: 0 darkgray, 4-13 green, 37 bold yellow, 82 bold yellow, 119 darkgray
+17: 0 darkgray, 4-5 dim, 6-18 dim green, 37 bold yellow, 39 bold reversed yellow, 40-74 reversed, 82 bold yellow, 119 darkgray
+18: 0 darkgray, 4-16 green, 37 bold yellow, 39 bold yellow, 82 bold yellow, 119 darkgray
+19: 0 darkgray, 4-5 green, 6-14 magenta, 37 bold yellow, 39 bold yellow, 82 bold yellow, 83-84 red, 85-87 dim, 98-105 dim, 119 darkgray
+20: 0 darkgray, 4-5 green, 6-16 magenta, 37 bold yellow, 82 bold yellow, 85-99 dim, 119 darkgray
+21: 0 darkgray, 4-5 green, 6-14 magenta, 37 bold yellow, 66-78 dim, 82 bold yellow, 83-87 dim, 119 darkgray
+22: 0 darkgray, 4-5 green, 6-15 magenta, 37 bold yellow, 82 bold yellow, 83-92 yellow, 119 darkgray
+23: 0 darkgray, 4-5 red, 6-15 magenta, 31-36 red, 37 bold yellow, 39-43 bold, 44-50 dim, 54-58 bold, 59-67 dim, 71-73 bold, 74-80 dim, 82 bold yellow, 119 darkgray
+24: 0 darkgray, 4-5 green, 6-13 magenta, 37-82 bold yellow, 83-112 dim, 119 darkgray
+25: 0 darkgray, 4-5 green, 6-17 magenta, 47-48 darkgray, 50-109 dim, 119 darkgray
+26: 0 darkgray, 4-5 green, 6-15 magenta, 47-48 darkgray, 119 darkgray
+27: 0 darkgray, 4-5 green, 6-16 darkgray, 47-48 darkgray, 119 darkgray
+28: 0 darkgray, 4-5 green, 6-12 darkgray, 47-48 darkgray, 119 darkgray
+29: 0 darkgray, 4-5 yellow, 6-16 darkgray, 26-33 yellow, 34-45 dim, 47-48 darkgray, 119 darkgray
+30: 0 darkgray, 4-5 green, 6-18 darkgray, 47-48 darkgray, 119 darkgray
+31: 0 darkgray, 4-5 green, 6-17 darkgray, 47-48 darkgray, 119 darkgray
+32: 0 darkgray, 4-5 green, 6-15 darkgray, 47-48 darkgray, 119 darkgray
+33: 0 darkgray, 4-5 green, 6-15 cyan, 47-48 darkgray, 119 darkgray
+34: 0 darkgray, 4-5 green, 6-16 cyan, 47-48 darkgray, 119 darkgray
+35: 0 darkgray, 4-14 green, 47-48 darkgray, 119 darkgray
+36: 0 darkgray, 6-13 green, 47-48 darkgray, 119 darkgray
+37: 0 darkgray, 4-5 green, 6-15 dim blue, 47-48 darkgray, 119 darkgray
+38: 0-119 darkgray
+39: 1 bold, 2-14 dim, 15 bold, 16-31 dim, 32 bold, 33-55 dim, 56 bold, 57-70 dim, 71-73 bold, 74-88 dim, 98 bold, 99-110 dim, 111 bold, 112-119 dim

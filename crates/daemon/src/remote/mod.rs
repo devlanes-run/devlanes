@@ -1654,9 +1654,9 @@ impl Inner {
                 json!({
                     "host": args.host,
                     "message": format!(
-                        "box {} is paired peer to peer and takes no short code. Run `devlanes \
-                         daemon pair` on the box, then `devlanes remote connect <pairing-code>` \
-                         here.",
+                        "box {} is paired peer to peer and takes no short pairing code. Run \
+                         `devlanes daemon pair` on the box, then `devlanes remote connect \
+                         <pairing-code>` here.",
                         args.host
                     ),
                 }),
@@ -3389,7 +3389,7 @@ mod tests {
     #[test]
     fn a_p2p_box_that_needs_pairing_says_what_it_needs() {
         let transport_text = "the box no longer accepts this machine's pairing and needs a new \
-                              short code from `devlanes daemon pair --short` on the box";
+                              short pairing code from `devlanes daemon pair --short` on the box";
         let waiting = || LinkState::NeedsPairing {
             error: transport_text.into(),
             reason: PairingReason::Invalid,

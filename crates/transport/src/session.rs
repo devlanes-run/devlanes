@@ -220,12 +220,12 @@ fn needs_pairing_text(reason: PairingReason) -> &'static str {
             "the box needs a short pairing code from `devlanes daemon pair --short` on the box"
         }
         PairingReason::Invalid => {
-            "the box no longer accepts this machine's pairing and needs a new short code from \
-             `devlanes daemon pair --short` on the box"
+            "the box no longer accepts this machine's pairing and needs a new short pairing code \
+             from `devlanes daemon pair --short` on the box"
         }
         PairingReason::Revoked => {
-            "the box revoked this machine's pairing and needs a new short code from \
-             `devlanes daemon pair --short` on the box"
+            "the box revoked this machine's pairing. Run `devlanes daemon pair --short` on the \
+             box for a new short pairing code"
         }
     }
 }
