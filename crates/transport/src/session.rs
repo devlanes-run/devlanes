@@ -15,6 +15,7 @@ use tokio::sync::watch;
 use tokio::time::{Instant, timeout};
 use tokio_util::sync::CancellationToken;
 
+use crate::logs::{LogRequest, LogStream, LogStreamError};
 use crate::pairing::PairingClient;
 use crate::registry::ClientRegistry;
 use crate::sync::SyncSubscription;
@@ -24,7 +25,7 @@ use crate::transport::{
 use crate::wire::{
     self, BoxControl, BoxInfo, Channel, ClientControl, DialTarget, FEATURES, MIRROR_REPORT,
     OpenReply, OpenRequest, PROTOCOL_VERSION, PairingReason, Prefixed, RejectReason, SYNC_ZSTD,
-    Secret, WireError, negotiate,
+    Secret, UNIT_LOGS, WireError, negotiate,
 };
 
 /// Liveness and handshake limits shared by both ends.
@@ -495,6 +496,21 @@ impl Session {
         Ok(SyncSubscription::new(channel, self.has_feature(SYNC_ZSTD)))
     }
 
+    /// Opens a log stream of one service or task, when both ends list
+    /// [`UNIT_LOGS`], which a box does only with a log source. Otherwise it
+    /// fails with [`LogStreamError::Unsupported`] without opening anything; a
+    /// box that answers [`crate::LogError::UNSUPPORTED`] anyway ends the
+    /// stream with the same error. A unit the box does not share, hidden ones
+    /// included, ends the stream with [`crate::LogError::NOT_REGISTERED`],
+    /// and so does one that stops being shared while streaming.
+    pub async fn open_logs(&self, request: LogRequest) -> Result<LogStream, LogStreamError> {
+        if !self.has_feature(UNIT_LOGS) {
+            return Err(LogStreamError::Unsupported);
+        }
+        let channel = self.open_stream(&OpenRequest::Logs { request }).await?;
+        Ok(LogStream::new(channel))
+    }
+
     /// Tells the box what this client mirrors of it, when both ends list
     /// [`MIRROR_REPORT`]; false otherwise. The report is opaque to the
     /// transport. A report equal to the last one of this session is not sent
@@ -839,12 +855,12 @@ mod tests {
     use crate::transport::ServerConnection;
 
     fn services() -> BoxServices {
-        BoxServices {
-            registry: Arc::new(SharedRegistry::new(RegistrySnapshot::default(), 4)),
-            dialer: Arc::new(LoopbackDialer),
-            sync: Arc::new(NoSync),
-            pairing: Arc::new(crate::NoPairing),
-        }
+        BoxServices::new(
+            Arc::new(SharedRegistry::new(RegistrySnapshot::default(), 4)),
+            Arc::new(LoopbackDialer),
+            Arc::new(NoSync),
+            Arc::new(crate::NoPairing),
+        )
     }
 
     /// A welcome for this protocol without features or box info.

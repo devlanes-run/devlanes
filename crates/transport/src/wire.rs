@@ -32,7 +32,13 @@ pub const PROTOCOL_VERSION: u32 = 4;
 
 /// Additive protocol features this build implements, listed by both ends in the
 /// handshake. A side uses a feature only when the other side lists it too.
-pub const FEATURES: &[&str] = &[SYNC_ZSTD, MIRROR_REPORT, EXTERNAL_UNITS, PAIRING_REVOKED];
+pub const FEATURES: &[&str] = &[
+    SYNC_ZSTD,
+    MIRROR_REPORT,
+    EXTERNAL_UNITS,
+    PAIRING_REVOKED,
+    UNIT_LOGS,
+];
 
 /// Sync chunks from the box and input values from the client may travel
 /// compressed with zstd; each end lists it when it can decompress them.
@@ -52,6 +58,13 @@ pub const EXTERNAL_UNITS: &str = "external_units";
 /// The client can decode [`PairingReason::Revoked`]. A box sends
 /// [`PairingReason::Invalid`] instead to a client without it.
 pub const PAIRING_REVOKED: &str = "pairing_revoked";
+
+/// The client may open log streams of the box's services and tasks
+/// ([`crate::Session::open_logs`]). A box lists it only when it has a log
+/// source ([`crate::BoxServices::with_logs`]). A box without it would drop
+/// the stream unanswered, so the client opens none then. Both ends of it
+/// decode zstd log payloads.
+pub const UNIT_LOGS: &str = "unit_logs";
 
 /// Names in both lists, sorted and without repeats: the features a session uses.
 pub(crate) fn negotiate(ours: &[String], theirs: &[String]) -> Vec<String> {
@@ -339,6 +352,9 @@ pub(crate) enum OpenRequest {
     Data { target: DialTarget },
     /// A sync subscription; the request is interpreted by the box's sync source.
     Sync { request: Value },
+    /// A unit log stream, sent only with [`UNIT_LOGS`]. Typed, unlike sync
+    /// requests: the box authorizes the unit and clamps the sizes itself.
+    Logs { request: crate::logs::LogRequest },
 }
 
 /// Messages the client sends on the control stream after opening it.
@@ -513,6 +529,32 @@ pub(crate) enum SyncClientFrame {
         encoding: PayloadEncoding,
     },
     EndInput,
+}
+
+/// Box frames on a log stream. `Page` and `Lines` carry their entries as a
+/// JSON array in the payload, zstd-compressed when that is smaller.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub(crate) enum LogFrame {
+    Page {
+        truncated: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        resume: Option<u64>,
+        #[serde(default, skip_serializing_if = "PayloadEncoding::is_raw")]
+        encoding: PayloadEncoding,
+    },
+    Lines {
+        #[serde(default, skip_serializing_if = "PayloadEncoding::is_raw")]
+        encoding: PayloadEncoding,
+    },
+    Skipped {
+        lines: u64,
+    },
+    Error {
+        code: String,
+        message: String,
+    },
+    End,
 }
 
 #[cfg(test)]

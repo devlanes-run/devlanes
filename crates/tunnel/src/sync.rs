@@ -431,11 +431,10 @@ mod tests {
     /// Starts the box and connects a client session.
     async fn connect(source: &Path) -> Session {
         let (transport, mut listener) = memory_transport();
-        let services = BoxServices {
-            registry: Arc::new(SharedRegistry::new(RegistrySnapshot::default(), 4)),
-            dialer: Arc::new(LoopbackDialer),
-            pairing: Arc::new(devlanes_transport::NoPairing),
-            sync: Arc::new(TestSource {
+        let services = BoxServices::new(
+            Arc::new(SharedRegistry::new(RegistrySnapshot::default(), 4)),
+            Arc::new(LoopbackDialer),
+            Arc::new(TestSource {
                 entry: SyncEntry {
                     lane: "app@0".into(),
                     project: "app".into(),
@@ -447,7 +446,8 @@ mod tests {
                 },
                 slots: Arc::new(Semaphore::new(4)),
             }),
-        };
+            Arc::new(devlanes_transport::NoPairing),
+        );
         tokio::spawn(async move {
             while let Some(link) = listener.accept().await {
                 let services = services.clone();

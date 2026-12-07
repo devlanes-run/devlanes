@@ -11,11 +11,14 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use devlanes_transport::memory::{MemoryTransport, memory_transport};
 use devlanes_transport::{
-    Backoff, BoxError, BoxInfo, BoxServices, ClientInfo, DialTarget, LaneInfo, LaneKey, Link,
-    LinkState, LoopbackDialer, OpenError, PortInfo, Registry, RegistryEvent, RegistryFeed,
-    RegistrySnapshot, RegistrySource, RegistryUpdate, RejectReason, ServeError, ServeOptions,
-    Session, SessionEnd, SessionOptions, SharedRegistry, SyncError, SyncFeed, SyncInput,
-    SyncInputEvent, SyncMessage, SyncSource, Timing, UnitInfo, UnitKey, UnitKind, serve,
+    Backoff, BoxError, BoxInfo, BoxServices, CUT_MARK, ClientInfo, DialTarget, FEATURES,
+    LINES_BATCH_BYTES, LaneInfo, LaneKey, Link, LinkState, LogEntry, LogError, LogEvent, LogFeed,
+    LogRequest, LogSource, LogStream, LogStreamError, LoopbackDialer, MAX_ENTRY_BYTES,
+    MAX_LOG_STREAMS, MAX_PAGE_BYTES, MAX_TAIL, OpenError, PortInfo, Registry, RegistryEvent,
+    RegistryFeed, RegistrySnapshot, RegistrySource, RegistryUpdate, RejectReason, ServeError,
+    ServeOptions, Session, SessionEnd, SessionOptions, SharedRegistry, SyncError, SyncFeed,
+    SyncInput, SyncInputEvent, SyncMessage, SyncSource, Timing, UNIT_LOGS, UnitInfo, UnitKey,
+    UnitKind, serve,
 };
 use futures_util::StreamExt;
 use serde_json::{Value, json};
@@ -122,10 +125,94 @@ fn async_stream_once(
     futures_util::stream::once(future).boxed()
 }
 
+/// Log source that records each request. `web` gets a page, one large batch
+/// of lines and a skip, then the end; `broken` and `unsupported` fail with
+/// those codes, `slow` never answers, `long` gets a page of one line twice
+/// the entry cap, and any other unit gets an empty page,
+/// then nothing until the stream is dropped.
+#[derive(Default)]
+struct TestLogs {
+    opened: std::sync::Mutex<Vec<LogRequest>>,
+}
+
+impl TestLogs {
+    /// The requests the box passed on so far.
+    fn opened(&self) -> Vec<LogRequest> {
+        self.opened
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+}
+
+/// A log line of `web`.
+fn log_entry(seq: u64) -> LogEntry {
+    LogEntry {
+        seq,
+        timestamp_ms: 1_700_000_000_000 + seq,
+        text: format!("GET /assets/app.js 200 in {seq} ms"),
+        level: Some("info".into()),
+        styled: None,
+    }
+}
+
+/// What `web` streams after its page: about 200 KiB of lines in one batch.
+fn web_lines() -> Vec<LogEntry> {
+    (10..4010).map(log_entry).collect()
+}
+
+#[async_trait]
+impl LogSource for TestLogs {
+    async fn open(&self, request: LogRequest) -> Result<LogFeed, LogError> {
+        let name = request.unit.name.clone();
+        self.opened
+            .lock()
+            .map_err(|_| LogError::new("poisoned", "poisoned"))?
+            .push(request);
+        match name.as_str() {
+            "broken" => return Err(LogError::new("log_unreadable", "the log file is gone")),
+            "unsupported" => return Err(LogError::new(LogError::UNSUPPORTED, "no logs")),
+            "slow" => std::future::pending::<()>().await,
+            _ => {}
+        }
+        if name == "long" {
+            let mut line = log_entry(1);
+            line.text = "x".repeat(MAX_ENTRY_BYTES * 2);
+            let page = LogEvent::Page {
+                items: vec![line],
+                truncated: false,
+                resume: Some(1),
+            };
+            return Ok(futures_util::stream::iter([Ok(page)]).boxed());
+        }
+        if name != "web" {
+            let page = LogEvent::Page {
+                items: Vec::new(),
+                truncated: false,
+                resume: None,
+            };
+            let feed = futures_util::stream::once(async { Ok(page) })
+                .chain(futures_util::stream::pending());
+            return Ok(feed.boxed());
+        }
+        let events = vec![
+            Ok(LogEvent::Page {
+                items: (1..4).map(log_entry).collect(),
+                truncated: true,
+                resume: Some(3),
+            }),
+            Ok(LogEvent::Lines(web_lines())),
+            Ok(LogEvent::Skipped { lines: 4 }),
+        ];
+        Ok(futures_util::stream::iter(events).boxed())
+    }
+}
+
 /// A box accepting every memory link with the test services.
 struct TestBox {
     transport: MemoryTransport,
     registry: SharedRegistry,
+    logs: Arc<TestLogs>,
     task: JoinHandle<()>,
 }
 
@@ -138,19 +225,24 @@ impl Drop for TestBox {
 fn start_box(initial: RegistrySnapshot) -> TestBox {
     let mut options = ServeOptions::new("devlanes-test-box");
     options.timing = fast_timing();
-    start_box_with(initial, options)
+    start_box_with(initial, options, true)
 }
 
-/// [`start_box`] with its own serve options.
-fn start_box_with(initial: RegistrySnapshot, options: ServeOptions) -> TestBox {
+/// [`start_box`] with its own serve options, and without a log source
+/// unless `with_logs`.
+fn start_box_with(initial: RegistrySnapshot, options: ServeOptions, with_logs: bool) -> TestBox {
     let (transport, mut listener) = memory_transport();
     let registry = SharedRegistry::new(initial, 64);
-    let services = BoxServices {
-        registry: Arc::new(registry.clone()),
-        dialer: Arc::new(LoopbackDialer),
-        sync: Arc::new(TestSync),
-        pairing: Arc::new(devlanes_transport::NoPairing),
-    };
+    let logs = Arc::new(TestLogs::default());
+    let mut services = BoxServices::new(
+        Arc::new(registry.clone()),
+        Arc::new(LoopbackDialer),
+        Arc::new(TestSync),
+        Arc::new(devlanes_transport::NoPairing),
+    );
+    if with_logs {
+        services = services.with_logs(logs.clone());
+    }
     let task = tokio::spawn(async move {
         while let Some(link) = listener.accept().await {
             let services = services.clone();
@@ -163,6 +255,7 @@ fn start_box_with(initial: RegistrySnapshot, options: ServeOptions) -> TestBox {
     TestBox {
         transport,
         registry,
+        logs,
         task,
     }
 }
@@ -240,7 +333,7 @@ async fn features_are_negotiated_and_box_info_reaches_the_client() -> TestResult
             https_port: Some(8443),
             ports_range: Some("20000-29999".into()),
         };
-        let test_box = start_box_with(snapshot(Vec::new()), options);
+        let test_box = start_box_with(snapshot(Vec::new()), options, true);
 
         let mut with = session_options();
         with.features = names(&["client_only", "shared"]);
@@ -305,15 +398,15 @@ async fn a_failing_registry_feed_ends_the_session() -> TestResult {
         let (transport, mut listener) = memory_transport();
         let (seen_tx, seen) = oneshot::channel();
         let (updates, receiver) = mpsc::unbounded_channel();
-        let services = BoxServices {
-            registry: Arc::new(ScriptedRegistry {
+        let services = BoxServices::new(
+            Arc::new(ScriptedRegistry {
                 seen: std::sync::Mutex::new(Some(seen_tx)),
                 updates: std::sync::Mutex::new(Some(receiver)),
             }),
-            dialer: Arc::new(LoopbackDialer),
-            sync: Arc::new(TestSync),
-            pairing: Arc::new(devlanes_transport::NoPairing),
-        };
+            Arc::new(LoopbackDialer),
+            Arc::new(TestSync),
+            Arc::new(devlanes_transport::NoPairing),
+        );
         let server = tokio::spawn(async move {
             let link = listener.accept().await.ok_or("no link")?;
             let mut options = ServeOptions::new("box");
@@ -351,15 +444,15 @@ async fn a_closed_registry_feed_ends_the_session() -> TestResult {
     bounded(async {
         let (transport, mut listener) = memory_transport();
         let (updates, receiver) = mpsc::unbounded_channel::<Result<RegistryUpdate, BoxError>>();
-        let services = BoxServices {
-            registry: Arc::new(ScriptedRegistry {
+        let services = BoxServices::new(
+            Arc::new(ScriptedRegistry {
                 seen: std::sync::Mutex::new(None),
                 updates: std::sync::Mutex::new(Some(receiver)),
             }),
-            dialer: Arc::new(LoopbackDialer),
-            sync: Arc::new(TestSync),
-            pairing: Arc::new(devlanes_transport::NoPairing),
-        };
+            Arc::new(LoopbackDialer),
+            Arc::new(TestSync),
+            Arc::new(devlanes_transport::NoPairing),
+        );
         let server = tokio::spawn(async move {
             let link = listener.accept().await.ok_or("no link")?;
             let mut options = ServeOptions::new("box");
@@ -406,15 +499,15 @@ fn reporting_box(
 ) {
     let (transport, mut listener) = memory_transport();
     let (reports, received) = mpsc::unbounded_channel();
-    let services = BoxServices {
-        registry: Arc::new(ReportingRegistry {
+    let services = BoxServices::new(
+        Arc::new(ReportingRegistry {
             inner: SharedRegistry::new(RegistrySnapshot::default(), 4),
             reports,
         }),
-        dialer: Arc::new(LoopbackDialer),
-        sync: Arc::new(TestSync),
-        pairing: Arc::new(devlanes_transport::NoPairing),
-    };
+        Arc::new(LoopbackDialer),
+        Arc::new(TestSync),
+        Arc::new(devlanes_transport::NoPairing),
+    );
     let mut options = ServeOptions::new("box");
     options.timing = fast_timing();
     options.features = names(features);
@@ -766,12 +859,12 @@ async fn box_closes_silent_client() -> TestResult {
     bounded(async {
         let (transport, mut listener) = memory_transport();
         let registry = SharedRegistry::new(snapshot(Vec::new()), 8);
-        let services = BoxServices {
-            registry: Arc::new(registry),
-            dialer: Arc::new(LoopbackDialer),
-            sync: Arc::new(TestSync),
-            pairing: Arc::new(devlanes_transport::NoPairing),
-        };
+        let services = BoxServices::new(
+            Arc::new(registry),
+            Arc::new(LoopbackDialer),
+            Arc::new(TestSync),
+            Arc::new(devlanes_transport::NoPairing),
+        );
         let server = tokio::spawn(async move {
             let link = listener.accept().await.ok_or("no link")?;
             let mut options = ServeOptions::new("box");
@@ -785,6 +878,299 @@ async fn box_closes_silent_client() -> TestResult {
         let result = server.await?;
         assert!(result.is_err_and(|e| e.contains("stopped responding")));
         drop(session);
+        Ok(())
+    })
+    .await
+}
+
+/// A unit of kind `kind` in the test lane.
+fn unit_of(kind: UnitKind, name: &str, hidden: bool) -> UnitInfo {
+    let mut info = unit(name, 0, hidden);
+    info.key.kind = kind;
+    info.ports.clear();
+    info
+}
+
+/// A request following the log of the service `name`.
+fn follow(name: &str) -> LogRequest {
+    let mut request = LogRequest::new(unit_of(UnitKind::Service, name, false).key);
+    request.follow = true;
+    request
+}
+
+/// The first event of `stream`, which must be a page.
+async fn first_page(stream: &mut LogStream) -> TestResult {
+    match stream.next().await {
+        Some(Ok(LogEvent::Page { .. })) => Ok(()),
+        other => Err(format!("expected a page, got {other:?}").into()),
+    }
+}
+
+/// The code the box ended `stream` with.
+async fn refusal(stream: &mut LogStream) -> Result<(String, String), String> {
+    match stream.next().await {
+        Some(Err(LogStreamError::Remote(LogError { code, message }))) => Ok((code, message)),
+        other => Err(format!("expected a refusal, got {other:?}")),
+    }
+}
+
+/// The page, every line in batches no larger than a frame's budget, the skip
+/// and the end arrive as the source sent them, through compression, and the
+/// box lowers a requested tail and page budget above its limits to them.
+#[tokio::test]
+async fn a_log_stream_carries_the_page_lines_and_skips() -> TestResult {
+    bounded(async {
+        let test_box = start_box(snapshot(vec![unit("web", 20000, false)]));
+        let session = Session::connect(&test_box.transport, session_options()).await?;
+        let mut request = follow("web");
+        request.tail = Some(5000);
+        request.max_bytes = Some(MAX_PAGE_BYTES * 4);
+        let mut stream = session.open_logs(request).await?;
+        let mut events = Vec::new();
+        while let Some(event) = stream.next().await {
+            events.push(event?);
+        }
+        let (page, rest) = events.split_first().ok_or("no events")?;
+        assert_eq!(
+            *page,
+            LogEvent::Page {
+                items: (1..4).map(log_entry).collect(),
+                truncated: true,
+                resume: Some(3),
+            }
+        );
+        let (skip, batches) = rest.split_last().ok_or("no skip")?;
+        assert_eq!(*skip, LogEvent::Skipped { lines: 4 });
+        let mut lines = Vec::new();
+        for batch in batches {
+            let LogEvent::Lines(batch) = batch else {
+                return Err(format!("expected lines, got {batch:?}").into());
+            };
+            let text: usize = batch.iter().map(|line| line.text.len()).sum();
+            assert!(text <= LINES_BATCH_BYTES, "a batch of {text} bytes");
+            lines.extend(batch.iter().cloned());
+        }
+        assert!(batches.len() > 1, "all lines went in one frame");
+        assert_eq!(lines, web_lines());
+        let opened = test_box.logs.opened();
+        assert_eq!(opened.len(), 1);
+        assert_eq!(
+            (opened[0].tail, opened[0].max_bytes),
+            (Some(MAX_TAIL), Some(MAX_PAGE_BYTES))
+        );
+        Ok(())
+    })
+    .await
+}
+
+/// A hidden service, one that does not exist and a container are refused
+/// with the same code and message, and the box's log source never hears of
+/// them.
+#[tokio::test]
+async fn hidden_and_unknown_units_are_refused_alike() -> TestResult {
+    bounded(async {
+        let test_box = start_box(snapshot(vec![
+            unit("vault", 20001, true),
+            unit_of(UnitKind::Container, "db", false),
+        ]));
+        let session = Session::connect(&test_box.transport, session_options()).await?;
+        let container = LogRequest::new(unit_of(UnitKind::Container, "db", false).key);
+        let mut answers = Vec::new();
+        for request in [follow("vault"), follow("nope"), container] {
+            let mut stream = session.open_logs(request).await?;
+            answers.push(refusal(&mut stream).await?);
+        }
+        assert_eq!(answers[0].0, LogError::NOT_REGISTERED);
+        assert!(
+            answers.iter().all(|answer| *answer == answers[0]),
+            "{answers:?}"
+        );
+        assert!(test_box.logs.opened().is_empty());
+        Ok(())
+    })
+    .await
+}
+
+/// A service that goes away, a task that becomes hidden and a service whose
+/// lane goes away end their streams with the same refusal as a unit that
+/// never existed.
+#[tokio::test]
+async fn log_streams_end_when_their_unit_leaves_or_hides() -> TestResult {
+    bounded(async {
+        let test_box = start_box(snapshot(vec![
+            unit("api", 20000, false),
+            unit("worker", 20001, false),
+            unit_of(UnitKind::Task, "migrate", false),
+        ]));
+        let session = Session::connect(&test_box.transport, session_options()).await?;
+        let mut api = session.open_logs(follow("api")).await?;
+        let mut worker = session.open_logs(follow("worker")).await?;
+        let mut task = LogRequest::new(unit_of(UnitKind::Task, "migrate", false).key);
+        task.follow = true;
+        let mut migrate = session.open_logs(task).await?;
+        for stream in [&mut api, &mut worker, &mut migrate] {
+            first_page(stream).await?;
+        }
+
+        test_box.registry.publish(RegistryEvent::UnitRemoved {
+            unit: unit("api", 20000, false).key,
+        });
+        assert_eq!(refusal(&mut api).await?.0, LogError::NOT_REGISTERED);
+        test_box.registry.publish(RegistryEvent::UnitUpserted {
+            unit: unit_of(UnitKind::Task, "migrate", true),
+        });
+        assert_eq!(refusal(&mut migrate).await?.0, LogError::NOT_REGISTERED);
+        test_box
+            .registry
+            .publish(RegistryEvent::LaneRemoved { lane: lane() });
+        assert_eq!(refusal(&mut worker).await?.0, LogError::NOT_REGISTERED);
+        for stream in [&mut api, &mut worker, &mut migrate] {
+            assert!(stream.next().await.is_none());
+        }
+        Ok(())
+    })
+    .await
+}
+
+/// Opens a stream following `name` once the box has a free slot, retrying
+/// while it still counts a closed stream.
+async fn open_when_free(session: &Session, name: &str) -> Result<LogStream, String> {
+    loop {
+        let mut stream = session
+            .open_logs(follow(name))
+            .await
+            .map_err(|error| error.to_string())?;
+        match stream.next().await {
+            Some(Ok(LogEvent::Page { .. })) => return Ok(stream),
+            Some(Err(error)) if error.code() == Some(LogError::TOO_MANY_STREAMS) => {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            other => return Err(format!("unexpected {other:?}")),
+        }
+    }
+}
+
+/// A session holds at most eight log streams; the next one is refused, and
+/// a stream revoked or closed makes room again.
+#[tokio::test]
+async fn a_session_holds_a_limited_number_of_log_streams() -> TestResult {
+    bounded(async {
+        let test_box = start_box(snapshot(vec![
+            unit("api", 20000, false),
+            unit("worker", 20001, false),
+        ]));
+        let session = Session::connect(&test_box.transport, session_options()).await?;
+        let mut worker = session.open_logs(follow("worker")).await?;
+        first_page(&mut worker).await?;
+        let mut open = Vec::new();
+        for _ in 1..MAX_LOG_STREAMS {
+            let mut stream = session.open_logs(follow("api")).await?;
+            first_page(&mut stream).await?;
+            open.push(stream);
+        }
+        let mut over = session.open_logs(follow("api")).await?;
+        assert_eq!(refusal(&mut over).await?.0, LogError::TOO_MANY_STREAMS);
+
+        test_box.registry.publish(RegistryEvent::UnitRemoved {
+            unit: unit("worker", 20001, false).key,
+        });
+        assert_eq!(refusal(&mut worker).await?.0, LogError::NOT_REGISTERED);
+        open.push(open_when_free(&session, "api").await?);
+        let mut over = session.open_logs(follow("api")).await?;
+        assert_eq!(refusal(&mut over).await?.0, LogError::TOO_MANY_STREAMS);
+
+        open.pop();
+        open_when_free(&session, "api").await?;
+        Ok(())
+    })
+    .await
+}
+
+/// Against a box without `unit_logs`, because it lists less or has no log
+/// source, the client opens nothing and says why.
+#[tokio::test]
+async fn a_box_without_logs_gets_no_log_stream() -> TestResult {
+    bounded(async {
+        let without_feature: Vec<String> = FEATURES
+            .iter()
+            .filter(|name| **name != UNIT_LOGS)
+            .map(|name| (*name).to_owned())
+            .collect();
+        let all = names(FEATURES);
+        for (features, with_logs) in [(without_feature, true), (all, false)] {
+            let mut options = ServeOptions::new("devlanes-test-box");
+            options.timing = fast_timing();
+            options.features = features;
+            let test_box = start_box_with(
+                snapshot(vec![unit("web", 20000, false)]),
+                options,
+                with_logs,
+            );
+            let session = Session::connect(&test_box.transport, session_options()).await?;
+            assert!(!session.has_feature(UNIT_LOGS), "logs: {with_logs}");
+            let result = session.open_logs(follow("web")).await;
+            assert!(
+                matches!(result, Err(LogStreamError::Unsupported)),
+                "{result:?}"
+            );
+            assert!(test_box.logs.opened().is_empty());
+        }
+        Ok(())
+    })
+    .await
+}
+
+/// A source's error reaches the client with its code, `unsupported` as
+/// `Unsupported`; a source that does not answer in time ends with
+/// `timeout`; requests that mix directions are refused before the source
+/// hears of them; and a line over the entry cap arrives cut and marked.
+#[tokio::test]
+async fn log_stream_failures_reach_the_client_with_their_code() -> TestResult {
+    bounded(async {
+        let mut options = ServeOptions::new("devlanes-test-box");
+        options.timing = Timing {
+            handshake_timeout: Duration::from_millis(300),
+            ..fast_timing()
+        };
+        let services = ["broken", "unsupported", "slow", "web", "long"];
+        let units = services
+            .iter()
+            .enumerate()
+            .map(|(index, name)| unit(name, 20000 + index as u16, false))
+            .collect();
+        let test_box = start_box_with(snapshot(units), options, true);
+        let session = Session::connect(&test_box.transport, session_options()).await?;
+        for (name, code) in [("broken", "log_unreadable"), ("slow", LogError::TIMEOUT)] {
+            let mut stream = session.open_logs(follow(name)).await?;
+            assert_eq!(refusal(&mut stream).await?.0, code, "{name}");
+        }
+        let mut stream = session.open_logs(follow("unsupported")).await?;
+        let result = stream.next().await;
+        assert!(
+            matches!(result, Some(Err(LogStreamError::Unsupported))),
+            "{result:?}"
+        );
+
+        let mut both = follow("web");
+        (both.follow, both.before, both.after) = (false, Some(9), Some(2));
+        let mut back = follow("web");
+        back.before = Some(9);
+        for request in [both, back] {
+            let mut stream = session.open_logs(request).await?;
+            assert_eq!(refusal(&mut stream).await?.0, LogError::INVALID_REQUEST);
+        }
+        assert!(test_box.logs.opened().iter().all(|r| r.unit.name != "web"));
+
+        let mut stream = session
+            .open_logs(LogRequest::new(unit("long", 0, false).key))
+            .await?;
+        match stream.next().await {
+            Some(Ok(LogEvent::Page { items, .. })) => {
+                let text = &items.first().ok_or("an empty page")?.text;
+                assert!(text.len() <= MAX_ENTRY_BYTES && text.ends_with(CUT_MARK));
+            }
+            other => return Err(format!("expected a page, got {other:?}").into()),
+        }
         Ok(())
     })
     .await

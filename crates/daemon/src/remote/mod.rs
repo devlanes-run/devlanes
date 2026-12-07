@@ -3277,15 +3277,15 @@ mod tests {
     /// A live session to an in-memory box with an empty registry.
     async fn session() -> Result<BoxSession, Box<dyn std::error::Error>> {
         let (client_io, box_io) = tokio::io::duplex(64 * 1024);
-        let services = devlanes_transport::BoxServices {
-            registry: Arc::new(devlanes_transport::SharedRegistry::new(
+        let services = devlanes_transport::BoxServices::new(
+            Arc::new(devlanes_transport::SharedRegistry::new(
                 devlanes_transport::RegistrySnapshot::default(),
                 4,
             )),
-            dialer: Arc::new(devlanes_transport::LoopbackDialer),
-            sync: Arc::new(devlanes_transport::NoSync),
-            pairing: Arc::new(devlanes_transport::NoPairing),
-        };
+            Arc::new(devlanes_transport::LoopbackDialer),
+            Arc::new(devlanes_transport::NoSync),
+            Arc::new(devlanes_transport::NoPairing),
+        );
         tokio::spawn(devlanes_transport::serve(
             devlanes_transport::mux_server(Box::new(box_io)),
             services,
@@ -3493,15 +3493,15 @@ mod tests {
         let (transport, mut listener) = devlanes_transport::memory::memory_transport();
         let serving = tokio::spawn(async move {
             while let Some(connection) = listener.accept().await {
-                let services = devlanes_transport::BoxServices {
-                    registry: Arc::new(devlanes_transport::SharedRegistry::new(
+                let services = devlanes_transport::BoxServices::new(
+                    Arc::new(devlanes_transport::SharedRegistry::new(
                         devlanes_transport::RegistrySnapshot::default(),
                         4,
                     )),
-                    dialer: Arc::new(devlanes_transport::LoopbackDialer),
-                    sync: Arc::new(devlanes_transport::NoSync),
-                    pairing: Arc::new(RefusesCodes),
-                };
+                    Arc::new(devlanes_transport::LoopbackDialer),
+                    Arc::new(devlanes_transport::NoSync),
+                    Arc::new(RefusesCodes),
+                );
                 tokio::spawn(devlanes_transport::serve(
                     connection,
                     services,
