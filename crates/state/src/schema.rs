@@ -227,6 +227,7 @@ diesel::table! {
         direct_addrs -> Text,
         ephemeral -> Integer,
         paired_at -> BigInt,
+        refused -> Integer,
     }
 }
 diesel::allow_tables_to_appear_in_same_query!(

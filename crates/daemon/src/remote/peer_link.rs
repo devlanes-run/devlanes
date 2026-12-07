@@ -6,6 +6,9 @@
 //! rules are the same for every box. A box paired peer to peer stops being
 //! retried after a day away, or after its window for a throwaway box. It
 //! also stops at once when the box no longer accepts this machine's key.
+//! The store keeps that refusal with the pairing, so a later link for it,
+//! as after a restart, fails the same way without dialing until a new
+//! pairing replaces it.
 
 use std::{
     net::SocketAddr,
@@ -98,14 +101,12 @@ pub(super) enum PeerLinkError {
     },
 }
 
-/// Whether `error`, a failed link's reason, is box `name` refusing this
-/// machine's key ([`PeerLinkError::Refused`]).
-pub(super) fn is_refusal(name: &str, error: &str) -> bool {
-    error
-        == PeerLinkError::Refused {
-            name: name.to_owned(),
-        }
-        .to_string()
+/// Why box `name` cannot be connected while it refuses this machine's key.
+pub(super) fn refused_text(name: &str) -> String {
+    PeerLinkError::Refused {
+        name: name.to_owned(),
+    }
+    .to_string()
 }
 
 /// Longest text a box chose that this daemon passes on in a P2P message,
@@ -157,13 +158,14 @@ pub(super) struct PeerTransport {
 }
 
 impl PeerTransport {
-    /// Dials `addr` through `endpoint`. A new transport, as a new link gets,
-    /// remembers no refusal.
-    pub(super) fn new(endpoint: Arc<dyn PeerEndpoint>, addr: PeerAddr) -> Self {
+    /// Dials `addr` through `endpoint`. A transport for a pairing the box
+    /// already `refused`, as the store remembers it across links and
+    /// restarts, fails as refused without dialing.
+    pub(super) fn new(endpoint: Arc<dyn PeerEndpoint>, addr: PeerAddr, refused: bool) -> Self {
         Self {
             endpoint,
             addr,
-            last: Arc::default(),
+            last: Arc::new(Mutex::new(LastConnection { serial: 0, refused })),
         }
     }
 }
@@ -361,6 +363,8 @@ pub(super) struct PeerAttempts {
     restored: Mutex<Option<(Instant, i64, Unreached)>>,
     /// Set once the link stopped trying because the box stayed away.
     gave_up: Arc<AtomicBool>,
+    /// Set once the link stopped because the box refused this machine's key.
+    refused: Arc<AtomicBool>,
     /// The daemon's shutdown, which closes the endpoint before it stops
     /// the links ([`PeerAttempts::stops_with`]).
     shutdown: CancellationToken,
@@ -407,6 +411,7 @@ impl PeerAttempts {
                 (now, wall, unreached)
             })),
             gave_up: Arc::default(),
+            refused: Arc::default(),
             shutdown: CancellationToken::new(),
         }
     }
@@ -421,6 +426,11 @@ impl PeerAttempts {
     /// Set once the link stopped trying because the box stayed away.
     pub(super) fn gave_up(&self) -> Arc<AtomicBool> {
         self.gave_up.clone()
+    }
+
+    /// Set once the link stopped because the box refused this machine's key.
+    pub(super) fn refused(&self) -> Arc<AtomicBool> {
+        self.refused.clone()
     }
 }
 
@@ -459,6 +469,7 @@ impl Transport for PeerAttempts {
         }
         let name = self.name.clone();
         if matches!(error.downcast_ref(), Some(PeerError::Refused)) {
+            self.refused.store(true, Ordering::SeqCst);
             return Err(TransportError::permanent(PeerLinkError::Refused { name }));
         }
         if error.is_permanent() {
@@ -551,7 +562,7 @@ impl Inner {
         } else {
             None
         };
-        let transport = Arc::new(PeerTransport::new(endpoint, addr));
+        let transport = Arc::new(PeerTransport::new(endpoint, addr, paired.refused));
         let ephemeral = paired.ephemeral.then_some(self.opts.ephemeral_window);
         Ok(
             PeerAttempts::new(transport, &paired.name, ephemeral, unreached)
@@ -1056,6 +1067,9 @@ impl Inner {
             direct_addrs: addr.direct.iter().map(ToString::to_string).collect(),
             ephemeral,
             paired_at: i64::try_from(super::now_ms()).unwrap_or(i64::MAX),
+            // The box accepted this machine's key just now, which clears a
+            // refusal stored for an earlier pairing.
+            refused: false,
         };
         let row = self
             .store
@@ -1606,7 +1620,7 @@ mod tests {
                 .await
                 .expect("listen");
             let addr = listener.addr().await.expect("addr");
-            let transport = PeerTransport::new(dialer.clone(), addr);
+            let transport = PeerTransport::new(dialer.clone(), addr, false);
             let connection = transport.connect().await.expect("connect");
             if revoked {
                 listener.close_peer(&dialer.id().await.expect("id"));
@@ -2061,6 +2075,7 @@ mod tests {
                 direct_addrs: Vec::new(),
                 ephemeral,
                 paired_at: 1_000,
+                refused: false,
             })
             .await
             .expect("pairing");

@@ -203,6 +203,7 @@ async fn migration_adds_p2p_boxes_and_down_drops_them() {
         direct_addrs: addrs.iter().map(|addr| (*addr).to_owned()).collect(),
         ephemeral: false,
         paired_at: 1,
+        refused: false,
     };
     let first = paired("acme", "a", &["192.0.2.7:4433", "[2001:db8::1]:4433"]);
     assert_eq!(store.add_p2p_box(first.clone()).await.expect("pair"), first);
@@ -270,6 +271,61 @@ async fn migration_adds_p2p_boxes_and_down_drops_them() {
     let gone = diesel::sql_query("SELECT name FROM p2p_boxes").execute(&mut c);
     assert!(gone.is_err(), "down drops p2p_boxes");
     c.run_pending_migrations(MIGRATIONS).expect("redo 017");
+}
+
+#[tokio::test]
+/// Migration 018 keeps a version 17 pairing usable. A refusal is stored
+/// only for the pairing it was about, survives reopening the store, and a
+/// new pairing with the box clears it. Its down script drops the column.
+async fn migration_stores_a_p2p_refusal_until_the_box_is_paired_again() {
+    use devlanes_state::P2pBox;
+    use diesel::{migration::MigrationSource, prelude::*};
+    use diesel_migrations::{EmbeddedMigrations, MigrationHarness, embed_migrations};
+    const MIGRATIONS: EmbeddedMigrations = embed_migrations!("migrations");
+    let dir = tempfile::tempdir().expect("directory");
+    let path = dir.path().join("refused.db");
+    let mut c = SqliteConnection::establish(path.to_str().expect("path")).expect("connection");
+    c.applied_migrations().expect("ledger");
+    let migrations = <_ as MigrationSource<diesel::sqlite::Sqlite>>::migrations(&MIGRATIONS)
+        .expect("migrations");
+    c.run_migrations(&migrations[..17]).expect("v17");
+    diesel::sql_query(format!(
+        "INSERT INTO p2p_boxes (name, peer_key, paired_at) VALUES ('acme', '{}', 1)",
+        "a".repeat(64)
+    ))
+    .execute(&mut c)
+    .expect("a version 17 pairing");
+    let store = Store::open(&path).await.expect("upgrade");
+    let read = || async { store.p2p_box("acme".into()).await.expect("read") };
+    assert_eq!(read().await.map(|paired| paired.refused), Some(false));
+    let stale = store
+        .refuse_p2p_pairing("acme".into(), "a".repeat(64), 0)
+        .await
+        .expect("refuse a stale pairing");
+    assert!(!stale && read().await.is_some_and(|paired| !paired.refused));
+    assert!(
+        store
+            .refuse_p2p_pairing("acme".into(), "a".repeat(64), 1)
+            .await
+            .expect("refuse")
+    );
+    store.close().await.expect("close");
+    let store = Store::open(&path).await.expect("reopen");
+    let refused = store.p2p_box("acme".into()).await.expect("read");
+    assert_eq!(refused.as_ref().map(|paired| paired.refused), Some(true));
+    let again = P2pBox {
+        paired_at: 2,
+        refused: false,
+        ..refused.expect("still paired")
+    };
+    store.add_p2p_box(again).await.expect("pair again");
+    let paired = store.p2p_box("acme".into()).await.expect("read");
+    assert_eq!(paired.map(|paired| paired.refused), Some(false));
+    store.close().await.expect("close");
+    c.revert_last_migration(MIGRATIONS).expect("down 018");
+    let gone = diesel::sql_query("SELECT refused FROM p2p_boxes").execute(&mut c);
+    assert!(gone.is_err(), "down drops p2p_boxes.refused");
+    c.run_pending_migrations(MIGRATIONS).expect("redo 018");
 }
 
 #[tokio::test]
