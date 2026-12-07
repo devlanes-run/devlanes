@@ -857,8 +857,9 @@ pub enum Msg {
     /// What `update.check` answered: the newer release, or `null`.
     ReleaseChecked(Result<Value, ApiError>),
     /// The setup steps missing that only this side can see
-    /// ([`crate::api::DaemonApi::setup_missing`]).
-    SetupMissing(Vec<String>),
+    /// ([`crate::api::DaemonApi::setup_missing`]), and the daemon's steps
+    /// setup cannot run here.
+    SetupMissing(devlanes_client::setup::LocalSetup),
     Profiles {
         lane: String,
         result: Result<crate::api::ProfileList, ApiError>,
@@ -1401,7 +1402,7 @@ pub struct App {
     reopen_lane: Option<String>,
     /// The setup steps missing that only this side can see; `None` until
     /// the check answered.
-    setup_missing: Option<Vec<String>>,
+    setup_missing: Option<devlanes_client::setup::LocalSetup>,
     /// The setup prompt showed in this session; it shows once.
     setup_offered: bool,
     /// The notice key of the setup prompt on screen (`setup:<steps>`),
@@ -8539,8 +8540,7 @@ impl App {
         {
             return;
         }
-        let mut missing: Vec<&str> = local.iter().map(String::as_str).collect();
-        missing.extend(
+        let missing = local.with_daemon(
             status
                 .pointer("/setup/missing")
                 .and_then(Value::as_array)

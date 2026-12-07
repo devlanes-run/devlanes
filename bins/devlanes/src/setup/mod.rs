@@ -27,7 +27,7 @@ mod sudo;
 use std::time::Duration;
 
 use devlanes_cli::{OutputMode, Rendered, Runtime, SetupAction};
-use devlanes_client::{Client, Paths};
+use devlanes_client::{Client, Paths, setup::LocalSetup};
 use devlanes_config::UserConfig;
 use devlanes_proto::{Context, Method, RpcError};
 use devlanes_resolver_hosts::LocalhostResolution;
@@ -198,14 +198,42 @@ enum Dns {
 /// How setup runs the commands that need root on macOS and Linux.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum RootAccess {
-    /// Already root.
+    /// Already root, with sudo installed.
     Root,
+    /// Root without sudo: commands run directly, but the hosts helper, which
+    /// the daemon calls through `sudo -n`, cannot work.
+    // Windows never runs sudo.
+    #[cfg_attr(windows, allow(dead_code))]
+    RootWithoutSudo,
+    /// Not root, with sudo to become it.
     // Windows never runs sudo.
     #[cfg_attr(windows, allow(dead_code))]
     Sudo,
     /// Neither root nor sudo, as for a container's user: the steps that
     /// need root are skipped.
     Unavailable,
+}
+
+impl RootAccess {
+    /// Whether `step` can run with this access on macOS or Linux: the hosts
+    /// helper needs sudo itself, the resolver file only root.
+    fn runs(self, step: StepKind) -> bool {
+        match step {
+            StepKind::Hosts => matches!(self, Self::Root | Self::Sudo),
+            StepKind::Resolver | StepKind::Ca => self != Self::Unavailable,
+            StepKind::BrowserHost => true,
+        }
+    }
+
+    /// The steps `daemon.status` may report that setup cannot run here, so
+    /// the TUI's prompt and the start notice leave them out.
+    fn cannot_run(self) -> Vec<String> {
+        [StepKind::Hosts, StepKind::Resolver]
+            .into_iter()
+            .filter(|step| !self.runs(*step))
+            .map(|step| step.name().to_owned())
+            .collect()
+    }
 }
 
 /// How this process runs commands as root. Windows confirms each change in
@@ -253,12 +281,12 @@ fn plan(facts: &Facts) -> Vec<Step> {
 /// `step`, skipped when it would run but needs sudo and there is none. On
 /// Windows neither the hosts nor the resolver step runs sudo.
 fn without_sudo(facts: &Facts, step: Step) -> Step {
-    if facts.windows || facts.root != RootAccess::Unavailable || !step.applies() {
+    if facts.windows || facts.root.runs(step.kind) || !step.applies() {
         return step;
     }
     Step {
         needed: false,
-        reason: format!("{}; this needs sudo, which is not installed", step.reason),
+        reason: format!("{}; {NEEDS_SUDO}", step.reason),
         ..step
     }
 }
@@ -294,7 +322,7 @@ fn ca_step(facts: &Facts) -> Step {
                 kind: StepKind::Ca,
                 needed: false,
                 done: false,
-                reason: "the system store needs root and sudo is not installed; only browsers and tools on this machine need it".into(),
+                reason: "the system store needs root and sudo is not installed; only tools that read it, such as curl, need it".into(),
             };
         }
         Trust::Untrusted(stores) if no_root && stores.iter().any(|store| store == "system") => (
@@ -926,14 +954,11 @@ async fn remove_in(
     let config = crate::user_config::load(paths).await;
     #[cfg(unix)]
     {
-        // Without root what these steps would remove stays; say so instead
-        // of failing on a missing sudo.
-        let skipped = |step: StepKind| {
-            no_root.filter(|_| {
-                plan.iter()
-                    .any(|item| item.step == step.name() && item.sudo)
-            })
-        };
+        // Without root or sudo what these steps would remove stays; say so
+        // instead of failing on a missing sudo.
+        let skipped = |step: StepKind| removal_skipped(&plan, step, root, no_root);
+        // On stderr even with --quiet, like a failed step: something stays
+        // installed, and the exit status says so too.
         let skip = |code: &mut u8, step: StepKind, reason: &str| {
             *code = (*code).max(1);
             emit(&Rendered {
@@ -972,6 +997,28 @@ async fn remove_in(
     }
     Ok(code)
 }
+
+/// Why `setup --remove` leaves `step` as it is: `plan` has something of it
+/// to remove that runs sudo, and `no_root` says why root is out of reach or
+/// `root` cannot run the step. `None` when the step runs.
+#[cfg_attr(windows, allow(dead_code))]
+fn removal_skipped(
+    plan: &[Removal],
+    step: StepKind,
+    root: RootAccess,
+    no_root: Option<&'static str>,
+) -> Option<&'static str> {
+    if !plan
+        .iter()
+        .any(|item| item.step == step.name() && item.sudo)
+    {
+        return None;
+    }
+    no_root.or_else(|| (!root.runs(step)).then_some(NEEDS_SUDO))
+}
+
+/// Why a step that runs sudo itself is skipped without it.
+const NEEDS_SUDO: &str = "this needs sudo, which is not installed";
 
 /// Folds one step's result into the exit status (the worst one wins) and
 /// reports a failure, so the caller can go on with the next step.
@@ -1097,8 +1144,10 @@ pub(crate) async fn start_notice(
         .request(Method::DaemonStatus, json!({}), Context::default())
         .await
         .unwrap_or_default();
-    let mut missing = client_missing(paths).await;
-    missing.extend(missing_of(&status));
+    let daemon = missing_of(&status);
+    let missing = client_missing(paths)
+        .await
+        .with_daemon(daemon.iter().map(String::as_str));
     let Some((key, line)) = notice(&missing, &urls) else {
         return;
     };
@@ -1128,11 +1177,14 @@ pub(crate) async fn start_notice(
 /// gives them in `setup.missing`: `ca` when the configured stores do not
 /// trust the CA. Read-only and bounded by [`CA_CHECK_TIMEOUT`]. A CA that
 /// does not exist yet is not missing here: the daemon creates it at start.
-pub(crate) async fn client_missing(paths: &Paths) -> Vec<String> {
+/// Also the steps setup cannot run on this machine, which the TUI's prompt
+/// and the start notice drop from the daemon's report.
+pub(crate) async fn client_missing(paths: &Paths) -> LocalSetup {
+    let root = root_access();
     let untrusted = tokio::time::timeout(CA_CHECK_TIMEOUT, async {
         let config = crate::user_config::lenient(paths).await;
         let root = if ca::needs_root(&config) {
-            root_access()
+            root
         } else {
             RootAccess::Root
         };
@@ -1140,10 +1192,19 @@ pub(crate) async fn client_missing(paths: &Paths) -> Vec<String> {
     })
     .await
     .unwrap_or(false);
-    if untrusted {
-        vec![StepKind::Ca.name().to_owned()]
-    } else {
-        Vec::new()
+    local_setup(untrusted, root)
+}
+
+/// [`client_missing`]'s answer: `ca` when `untrusted`, and the steps `root`
+/// cannot run.
+fn local_setup(untrusted: bool, root: RootAccess) -> LocalSetup {
+    LocalSetup {
+        missing: if untrusted {
+            vec![StepKind::Ca.name().to_owned()]
+        } else {
+            Vec::new()
+        },
+        cannot_run: root.cannot_run(),
     }
 }
 
@@ -1240,6 +1301,7 @@ mod tests {
                                     ] {
                                         for root in [
                                             RootAccess::Root,
+                                            RootAccess::RootWithoutSudo,
                                             RootAccess::Sudo,
                                             RootAccess::Unavailable,
                                         ] {
@@ -1302,7 +1364,9 @@ mod tests {
 
             // Without sudo, a step that would run sudo is skipped; one that is
             // done stays done.
-            let sudo = facts.windows || facts.root != RootAccess::Unavailable;
+            // The helper needs sudo itself; the resolver file only root.
+            let sudo = facts.windows || matches!(facts.root, RootAccess::Root | RootAccess::Sudo);
+            let root = facts.windows || facts.root != RootAccess::Unavailable;
             let hosts_wanted = !facts.windows
                 && facts.hosts != HostsWanted::Never
                 && (matches!(facts.hosts, HostsWanted::Always(_))
@@ -1320,7 +1384,7 @@ mod tests {
             let resolver_done = matches!(facts.dns, Dns::Routed { .. });
             assert_eq!(
                 resolver.needed,
-                resolver_done || (sudo && matches!(facts.dns, Dns::Unrouted { .. })),
+                resolver_done || (root && matches!(facts.dns, Dns::Unrouted { .. })),
                 "{facts:?}"
             );
             assert_eq!(resolver.done, resolver_done, "{facts:?}");
@@ -1369,7 +1433,7 @@ mod tests {
         let steps = plan(&facts);
         assert_eq!(
             lines(&steps),
-            "skip  ca        the system store needs root and sudo is not installed; only browsers and tools on this machine need it\n\
+            "skip  ca        the system store needs root and sudo is not installed; only tools that read it, such as curl, need it\n\
              skip  hosts     *.localhost does not resolve to loopback; the /etc/hosts helper is not installed; this needs sudo, which is not installed\n\
              skip  resolver  *.test does not reach the devlanes DNS server: /etc/systemd/resolved.conf.d/devlanes-test.conf is missing; this needs sudo, which is not installed\n\
              skip  browser   pipx run runs devlanes from a cache\n"
@@ -1401,6 +1465,94 @@ mod tests {
                 "{steps:?}"
             );
         }
+        // Root without sudo writes the resolver file and trusts the CA
+        // directly, but the hosts helper runs through sudo.
+        let steps = plan(&Facts {
+            root: RootAccess::RootWithoutSudo,
+            ..facts.clone()
+        });
+        let states: Vec<&str> = steps.iter().map(Step::state).collect();
+        assert_eq!(states, ["todo", "skip", "todo", "skip"], "{steps:?}");
+        assert!(steps[1].reason.ends_with(NEEDS_SUDO), "{steps:?}");
+    }
+
+    /// The daemon's `hosts` and `resolver` reports are dropped from the
+    /// TUI's prompt and the start notice where setup cannot run them, and
+    /// never on Windows, where root access is always there.
+    #[test]
+    fn daemon_steps_setup_cannot_run_are_not_offered() {
+        let daemon = ["hosts", "resolver"];
+        let offered = |untrusted, root| local_setup(untrusted, root).with_daemon(daemon);
+        assert_eq!(offered(true, RootAccess::Sudo), ["ca", "hosts", "resolver"]);
+        assert_eq!(offered(false, RootAccess::Root), ["hosts", "resolver"]);
+        assert_eq!(offered(false, RootAccess::RootWithoutSudo), ["resolver"]);
+        assert!(offered(false, RootAccess::Unavailable).is_empty());
+        assert_eq!(offered(true, RootAccess::Unavailable), ["ca"]);
+    }
+
+    /// `setup --remove` skips the hosts helper and the resolver file when
+    /// something of them is installed and the step cannot run, and says why.
+    #[test]
+    fn removal_skips_what_needs_missing_root() {
+        let item = |step: StepKind| Removal {
+            step: step.name(),
+            what: "remove it".into(),
+            sudo: true,
+            kept: false,
+        };
+        let plan = [item(StepKind::Hosts), item(StepKind::Resolver)];
+        let skipped = |step, root, no_root| removal_skipped(&plan, step, root, no_root);
+        for step in [StepKind::Hosts, StepKind::Resolver] {
+            assert_eq!(skipped(step, RootAccess::Sudo, None), None);
+            assert_eq!(skipped(step, RootAccess::Root, None), None);
+            assert_eq!(
+                skipped(step, RootAccess::Unavailable, Some(ca::NO_SUDO)),
+                Some(ca::NO_SUDO)
+            );
+            assert_eq!(
+                skipped(step, RootAccess::Sudo, Some("sudo -v failed")),
+                Some("sudo -v failed")
+            );
+            // Nothing installed: nothing to skip.
+            assert_eq!(
+                removal_skipped(&[], step, RootAccess::Unavailable, Some(ca::NO_SUDO)),
+                None
+            );
+        }
+        assert_eq!(
+            skipped(StepKind::Hosts, RootAccess::RootWithoutSudo, None),
+            Some(NEEDS_SUDO)
+        );
+        assert_eq!(
+            skipped(StepKind::Resolver, RootAccess::RootWithoutSudo, None),
+            None
+        );
+    }
+
+    /// Without sudo the reason is known up front; a refused `sudo -v` is
+    /// reported once and counts in the exit status; otherwise root is there.
+    #[test]
+    fn a_refused_password_skips_the_root_steps_once() {
+        use devlanes_cli::clap::Parser;
+        let cli = devlanes_cli::Cli::parse_from(["devlanes", "--output", "plain", "--quiet"]);
+        let runtime = Runtime::resolve(&cli, devlanes_cli::Signals::default()).expect("runtime");
+        let mut code = 0;
+        assert_eq!(no_root(&runtime, &mut code, RootAccess::Sudo, None), None);
+        assert_eq!(
+            no_root(&runtime, &mut code, RootAccess::Unavailable, None),
+            Some(ca::NO_SUDO)
+        );
+        assert_eq!(code, 0);
+        let refused = RpcError::new(
+            "sudo_failed",
+            json!({"message": "sudo -v failed, so the steps that need root were skipped"}),
+            1,
+        );
+        assert_eq!(
+            no_root(&runtime, &mut code, RootAccess::Sudo, Some(refused)),
+            Some("sudo -v failed")
+        );
+        assert_eq!(code, 1);
     }
 
     /// The TUI's prompt and the start notice offer setup for the CA only

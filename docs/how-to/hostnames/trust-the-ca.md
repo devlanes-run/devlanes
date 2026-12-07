@@ -46,7 +46,13 @@ $ devlanes doctor
 
 ## If the machine has no sudo
 
-On Linux the system store needs root. When you are not root and `sudo` is not installed, as in many containers, setup skips the system store, adds the CA to the other stores you listed, and prints the commands to run as root instead. Run them from a root shell, such as `docker exec -u root`. The doctor shows the same commands.
+On Linux the system store needs root. When you are not root and `sudo` is not installed, as in many containers, setup skips the system store, adds the CA to the other stores you listed, and prints the commands to run as root instead. The doctor shows the same commands.
+
+The commands trust your user's CA for every program on the machine, copied from a file your user can change. Before you run them as root, check that the file's fingerprint matches the SHA-256 fingerprint setup printed:
+
+```console
+$ openssl x509 -noout -fingerprint -sha256 -in ~/.devlanes/ca/ca.pem
+```
 
 A [box](../remote/prepare-a-box.md) needs none of this, because your machine serves the box's hostnames with its own certificates.
 

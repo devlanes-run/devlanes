@@ -310,15 +310,23 @@ impl SystemStore {
     ) -> Result<String, TrustError> {
         let layout = self.layout().await?;
         let anchor = self.anchor_path(layout, ca);
-        let (refresh, args) = layout.refresh();
-        let refresh = std::iter::once(refresh)
-            .chain(args.iter().copied())
-            .collect::<Vec<_>>()
-            .join(" ");
         Ok(format!(
-            "install -m 0644 {} {} && {refresh}",
+            "install -m 0644 {} {} && {}",
             shell_word(&path_arg(pem)?),
-            shell_word(&path_arg(&anchor)?)
+            shell_word(&path_arg(&anchor)?),
+            refresh_line(layout)
+        ))
+    }
+
+    /// The shell line that removes `ca`'s anchor when run as root:
+    /// `rm -f <anchor> && <refresh>`, the counterpart of [`Self::root_commands`].
+    pub async fn root_uninstall_commands(&self, ca: &CaCertificate) -> Result<String, TrustError> {
+        let layout = self.layout().await?;
+        let anchor = self.anchor_path(layout, ca);
+        Ok(format!(
+            "rm -f {} && {}",
+            shell_word(&path_arg(&anchor)?),
+            refresh_line(layout)
         ))
     }
 
@@ -480,6 +488,15 @@ impl TrustStore for SystemStore {
             },
         })
     }
+}
+
+/// `layout`'s refresh command as typed in a shell, without a path.
+fn refresh_line(layout: CaStoreLayout) -> String {
+    let (refresh, args) = layout.refresh();
+    std::iter::once(refresh)
+        .chain(args.iter().copied())
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// `word` as one POSIX shell word: unchanged when it has only safe characters,

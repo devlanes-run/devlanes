@@ -21,7 +21,7 @@ browser   register the browser extension's host for the installed browsers on
           as info, never todo, and doesn't change --check's exit code
 ```
 
-Then it asks once before doing the todo steps, and registers the browser host with them. With nothing else to do, it registers the host without asking. sudo asks for your password at most once. Without a terminal, pass --yes. On Linux without root or sudo, the steps that need root show as skip, and setup prints the commands to run as root to trust the CA system-wide.
+Then it asks once before doing the todo steps, and registers the browser host with them. With nothing else to do, it registers the host without asking. sudo asks for your password at most once. Without a terminal, pass --yes. On Linux without root or sudo, hosts and resolver show as skip, the CA skips the system store, and setup prints the commands to run as root.
 
 ```text
 devlanes setup [OPTIONS]

@@ -242,15 +242,17 @@ async fn missing_tools_and_layouts_are_reported() {
     );
 }
 
-/// Without sudo, setup prints what root has to run: the anchor copy and the
-/// layout's refresh, with paths quoted for a shell. Alpine uses the Debian
-/// layout.
+/// Without sudo, setup prints what root has to run: the anchor copy (or its
+/// removal) and the layout's refresh, with paths quoted for a shell. Alpine
+/// uses the Debian layout.
 #[tokio::test]
 async fn root_commands_copy_the_anchor_and_refresh() {
     let ca = ca();
     for (layout, refresh) in [
         (CaStoreLayout::Debian, "update-ca-certificates"),
         (CaStoreLayout::Fedora, "update-ca-trust extract"),
+        (CaStoreLayout::Arch, "update-ca-trust extract"),
+        (CaStoreLayout::Suse, "update-ca-certificates"),
     ] {
         let root = sysroot(layout);
         let store = SystemStore::new(acting_executor(&[]), root.path(), Privilege::Root);
@@ -275,6 +277,10 @@ async fn root_commands_copy_the_anchor_and_refresh() {
         assert!(
             spaced.starts_with("install -m 0644 '/home/a/mkcert root/rootCA.pem' "),
             "{spaced}"
+        );
+        assert_eq!(
+            store.root_uninstall_commands(&ca).await.expect("commands"),
+            format!("rm -f {} && {refresh}", anchor.display())
         );
     }
     let bare = tempfile::tempdir().expect("sysroot");

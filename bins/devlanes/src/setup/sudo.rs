@@ -42,13 +42,13 @@ pub(super) async fn privileged(
 
 /// How this process can run commands as root. A few `stat` calls.
 pub(super) fn root_access() -> RootAccess {
-    if rustix::process::geteuid().is_root() {
-        RootAccess::Root
-    } else if devlanes_trust::find_system_program(&devlanes_trust::SystemExecutor, "sudo").is_some()
-    {
-        RootAccess::Sudo
-    } else {
-        RootAccess::Unavailable
+    let sudo =
+        devlanes_trust::find_system_program(&devlanes_trust::SystemExecutor, "sudo").is_some();
+    match (rustix::process::geteuid().is_root(), sudo) {
+        (true, true) => RootAccess::Root,
+        (true, false) => RootAccess::RootWithoutSudo,
+        (false, true) => RootAccess::Sudo,
+        (false, false) => RootAccess::Unavailable,
     }
 }
 
