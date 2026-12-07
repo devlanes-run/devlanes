@@ -1,6 +1,6 @@
 # Migrating to devlanes
 
-Read this when the user asks to move an existing setup (mprocs, dekit, process-compose, a Procfile runner, pm2, tmuxinator, tmuxp, `concurrently` or `npm-run-all` scripts, mise tasks, Docker Compose) to devlanes. Write the result with [configuration.md](configuration.md); this file says how each source maps. When devlanes itself is not installed or set up yet, start with [setup.md](setup.md).
+Read this when the user asks to move an existing setup (mprocs, dekit, process-compose, a Procfile runner, pm2, tmuxinator, tmuxp, `concurrently` or `npm-run-all` scripts, portless, mise tasks, Docker Compose) to devlanes. Write the result with [configuration.md](configuration.md); this file says how each source maps. When devlanes itself is not installed or set up yet, start with [setup.md](setup.md).
 
 ## Procedure
 
@@ -449,6 +449,82 @@ services:
 ```
 
 `dev:api` keeps its literal port, so it runs as its own command with `${{ self.port }}`; a script that reads `PORT` stays `run_script: { file: package.json, name: dev:api }`.
+
+## portless
+
+`portless.json`, `.config/portless.json` or a `"portless"` key in a `package.json` (a string value is the name), and `package.json` scripts that call `portless`: `portless myapp next dev`, `portless run ...`, a bare `portless`, `portless compose up`, `portless alias`. Read every workspace package, not only the root: from a workspace root portless starts each package that has the script (`dev` unless `script` names another), whether `apps` lists it or not.
+
+Never run portless under devlanes: it replaces `PORT` with a port of its own and puts its proxy in front. Point each service at the command portless wraps. When a script has to keep calling portless for people who do not use devlanes, keep it and set `PORTLESS: "0"` in the service's `env`; portless then runs the command without its proxy.
+
+| portless | devlanes |
+| --- | --- |
+| `portless <name> <cmd>`, `portless run <cmd>` in a script | service with `run: <cmd>` (`pnpm exec`, `npx` or `bun x` for a package binary), or `run_script` on a script that holds only `<cmd>` |
+| bare `portless`, `portless run` without a command | `run_script: { file: <package dir>/package.json, name: <script> }`, with the script portless would run |
+| Turborepo setup: `"dev": "portless"` and `script: "dev:app"` | `run_script` with `name: dev:app` in each package; keep the root `turbo run dev` for others |
+| `name`, `--name`, `apps.<path>.name` | `project:` takes the base name; `myapp` becomes `hosts: "${{ lane.domain }}"`, `api.myapp` becomes `hosts: "api.${{ lane.domain }}"` |
+| `--name a --name b` | a `hosts:` list |
+| `apps.<path>`, discovered workspace packages | a service per package, `run_script.file: <path>/package.json` |
+| `appPort`, `--app-port`, `PORTLESS_APP_PORT` | dropped; the service listens on `${{ self.port }}` |
+| `portVar`, `hostVar`, `--port-var`, `--host-var` | `env: { SERVER_PORT: "${{ self.port }}", SERVER_HOST: 127.0.0.1 }` with the names it used |
+| `{PORT}`, `{HOST}`, `{PORTLESS_URL}` in a command | `${{ self.port }}`, `127.0.0.1`, `${{ self.public_url }}` |
+| `--port` and `--host` portless adds for Vite, Astro, Angular, React Router, Expo, Wrangler | `preset: vite` or `preset: wrangler` with `run_script`; for the others, write the flags into `run` with `${{ self.port }}` and `127.0.0.1` |
+| `proxy: false` | a service without `hosts`, or a task when it ends by itself |
+| `PORTLESS_URL` read by the app | `env: { PORTLESS_URL: "${{ self.public_url }}" }`, or rename it in the code |
+| `PORTLESS_URL_<APP>` | `${{ services.<name>.public_url }}` under the same variable name in `env` |
+| `portless get <name>` in a script | `devlanes url print <name>` |
+| `eval "$(portless env ...)"` before tests or a script | `devlanes with -- <command>`, which sets the CA variables and `DEVLANES_PUBLIC_URL_<SERVICE>` |
+| `--wildcard` | add `"*.<the service's hostname>"` to its `hosts`; exact hostnames still win |
+| `portless alias <name> <port>` | `infra.external.<name>: { address: "127.0.0.1:<port>", hosts: ... }`; `--upstream` is not mapped |
+| `portless compose up`, `portless.*` labels | `infra.compose`, and an `infra.hosts` entry per routed service: `portless.name` gives the hostname, `portless.ports` the route's `port`, `portless.enable: "false"` no entry |
+| `worktree.prefix`, `worktree.hostnameTemplate`, `worktree.flat`, `worktree.base`, `--prefix`, `--no-worktree` | not mapped: the lane number goes into the domain (`myapp1.localhost`), so each lane is its own cookie site |
+| `--tld test`, `PORTLESS_TLD` | user config `hostnames.resolver: resolver` with `hostnames.tld: test`, then `devlanes setup`; the TLD must be `test`, `internal`, `home.arpa` or a domain under one of them, so a domain the user owns and several TLDs at once are not mapped |
+| `--lan`, `PORTLESS_LAN`, `portless trust --device` | user config `proxy.lan: true`; devlanes has no mDNS, so each device needs DNS for the hostnames and the CA installed by hand |
+| `-p`, `PORTLESS_PORT` | user config `proxy.https_port` |
+| `portless service install` | `devlanes daemon install`; the daemon runs the proxy |
+| `--tailscale`, `--funnel`, `--ngrok`, `--cloudflare`, `--netbird`, `--localtunnel` and their variables | not mapped; the user runs the tunnel CLI against the service's port |
+| `--cert`, `--key`, `--no-tls`, `PORTLESS_HTTPS`, `appPortStrategy`, `appPortRange`, `--bind-all`, `--unprivileged`, `--force`, `--quiet`, `--no-stdin`, `PORTLESS_STATE_DIR` | not mapped |
+
+User config rows change the user's machine, not the project: tell the user, and change them only when asked, with `devlanes config set` ([configuration.md](configuration.md)).
+
+portless prefixes a linked worktree's hostnames with its branch (`fix-ui.myapp.localhost`); devlanes gives lane 1 `myapp1.localhost`. Search the repository for URLs written for portless (`.env` files, OAuth callback lists, `allowedDevOrigins` or `server.allowedHosts` patterns, test configs) and tell the user which ones to change.
+
+portless runs its proxy on 443 and 80, so a portless proxy left running moves the devlanes proxy to 8443 and 8080. With the user's agreement, run `portless service uninstall` when its startup service is installed, then `portless proxy stop` and `devlanes daemon restart`. `portless clean` also removes the portless CA from the trust store and its block from `/etc/hosts`; suggest it once the user no longer needs portless.
+
+Before (`portless.json` at the root; `apps/api` has `"dev:server": "tsx watch src/server.ts"`, which reads `PORT`, and the web app reads `PORTLESS_URL_API_MYAPP`):
+
+```json
+{
+  "apps": {
+    "apps/web": { "name": "myapp" },
+    "apps/api": { "name": "api.myapp", "script": "dev:server" }
+  }
+}
+```
+
+After:
+
+```yaml
+project: myapp
+services:
+  api:
+    run_script:
+      file: apps/api/package.json
+      name: dev:server
+    hosts: "api.${{ lane.domain }}"
+    ready:
+      http:
+        path: /health
+  web:
+    preset: vite
+    run_script:
+      file: apps/web/package.json
+      name: dev
+    env:
+      PORTLESS_URL_API_MYAPP: "${{ services.api.public_url }}"
+    hosts: "${{ lane.domain }}"
+    ready:
+      tcp: true
+```
 
 ## mise tasks
 
