@@ -758,7 +758,7 @@ impl HostConn {
             LinkState::Failed { .. }
                 | LinkState::Stopped
                 | LinkState::NeedsPairing {
-                    reason: Some(PairingReason::Invalid | PairingReason::Revoked),
+                    reason: PairingReason::Invalid | PairingReason::Revoked,
                     ..
                 }
         )
@@ -1197,7 +1197,7 @@ fn describe(state: &LinkState) -> Value {
                 "error": error,
                 "pairing_retry_at_ms": retry_at.map(unix_ms),
             });
-            if *reason == Some(PairingReason::Revoked) {
+            if *reason == PairingReason::Revoked {
                 value["revoked"] = json!(true);
             }
             value
@@ -2874,7 +2874,8 @@ async fn watch_link(engine: std::sync::Weak<Inner>, conn: Arc<HostConn>) {
                 session,
             )));
         } else if conn.mirror_dropped() {
-            // The folders stay on disk; only their status goes with the mirror.
+            // The folders stay on disk; only their status goes with the
+            // mirror. `sync::Status::publish` adds none back afterwards.
             let dropped = !std::mem::take(&mut *lock(&conn.syncs)).is_empty();
             if dropped {
                 conn.mark_changed();
@@ -3337,7 +3338,7 @@ mod tests {
             },
             LinkState::NeedsPairing {
                 error: "the box serves only paired clients".into(),
-                reason: Some(PairingReason::Missing),
+                reason: PairingReason::Missing,
                 refused: false,
                 retry_at: None,
             },
@@ -3391,7 +3392,7 @@ mod tests {
                               short code from `devlanes daemon pair --short` on the box";
         let waiting = || LinkState::NeedsPairing {
             error: transport_text.into(),
-            reason: Some(PairingReason::Invalid),
+            reason: PairingReason::Invalid,
             refused: false,
             retry_at: None,
         };
