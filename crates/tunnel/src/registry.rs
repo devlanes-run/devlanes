@@ -2,7 +2,7 @@
 
 use std::{
     collections::HashMap,
-    sync::{Mutex, PoisonError},
+    sync::{Arc, Mutex, PoisonError},
     time::Duration,
 };
 
@@ -42,6 +42,9 @@ pub(crate) struct DaemonRegistry {
     /// Clients passed the pairing gate: the daemon refuses the feed of one
     /// without a pairing ([`RegistryParams::paired`]).
     paired: bool,
+    /// The name the newest client's handshake gave, which the box's log
+    /// streams name in their trace.
+    name: Arc<Mutex<String>>,
 }
 
 impl DaemonRegistry {
@@ -54,7 +57,13 @@ impl DaemonRegistry {
             reports: tokio::sync::Mutex::new(None),
             serials: Mutex::new(HashMap::new()),
             paired,
+            name: Arc::new(Mutex::new(String::new())),
         }
+    }
+
+    /// Where [`RegistrySource::subscribe`] keeps the client's name.
+    pub(crate) fn client_name(&self) -> Arc<Mutex<String>> {
+        self.name.clone()
     }
 
     /// Sends one `remote.report`, over the kept connection or a new one,
@@ -138,6 +147,9 @@ struct ChangeData {
 impl RegistrySource for DaemonRegistry {
     /// Starts `remote.registry` for `client` and waits for its first snapshot.
     async fn subscribe(&self, client: &ClientInfo) -> Result<RegistryFeed, BoxError> {
+        client
+            .name
+            .clone_into(&mut self.name.lock().unwrap_or_else(PoisonError::into_inner));
         let mut daemon = Client::connect(&self.paths)
             .await
             .map_err(FeedError::from)?;

@@ -4,6 +4,8 @@
 //! same routes as `hosts` (this machine's own lanes only): assigned lanes, their
 //! services, tasks and started containers, with ports, hostnames, hidden flags
 //! and states, never environments or secrets. Tasks carry their state only.
+//! Unit logs are not part of it: a tunnel reads them with `logs` when a client
+//! asks for one unit.
 //! `infra.external` ports go only to clients listing `external_units`.
 //! `remote.report` keeps what each client mirrors.
 

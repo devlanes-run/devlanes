@@ -5,8 +5,11 @@ use std::path::Path;
 
 use devlanes_client::{Frame, Paths};
 use devlanes_ipc::{Connection, local::LocalListener};
-use devlanes_proto::{Control, Hello, Outcome, Request, Response};
-use tokio::task::JoinHandle;
+use devlanes_proto::{Control, Event, Hello, Outcome, Request, Response};
+use tokio::{
+    sync::mpsc::{UnboundedReceiver, UnboundedSender},
+    task::JoinHandle,
+};
 
 pub(crate) type TestResult = Result<(), Box<dyn std::error::Error + Send + Sync>>;
 
@@ -59,6 +62,65 @@ async fn answer_requests(
                     id: request.id,
                     result,
                 })))
+                .await?;
+        }
+    }
+}
+
+/// The events and the outcome, if any, a [`script_all`] daemon answers a
+/// request with.
+type Script = dyn Fn(&Request) -> (Vec<Event>, Option<Outcome>) + Send + Sync;
+
+/// Listens at `paths` and answers every request of every connection with the
+/// events `script` gives for it, then its outcome; without one the request
+/// stays open, as a follow does. Each request goes to the returned receiver.
+pub(crate) async fn script_all(
+    paths: &Paths,
+    script: impl Fn(&Request) -> (Vec<Event>, Option<Outcome>) + Send + Sync + 'static,
+) -> Result<(JoinHandle<()>, UnboundedReceiver<Request>), devlanes_ipc::local::BindError> {
+    let mut listener = LocalListener::bind(&paths.socket).await?;
+    let script = std::sync::Arc::new(script);
+    let (requests, received) = tokio::sync::mpsc::unbounded_channel();
+    let task = tokio::spawn(async move {
+        while let Ok(stream) = listener.accept().await {
+            let (script, requests) = (script.clone(), requests.clone());
+            tokio::spawn(async move {
+                let _ = play(Connection::new(stream), script.as_ref(), &requests).await;
+            });
+        }
+    });
+    Ok((task, received))
+}
+
+/// Answers the hello and then every request on `connection` as `script`
+/// says, until the client hangs up, which ends it with an error.
+async fn play(
+    mut connection: Connection<devlanes_ipc::local::LocalStream>,
+    script: &Script,
+    requests: &UnboundedSender<Request>,
+) -> Result<(), devlanes_ipc::Error> {
+    connection.recv().await?;
+    connection
+        .send(Frame::Control(Control::Hello(Hello::current(0))))
+        .await?;
+    loop {
+        let Frame::Control(Control::Request(request)) = connection.recv().await? else {
+            continue;
+        };
+        let (events, outcome) = script(&request);
+        let _ = requests.send(request.clone());
+        for event in events {
+            connection
+                .send(Frame::Control(Control::Event(event)))
+                .await?;
+        }
+        if let Some(result) = outcome {
+            let response = Response {
+                id: request.id,
+                result,
+            };
+            connection
+                .send(Frame::Control(Control::Response(response)))
                 .await?;
         }
     }

@@ -1,8 +1,8 @@
 //! Box side of remote operation: `devlanes tunnel --stdio`.
 //!
-//! Remote is mirroring only. The tunnel writes the transport's preamble line,
-//! then [`services`] answers a client daemon's mux streams from this machine's
-//! own daemon, reached over its socket like any other client:
+//! The tunnel writes the transport's preamble line, then [`services`] answers
+//! a client daemon's mux streams from this machine's own daemon, reached over
+//! its socket like any other client:
 //!
 //! - the registry is the daemon's `remote.registry` feed: a snapshot, then
 //!   each change; it carries ports, hostnames and states, never environments
@@ -14,6 +14,9 @@
 //!   containers and `infra.external` ports, nothing else;
 //! - syncs stream `sync.status` entries of non-hidden services; the client
 //!   never chooses a path;
+//! - log streams read one unit's log with the daemon's `logs`, by its exact
+//!   reference, for a service or task the client's registry lists; hidden
+//!   units are refused before the daemon is asked;
 //! - with `remote.require_pairing` (the default), a client is served only
 //!   after the daemon accepted its remote token (`remote.pairing.verify`) or
 //!   traded its one-time code for one (`remote.pairing.claim`), and its feed
@@ -23,6 +26,7 @@
 //! - with `remote.allow_connections: false`, [`refuse_stdio`] turns every
 //!   client away before the welcome and never reaches the daemon.
 
+mod logs;
 mod pairing;
 mod registry;
 mod sync;
@@ -108,16 +112,15 @@ pub fn services(paths: Paths, client: RemoteClient, require_pairing: bool) -> Bo
     } else {
         Arc::new(NoPairing)
     };
+    let registry = registry::DaemonRegistry::new(paths.clone(), client, require_pairing);
+    let logs = logs::DaemonLogs::new(paths.clone(), registry.client_name());
     BoxServices::new(
-        Arc::new(registry::DaemonRegistry::new(
-            paths.clone(),
-            client,
-            require_pairing,
-        )),
+        Arc::new(registry),
         Arc::new(LoopbackDialer),
         Arc::new(sync::DaemonSync::new(paths)),
         pairing,
     )
+    .with_logs(Arc::new(logs))
 }
 
 /// What the handshake label adds when the box daemon this tunnel started
