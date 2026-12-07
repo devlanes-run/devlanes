@@ -32,7 +32,7 @@ pub const PROTOCOL_VERSION: u32 = 4;
 
 /// Additive protocol features this build implements, listed by both ends in the
 /// handshake. A side uses a feature only when the other side lists it too.
-pub const FEATURES: &[&str] = &[SYNC_ZSTD, MIRROR_REPORT, EXTERNAL_UNITS];
+pub const FEATURES: &[&str] = &[SYNC_ZSTD, MIRROR_REPORT, EXTERNAL_UNITS, PAIRING_REVOKED];
 
 /// Sync chunks from the box and input values from the client may travel
 /// compressed with zstd; each end lists it when it can decompress them.
@@ -48,6 +48,10 @@ pub const MIRROR_REPORT: &str = "mirror_report";
 /// client without it would reject the snapshot, so the box's registry source
 /// leaves them out for that client.
 pub const EXTERNAL_UNITS: &str = "external_units";
+
+/// The client can decode [`PairingReason::Revoked`]. A box sends
+/// [`PairingReason::Invalid`] instead to a client without it.
+pub const PAIRING_REVOKED: &str = "pairing_revoked";
 
 /// Names in both lists, sorted and without repeats: the features a session uses.
 pub(crate) fn negotiate(ours: &[String], theirs: &[String]) -> Vec<String> {
@@ -82,6 +86,9 @@ pub enum PairingReason {
     /// The box does not accept the client's token: it was revoked, the client
     /// paired again, or it never belonged to this client id.
     Invalid,
+    /// The box revoked every pairing of this client. Sent only to clients that
+    /// list [`PAIRING_REVOKED`].
+    Revoked,
 }
 
 /// A code or remote token on the wire, kept out of `Debug` output so a logged

@@ -319,6 +319,7 @@ async fn a_p2p_code_pairs_and_connects_until_the_box_refuses_the_key() {
             error.contains("no longer accepts this machine") && error.contains("<pairing-code>"),
             "{failed}"
         );
+        assert_eq!(failed["revoked"], true, "{failed}");
         store.close().await.expect("close");
         client.stop().await;
         side.stop().await;

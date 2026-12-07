@@ -308,15 +308,23 @@ the boxes view with remote.allow_connections false: this machine says connection
 
 ## boxes-pairing
 
-the boxes view while hetzner waits for this machine to pair again: the box's reason and both commands
+the boxes view while hetzner waits for a short code after this machine lost its token: the box's reason and both commands, its last known state kept
 
 - 200x60: [txt](boxes-pairing-200x60.txt) · [png](boxes-pairing-200x60.png) · [ansi](boxes-pairing-200x60.ansi)
 - 120x40: [txt](boxes-pairing-120x40.txt) · [png](boxes-pairing-120x40.png) · [ansi](boxes-pairing-120x40.ansi)
 - 80x24: [txt](boxes-pairing-80x24.txt) · [png](boxes-pairing-80x24.png) · [ansi](boxes-pairing-80x24.ansi)
 
+## boxes-revoked
+
+the boxes view after hetzner revoked this machine: revoked, the box's reason and both commands, nothing of it mirrored
+
+- 200x60: [txt](boxes-revoked-200x60.txt) · [png](boxes-revoked-200x60.png) · [ansi](boxes-revoked-200x60.ansi)
+- 120x40: [txt](boxes-revoked-120x40.txt) · [png](boxes-revoked-120x40.png) · [ansi](boxes-revoked-120x40.ansi)
+- 80x24: [txt](boxes-revoked-80x24.txt) · [png](boxes-revoked-80x24.png) · [ansi](boxes-revoked-80x24.ansi)
+
 ## boxes-p2p-pairing
 
-the boxes view on studio, paired peer to peer, which no longer accepts this machine's pairing: the daemon's reason, what to do on the box and here, and enter pairs again
+the boxes view on studio, paired peer to peer, which revoked this machine: revoked, the daemon's reason, and n pairs with a new pairing code
 
 - 200x60: [txt](boxes-p2p-pairing-200x60.txt) · [png](boxes-p2p-pairing-200x60.png) · [ansi](boxes-p2p-pairing-200x60.ansi)
 - 120x40: [txt](boxes-p2p-pairing-120x40.txt) · [png](boxes-p2p-pairing-120x40.png) · [ansi](boxes-p2p-pairing-120x40.ansi)

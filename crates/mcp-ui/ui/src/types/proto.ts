@@ -78,6 +78,8 @@ export interface HostLink {
   state: string;
   error?: string | null;
   fix?: string | null;
+  /** The box revoked this machine, so nothing of it is mirrored here. */
+  revoked?: boolean;
 }
 
 /** `devlanes status --json`. */

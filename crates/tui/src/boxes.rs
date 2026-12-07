@@ -24,6 +24,8 @@ pub struct BoxHost {
     /// no link in this daemon.
     pub state: String,
     pub error: Option<String>,
+    /// The box revoked this machine, so nothing of it is mirrored here.
+    pub revoked: bool,
     /// While reconnecting: how long the link waits before the next attempt.
     pub retry_in_ms: Option<u64>,
     /// While connecting: which attempt this is.

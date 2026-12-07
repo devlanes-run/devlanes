@@ -30,11 +30,13 @@ export function boxWarning(boxed: BoxLane[], hosts: HostLink[]): string {
   const parts: string[] = [];
   const names = [...new Set([...hosts.map((h) => h.host), ...boxed.map((l) => l.host)])];
   for (const host of names) {
-    const link =
-      hosts.find((h) => h.host === host)?.state || boxed.find((l) => l.host === host)?.link;
+    const linked = hosts.find((h) => h.host === host);
+    const link = linked?.state || boxed.find((l) => l.host === host)?.link;
     const lanes = boxed.filter((l) => l.host === host);
     if (link && link !== 'connected') {
-      const why = LINK_WORDS[link] || `is ${link.replace(/_/g, ' ')}`;
+      const why = linked?.revoked
+        ? 'revoked this machine'
+        : LINK_WORDS[link] || `is ${link.replace(/_/g, ' ')}`;
       const count = lanes.length;
       parts.push(
         count

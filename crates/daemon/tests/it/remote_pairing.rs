@@ -226,9 +226,9 @@ async fn a_code_pairs_a_client_whose_token_serves_later_connections() {
 
 #[tokio::test(flavor = "multi_thread")]
 /// `daemon revoke` deletes the pairing and ends the client's session at once.
-/// The client then waits in `needs_pairing` with its listener bound and its
-/// route on the pairing page, the box refuses its token, and a new code
-/// pairs it again.
+/// The box refuses the client's token as revoked, and the client waits in
+/// `needs_pairing` with `revoked`, its listener and route gone. A new code
+/// pairs it again and mirrors the box again.
 async fn revoking_a_client_ends_its_session_until_it_pairs_again() {
     if !ipv6_loopback().await {
         eprintln!("skipping revoking_a_client_ends_its_session_until_it_pairs_again: no IPv6");
@@ -280,23 +280,27 @@ async fn revoking_a_client_ends_its_session_until_it_pairs_again() {
             panic!("the client needs pairing: {}", client.host().await);
         };
         assert_eq!(host["fix"], pair_fix("box"), "{host}");
+        assert_eq!(host["revoked"], true, "{host}");
+        assert_eq!(host["lanes"], 0, "{host}");
         assert!(
-            TcpStream::connect((Ipv6Addr::LOCALHOST, echo_port))
-                .await
-                .is_ok(),
-            "the listener stays while the box waits for pairing"
+            host["error"]
+                .as_str()
+                .is_some_and(|error| error.contains("revoked")),
+            "{host}"
         );
-        let route = eventually(SOON, || async {
-            let state = client.route_state("web.boxapp.localhost").await;
-            (state.as_deref() == Some("pairing_needed")).then_some(())
+        let dropped = eventually(SOON, || async {
+            let closed = TcpStream::connect((Ipv6Addr::LOCALHOST, echo_port))
+                .await
+                .is_err();
+            let unrouted = client.route_state("web.boxapp.localhost").await.is_none();
+            (closed && unrouted).then_some(())
         })
         .await;
-        assert!(route.is_some(), "the route waits for pairing");
-        let page = http_get(client.proxy_port, "web.boxapp.localhost")
-            .await
-            .unwrap_or_default();
-        assert!(page.contains("box-pairing-needed"), "{page}");
-        assert!(page.contains("devlanes daemon pair"), "{page}");
+        assert!(
+            dropped.is_some(),
+            "the listener and the route go with the revoke: {}",
+            client.host().await
+        );
         let gone = eventually(SOON, || async {
             listed(&side, &id).await.is_none().then_some(())
         })
@@ -568,7 +572,7 @@ async fn revoking_one_client_leaves_another_connected() {
 
 #[tokio::test(flavor = "multi_thread")]
 /// `daemon reset-state` on the box deletes every pairing: a connected client
-/// loses its session and waits in `needs_pairing`, and a code handed out
+/// loses its session and waits in `needs_pairing` as revoked, and a code handed out
 /// before the reset no longer works. A client paired peer to peer loses its
 /// session and its key, and the box stops listening.
 async fn a_state_reset_on_the_box_ends_every_pairing() {
@@ -614,6 +618,11 @@ async fn a_state_reset_on_the_box_ends_every_pairing() {
         })
         .await;
         assert!(waiting.is_some(), "{}", client.host().await);
+        assert_eq!(
+            client.host().await["revoked"],
+            true,
+            "a reset revokes every client"
+        );
         let refused = connect_unattended(
             &client,
             json!({"host": "box", "background": true, "code": before}),
