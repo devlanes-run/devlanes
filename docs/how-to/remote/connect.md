@@ -81,7 +81,7 @@ Forgetting a throwaway box deletes the folders synced from it on this machine. C
 
 ## Turn a machine away
 
-On the box, list the paired machines and revoke one. It needs a new pairing code to connect again.
+On the box, list the paired machines and revoke one. That machine shows the box as revoked and drops its lanes, ports and hostnames. It needs a new pairing code to connect again.
 
 ```console title="on the box"
 $ devlanes daemon clients

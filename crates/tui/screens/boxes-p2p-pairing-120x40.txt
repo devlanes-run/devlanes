@@ -4,13 +4,13 @@
 │ ● hetzner  ssh      connected for 2h 14m  1 lane · 4 of 5 ports · 3 hostnames                                        │
 │ ⠋ devbox   command  reconnecting          next try in 8s                                                             │
 │ ! gpu      ssh      needs sign-in         ssh to gpu failed (255): Permission denied (publickey)                     │
-│▌! studio   p2p      needs pairing         box studio no longer accepts this machine's pairing                        │
+│▌✕ studio   p2p      revoked               box studio no longer accepts this machine                                  │
 │                                                                                                                      │
 │ ── studio · p2p ──────────────────────────────────────────────────────────────────────────────────────────────────── │
-│ state     needs pairing                                                                                              │
-│ error     box studio no longer accepts this machine's pairing. Run devlanes daemon pair on the box, then devlanes    │
-│           remote connect <pairing-code> here.                                                                        │
-│ fix       press p in the Boxes view on studio, then press enter here and paste the pairing code                      │
+│ state     revoked                                                                                                    │
+│ error     box studio no longer accepts this machine. To connect again, get a new pairing code with devlanes daemon   │
+│           pair on the box. Then run devlanes remote connect <pairing-code> here.                                     │
+│ fix       n pairs with a new pairing code. The box refuses this machine until then.                                  │
 │                                                                                                                      │
 │                                                                                                                      │
 │                                                                                                                      │
@@ -37,10 +37,10 @@
 ┌ this machine ────────────────────────────────────────────────────────────────────────────────────────────────────────┐
 │ No other machine connects here yet. Press p for a pairing code.                                                      │
 └──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
- enter pair again   d disconnect   f forget   n new box   p pair   j k select   esc back          ? all keys   q quit
+ enter connect   d disconnect   f forget   n new box   p pair   j k select   esc back             ? all keys   q quit
 
 --- styles (row: columns style) ---
-0: 1-2 bold color220, 3 bold color221, 4-5 bold color214, 6 bold color215, 7-8 bold color208, 11-12 dim, 13-16 red, 20-21 dim, 22-28 yellow, 32-33 dim, 34-37 green, 86 bold, 87-92 dim, 95 bold, 96-100 dim, 103 bold underlined, 104-107 bold underlined yellow, 108-118 yellow
+0: 1-2 bold color220, 3 bold color221, 4-5 bold color214, 6 bold color215, 7-8 bold color208, 11-12 dim, 13-16 red, 20-21 dim, 22-28 yellow, 32-33 dim, 34-37 green, 86 bold, 87-92 dim, 95 bold, 96-100 dim, 103 bold underlined, 104-107 bold underlined yellow, 108-118 red
 1: 0 bold yellow, 1-7 bold, 8-100 bold yellow, 101-118 bold dim, 119 bold yellow
 2: 0 bold yellow, 4-10 dim, 13-19 dim, 22-41 dim, 44-46 dim, 119 bold yellow
 3: 0 bold yellow, 2-3 green, 4-10 bold, 13-19 dim, 22-41 green, 119 bold yellow
@@ -49,10 +49,10 @@
 6: 0 bold yellow, 1 bold reversed, 2-3 reversed, 4-10 bold reversed, 11-118 reversed, 119 bold yellow
 7: 0 bold yellow, 119 bold yellow
 8: 0 bold yellow, 2-4 darkgray, 5-10 bold, 11-16 dim, 17-117 darkgray, 119 bold yellow
-9: 0 bold yellow, 2-11 dim, 12-24 yellow, 119 bold yellow
-10: 0 bold yellow, 2-11 dim, 12-114 yellow, 119 bold yellow
-11: 0 bold yellow, 2-11 dim, 12-46 yellow, 119 bold yellow
-12: 0 bold yellow, 2-11 dim, 12-96 bold, 119 bold yellow
+9: 0 bold yellow, 2-11 dim, 12-18 red, 119 bold yellow
+10: 0 bold yellow, 2-11 dim, 12-115 red, 119 bold yellow
+11: 0 bold yellow, 2-11 dim, 12-81 red, 119 bold yellow
+12: 0 bold yellow, 2-11 dim, 12-84 bold, 119 bold yellow
 13: 0 bold yellow, 119 bold yellow
 14: 0 bold yellow, 119 bold yellow
 15: 0 bold yellow, 119 bold yellow
@@ -79,4 +79,4 @@
 36: 0 darkgray, 1-14 bold, 15-119 darkgray
 37: 0 darkgray, 2-64 dim, 119 darkgray
 38: 0-119 darkgray
-39: 1-5 bold, 6-19 dim, 20 bold, 21-34 dim, 35 bold, 36-45 dim, 46 bold, 47-57 dim, 58 bold, 59-66 dim, 67-69 bold, 70-79 dim, 80-82 bold, 83-90 dim, 98 bold, 99-110 dim, 111 bold, 112-119 dim
+39: 1-5 bold, 6-16 dim, 17 bold, 18-31 dim, 32 bold, 33-42 dim, 43 bold, 44-54 dim, 55 bold, 56-63 dim, 64-66 bold, 67-76 dim, 77-79 bold, 80-87 dim, 98 bold, 99-110 dim, 111 bold, 112-119 dim

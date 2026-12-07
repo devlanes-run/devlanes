@@ -434,6 +434,24 @@ async fn a_box_row_shows_the_first_sentence_of_its_error() -> TestResult {
             &format!("{pairing} code from devlanes daemon pair --short on the box"),
             None,
         ),
+        (
+            "needs_pairing",
+            "the box revoked this machine's pairing. Run `devlanes daemon pair --short` on the box for a new short pairing code",
+            "the box revoked this machine's pairing",
+            Some("Run"),
+        ),
+        (
+            "needs_pairing",
+            "the box revoked this machine's pairing and needs a new short code from `devlanes daemon pair --short` on the box",
+            "the box revoked this machine's pairing and needs a new short code from devlanes daemon pair --short on the box",
+            None,
+        ),
+        (
+            "needs_pairing",
+            "the box needs a short pairing code from `devlanes daemon pair --short` on the box",
+            "the box needs a short pairing code from devlanes daemon pair --short on the box",
+            None,
+        ),
     ] {
         app.update(Msg::Boxes(Ok(json!({"items": [{
             "host": "devbox", "transport": "command", "address": "devbox",

@@ -639,19 +639,20 @@ pub fn boxes_long_name() -> Value {
 }
 
 /// [`boxes`] after `studio`, paired peer to peer, revoked this machine: its
-/// link waits for a new pairing code, in the daemon's words.
+/// link failed with the daemon's reason, and nothing of it is mirrored.
 pub fn boxes_p2p_pairing() -> Value {
     let mut list = boxes();
     let studio = list["items"]
         .as_array_mut()
         .and_then(|items| items.iter_mut().find(|item| item["host"] == "studio"));
     if let Some(studio) = studio {
-        studio["state"] = json!("needs_pairing");
+        studio["revoked"] = json!(true);
         studio["error"] = json!(
-            "box studio no longer accepts this machine's pairing. Run `devlanes daemon pair` on the box, then `devlanes remote connect <pairing-code>` here."
+            "box studio no longer accepts this machine. To connect again, get a new pairing code with `devlanes daemon pair` on the box. Then run `devlanes remote connect <pairing-code>` here."
         );
-        studio["fix"] =
-            json!("devlanes daemon pair on studio, then devlanes remote connect <pairing-code>");
+        if let Some(item) = studio.as_object_mut() {
+            item.remove("registry");
+        }
     }
     list
 }
@@ -861,9 +862,9 @@ pub fn forks_containers() -> Value {
     list
 }
 
-/// [`boxes`] after `hetzner` revoked this machine's pairing: its link waits
-/// for a new code, its ports and routes stay, and the routes serve the
-/// pairing page.
+/// [`boxes`] after this machine lost its token for `hetzner`: its link
+/// waits for a short code, its ports and routes stay, and the routes serve
+/// the pairing page.
 pub fn boxes_pairing() -> Value {
     let mut list = boxes();
     let hetzner = list["items"]
@@ -872,7 +873,7 @@ pub fn boxes_pairing() -> Value {
     if let Some(hetzner) = hetzner {
         hetzner["state"] = json!("needs_pairing");
         hetzner["error"] = json!(
-            "the box no longer accepts this machine's pairing and needs a new short pairing code from `devlanes daemon pair --short` on the box"
+            "the box needs a short pairing code from `devlanes daemon pair --short` on the box"
         );
         hetzner["fix"] = json!(
             "devlanes daemon pair --short on hetzner, then devlanes remote connect hetzner --code <code>"
@@ -880,6 +881,41 @@ pub fn boxes_pairing() -> Value {
         hetzner["connected_since_ms"] = Value::Null;
         for route in hetzner["routes"].as_array_mut().into_iter().flatten() {
             route["state"] = json!("pairing_needed");
+        }
+    }
+    list
+}
+
+/// [`boxes`] after `hetzner` revoked this machine: its link waits for a new
+/// short pairing code, and its lanes, ports, hostnames, syncs and HTTPS
+/// port are gone from this machine.
+pub fn boxes_revoked() -> Value {
+    let mut list = boxes();
+    let hetzner = list["items"]
+        .as_array_mut()
+        .and_then(|items| items.iter_mut().find(|item| item["host"] == "hetzner"));
+    if let Some(hetzner) = hetzner {
+        hetzner["state"] = json!("needs_pairing");
+        hetzner["revoked"] = json!(true);
+        hetzner["error"] = json!(
+            "the box revoked this machine's pairing. Run `devlanes daemon pair --short` on the box for a new short pairing code"
+        );
+        hetzner["fix"] = json!(
+            "devlanes daemon pair --short on hetzner, then devlanes remote connect hetzner --code <code>"
+        );
+        hetzner["connected_since_ms"] = Value::Null;
+        hetzner["lanes"] = json!(0);
+        for key in ["ports", "routes", "skipped_lanes", "skipped_hosts", "syncs"] {
+            hetzner[key] = json!([]);
+        }
+        hetzner["registry"] = json!({"lanes": [], "units": []});
+        hetzner["proxy"]["open"] = json!(false);
+        if let Some(warnings) = hetzner["warnings"].as_array_mut() {
+            warnings.retain(|warning| {
+                !warning
+                    .as_str()
+                    .is_some_and(|text| text.contains("HTTPS port"))
+            });
         }
     }
     list

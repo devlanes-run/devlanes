@@ -733,7 +733,9 @@ fn state_words(item: &Value) -> (&'static str, String) {
         ),
         "reconnecting" => ("reconnecting", "reconnecting".into()),
         "needs_auth" => ("needs_auth", "needs sign-in".into()),
+        "needs_pairing" if revoked(item) => ("needs_pairing", "revoked".into()),
         "needs_pairing" => ("needs_pairing", "needs pairing".into()),
+        "failed" if revoked(item) => ("failed", "revoked".into()),
         "failed" => ("failed", "failed".into()),
         "disconnected" | "stopped" => (
             "stopped",
@@ -780,6 +782,11 @@ fn path_cell(item: &Value) -> Option<String> {
     }
 }
 
+/// Whether the box revoked this machine, so nothing of it is mirrored here.
+fn revoked(item: &Value) -> bool {
+    item.get("revoked").and_then(Value::as_bool) == Some(true)
+}
+
 /// `value`, or `–` when it is empty.
 fn or_dash(value: String) -> String {
     if value.is_empty() {
@@ -804,7 +811,11 @@ fn state_phrase(name: &str, data: &Value) -> Option<(&'static str, String)> {
         "connected" => ("ready", format!("connected to {name}")),
         "reconnecting" => ("reconnecting", format!("reconnecting to {name}")),
         "needs_auth" => ("needs_auth", format!("{name} needs sign-in")),
+        "needs_pairing" if revoked(data) => {
+            ("needs_pairing", format!("{name} revoked this machine"))
+        }
         "needs_pairing" => ("needs_pairing", format!("{name} needs pairing")),
+        "failed" if revoked(data) => ("failed", format!("{name} revoked this machine")),
         "failed" => ("failed", format!("connecting to {name} failed")),
         "stopped" | "disconnected" => ("stopped", format!("disconnected from {name}")),
         _ => return None,
@@ -855,7 +866,13 @@ pub(super) fn state_event(event: &Event, cx: &Ctx<'_>) -> Option<String> {
         phrase.push_str(&format!(" in {}", super::duration(ms)));
     }
     let mut line = cx.state_text(color, &phrase);
-    let error = bare(&text(data, "error"));
+    let mut error = bare(&text(data, "error"));
+    // `NAME revoked this machine` already says the error's first sentence.
+    if revoked(data)
+        && let Some(rest) = error.strip_prefix("the box revoked this machine's pairing. ")
+    {
+        error = rest.to_owned();
+    }
     if !error.is_empty() {
         let shown = match about_the_box(&name, &error) {
             Some(rest) => format!("The box {rest}"),

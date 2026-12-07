@@ -841,15 +841,23 @@ fn scenes() -> Vec<Scene> {
         },
         Scene {
             name: "boxes-pairing",
-            what: "the boxes view while hetzner waits for this machine to pair again: the box's reason and both commands",
+            what: "the boxes view while hetzner waits for a short code after this machine lost its token: the box's reason and both commands, its last known state kept",
             setup: |f| {
                 f.show_boxes(data::boxes_pairing());
                 f.shifted('B');
             },
         },
         Scene {
+            name: "boxes-revoked",
+            what: "the boxes view after hetzner revoked this machine: revoked, the box's reason and both commands, nothing of it mirrored",
+            setup: |f| {
+                f.show_boxes(data::boxes_revoked());
+                f.shifted('B');
+            },
+        },
+        Scene {
             name: "boxes-p2p-pairing",
-            what: "the boxes view on studio, paired peer to peer, which no longer accepts this machine's pairing: the daemon's reason, what to do on the box and here, and enter pairs again",
+            what: "the boxes view on studio, paired peer to peer, which revoked this machine: revoked, the daemon's reason, and n pairs with a new pairing code",
             setup: |f| {
                 f.show_boxes(data::boxes_p2p_pairing());
                 f.shifted('B');

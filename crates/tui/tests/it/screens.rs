@@ -54,7 +54,7 @@ fn screens_are_current() -> Result<(), Box<dyn Error>> {
 /// choice rows the sponsor notice shares: the title in the border of
 /// the scene's dialog when it has one, and text that must show at every
 /// size.
-const SWEPT: [(&str, Option<&str>, Option<&str>); 27] = [
+const SWEPT: [(&str, Option<&str>, Option<&str>); 28] = [
     ("dialog-quit", Some("quit"), None),
     // The sponsor notice's choices are in the tail, kept at every size.
     (
@@ -97,6 +97,7 @@ const SWEPT: [(&str, Option<&str>, Option<&str>); 27] = [
     ("boxes-this-machine-older", None, Some("laptop")),
     ("boxes-clients-no-boxes", None, Some("laptop")),
     ("boxes-port-problem", None, Some("hetzner")),
+    ("boxes-revoked", None, Some("hetzner")),
 ];
 
 /// Narrow to very wide, short to tall, from the smallest size the TUI draws.

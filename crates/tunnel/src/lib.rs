@@ -17,7 +17,9 @@
 //! - with `remote.require_pairing` (the default), a client is served only
 //!   after the daemon accepted its remote token (`remote.pairing.verify`) or
 //!   traded its one-time code for one (`remote.pairing.claim`), and its feed
-//!   ends when `daemon revoke` deletes its pairing;
+//!   ends when `daemon revoke` deletes its pairing; a client whose pairings
+//!   are all gone is told it was revoked when it can read that, and that its
+//!   token is invalid otherwise;
 //! - with `remote.allow_connections: false`, [`refuse_stdio`] turns every
 //!   client away before the welcome and never reaches the daemon.
 

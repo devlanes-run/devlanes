@@ -125,7 +125,7 @@ A machine that waits in `needs_pairing` (SSH or a command) needs a new short pai
 |---|---|---|
 | `reconnecting` in `remote ls` | The box is unreachable, and devlanes retries on its own with growing waits | When the user says the box is back, `devlanes remote connect my-vps --background` tries again at once. |
 | `needs_auth` in `remote ls`, `box my-vps needs you to sign in again` | SSH asks for a password, passphrase or host key | The user runs `devlanes remote connect my-vps` in a terminal. |
-| `needs_pairing`, `my-vps needs a short pairing code` or `my-vps no longer accepts this machine's pairing` | The box has no pairing for this machine | A new short pairing code from `devlanes daemon pair --short` on the box, then `devlanes remote connect my-vps --code CODE`. |
+| `needs_pairing`, `my-vps needs a short pairing code`, `my-vps no longer accepts this machine's pairing`, or `my-vps revoked this machine's pairing` | The box has no pairing for this machine. With `"revoked": true` (`revoked` in `remote ls`) the box revoked it, and its lanes, ports and hostnames are gone from this machine. The folders synced from it stay | A new short pairing code from `devlanes daemon pair --short` on the box, then `devlanes remote connect my-vps --code CODE`. |
 | `the short pairing code is wrong, expired or already used` | A typo, an old code, or a used one | A new short pairing code from `devlanes daemon pair --short` on the box. |
 | `pairing is paused for N minutes after 5 wrong codes` | Too many wrong short pairing codes | Wait, then a new short pairing code. Pairing codes still work. |
 | `this is a pairing code, not a short pairing code` | A pairing code was given to `--code` | `devlanes remote connect <pairing-code>` without a box name or `--code`. |
@@ -143,7 +143,7 @@ A machine that waits in `needs_pairing` (SSH or a command) needs a new short pai
 | `NAME is not a box paired peer to peer here` (`box_not_p2p`) | `--forget` was given a box reached over SSH or through a command | `devlanes remote disconnect NAME` without `--forget`. |
 | `the pairing code is damaged` | Part of the pairing code was lost when copying | Copy the whole pairing code again. |
 | `no direct connection to the box formed` | No direct path between the machines. The message says so when this machine's network blocks UDP or changes ports per destination | Connect over SSH or Tailscale instead. `devlanes doctor --p2p` on each machine shows what its network allows. |
-| `failed`, `box my-vps no longer accepts this machine` | The box revoked this machine | A new pairing code from `devlanes daemon pair` on the box, then `devlanes remote connect <pairing-code>`. |
+| `failed` with `"revoked": true` (`revoked` in `remote ls`), `box my-vps no longer accepts this machine` | The box revoked this machine | A new pairing code from `devlanes daemon pair` on the box, then `devlanes remote connect <pairing-code>`. |
 | `failed`, `box my-vps has not been reachable for 24 hours` | The box stayed offline; devlanes stopped trying | `devlanes remote connect my-vps` once the box is back. |
 | A warning that the releases differ, or a protocol error | The machines run different releases | Install the same release on both, then `devlanes daemon restart` on the box. |
 | `the box stops your processes at logout` | Linger is off on the Linux box | `sudo loginctl enable-linger "$USER"` on the box. |

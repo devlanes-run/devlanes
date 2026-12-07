@@ -3457,6 +3457,21 @@ fn boxes_that_need_pairing_name_each_step_once() {
     );
     let later = render_text(Method::HostList, &host(now_ms() - 1));
     assert!(!later.contains("takes pairing codes"), "{later}");
+    let revoked = hosts(vec![json!({
+        "host": "hetzner", "state": "needs_pairing", "transport": "ssh", "revoked": true,
+        "error": "the box revoked this machine's pairing. Run `devlanes daemon pair --short` on the box for a new short pairing code",
+        "fix": "devlanes daemon pair --short on hetzner, then devlanes remote connect hetzner --code <code>",
+        "ports": [],
+    })]);
+    let text = render_text(Method::HostList, &revoked);
+    assert_eq!(
+        row(&text, "hetzner"),
+        ["hetzner", "ssh", "revoked", "–", "–", "–"]
+    );
+    assert!(
+        text.contains("! hetzner revoked this machine's pairing. Run devlanes daemon pair --short on the box for a new short pairing code. Then run devlanes remote connect hetzner --code <code>.\n"),
+        "{text}"
+    );
 }
 
 /// A link's error names its box once under the table, whatever the name
@@ -3513,6 +3528,25 @@ fn link_errors_name_their_box_once() {
             "the box no longer accepts this machine's pairing and needs a new short code from `devlanes daemon pair --short` on the box",
             "devlanes daemon pair --short on hetzner, then devlanes remote connect hetzner --code <code>",
             "! hetzner no longer accepts this machine's pairing and needs a new short code from devlanes daemon pair --short on the box. Then run devlanes remote connect hetzner --code <code>.",
+        ),
+        (
+            "hetzner",
+            "the box revoked this machine's pairing. Run `devlanes daemon pair --short` on the box for a new short pairing code",
+            "devlanes daemon pair --short on hetzner, then devlanes remote connect hetzner --code <code>",
+            "! hetzner revoked this machine's pairing. Run devlanes daemon pair --short on the box for a new short pairing code. Then run devlanes remote connect hetzner --code <code>.",
+        ),
+        // The same, as daemons built before the text was split word it.
+        (
+            "hetzner",
+            "the box revoked this machine's pairing and needs a new short code from `devlanes daemon pair --short` on the box",
+            "devlanes daemon pair --short on hetzner, then devlanes remote connect hetzner --code <code>",
+            "! hetzner revoked this machine's pairing and needs a new short code from devlanes daemon pair --short on the box. Then run devlanes remote connect hetzner --code <code>.",
+        ),
+        (
+            "hetzner",
+            "the box needs a short pairing code from `devlanes daemon pair --short` on the box",
+            "devlanes daemon pair --short on hetzner, then devlanes remote connect hetzner --code <code>",
+            "! hetzner needs a short pairing code from devlanes daemon pair --short on the box. Then run devlanes remote connect hetzner --code <code>.",
         ),
         (
             "studio",
@@ -4394,6 +4428,28 @@ fn remote_connect_ends_with_the_box_in_one_line() {
     ] {
         assert_eq!(
             event(json!({"host": "vps", "state": state, "error": error, "fix": fix})),
+            line
+        );
+    }
+    // A box that revoked this machine is named so first, and the error's
+    // sentence that says it again is left out. An older box's one sentence
+    // stays whole.
+    let fix = "devlanes daemon pair --short on vps, then devlanes remote connect vps --code <code>";
+    for (error, line) in [
+        (
+            "the box revoked this machine's pairing. Run `devlanes daemon pair --short` on the box for a new short pairing code",
+            "vps revoked this machine. Run devlanes daemon pair --short on the box for a new short pairing code. Then run devlanes remote connect vps --code <code>.\n",
+        ),
+        (
+            "the box revoked this machine's pairing and needs a new short code from `devlanes daemon pair --short` on the box",
+            "vps revoked this machine. The box revoked this machine's pairing and needs a new short code from devlanes daemon pair --short on the box. Then run devlanes remote connect vps --code <code>.\n",
+        ),
+    ] {
+        assert_eq!(
+            event(
+                json!({"host": "vps", "state": "needs_pairing", "revoked": true,
+                         "error": error, "fix": fix})
+            ),
             line
         );
     }

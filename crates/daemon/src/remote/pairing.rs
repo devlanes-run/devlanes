@@ -642,7 +642,8 @@ impl Inner {
 
     /// `remote.pairing.verify`: whether a client's token is one of its
     /// pairings'; an accepted one updates that pairing's name and last seen
-    /// time. A refused token is logged with the client's id and address.
+    /// time. A refused token is logged with the client's id and address, and
+    /// answered `revoked` when the client has no pairing left.
     /// Every pairing's hash is compared in constant time, and a placeholder
     /// when the client has none, so the time tells nothing either way.
     pub(crate) async fn verify_pairing(&self, value: Value) -> Result<Value, RpcError> {
@@ -668,7 +669,12 @@ impl Inner {
         let address = args.address.as_deref().map(clean);
         if !matches {
             tracing::warn!(client_id = %id, %name, address = ?address, "refused a client's remote token");
-            return Ok(json!({"paired": false, "reason": PairingReason::Invalid}));
+            // `reason` stays `invalid` for tunnels that do not read `revoked`.
+            return Ok(json!({
+                "paired": false,
+                "reason": PairingReason::Invalid,
+                "revoked": stored.is_empty(),
+            }));
         }
         let at = i64::try_from(now_ms()).unwrap_or(i64::MAX);
         if let Err(error) = self.store.touch_remote_pairing(presented, name, at).await {
@@ -1032,6 +1038,10 @@ impl PairingClient for HostPairing {
             }
             PairingReason::Invalid => {
                 "new short pairing code from `devlanes daemon pair --short` on the box:"
+            }
+            PairingReason::Revoked => {
+                "the box revoked this machine. New short pairing code from `devlanes daemon pair \
+                 --short` on the box:"
             }
         };
         self.prompter
