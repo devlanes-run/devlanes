@@ -1424,6 +1424,41 @@ pub fn log_page(unit: &str) -> Vec<LogLine> {
         .collect()
 }
 
+/// The last lines of a box unit's log, oldest first, as a `remote.logs`
+/// follow sends them.
+pub fn box_log(unit: &str) -> Vec<LogLine> {
+    (0..40u64)
+        .map(|i| {
+            let seq = 1_200 + i;
+            let (text, styled) = if i == 0 {
+                let text = format!("{unit} listening on :3000");
+                (text.clone(), format!("\x1b[1m{text}\x1b[0m"))
+            } else {
+                let status = if i % 9 == 4 { 404 } else { 200 };
+                let color = if status == 200 { 32 } else { 33 };
+                let path = format!("/checkout/{}", 300 + i * 7);
+                let second = 2_520 + i * 4;
+                let time = format!("10:{}:{:02}", second / 60, second % 60);
+                (
+                    format!("{time} GET {path} {status} {}ms", 4 + i % 6),
+                    format!(
+                        "\x1b[2m{time}\x1b[0m GET {path} \x1b[{color}m{status}\x1b[0m {}ms",
+                        4 + i % 6
+                    ),
+                )
+            };
+            LogLine {
+                unit: unit.into(),
+                seq,
+                timestamp_ms: NOW_MS - (40 - i) * 3_000,
+                text,
+                level: Some("info".into()),
+                styled: Some(styled),
+            }
+        })
+        .collect()
+}
+
 /// The version of the fake daemon and of the TUI drawn against it, pinned so
 /// a release does not change the committed screens.
 pub const VERSION: &str = "1.0.0";

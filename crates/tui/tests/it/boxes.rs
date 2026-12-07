@@ -2,7 +2,8 @@
 //! whose keys say where to act instead, the details pane and the boxes view.
 
 use crossterm::event::{KeyCode, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
-use devlanes_proto::remote::MIRROR_EVENT;
+use devlanes_proto::LogLine;
+use devlanes_proto::remote::{LogsParams, MIRROR_EVENT};
 use devlanes_tui::app::{App, Dialog, Effect, Focus, Msg, RowId, Section, Selected, View};
 use ratatui::{Terminal, backend::TestBackend};
 use serde_json::{Value, json};
@@ -177,6 +178,134 @@ async fn a_box_unit_shows_its_details_instead_of_a_terminal() -> TestResult {
             .any(|e| matches!(e, Effect::OpenUrl(url) if url == "https://web.acme1.localhost")),
         "{effects:?}"
     );
+    Ok(())
+}
+
+/// [`with_boxes`] on a daemon that answers `remote.logs`.
+async fn with_box_logs(width: u16, height: u16) -> App {
+    let mut app = with_boxes(width, height).await;
+    app.update(Msg::Subscribed(Ok(vec![
+        devlanes_proto::features::REMOTE_LOGS.into(),
+    ])));
+    app
+}
+
+/// The `remote.logs` follows `effects` open: generation and params.
+fn follows(effects: &[Effect]) -> Vec<(u64, LogsParams)> {
+    effects
+        .iter()
+        .filter_map(|effect| match effect {
+            Effect::FollowBoxLogs { generation, params } => Some((*generation, params.clone())),
+            _ => None,
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn a_box_service_follows_its_log_one_at_a_time_and_pages_back_on_the_box() -> TestResult {
+    let mut app = with_box_logs(100, 24).await;
+    let effects = select(&mut app, Selected::unit("acme@1 @hetzner", "worker"));
+    let opened = follows(&effects);
+    let [(generation, params)] = opened.as_slice() else {
+        panic!("one follow: {effects:?}");
+    };
+    assert_eq!(
+        (
+            params.host.as_str(),
+            params.lane.as_str(),
+            params.unit.as_str()
+        ),
+        ("hetzner", "acme@1", "worker")
+    );
+    assert!(params.follow && params.styled && params.cursor.is_none());
+    // `live` comes before the page's lines.
+    app.update(Msg::BoxLogsState {
+        generation: *generation,
+        state: "live".into(),
+    });
+    for seq in 100..140u64 {
+        app.update(Msg::BoxLogLine {
+            generation: *generation,
+            line: LogLine {
+                unit: "worker".into(),
+                seq,
+                timestamp_ms: 0,
+                text: format!("job {seq} done"),
+                level: None,
+                styled: None,
+            },
+        });
+    }
+    let text = screen_text(&draw(&app)?);
+    assert!(text.contains("job 139 done"), "{text}");
+    assert!(text.contains("logs from hetzner"), "{text}");
+    assert!(!text.contains("Logs on hetzner"), "{text}");
+    // Scrolling to the oldest line reads the page before it from the box.
+    let mut older = Vec::new();
+    for _ in 0..10 {
+        older.extend(app.update(key(KeyCode::PageUp)));
+    }
+    assert!(app.refusal.is_none(), "{}", refusal(&app));
+    let pages: Vec<&LogsParams> = older
+        .iter()
+        .filter_map(|effect| match effect {
+            Effect::FetchBoxLogs { params, .. } => Some(params),
+            _ => None,
+        })
+        .collect();
+    let [page] = pages.as_slice() else {
+        panic!("one older page: {older:?}");
+    };
+    assert_eq!(page.cursor.as_deref(), Some("before:worker#100"));
+    assert!(!page.follow && page.unit == "worker" && page.host == "hetzner");
+    // Moving on ends the follow before the next one opens.
+    let effects = select(&mut app, Selected::unit("acme@1 @hetzner", "web"));
+    assert!(
+        matches!(effects.first(), Some(Effect::Detach)),
+        "{effects:?}"
+    );
+    assert_eq!(follows(&effects).len(), 1, "{effects:?}");
+    // A box container keeps its details, with no stream.
+    let effects = select(
+        &mut app,
+        Selected {
+            lane: "acme@1 @hetzner".into(),
+            row: RowId::Container("db".into()),
+        },
+    );
+    assert!(
+        effects.iter().any(|e| matches!(e, Effect::Detach)),
+        "{effects:?}"
+    );
+    assert!(
+        follows(&effects).is_empty() && !acts(&effects),
+        "{effects:?}"
+    );
+    assert!(app.attached.is_none());
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_older_box_says_so_and_keeps_the_command_for_its_logs() -> TestResult {
+    let mut app = with_box_logs(140, 30).await;
+    let effects = select(&mut app, Selected::unit("acme@1 @hetzner", "web"));
+    let (generation, _) = follows(&effects).pop().ok_or("no follow")?;
+    app.update(Msg::StreamError {
+        generation,
+        error: devlanes_tui::ApiError::Rpc(devlanes_proto::RpcError::new(
+            "box_logs_unsupported",
+            json!({"host": "hetzner", "version": "0.0.1", "label": "devlanes 0.0.1",
+                   "message": "hetzner runs devlanes 0.0.1, which cannot send logs here. Update devlanes on hetzner."}),
+            4,
+        )),
+    });
+    let text = screen_text(&draw(&app)?);
+    assert!(text.contains("which cannot send logs here"), "{text}");
+    assert!(
+        text.contains("Logs on hetzner: ssh hetzner, then devlanes logs acme@1:web"),
+        "{text}"
+    );
+    assert!(app.errors.is_empty(), "the pane says it: {:?}", app.errors);
     Ok(())
 }
 

@@ -95,6 +95,8 @@ After a pairing peer to peer, the dialog can end in a sponsor notice, as [Remote
 
 A project whose lanes all run on boxes carries `⇄` after its name in the top bar, or `@` with ASCII glyphs. A box lane is read-only on your machine. Its pane says `read-only` beside the box's name. A key that would act on it names the command to run on the box.
 
+A box service or task shows its state, ports and hostnames at the top of the pane, and its log under them. `PgUp`, `PgDn` and `c` scroll and select the log as on your machine. Scrolling up reads older lines from the box. A box running an older devlanes cannot send its logs, so the pane says so and names the command that reads them on the box.
+
 ## Options
 
 The options page (`Esc`, then `o`) groups the user config in tabs: `general`, `network`, `remote`, `startup` and `storage`.

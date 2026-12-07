@@ -12,7 +12,7 @@ use devlanes_client::restart::{self, Steps};
 use devlanes_proto::{
     ActorKind, AttachResult, Event, LaneSummary, LogLine, LogQuery, Method, ORPHANED, Page,
     RpcError, RunParams, Selection, UnitSummary, events,
-    remote::{UseOutcome, WaitsFor},
+    remote::{LogsParams, UseOutcome, WaitsFor},
 };
 use devlanes_term::{Progress, StartTracker};
 
@@ -705,6 +705,17 @@ pub struct Attached {
     /// `unit` names an infra container and the screen shows its Docker logs:
     /// nothing to type into and no stored history behind the scrollback.
     pub container: bool,
+    /// `unit` runs on a box and the screen shows its log as `remote.logs`
+    /// sends it: read-only, with older pages read from the box.
+    pub remote: Option<BoxLog>,
+}
+
+/// Where a box unit's log comes from: box `host` and its lane `lane`
+/// (`acme@1`), as `remote.logs` names them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BoxLog {
+    pub host: String,
+    pub lane: String,
 }
 
 impl Attached {
@@ -767,6 +778,18 @@ pub enum Msg {
     ContainerLogsOpened {
         generation: u64,
         result: Result<(), ApiError>,
+    },
+    /// A line of the box unit's log [`Effect::FollowBoxLogs`] follows. Its
+    /// failure arrives as [`Msg::StreamError`], its end as [`Msg::AttachClosed`].
+    BoxLogLine {
+        generation: u64,
+        line: LogLine,
+    },
+    /// What that follow waits for: `connecting`, `loading`, `live` or
+    /// `waiting_for_box` (`remote.logs.state`).
+    BoxLogsState {
+        generation: u64,
+        state: String,
     },
     AttachOutput {
         generation: u64,
@@ -965,6 +988,19 @@ pub enum Effect {
         lane: String,
         container: String,
         tail: usize,
+    },
+    /// Follows the log of a box's service or task through `remote.logs`
+    /// (`params` has `follow`), replacing any attached stream: its last lines,
+    /// then new ones, each as [`Msg::BoxLogLine`].
+    FollowBoxLogs {
+        generation: u64,
+        params: LogsParams,
+    },
+    /// Reads a page of a box unit's log older than what its pane keeps
+    /// (`params` has a `before:` cursor), answered with [`Msg::Logs`].
+    FetchBoxLogs {
+        generation: u64,
+        params: LogsParams,
     },
     /// Sends [`Msg::ResizeSettled`] with `token` after a short pause.
     SettleResize {
@@ -1474,6 +1510,9 @@ pub struct App {
     /// which starts run ([`LanePhases::running`]). Without it, no crash is
     /// held back as a start's and no start's end notifies.
     tracks_starts: bool,
+    /// The daemon of the subscription answers `remote.logs`, so a box unit's
+    /// pane shows its log. Without it, the pane says how to read it on the box.
+    remote_logs: bool,
     /// Each service's state when last seen, by `(lane, unit)`.
     watched_units: HashMap<(String, String), String>,
     /// Units this TUI shows `queued` because it just sent their start, by
@@ -1604,6 +1643,7 @@ impl App {
             focused: true,
             notify_after: devlanes_term::LONG_START,
             tracks_starts: false,
+            remote_logs: false,
             watched_units: HashMap::new(),
             optimistic: HashMap::new(),
             last_action: 0,
@@ -1974,6 +2014,9 @@ impl App {
                 self.tracks_starts = features
                     .iter()
                     .any(|feature| feature == devlanes_proto::features::START_ENDED);
+                self.remote_logs = features
+                    .iter()
+                    .any(|feature| feature == devlanes_proto::features::REMOTE_LOGS);
                 self.connection = Connection::Online;
                 // Whoever started the daemon, it answers now.
                 self.daemon_moved(Cause::Subscribed, &mut effects);
@@ -2052,6 +2095,30 @@ impl App {
                 }
                 Err(error) => self.container_failed(generation, error),
             },
+            Msg::BoxLogLine { generation, line } => {
+                if let Some(attached) = self.attached_mut(generation) {
+                    attached.screen.push_line(line);
+                }
+            }
+            // `live` comes before the page's lines, which follow at once; a log
+            // with none stays empty under `logs from <box>`. `waiting_for_box`
+            // keeps the lines: the pane's banner says the box reconnects.
+            // Lines the stream skipped leave no mark, as a unit's do.
+            Msg::BoxLogsState { generation, state } => {
+                if let Some(attached) = self.attached_mut(generation)
+                    && state == "live"
+                {
+                    attached.state = AttachState::Live;
+                }
+            }
+            Msg::StreamError { generation, error }
+                if self
+                    .attached
+                    .as_ref()
+                    .is_some_and(|a| a.generation == generation && a.remote.is_some()) =>
+            {
+                self.box_logs_failed(generation, error);
+            }
             // The daemon answers `infra.logs` only when the stream ends, so its
             // refusals (an older daemon, an unknown container) arrive here.
             Msg::StreamError { generation, error }
@@ -2536,6 +2603,9 @@ impl App {
             Msg::DaemonStarted(result) => self.daemon_answered("start", result, &mut effects),
         }
         self.track_question();
+        // Banners above a box unit's log come and go with keys, ticks and
+        // `host.list`; its grid takes the rows they leave.
+        self.fit_box_log();
         effects
     }
 
@@ -4107,27 +4177,46 @@ impl App {
     /// logs, and detaches from anything else. An orphaned unit and an
     /// external port have no stream; the pane explains them instead.
     fn sync_attach(&mut self, effects: &mut Vec<Effect>) {
-        // A box unit has no stream here: the pane shows its details instead.
-        let lane = self
-            .selected
-            .as_ref()
-            .map(|s| s.lane.clone())
-            .filter(|lane| self.box_lane(lane).is_none());
-        let container = match self.selected_id() {
-            Some(RowId::Container(name)) => Some(name.clone()),
-            _ => None,
-        };
-        let wanted = self
-            .selected_unit()
-            .filter(|unit| !is_orphaned(unit) && tree::role(unit) != tree::Role::External)
-            .map(|unit| (unit.name.clone(), false))
-            .or(container.map(|name| (name, true)))
-            .zip(lane)
-            .map(|((name, container), lane)| (lane, name, container));
-        let current = self
-            .attached
-            .as_ref()
-            .map(|a| (a.lane.clone(), a.unit.clone(), a.container));
+        let lane = self.selected.as_ref().map(|s| s.lane.clone());
+        let on_box = lane
+            .as_deref()
+            .and_then(|lane| self.box_lane(lane))
+            .map(|(host, lane)| BoxLog {
+                host: host.host.clone(),
+                lane,
+            });
+        let wanted = match on_box {
+            // A box's services and tasks show their log when the daemon can
+            // read it; its containers, and every unit on an older daemon,
+            // show their details instead.
+            Some(source) => self
+                .selected_unit()
+                .filter(|unit| {
+                    self.remote_logs
+                        && matches!(tree::role(unit), tree::Role::Service | tree::Role::Task)
+                })
+                .map(|unit| (unit.name.clone(), false, Some(source))),
+            None => {
+                let container = match self.selected_id() {
+                    Some(RowId::Container(name)) => Some(name.clone()),
+                    _ => None,
+                };
+                self.selected_unit()
+                    .filter(|unit| !is_orphaned(unit) && tree::role(unit) != tree::Role::External)
+                    .map(|unit| (unit.name.clone(), false, None))
+                    .or(container.map(|name| (name, true, None)))
+            }
+        }
+        .zip(lane)
+        .map(|((name, container, remote), lane)| (lane, name, container, remote));
+        let current = self.attached.as_ref().map(|a| {
+            (
+                a.lane.clone(),
+                a.unit.clone(),
+                a.container,
+                a.remote.clone(),
+            )
+        });
         if wanted == current {
             return;
         }
@@ -4136,15 +4225,129 @@ impl App {
         }
         self.focus = Focus::List;
         self.want_terminal = false;
-        let Some((lane, name, container)) = wanted else {
+        let Some((lane, name, container, remote)) = wanted else {
             return;
         };
-        if container {
+        if let Some(remote) = remote {
+            self.open_box_logs(lane, name, remote, effects);
+        } else if container {
             self.open_container(lane, name, effects);
         } else {
             // Browsing only watches; focusing the pane or zooming takes the size.
             self.open_attach(lane, name, false, effects);
         }
+    }
+
+    /// A box unit's log stream could not open or broke off: the pane shows
+    /// why above the unit's details. An older box gets the daemon's own
+    /// words, which say what to update. A box that is away is said by the
+    /// pane's banner, and a lost connection by the subscription, so neither
+    /// is reported again.
+    fn box_logs_failed(&mut self, generation: u64, error: ApiError) {
+        let expected = error.is_disconnect() || self.daemon_state != DaemonState::Online;
+        let Some(attached) = self.attached_mut(generation) else {
+            return;
+        };
+        let mut worded = words::api(&error);
+        if let ApiError::Rpc(rpc) = &error
+            && rpc.code == "box_logs_unsupported"
+            && let Some(message) = rpc.data.get("message").and_then(Value::as_str)
+        {
+            worded.summary = text::clean(message);
+        }
+        let quiet = matches!(
+            worded.code.as_deref(),
+            Some("box_logs_unsupported" | "box_not_connected")
+        );
+        let what = match &attached.remote {
+            Some(remote) => format!(
+                "follow logs of {} on {}",
+                unit_ref(&remote.lane, &attached.unit),
+                remote.host
+            ),
+            None => format!("follow logs of {}", attached.unit),
+        };
+        attached.held = None;
+        attached.state = AttachState::Failed(worded.clone());
+        if !quiet && !expected {
+            self.report(&what, None, worded);
+        }
+    }
+
+    /// Follows the log of box unit `name` of box lane `lane` (the TUI's
+    /// reference, `acme@1 @hetzner`), replacing the current stream. The
+    /// grid is the log's part of the pane, under the unit's details.
+    fn open_box_logs(
+        &mut self,
+        lane: String,
+        name: String,
+        remote: BoxLog,
+        effects: &mut Vec<Effect>,
+    ) {
+        if self.attached.take().is_some() {
+            effects.push(Effect::Detach);
+        }
+        let (columns, rows) = self.attach_size();
+        self.generation += 1;
+        let params = LogsParams {
+            host: remote.host.clone(),
+            lane: remote.lane.clone(),
+            unit: name.clone(),
+            tail: Some(LOG_PAGE),
+            follow: true,
+            styled: true,
+            ..LogsParams::default()
+        };
+        self.attached = Some(Attached {
+            generation: self.generation,
+            lane,
+            unit: name,
+            state: AttachState::Opening,
+            screen: TerminalScreen::for_lines(rows, columns),
+            mode: PaneMode::Live,
+            interactive: false,
+            held: None,
+            container: false,
+            remote: Some(remote),
+        });
+        self.fit_box_log();
+        effects.push(Effect::FollowBoxLogs {
+            generation: self.generation,
+            params,
+        });
+    }
+
+    /// Sizes a box unit's log grid to its part of the pane, which changes
+    /// with the details and banners above it. The lines wrap again; the
+    /// box is not asked for anything.
+    fn fit_box_log(&mut self) {
+        let Some(size) = self.box_log_size() else {
+            return;
+        };
+        if let Some(attached) = self.attached.as_mut().filter(|a| a.remote.is_some())
+            && attached.screen.size() != size
+        {
+            attached.screen.resize(size.0, size.1);
+            if let PaneMode::Copy(state) = &mut attached.mode {
+                state.cursor.0 = state.cursor.0.min(size.0.saturating_sub(1));
+                state.cursor.1 = state.cursor.1.min(size.1.saturating_sub(1));
+            }
+        }
+    }
+
+    /// The `(rows, columns)` of the selected box unit's log grid: the pane
+    /// below the unit's details and the rule under them. `None` unless a box
+    /// unit's log is attached and shown.
+    pub fn box_log_size(&self) -> Option<(u16, u16)> {
+        let attached = self.attached.as_ref().filter(|a| a.remote.is_some())?;
+        let selected = self.selected.as_ref()?;
+        if selected.lane != attached.lane || selected.row != RowId::Unit(attached.unit.clone()) {
+            return None;
+        }
+        let area = self.areas()?.pane_inner;
+        let header = crate::ui::boxes::log_header_rows(self, area.width, area.height);
+        let rows = area.height.saturating_sub(header).max(1);
+        Some((rows, area.width.max(1)))
     }
 
     /// A container's log stream could not open or broke off: the pane shows
@@ -4195,6 +4398,7 @@ impl App {
             interactive: false,
             held: None,
             container: true,
+            remote: None,
         });
         effects.push(Effect::FollowContainer {
             generation: self.generation,
@@ -4227,6 +4431,7 @@ impl App {
             interactive,
             held: None,
             container: false,
+            remote: None,
         });
         effects.push(Effect::Attach {
             generation: self.generation,
@@ -4257,6 +4462,11 @@ impl App {
             return;
         };
         let (lane, unit) = (attached.lane.clone(), attached.unit.clone());
+        // A box unit's log starts over: its follow sends the last lines again.
+        if let Some(remote) = attached.remote.clone() {
+            self.open_box_logs(lane, unit, remote, effects);
+            return;
+        }
         let container = attached.container;
         let held = attached.held.take().or_else(|| {
             matches!(attached.mode, PaneMode::Live).then(|| attached.screen.screen().clone())
@@ -4305,6 +4515,11 @@ impl App {
     fn resize_pane(&mut self, effects: &mut Vec<Effect>) {
         let (columns, rows) = self.attach_size();
         self.ensure_visible();
+        // A box unit's log has no terminal on the box; only its grid follows.
+        if self.attached.as_ref().is_some_and(|a| a.remote.is_some()) {
+            self.fit_box_log();
+            return;
+        }
         let no_pty = self.attached_has_no_pty();
         if let Some(attached) = self.attached.as_mut()
             && attached.screen.has_history()
@@ -5043,6 +5258,7 @@ impl App {
                 self.boxes.yielded = crate::boxes::parse_yielded(&value);
                 self.boxes.age = 0;
                 self.after_change(effects);
+                self.box_back(effects);
             }
             // The subscription reports a lost daemon once.
             Err(error) if error.is_disconnect() || crate::api::is_unsupported(&error) => {}
@@ -5054,6 +5270,31 @@ impl App {
                     self.report("list boxes", None, worded);
                 }
             }
+        }
+    }
+
+    /// Follows a box unit's log again once its box is connected, when the
+    /// follow failed because it was not.
+    fn box_back(&mut self, effects: &mut Vec<Effect>) {
+        let waiting = self
+            .attached
+            .as_ref()
+            .and_then(|a| match (&a.remote, &a.state) {
+                (Some(remote), AttachState::Failed(worded))
+                    if worded.code.as_deref() == Some("box_not_connected") =>
+                {
+                    Some(remote.host.clone())
+                }
+                _ => None,
+            });
+        let connected = waiting.is_some_and(|host| {
+            self.boxes
+                .hosts
+                .iter()
+                .any(|h| h.host == host && h.state == "connected")
+        });
+        if connected {
+            self.reopen_attach(effects);
         }
     }
 
@@ -5816,7 +6057,7 @@ impl App {
         if let Some(attached) = self
             .attached
             .as_mut()
-            .filter(|a| !a.interactive && !a.container)
+            .filter(|a| !a.interactive && !a.container && a.remote.is_none())
         {
             attached.interactive = true;
             effects.push(Effect::AttachRole(true));
@@ -6345,7 +6586,14 @@ impl App {
         // A box runs its lanes; keys that would act on them here only say
         // what to run there. Moving, folding, filtering and `o` still work.
         if self.on_box() {
+            // A box unit whose log shows scrolls and selects it as any pane.
+            let log = self.box_log_size().is_some()
+                && self
+                    .attached
+                    .as_ref()
+                    .is_some_and(|a| !matches!(a.state, AttachState::Failed(_)));
             let refused = match key.code {
+                KeyCode::Char('c') | KeyCode::PageUp | KeyCode::PageDown if log => None,
                 KeyCode::Char('s') => Some(("s", "start")),
                 KeyCode::Char('S') => Some(("S", "start all")),
                 KeyCode::Char('x') => Some(("x", "stop")),
@@ -7739,7 +7987,14 @@ impl App {
             }
             Err(error) => {
                 attached.screen.older_failed();
-                let what = format!("load logs of {}", unit_ref(&attached.lane, &attached.unit));
+                let what = match &attached.remote {
+                    Some(remote) => format!(
+                        "load logs of {} on {}",
+                        unit_ref(&remote.lane, &attached.unit),
+                        remote.host
+                    ),
+                    None => format!("load logs of {}", unit_ref(&attached.lane, &attached.unit)),
+                };
                 self.api_error(&what, None, error, effects);
             }
         }
@@ -7752,7 +8007,9 @@ impl App {
             return;
         };
         // The pane shows the container's facts then, not a grid to select in.
-        if attached.container && matches!(attached.state, AttachState::Failed(_)) {
+        if (attached.container || attached.remote.is_some())
+            && matches!(attached.state, AttachState::Failed(_))
+        {
             self.set_notice("no logs to select: the pane says why".into());
             return;
         }
@@ -8165,8 +8422,20 @@ impl App {
                     return;
                 }
             }
+            // A box unit's log sits under its details, at the pane's bottom.
+            let top = layout.pane_inner.y
+                + self
+                    .box_log_size()
+                    .map_or(0, |(rows, _)| layout.pane_inner.height.saturating_sub(rows));
+            let scroll = matches!(
+                mouse.kind,
+                MouseEventKind::ScrollUp | MouseEventKind::ScrollDown
+            );
+            if mouse.row < top && !scroll {
+                return;
+            }
             let cell = (
-                mouse.row - layout.pane_inner.y,
+                mouse.row.saturating_sub(top),
                 mouse.column - layout.pane_inner.x,
             );
             match mouse.kind {
@@ -9010,6 +9279,20 @@ fn older_page(attached: &mut Attached) -> Option<Effect> {
         return None;
     }
     let cursor = attached.screen.wants_older()?;
+    if let Some(remote) = &attached.remote {
+        return Some(Effect::FetchBoxLogs {
+            generation: attached.generation,
+            params: LogsParams {
+                host: remote.host.clone(),
+                lane: remote.lane.clone(),
+                unit: attached.unit.clone(),
+                tail: Some(LOG_PAGE),
+                cursor: Some(cursor),
+                styled: true,
+                ..LogsParams::default()
+            },
+        });
+    }
     Some(Effect::FetchLogs {
         generation: attached.generation,
         lane: attached.lane.clone(),

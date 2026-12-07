@@ -1,6 +1,7 @@
 //! Boxes on screen: the pane of a box lane, which shows a unit's details
 //! (state, ports with their mirror state, hostnames with the URL that opens
-//! here, syncs) where a local unit has its terminal, and the boxes view (`B`)
+//! here, syncs) where a local unit has its terminal, above a service's or
+//! task's log when this machine's daemon reads it, and the boxes view (`B`)
 //! with a table of the boxes, how each connection runs and what it mirrors,
 //! the selected box's detail, then this machine as a box with the clients
 //! that connect to it.
@@ -15,9 +16,12 @@ use ratatui::{
 };
 
 use super::list::{container_look, lane_summary};
-use super::pane::{LABEL, banner, details, field, render_box, sentence, title, unit_facts_title};
+use super::pane::{
+    LABEL, banner, details, field, highlight_copy, render_box, render_terminal, sentence, title,
+    unit_facts_title,
+};
 use super::{draw_box, fit, unit_look};
-use crate::app::{App, BoxPart, Grey};
+use crate::app::{App, AttachState, Attached, BoxPart, Grey, PaneMode};
 use crate::boxes::{BoxHost, RegistryUnit, containers_run};
 use crate::clients::{Client, short_id};
 use crate::text::{self, clean, clip};
@@ -70,26 +74,35 @@ pub(super) fn pane(
                 ),
                 None => (name.clone(), Vec::new()),
             };
+            let log = app
+                .attached
+                .as_ref()
+                .filter(|a| a.remote.is_some() && a.lane == lane.reference && a.unit == name);
+            let streaming = log.filter(|a| !matches!(a.state, AttachState::Failed(_)));
             render_box(app, frame, boxed, title(&label, &name, app), facts, right);
-            if let (Some(unit), Some(registered)) = (unit, host.unit(box_lane, &name)) {
-                let look = unit_look(theme, unit, app.spin);
+            let unit_lines = unit_lines(app, host, box_lane, lane, &name, width);
+            if let Some(attached) = streaming {
+                lines.extend(unit_lines);
+                render_log(app, host, attached, lines, frame, boxed, area);
+                return;
+            }
+            // The log could not be read here: why, then the details and the
+            // command that reads it on the box.
+            if let Some(AttachState::Failed(reason)) = log.map(|a| &a.state) {
+                let tone = if reason.code.as_deref() == Some("box_logs_unsupported") {
+                    Tone::Attention
+                } else {
+                    Tone::Failure
+                };
                 lines.extend(field(
                     theme,
-                    "state",
-                    &format!("{} on the box", look.word),
+                    "logs",
+                    &reason.summary,
                     width,
-                    theme.tone(look.word_tone),
+                    theme.tone(tone),
                 ));
-                if tree::role(unit) == Role::Task {
-                    lines.extend(sentence(
-                        "The box reports a task's state only.",
-                        width,
-                        Vec::new(),
-                        theme.quiet(),
-                    ));
-                }
-                lines.extend(endpoint_lines(app, host, box_lane, registered, width));
             }
+            lines.extend(unit_lines);
             let command = format!("devlanes logs {box_lane}:{name}");
             lines.extend(elsewhere("Logs", &command));
         }
@@ -138,6 +151,123 @@ pub(super) fn pane(
         }
     }
     details(frame, lines, area, app);
+}
+
+/// Box unit `name`'s state on the box, then its ports, hostnames and syncs.
+fn unit_lines(
+    app: &App,
+    host: &BoxHost,
+    box_lane: &str,
+    lane: &LaneSummary,
+    name: &str,
+    width: usize,
+) -> Vec<Line<'static>> {
+    let theme = &app.theme;
+    let mut lines = Vec::new();
+    let unit = lane.units.iter().find(|u| u.name == name);
+    if let (Some(unit), Some(registered)) = (unit, host.unit(box_lane, name)) {
+        let look = unit_look(theme, unit, app.spin);
+        lines.extend(field(
+            theme,
+            "state",
+            &format!("{} on the box", look.word),
+            width,
+            theme.tone(look.word_tone),
+        ));
+        if tree::role(unit) == Role::Task {
+            lines.extend(sentence(
+                "The box reports a task's state only.",
+                width,
+                Vec::new(),
+                theme.quiet(),
+            ));
+        }
+        lines.extend(endpoint_lines(app, host, box_lane, registered, width));
+    }
+    lines
+}
+
+/// The details above the selected box unit's log: the pane's banners, then
+/// [`unit_lines`]. Empty when no box unit is selected.
+fn log_header(app: &App, width: usize) -> Vec<Line<'static>> {
+    let Some(lane) = app.selected_lane() else {
+        return Vec::new();
+    };
+    let Some((host, box_lane)) = app.box_lane(&lane.reference) else {
+        return Vec::new();
+    };
+    let Some(RowId::Unit(name)) = app.selected_id() else {
+        return Vec::new();
+    };
+    let mut lines = notes(app, host, &box_lane, &lane.reference, width);
+    lines.extend(unit_lines(app, host, &box_lane, lane, name, width));
+    lines
+}
+
+/// Rows of a pane `height` rows high that `lines` of details take above a
+/// log, with the rule under them: a third of the pane at most, so the log
+/// keeps the most room. Zero when the pane has no room for them.
+fn header_rows(lines: usize, height: u16) -> u16 {
+    let rows = u16::try_from(lines).unwrap_or(u16::MAX).min(height / 3);
+    if rows == 0 { 0 } else { rows + 1 }
+}
+
+/// The rows the details of the selected box unit take above its log in a
+/// pane of `width` x `height`, the rule under them included.
+pub(crate) fn log_header_rows(app: &App, width: u16, height: u16) -> u16 {
+    let lines = log_header(app, usize::from(width).max(1)).len();
+    header_rows(lines, height)
+}
+
+/// A box unit's pane while its log shows: `lines` of details on top, cut to
+/// [`header_rows`], a rule that says where the log comes from, then the log.
+fn render_log(
+    app: &App,
+    host: &BoxHost,
+    attached: &Attached,
+    lines: Vec<Line<'static>>,
+    frame: &mut Frame,
+    boxed: Rect,
+    area: Rect,
+) {
+    let header = header_rows(lines.len(), area.height);
+    if header > 0 {
+        details(
+            frame,
+            lines,
+            Rect::new(area.x, area.y, area.width, header - 1),
+            app,
+        );
+        let label = log_mode(host, attached);
+        super::pane::divider(app, frame, boxed, area.y + header - 1, &label);
+    }
+    let grid = Rect::new(
+        area.x,
+        area.y + header,
+        area.width,
+        area.height.saturating_sub(header),
+    );
+    render_terminal(app, attached, frame, grid, false);
+    if let PaneMode::Copy(state) = &attached.mode {
+        highlight_copy(&app.theme, *state, frame, grid);
+    }
+}
+
+/// The label of the rule above a box unit's log: where the log comes from,
+/// and whether it is still downloading, ended or scrolled, or the copy keys.
+/// The title's right keeps `read-only`, which a narrow pane cuts its other
+/// words from, so the log's state goes here.
+fn log_mode(host: &BoxHost, attached: &Attached) -> String {
+    let from = format!("logs from {}", clean(&host.host));
+    match (&attached.mode, &attached.state) {
+        (PaneMode::Copy(_), _) => format!("{from} · v mark · y copy · esc cancel"),
+        (_, AttachState::Opening) => format!("{from} · downloading…"),
+        (_, AttachState::Closed) => format!("{from} · ended"),
+        _ if attached.screen.scroll_offset() > 0 => {
+            format!("{from} · {} lines up", attached.screen.scroll_offset())
+        }
+        _ => from,
+    }
 }
 
 /// Banners above a box lane's details: a key that just did nothing here and

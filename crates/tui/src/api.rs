@@ -15,7 +15,7 @@ use devlanes_client::{Client, Frame, Paths};
 use devlanes_proto::{
     Actor, ActorKind, AttachParams, AttachResult, AttachView, Context, Control, Event, Hello,
     LaneSummary, LogLine, LogQuery, Method, Outcome, Page, ResizeParams, RpcError, RunParams,
-    Selection, events,
+    Selection, events, remote::LogsParams,
 };
 use serde_json::{Value, json};
 use tokio::sync::{Mutex, mpsc};
@@ -722,6 +722,24 @@ pub trait DaemonApi: Send + Sync {
             2,
         )))
     }
+    /// `remote.logs` without `follow`: a page of a box unit's log, the
+    /// lines before `params.cursor` when it is set.
+    async fn box_logs(&self, _params: LogsParams) -> Result<Page<LogLine>, ApiError> {
+        Err(ApiError::Rpc(RpcError::new(
+            "unknown_method",
+            json!({"method": "remote.logs"}),
+            2,
+        )))
+    }
+    /// `remote.logs` with `follow`: a box unit's last lines, then new ones,
+    /// as `log` and `remote.logs.state` events until the stream is dropped.
+    async fn follow_box_logs(&self, _params: LogsParams) -> Result<EventStream, ApiError> {
+        Err(ApiError::Rpc(RpcError::new(
+            "unknown_method",
+            json!({"method": "remote.logs"}),
+            2,
+        )))
+    }
     /// The setup steps missing on this machine that the daemon cannot see
     /// (see [`SetupCheck`]); `daemon.status` reports the others.
     async fn setup_missing(&self) -> devlanes_client::setup::LocalSetup {
@@ -1191,6 +1209,32 @@ impl DaemonApi for ClientApi {
         let params = json!({"container": container, "tail": tail, "follow": true, "styled": true});
         let id = client
             .begin_request(Method::InfraLogs, params, self.context(Some(lane), false))
+            .await?;
+        Ok(pump_events(client, id))
+    }
+
+    /// Calls `remote.logs` on the shared connection.
+    async fn box_logs(&self, params: LogsParams) -> Result<Page<LogLine>, ApiError> {
+        let value = self
+            .shared_request(
+                Method::RemoteLogs,
+                to_value(&params)?,
+                self.context(None, false),
+            )
+            .await?;
+        from_value(value)
+    }
+
+    /// Calls `remote.logs` with `follow` on a dedicated connection; dropping
+    /// the stream closes it, which the daemon takes as the follower leaving.
+    async fn follow_box_logs(&self, params: LogsParams) -> Result<EventStream, ApiError> {
+        let mut client = self.fresh().await?;
+        let id = client
+            .begin_request(
+                Method::RemoteLogs,
+                to_value(&params)?,
+                self.context(None, false),
+            )
             .await?;
         Ok(pump_events(client, id))
     }

@@ -5,7 +5,7 @@
 //! reaches the buffer (see [`crate::text`]), so long or hostile text cannot
 //! spill into another widget or move the real terminal's cursor.
 
-mod boxes;
+pub(crate) mod boxes;
 mod connect;
 pub(crate) mod daemon;
 mod dialog;

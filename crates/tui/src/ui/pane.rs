@@ -39,7 +39,7 @@ pub fn render(app: &App, frame: &mut Frame, boxed: Rect, area: Rect) {
         );
         return;
     };
-    // A box's lane has no terminal or logs here: its details instead.
+    // A box's lane has no terminal here: its details, and a unit's log.
     if let Some((host, box_lane)) = app.box_lane(&lane.reference) {
         super::boxes::pane(app, host, &box_lane, lane, frame, boxed, area);
         return;
@@ -553,7 +553,7 @@ fn is_active_state(state: &str) -> bool {
 }
 
 /// `├─ label ──────┤` on row `y` of a box, joining its side borders.
-fn divider(app: &App, frame: &mut Frame, boxed: Rect, y: u16, label: &str) {
+pub(super) fn divider(app: &App, frame: &mut Frame, boxed: Rect, y: u16, label: &str) {
     if boxed.width < 4 || y >= boxed.bottom().saturating_sub(1) {
         return;
     }
@@ -1590,7 +1590,13 @@ fn lanes_table(app: &App, current: &LaneSummary, width: usize) -> Vec<Line<'stat
 
 /// Draws the unit's screen. With `tail`, only the last rows with text fit,
 /// so the end of a dead unit's output shows under its card.
-fn render_terminal(app: &App, attached: &Attached, frame: &mut Frame, area: Rect, tail: bool) {
+pub(super) fn render_terminal(
+    app: &App,
+    attached: &Attached,
+    frame: &mut Frame,
+    area: Rect,
+    tail: bool,
+) {
     let mut cursor = Cursor::default();
     if app.focus != Focus::Terminal {
         cursor.hide();
@@ -1633,7 +1639,7 @@ fn render_terminal(app: &App, attached: &Attached, frame: &mut Frame, area: Rect
 }
 
 /// Reverses the selected cells and marks the copy cursor.
-fn highlight_copy(theme: &Theme, state: CopyState, frame: &mut Frame, area: Rect) {
+pub(super) fn highlight_copy(theme: &Theme, state: CopyState, frame: &mut Frame, area: Rect) {
     let buffer = frame.buffer_mut();
     let cursor = state.cursor;
     let (start, end) = match state.anchor {

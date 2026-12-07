@@ -12,7 +12,7 @@ use std::{
 };
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use devlanes_proto::{AttachResult, Event, Page, RpcError, events};
+use devlanes_proto::{AttachResult, Event, Page, RpcError, events, remote::LogsParams};
 use devlanes_tui::{
     ApiError,
     app::{App, Dialog, Effect, MonitorId, Msg, RowId, Section, Selected, Target},
@@ -64,6 +64,31 @@ struct Fake {
     /// The `paired` of a `connect` with a pairing code: studio, paired
     /// before, keeping its name, unless a scene says otherwise.
     paired: serde_json::Value,
+    /// What a `remote.logs` follow sends: `live`, then the box unit's
+    /// lines, unless a scene has it wait or fail.
+    box_logs: fn(u64, &LogsParams) -> Vec<Msg>,
+}
+
+/// A `remote.logs.state` of the follow `generation`.
+fn box_state(generation: u64, state: &str) -> Msg {
+    Msg::BoxLogsState {
+        generation,
+        state: state.into(),
+    }
+}
+
+/// A box unit's log as a follow sends it: `live`, then its lines.
+fn box_logs_live(generation: u64, params: &LogsParams) -> Vec<Msg> {
+    let mut msgs = vec![
+        box_state(generation, "loading"),
+        box_state(generation, "live"),
+    ];
+    msgs.extend(
+        data::box_log(&params.unit)
+            .into_iter()
+            .map(|line| Msg::BoxLogLine { generation, line }),
+    );
+    msgs
 }
 
 /// A `remote.state` or `remote.prompt` event of the `connect` `generation`.
@@ -109,6 +134,7 @@ impl Fake {
             short_pairing: Ok(data::short_code()),
             connect: connecting,
             paired: json!({"name": "studio", "kept": true, "name_ignored": true}),
+            box_logs: box_logs_live,
         };
         for effect in fake.app.start() {
             fake.answer(effect);
@@ -168,6 +194,14 @@ impl Fake {
     /// Selects the whole-lane row of `lane`.
     fn lane(&mut self, lane: &str) {
         self.select(lane, RowId::WholeLane);
+    }
+
+    /// Has the fake daemon advertise `remote.logs`, so box units show their
+    /// log, as one subscription after a reconnect would.
+    fn remote_logs(&mut self) {
+        self.send(Msg::Subscribed(Ok(vec![
+            devlanes_proto::features::REMOTE_LOGS.into(),
+        ])));
     }
 
     /// Connects the fake's boxes: `host.list` lists them from now on, and a
@@ -272,6 +306,12 @@ impl Fake {
                     bytes: data::container_logs(&container),
                 },
             ],
+            Effect::FollowBoxLogs { generation, params } => (self.box_logs)(generation, &params),
+            // The box keeps nothing older than the lines it sent.
+            Effect::FetchBoxLogs { generation, .. } => vec![Msg::Logs {
+                generation,
+                result: Ok(Page::complete(Vec::new())),
+            }],
             Effect::FetchLogs {
                 generation, query, ..
             } => {
@@ -684,16 +724,57 @@ fn scenes() -> Vec<Scene> {
         },
         Scene {
             name: "box-unit",
-            what: "a box service: state, its port in use here (relayed), the URL that opens it here",
+            what: "a box service on a daemon that cannot read box logs: state, its port in use here (relayed), the URL that opens it here, and how to read its logs on the box",
             setup: |f| {
                 f.connect_boxes();
                 f.unit("acme@4 @hetzner", "web-app");
             },
         },
         Scene {
-            name: "box-unit-sync",
-            what: "a box service with a synced folder and a hostname this machine does not route",
+            name: "box-unit-logs",
+            what: "a box service with its log: state, port and URL above it, read-only and where the log comes from in the title",
             setup: |f| {
+                f.remote_logs();
+                f.connect_boxes();
+                f.unit("acme@4 @hetzner", "web-app");
+            },
+        },
+        Scene {
+            name: "box-unit-downloading",
+            what: "a box service while its log comes from the box: downloading in the title",
+            setup: |f| {
+                f.box_logs = |generation, _| vec![box_state(generation, "connecting")];
+                f.remote_logs();
+                f.connect_boxes();
+                f.unit("acme@4 @hetzner", "api-gateway");
+            },
+        },
+        Scene {
+            name: "box-unit-older-box",
+            what: "a box service on a box whose devlanes cannot send logs: the daemon's words above the details, and how to read the log on the box",
+            setup: |f| {
+                f.box_logs = |generation, params| {
+                    vec![Msg::StreamError {
+                        generation,
+                        error: ApiError::Rpc(RpcError::new(
+                            "box_logs_unsupported",
+                            json!({"host": params.host, "version": "0.9.2",
+                                   "label": "devlanes 0.9.2 (linger off)",
+                                   "message": format!("{} runs devlanes 0.9.2, which cannot send logs here. Update devlanes on {}.", params.host, params.host)}),
+                            4,
+                        )),
+                    }]
+                };
+                f.remote_logs();
+                f.connect_boxes();
+                f.unit("acme@4 @hetzner", "web-app");
+            },
+        },
+        Scene {
+            name: "box-unit-sync",
+            what: "a box service with a synced folder and a hostname this machine does not route, above its log",
+            setup: |f| {
+                f.remote_logs();
                 f.connect_boxes();
                 f.unit("acme@4 @hetzner", "ext-build");
             },
@@ -724,8 +805,9 @@ fn scenes() -> Vec<Scene> {
         },
         Scene {
             name: "lane-box-local-running",
-            what: "a box lane while this machine runs shop@0: grey, and m offers to stop the local lane and switch",
+            what: "a box lane while this machine runs shop@0: grey, and m offers to stop the local lane and switch; the unit's log still shows",
             setup: |f| {
+                f.remote_logs();
                 f.show_boxes(data::forks_local_running());
                 f.unit("shop@0 @fork-b", "storefront");
             },
@@ -776,8 +858,14 @@ fn scenes() -> Vec<Scene> {
         },
         Scene {
             name: "box-reconnecting",
-            what: "a box reached by a command while its link reconnects: the lane as last reported, a failed service",
+            what: "a box reached by a command while its link reconnects: the lane as last reported, a failed service, the log lines it sent before",
             setup: |f| {
+                f.box_logs = |generation, params| {
+                    let mut msgs = box_logs_live(generation, params);
+                    msgs.push(box_state(generation, "waiting_for_box"));
+                    msgs
+                };
+                f.remote_logs();
                 f.connect_boxes();
                 f.unit("shop@0 @devbox", "checkout-api");
             },
