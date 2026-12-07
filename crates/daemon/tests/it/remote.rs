@@ -1,7 +1,7 @@
 //! Remote operation over the in-memory transport: a box engine behind a real daemon
 //! socket, `devlanes-tunnel`'s box services on the box end of the pipe, and a
-//! client engine that connects, mirrors and syncs. Remote is mirroring only: the
-//! protocol has no way to send the box a daemon request.
+//! client engine that connects, mirrors and syncs, and reads unit logs. The
+//! protocol has no way to send the box a daemon request of the client's own.
 //!
 //! Box and client share this machine, so the box's services hold `127.0.0.1:<port>`
 //! and the client mirrors on `[::1]` only; routed hostnames then go through relay
@@ -2135,6 +2135,64 @@ async fn a_stopped_box_daemon_ends_the_session() {
         side.accept.abort();
         side.h.close().await;
         client.stop().await;
+    })
+    .await
+    .expect("timeout");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+/// A client reads a box unit's log through the tunnel's services and the box
+/// daemon's `logs`: the page, then lines written while it follows. A hidden
+/// unit's log is refused like an unknown one.
+async fn a_box_serves_unit_logs() {
+    use devlanes_transport::{LaneKey, LogError, LogEvent, LogRequest, UnitKey, UnitKind};
+    use futures_util::StreamExt;
+    tokio::time::timeout(LIMIT, async {
+        let tmp = temp();
+        let config = "project: logbox\nservices:\n  talk:\n    run: \"echo first; hold; echo second; sleep\"\n  quiet:\n    run: \"echo hush; sleep\"\n    hidden: true\n";
+        let main = repo(&tmp.path, "logrepo", config);
+        let side = BoxSide::start_unpaired(&tmp, "box", "17200-17249").await;
+        side.h
+            .call(Method::Start, json!({}), cx(&main))
+            .await
+            .expect("box start");
+        let session = devlanes_transport::Session::connect(&side.transport, SessionOptions::new("laptop"))
+            .await
+            .expect("session");
+        let unit = |name: &str| UnitKey {
+            lane: LaneKey {
+                project: "logbox".into(),
+                lane: "0".into(),
+            },
+            kind: UnitKind::Service,
+            name: name.into(),
+        };
+        let mut request = LogRequest::new(unit("talk"));
+        request.follow = true;
+        // The first line may land after the page was read; it then follows.
+        let mut stream = session.open_logs(request).await.expect("open");
+        let mut texts = Vec::new();
+        while texts.len() < 2 {
+            let lines = match stream.next().await {
+                Some(Ok(LogEvent::Page { items, .. }) | Ok(LogEvent::Lines(items))) => items,
+                other => panic!("expected lines, got {other:?}"),
+            };
+            texts.extend(lines.into_iter().map(|line| line.text));
+            if texts == ["first"] {
+                side.h.runner.release();
+            }
+        }
+        assert_eq!(texts, ["first", "second"]);
+        let mut hidden = session
+            .open_logs(LogRequest::new(unit("quiet")))
+            .await
+            .expect("open");
+        match hidden.next().await {
+            Some(Err(error)) => assert_eq!(error.code(), Some(LogError::NOT_REGISTERED), "{error}"),
+            other => panic!("a hidden unit's log was served: {other:?}"),
+        }
+        session.close();
+        side.stop().await;
     })
     .await
     .expect("timeout");

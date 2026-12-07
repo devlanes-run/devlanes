@@ -1,5 +1,6 @@
-//! Remote operation (plan M14). Remote is mirroring only: a client never runs
-//! commands on a box, and nothing in this path carries environments or secrets.
+//! Remote operation (plan M14). A client mirrors a box and reads its units'
+//! logs on request; it never runs commands on a box, and nothing in this path
+//! carries environments or secrets.
 //!
 //! Client side: `connect` keeps one reconnecting [`Link`] per box in the daemon,
 //! mirrors the box's registry ([`mirror`]: same-number loopback listeners and proxy
@@ -33,7 +34,8 @@
 //! Box side: `remote.registry` ([`feed`]) streams what a tunnel's client
 //! mirrors, `status` lists the tunnels serving clients with their reports,
 //! `url` and `hosts` add the URLs each client opens, and `sync.status` lists
-//! the sync entries a tunnel may stream. `remote.pair`, `remote.pairing.*`,
+//! the sync entries a tunnel may stream. A tunnel reads the log of a unit a
+//! client asks for with `logs`, by its full reference. `remote.pair`, `remote.pairing.*`,
 //! `remote.clients` and `remote.revoke` manage pairings. Clients paired peer
 //! to peer are served over the peer-to-peer endpoint instead ([`peer`]).
 
