@@ -1,11 +1,11 @@
 //! A client paired peer to peer over memory peer endpoints. `remote.connect`
 //! with a pairing code pairs with the phase 2 box and keeps the box under
 //! its name. The link reconnects while the box has no direct path. It stops
-//! for good once the box refuses this machine, also after a restart. A starting daemon restores
-//! such boxes from stored rows and gives each its own attempts, however
-//! long the machine was off. It never resolves a name paired peer to peer
-//! another way. Taken names fail and store nothing. A child of `remote`,
-//! whose box and client harness it reuses.
+//! for good once the box refuses this machine, also after a restart. A
+//! starting daemon restores such boxes from stored rows and gives each its
+//! own attempts, however long the machine was off. It never resolves a name
+//! paired peer to peer another way. Taken names fail and store nothing. A
+//! child of `remote`, whose box and client harness it reuses.
 
 use std::{
     path::Path,

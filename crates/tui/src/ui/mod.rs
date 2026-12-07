@@ -1464,7 +1464,12 @@ fn hints(app: &App) -> Vec<Hint> {
                     "connecting" => "show",
                     _ => "connect",
                 };
-                hints.push(("enter", enter, KeyCode::Enter));
+                // A box paired peer to peer that refuses this machine fails
+                // every connect until `n` pairs it again.
+                let refused = host.is_p2p() && host.revoked && host.state == "failed";
+                if !refused {
+                    hints.push(("enter", enter, KeyCode::Enter));
+                }
                 // `d` forgets a throwaway box, in any state.
                 if host.ephemeral {
                     hints.push(("d", "forget", ch('d')));
