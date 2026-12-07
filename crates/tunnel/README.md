@@ -1,6 +1,6 @@
 # devlanes-tunnel
 
-The box side of `devlanes remote connect`. The client's SSH transport runs `devlanes tunnel --stdio` on the box, and this crate answers the mux streams on that pipe from the box's own daemon, which it reaches over the daemon's socket (a named pipe on Windows) like any other client. Remote is mirroring only: the client gets the registry, data streams and syncs, and never runs commands on the box.
+The box side of `devlanes remote connect`. The client's SSH transport runs `devlanes tunnel --stdio` on the box, and this crate answers the mux streams on that pipe from the box's own daemon, which it reaches over the daemon's socket (a named pipe on Windows) like any other client. The client gets the registry, data streams, syncs and the logs of units it asks for, and never runs commands on the box.
 
 ## Usage
 
@@ -72,7 +72,8 @@ The tunnel offers the `extension` sync to the client that ran `devlanes remote c
 - Data streams only dial loopback ports of running services, containers and `infra.external` ports that are not hidden. External ports go only to clients listing `external_units`, and only while their project runs a lane.
 - A client's mirror reports go to the daemon with `remote.report`, bounded in size, and `status` shows the latest one with the client.
 - With `require_pairing`, a client is served only once the daemon accepted its remote token (`remote.pairing.verify`) or traded its one-time code for one (`remote.pairing.claim`); both see the tunnel's `SSH_CONNECTION`, which the daemon logs with refusals. The registry feed is asked for a paired client only, and the daemon ends it when `devlanes daemon revoke` deletes the pairing, which ends the session.
-- A client cannot send the box daemon requests: remote is mirroring only.
+- A client cannot send the box daemon requests of its own.
+- Log streams read one service's or task's log with the daemon's `logs`, by its full reference (`project@index:unit`), never a glob or tag. The transport refuses hidden and unknown units first. A followed log continues right after the page's last line, and lines are read from the daemon only as fast as the client takes them.
 - Syncs stream the entries the daemon lists in `sync.status`; the client names an entry, never a path. It then sends the files it holds in batches and an end marker. Each batch is compared with the source on arrival and only its outcome is kept; after the marker the box sends new and changed files, then deletions. A client that leaves before the marker leaves nothing behind, so its next subscription starts over. Files over 256 MiB are skipped, and one client follows at most 16 syncs.
 - A daemon the tunnel starts does not inherit the SSH session's variables (`SSH_AUTH_SOCK` and friends). On Linux the handshake label says `(linger off)` when the box would stop it at logout.
 - On Windows the tunnel runs under cmd.exe or PowerShell, whichever the box's sshd uses, with pipes for stdin and stdout that pass every byte. A daemon it starts leaves the ssh session's job (Win32-OpenSSH allows that), so it outlives the session. In a job that refuses breakaway and ends its processes on close, the daemon stays inside: the tunnel says so on stderr and adds `(daemon stops with the session)` to the label, which the client shows as a warning.
