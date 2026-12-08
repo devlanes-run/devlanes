@@ -76,7 +76,7 @@ url = "2.5"
 # `std::time::Instant` and `SystemTime` natively (re-exported, so the types are
 # std's); the browser's clock in wasm32 builds, where std's clock panics.
 web-time = "1"
-windows-sys = { version = "0.61", default-features = false }
+windows-sys = { version = "0.101", default-features = false }
 # Zeroes the secrets of pairing codes when they are dropped.
 zeroize = "1"
 zstd = { version = "0.14", default-features = false }
