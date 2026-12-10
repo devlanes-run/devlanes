@@ -44,7 +44,7 @@ iroh-relay = { version = "=1.5.0", default-features = false }
 noq = { version = "=1.5.0", default-features = false }
 # The router probe of `devlanes doctor --p2p` (crates/transport-iroh): pinned to the
 # version iroh 1.5.0 uses, so one port mapper is built.
-portmapper = { version = "=0.20.2", default-features = false }
+portmapper = { version = "=0.20.3", default-features = false }
 # Agent detection: the CLI's actor and output mode, the agent markers lane units
 # do not inherit.
 is-ai-agent = "0.7"
