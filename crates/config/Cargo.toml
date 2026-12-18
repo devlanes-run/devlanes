@@ -14,7 +14,7 @@ devlanes-core = { path = "../core" }
 serde.workspace = true
 serde_json = { workspace = true, features = ["preserve_order"] }
 thiserror.workspace = true
-serde-saphyr = { version = "2", features = ["miette"] }
+serde-saphyr = { version = "3", features = ["miette"] }
 minijinja = { version = "3", features = ["serde", "json"] }
 schemars = { version = "1", features = ["indexmap2"] }
 indexmap = { version = "2", features = ["serde"] }
