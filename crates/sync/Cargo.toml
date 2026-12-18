@@ -20,7 +20,7 @@ thiserror.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
 tracing.workspace = true
-walkdir = "2"
+walkdir = "3"
 
 [target.'cfg(windows)'.dependencies]
 # Folder identity, to notice a source root deleted and created again.
