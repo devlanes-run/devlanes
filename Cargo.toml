@@ -41,7 +41,7 @@ iroh = { version = "=1.5.0", default-features = false }
 iroh-relay = { version = "=1.5.0", default-features = false }
 # The QUIC endpoint of that client: pinned to the version iroh 1.5.0 uses, so one
 # copy is built.
-noq = { version = "=1.5.0", default-features = false }
+noq = { version = "=1.7.0", default-features = false }
 # The router probe of `devlanes doctor --p2p` (crates/transport-iroh): pinned to the
 # version iroh 1.5.0 uses, so one port mapper is built.
 portmapper = { version = "=0.20.3", default-features = false }
