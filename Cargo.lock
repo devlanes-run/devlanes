@@ -4234,9 +4234,12 @@ dependencies = [
 
 [[package]]
 name = "is-ai-agent"
-version = "0.7.0"
+version = "0.8.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2ce34f96fe3c153249008a32aa047b8ccdfadae74615af6eea7ac877c6b3df05"
+checksum = "429678a6cdd83251e6eff36c484139b2cb5b88f42bea808c019ccec7e60ad49b"
+dependencies = [
+ "serde",
+]
 
 [[package]]
 name = "is_ci"
