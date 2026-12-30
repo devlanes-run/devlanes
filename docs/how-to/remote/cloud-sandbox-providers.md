@@ -89,6 +89,17 @@ A local sandbox runs on your machine, so it is a box you connect to [through a c
 3. A local sandbox stops when no session keeps it running, unless you start it with [`sbx run --detach`](https://docs.docker.com/ai/sandboxes/usage/#keep-a-sandbox-running-in-the-background).
 :::
 
+## Agent37
+
+Last checked: 2026-12-30
+
+:::steps
+1. Install devlanes in the instance once. Its disk stays across stops and restarts ([Instance lifecycle](https://www.agent37.com/docs/agents-api/instance-lifecycle)). In a [custom image](https://www.agent37.com/docs/agents-api/custom-image), install into `/usr/local/bin` and run it from there, because the instance's disk hides the image's home folder ([`mount_path`](https://www.agent37.com/docs/agents-api/instances/create#request-body)).
+2. Run `npx agent37 ssh setup` once, then use [`ssh node@<instance-id>.agent37.app`](https://www.agent37.com/docs/agents-api/ssh#rules-and-limits) in place of `ssh my-vps`.
+3. An instance does not sleep by default. With `auto_sleep` on, it sleeps after 15 minutes without traffic on its URLs or an exec API command, and a running process, the devlanes daemon included, does not count as activity ([Auto-sleep](https://www.agent37.com/docs/agents-api/instance-auto-sleep)).
+4. For a project with containers, create the instance with `"type": "vm"`. The default type cannot run Docker ([VM instances](https://www.agent37.com/docs/agents-api/vm-instances)).
+:::
+
 ## Report a step that changed
 
 When a step here no longer matches the provider's docs, [open an issue](https://github.com/devlanes-run/devlanes/issues/new) or [a pull request](https://github.com/devlanes-run/devlanes/edit/main/docs/how-to/remote/cloud-sandbox-providers.md) that names the provider and the page that changed.
