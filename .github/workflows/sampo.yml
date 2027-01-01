@@ -37,7 +37,7 @@ jobs:
         with:
           tool: cargo-binstall@1.25.3
       - id: sampo
-        uses: bruits/sampo/crates/sampo-github-action@8494f0fd88b6b3ada5adabf8a1ac682a927a96ee # cargo-sampo-github-action-v0.22.0
+        uses: bruits/sampo/crates/sampo-github-action@31967c39c4376576a6dd7ec11382227af254d02a # cargo-sampo-github-action-v0.22.0
         env:
           GITHUB_TOKEN: ${{ github.token }}
 
